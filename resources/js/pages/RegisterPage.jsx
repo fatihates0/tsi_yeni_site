@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, EyeOff } from 'lucide-react';
+import { Check, EyeOff, Loader2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -9,6 +9,8 @@ export default function RegisterPage() {
     const { setUser, notify } = useApp();
 
     const [name, setName] = useState('');
+    const [usernameStatus, setUsernameStatus] = useState('idle'); // 'idle' | 'checking' | 'available' | 'taken'
+    const [usernameHint, setUsernameHint] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [passwordConfirmation, setPasswordConfirmation] = useState('');
@@ -18,9 +20,45 @@ export default function RegisterPage() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
 
+    useEffect(() => {
+        const trimmed = name.trim();
+        if (!trimmed) {
+            setUsernameStatus('idle');
+            setUsernameHint('');
+            return;
+        }
+        if (!/^\p{L}/u.test(trimmed)) {
+            setUsernameStatus('taken');
+            setUsernameHint('Kullanıcı adı bir harf ile başlamalıdır.');
+            return;
+        }
+        if (trimmed.length < 2) {
+            setUsernameStatus('taken');
+            setUsernameHint('En az 2 karakter olmalıdır.');
+            return;
+        }
+
+        setUsernameStatus('checking');
+        const timer = setTimeout(async () => {
+            try {
+                const res = await api.get(`/auth/check-username?name=${encodeURIComponent(trimmed)}`);
+                setUsernameStatus(res.available ? 'available' : 'taken');
+                setUsernameHint(res.message);
+            } catch {
+                setUsernameStatus('idle');
+            }
+        }, 350);
+
+        return () => clearTimeout(timer);
+    }, [name]);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        if (usernameStatus === 'taken') {
+            setError(usernameHint || 'Bu kullanıcı adı kullanılamaz.');
+            return;
+        }
         if (password !== passwordConfirmation) {
             setError('Şifreler birbiriyle eşleşmiyor.');
             return;
@@ -51,8 +89,8 @@ export default function RegisterPage() {
 
     return (
         <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col lg:flex-row">
-            {/* Left: Brand Showcase (Figma 24:65) */}
-            <div className="relative lg:w-[580px] lg:min-h-screen h-[280px] shrink-0 overflow-hidden">
+            {/* Left: Brand Showcase (Figma 24:65 - %10 küçültülmüş) */}
+            <div className="relative lg:w-[752px] lg:min-h-screen h-[363px] shrink-0 overflow-hidden">
                 <img
                     src="/assets/figma/a9350d4af42e4a15.png"
                     alt="TSI Ücretsiz Üyelik"
@@ -108,15 +146,49 @@ export default function RegisterPage() {
                     )}
 
                     <div className="flex flex-col gap-[6px]">
-                        <label className="font-medium text-[#f9f8ff] text-[12px]">Kullanıcı Adı</label>
-                        <input
-                            type="text"
-                            required
-                            value={name}
-                            onChange={(e) => setName(e.target.value)}
-                            placeholder="yuki_r"
-                            className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-[14px] py-[12px] text-[#f9f8ff] placeholder-[#959ca3] text-[13px] outline-none transition-colors"
-                        />
+                        <div className="flex items-center justify-between">
+                            <label className="font-medium text-[#f9f8ff] text-[12px]">Kullanıcı Adı</label>
+                            {usernameHint && usernameStatus !== 'idle' && (
+                                <span
+                                    className={`text-[11px] font-medium ${
+                                        usernameStatus === 'available'
+                                            ? 'text-emerald-400'
+                                            : usernameStatus === 'taken'
+                                            ? 'text-[#ef4444]'
+                                            : 'text-[#959ca3]'
+                                    }`}
+                                >
+                                    {usernameHint}
+                                </span>
+                            )}
+                        </div>
+                        <div
+                            className={`bg-[#1f2830] border rounded-[12px] px-[14px] py-[12px] flex items-center gap-[10px] transition-colors ${
+                                usernameStatus === 'available'
+                                    ? 'border-emerald-500/60'
+                                    : usernameStatus === 'taken'
+                                    ? 'border-[#ef4444]/60'
+                                    : 'border-[#2a343c] focus-within:border-[#f5c518]'
+                            }`}
+                        >
+                            <input
+                                type="text"
+                                required
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                                placeholder="yuki_r"
+                                className="flex-1 bg-transparent text-[#f9f8ff] placeholder-[#959ca3] text-[13px] outline-none min-w-0"
+                            />
+                            {usernameStatus === 'checking' && (
+                                <Loader2 className="size-[16px] text-[#959ca3] animate-spin shrink-0" />
+                            )}
+                            {usernameStatus === 'available' && (
+                                <Check className="size-[17px] text-emerald-400 stroke-[2.5] shrink-0" />
+                            )}
+                            {usernameStatus === 'taken' && (
+                                <X className="size-[17px] text-[#ef4444] stroke-[2.5] shrink-0" />
+                            )}
+                        </div>
                     </div>
 
                     <div className="flex flex-col gap-[6px]">

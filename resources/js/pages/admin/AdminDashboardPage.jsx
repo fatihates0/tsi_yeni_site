@@ -14,7 +14,7 @@ export default function AdminDashboardPage() {
 
     const kpis = stats
         ? [
-              { label: 'Toplam Ses Paketi', value: stats.total_media, sub: `${stats.published_media} yayında • ${stats.coming_soon_media} yakında` },
+              { label: 'Toplam İçerik', value: stats.total_media, sub: `${stats.published_media} yayında • ${stats.coming_soon_media} yakında` },
               { label: 'Toplam İndirme', value: stats.total_downloads.toLocaleString('tr-TR'), sub: `${stats.total_tracks} ses sürümü / bölüm` },
               { label: 'FFmpeg İşlemleri', value: stats.total_ffmpeg_jobs, sub: `${stats.active_ffmpeg_jobs} aktif işlem` },
               { label: 'Bekleyen Talepler', value: stats.pending_requests, sub: `${stats.vip_users} VIP / ${stats.total_users} toplam üye` },
@@ -44,7 +44,7 @@ export default function AdminDashboardPage() {
                 {/* Top Downloaded Media */}
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                        <h3 className="font-semibold text-[16px] text-[#f9f8ff]">En Çok İndirilen Paketler</h3>
+                        <h3 className="font-semibold text-[16px] text-[#f9f8ff]">En Çok İndirilen İçerikler</h3>
                         <Link to="/admin/media" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
                             Tümünü Yönet →
                         </Link>

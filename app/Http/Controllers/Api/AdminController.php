@@ -9,6 +9,7 @@ use App\Models\DownloadLog;
 use App\Models\MediaItem;
 use App\Models\SupportRequest;
 use App\Models\User;
+use App\Services\ImdbScraperService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -70,8 +71,13 @@ class AdminController extends Controller
             'type' => ['required', 'in:movie,series'],
             'release_year' => ['required', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
+            'runtime_minutes' => ['nullable', 'integer', 'min:1'],
             'genres' => ['nullable', 'array'],
             'imdb_rating' => ['required', 'numeric', 'min:0', 'max:10'],
+            'imdb_id' => ['nullable', 'string', 'max:20'],
+            'director_or_creators' => ['nullable', 'string', 'max:255'],
+            'writers' => ['nullable', 'string', 'max:255'],
+            'cast_list' => ['nullable', 'array'],
             'fps' => ['required', 'string', 'max:30'],
             'primary_format' => ['required', 'string', 'max:30'],
             'file_size_text' => ['required', 'string', 'max:30'],
@@ -106,8 +112,13 @@ class AdminController extends Controller
             'type' => ['sometimes', 'in:movie,series'],
             'release_year' => ['sometimes', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
+            'runtime_minutes' => ['nullable', 'integer', 'min:1'],
             'genres' => ['nullable', 'array'],
             'imdb_rating' => ['sometimes', 'numeric', 'min:0', 'max:10'],
+            'imdb_id' => ['nullable', 'string', 'max:20'],
+            'director_or_creators' => ['nullable', 'string', 'max:255'],
+            'writers' => ['nullable', 'string', 'max:255'],
+            'cast_list' => ['nullable', 'array'],
             'fps' => ['sometimes', 'string', 'max:30'],
             'primary_format' => ['sometimes', 'string', 'max:30'],
             'file_size_text' => ['sometimes', 'string', 'max:30'],
@@ -213,5 +224,25 @@ class AdminController extends Controller
         return response()->json([
             'data' => ConversionJob::with('user:id,name')->latest()->get(),
         ]);
+    }
+
+    public function fetchImdb(Request $request, ImdbScraperService $imdb): JsonResponse
+    {
+        $validated = $request->validate([
+            'imdb_id' => ['required', 'string', 'max:255'],
+        ]);
+
+        try {
+            $data = $imdb->fetchById($validated['imdb_id']);
+
+            return response()->json([
+                'message' => 'IMDb.com verileri başarıyla çekildi.',
+                'data' => $data,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        }
     }
 }

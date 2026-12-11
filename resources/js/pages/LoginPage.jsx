@@ -42,8 +42,8 @@ export default function LoginPage() {
 
     return (
         <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col lg:flex-row">
-            {/* Left: Brand Showcase (Figma 24:3) */}
-            <div className="relative lg:w-[580px] lg:min-h-screen h-[280px] shrink-0 overflow-hidden">
+            {/* Left: Brand Showcase (Figma 24:3 - %10 küçültülmüş) */}
+            <div className="relative lg:w-[752px] lg:min-h-screen h-[363px] shrink-0 overflow-hidden">
                 <img
                     src="/assets/figma/84c0ec94d6e945da.png"
                     alt="TSI Brand Showcase"

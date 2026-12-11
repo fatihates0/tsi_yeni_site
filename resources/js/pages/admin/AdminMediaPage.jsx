@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Layers, X } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, DownloadCloud, Loader2 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -19,7 +19,13 @@ const EMPTY_FORM = {
     type: 'movie',
     release_year: '2025',
     duration_text: '2s 05dk',
+    runtime_minutes: 125,
     imdb_rating: 8.1,
+    imdb_id: '',
+    director_or_creators: '',
+    writers: '',
+    genres: ['Aksiyon', 'Popüler'],
+    cast_list: [],
     fps: '23.976 FPS',
     primary_format: 'EAC3 5.1',
     file_size_text: '485 MB',
@@ -41,6 +47,8 @@ export default function AdminMediaPage() {
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
+    const [imdbInput, setImdbInput] = useState('');
+    const [fetchingImdb, setFetchingImdb] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [trackForm, setTrackForm] = useState({
@@ -70,28 +78,74 @@ export default function AdminMediaPage() {
     const openCreate = () => {
         setEditingId(null);
         setForm(EMPTY_FORM);
+        setImdbInput('');
         setModalOpen(true);
     };
 
     const openEdit = (item) => {
         setEditingId(item.id);
+        setImdbInput(item.imdb_id || '');
         setForm({
             ...EMPTY_FORM,
             ...item,
+            imdb_id: item.imdb_id || '',
+            director_or_creators: item.director_or_creators || '',
+            writers: item.writers || '',
+            runtime_minutes: item.runtime_minutes || '',
+            genres: Array.isArray(item.genres) ? item.genres : ['Aksiyon'],
+            cast_list: Array.isArray(item.cast_list) ? item.cast_list : [],
             release_badge: item.release_badge || '',
         });
         setModalOpen(true);
     };
 
+    const handleFetchImdb = async () => {
+        if (!imdbInput.trim()) {
+            notify('Lütfen bir IMDb ID girin (Örn: tt15239678).', 'error');
+            return;
+        }
+        setFetchingImdb(true);
+        try {
+            const res = await api.post('/admin/imdb/fetch', { imdb_id: imdbInput.trim() });
+            const d = res.data;
+            setForm((prev) => ({
+                ...prev,
+                imdb_id: d.imdb_id || prev.imdb_id,
+                title: d.title || prev.title,
+                type: d.type || prev.type,
+                release_year: d.release_year || prev.release_year,
+                duration_text: d.duration_text || prev.duration_text,
+                runtime_minutes: d.runtime_minutes || prev.runtime_minutes,
+                imdb_rating: d.imdb_rating ?? prev.imdb_rating,
+                director_or_creators: d.director_or_creators || prev.director_or_creators,
+                writers: d.writers || prev.writers,
+                genres: d.genres || prev.genres,
+                cast_list: d.cast_list || prev.cast_list,
+                description: d.description || prev.description,
+                poster_url: d.poster_url || prev.poster_url,
+                backdrop_url: d.backdrop_url || prev.backdrop_url,
+            }));
+            notify(res.message);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setFetchingImdb(false);
+        }
+    };
+
     const handleSave = async (e) => {
         e.preventDefault();
         try {
+            const payload = {
+                ...form,
+                runtime_minutes: form.runtime_minutes ? Number(form.runtime_minutes) : null,
+            };
             if (editingId) {
-                await api.put(`/admin/media/${editingId}`, form);
-                notify('Ses paketi güncellendi.');
+                await api.put(`/admin/media/${editingId}`, payload);
+                notify('İçerik güncellendi.');
             } else {
-                await api.post('/admin/media', { ...form, genres: ['Aksiyon', 'Popüler'] });
-                notify('Yeni ses paketi eklendi.');
+                await api.post('/admin/media', payload);
+                notify('Yeni içerik eklendi.');
             }
             setModalOpen(false);
             loadMedia();
@@ -101,10 +155,10 @@ export default function AdminMediaPage() {
     };
 
     const handleDelete = async (id) => {
-        if (!confirm('Bu ses paketini silmek istediğinize emin misiniz?')) return;
+        if (!confirm('Bu içeriği silmek istediğinize emin misiniz?')) return;
         try {
             await api.delete(`/admin/media/${id}`);
-            notify('Ses paketi silindi.');
+            notify('İçerik silindi.');
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
@@ -146,15 +200,15 @@ export default function AdminMediaPage() {
 
     return (
         <AdminLayout
-            title="Ses Paketleri Yönetimi"
-            subtitle="Film ve dizi Türkçe ses paketlerini ekleyin, düzenleyin ve ses sürümlerini yönetin"
+            title="İçerikler"
+            subtitle="Film ve dizi içeriklerini ekleyin, düzenleyin, IMDb künyelerini ve ses sürümlerini yönetin"
         >
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Ses paketi ara..."
+                    placeholder="İçerik ara..."
                     className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-80"
                 />
                 <button
@@ -162,7 +216,7 @@ export default function AdminMediaPage() {
                     className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
                 >
                     <Plus className="size-4" />
-                    Yeni Ses Paketi Ekle
+                    Yeni İçerik Ekle
                 </button>
             </div>
 
@@ -170,7 +224,7 @@ export default function AdminMediaPage() {
                 <table className="w-full text-left border-collapse">
                     <thead>
                         <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
-                            <th className="py-3.5 px-4 font-semibold">Paket</th>
+                            <th className="py-3.5 px-4 font-semibold">İçerik</th>
                             <th className="py-3.5 px-4 font-semibold">Tür</th>
                             <th className="py-3.5 px-4 font-semibold">Format / FPS</th>
                             <th className="py-3.5 px-4 font-semibold">Durum</th>
@@ -245,11 +299,67 @@ export default function AdminMediaPage() {
                     >
                         <div className="flex items-center justify-between">
                             <h3 className="font-bold text-[18px] text-[#f9f8ff]">
-                                {editingId ? 'Ses Paketini Düzenle' : 'Yeni Ses Paketi Ekle'}
+                                {editingId ? 'İçeriği Düzenle' : 'Yeni İçerik Ekle'}
                             </h3>
                             <button type="button" onClick={() => setModalOpen(false)} className="text-[#959ca3] hover:text-[#f9f8ff]">
                                 <X className="size-5" />
                             </button>
+                        </div>
+
+                        {/* Step 1: IMDb ID Fetch Bar */}
+                        <div className="bg-[#1f2830] border border-[#f5c518]/35 rounded-[16px] p-4 flex flex-col gap-2.5">
+                            <div className="flex items-center justify-between">
+                                <span className="font-semibold text-[13px] text-[#f5c518]">
+                                    1. Adım: IMDb.com'dan Verileri Çek
+                                </span>
+                                <span className="text-[11px] text-[#959ca3]">Örn: tt15239678 veya tt11126994</span>
+                            </div>
+                            <div className="flex gap-2">
+                                <input
+                                    type="text"
+                                    value={imdbInput}
+                                    onChange={(e) => setImdbInput(e.target.value)}
+                                    placeholder="IMDb ID girin (Örn: tt15239678)"
+                                    className="flex-1 bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                />
+                                <button
+                                    type="button"
+                                    disabled={fetchingImdb}
+                                    onClick={handleFetchImdb}
+                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer shrink-0"
+                                >
+                                    {fetchingImdb ? (
+                                        <>
+                                            <Loader2 className="size-4 animate-spin" />
+                                            Çekiliyor...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <DownloadCloud className="size-4" />
+                                            Verileri Çek
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                            {form.cast_list?.length > 0 && (
+                                <div className="flex flex-wrap gap-2 pt-1 max-h-28 overflow-y-auto">
+                                    {form.cast_list.map((c, idx) => (
+                                        <span
+                                            key={idx}
+                                            className="bg-[#263038] text-[#f9f8ff] text-[11px] pl-1.5 pr-2.5 py-1 rounded-[10px] flex items-center gap-1.5"
+                                        >
+                                            {c.photo && (
+                                                <img
+                                                    src={c.photo}
+                                                    alt={c.name}
+                                                    className="size-5 rounded-full object-cover shrink-0"
+                                                />
+                                            )}
+                                            <span>{c.name}</span>
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
@@ -257,7 +367,7 @@ export default function AdminMediaPage() {
                                 required
                                 value={form.title}
                                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                placeholder="Başlık (Örn: Gladiator II (TR))"
+                                placeholder="İçerik Başlığı (Örn: Gladiator II)"
                                 className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                             />
                             <select
@@ -279,7 +389,32 @@ export default function AdminMediaPage() {
                                 step="0.1"
                                 value={form.imdb_rating}
                                 onChange={(e) => setForm({ ...form, imdb_rating: e.target.value })}
-                                placeholder="IMDB (8.4)"
+                                placeholder="IMDb Puanı (8.4)"
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                            />
+                            <input
+                                value={form.imdb_id}
+                                onChange={(e) => setForm({ ...form, imdb_id: e.target.value })}
+                                placeholder="IMDb ID (Örn: tt15239678)"
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                            />
+                            <input
+                                type="number"
+                                value={form.runtime_minutes}
+                                onChange={(e) => setForm({ ...form, runtime_minutes: e.target.value })}
+                                placeholder="Süre (dk, örn: 166)"
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                            />
+                            <input
+                                value={form.director_or_creators}
+                                onChange={(e) => setForm({ ...form, director_or_creators: e.target.value })}
+                                placeholder="Yönetmen / Yaratıcılar (IMDb)"
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                            />
+                            <input
+                                value={form.writers}
+                                onChange={(e) => setForm({ ...form, writers: e.target.value })}
+                                placeholder="Senaryo (IMDb)"
                                 className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
                             />
                             <input
@@ -303,15 +438,22 @@ export default function AdminMediaPage() {
                                 <option value="coming_soon">Yakında</option>
                                 <option value="draft">Taslak</option>
                             </select>
-                            <select
-                                value={form.poster_url}
-                                onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            >
-                                {POSTER_CHOICES.map((p) => (
-                                    <option key={p.url} value={p.url}>{p.label}</option>
-                                ))}
-                            </select>
+                            <div className="flex items-center gap-2">
+                                {form.poster_url && (
+                                    <img
+                                        src={form.poster_url}
+                                        alt=""
+                                        className="size-10 rounded-[8px] object-cover border border-[#2a343c] shrink-0"
+                                    />
+                                )}
+                                <input
+                                    type="text"
+                                    value={form.poster_url}
+                                    onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
+                                    placeholder="Poster URL (IMDb'den otomatik gelir)"
+                                    className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                                />
+                            </div>
                         </div>
 
                         <textarea
@@ -347,7 +489,7 @@ export default function AdminMediaPage() {
                             type="submit"
                             className="bg-[#f5c518] text-[#0e1518] font-bold text-[14px] py-3 rounded-[14px] hover:brightness-105 cursor-pointer"
                         >
-                            {editingId ? 'Değişiklikleri Kaydet' : 'Paketi Oluştur'}
+                            {editingId ? 'Değişiklikleri Kaydet' : 'İçeriği Oluştur'}
                         </button>
                     </form>
                 </div>

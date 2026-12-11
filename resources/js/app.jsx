@@ -9,6 +9,7 @@ import FavoritesPage from './pages/FavoritesPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import TrendingPage from './pages/TrendingPage';
 import MediaDetailPage from './pages/MediaDetailPage';
+import ActorProfilePage from './pages/ActorProfilePage';
 import ConverterPage from './pages/ConverterPage';
 import VipPlansPage from './pages/VipPlansPage';
 import SettingsSupportPage from './pages/SettingsSupportPage';
@@ -50,6 +51,7 @@ function App() {
                                     <Route path="/trending" element={<TrendingPage />} />
                                     <Route path="/movie/:slug" element={<MediaDetailPage />} />
                                     <Route path="/series/:slug" element={<MediaDetailPage />} />
+                                    <Route path="/actor/:name" element={<ActorProfilePage />} />
                                     <Route path="/converter" element={<ConverterPage />} />
                                     <Route path="/vip" element={<VipPlansPage />} />
                                     <Route path="/settings" element={<SettingsSupportPage />} />

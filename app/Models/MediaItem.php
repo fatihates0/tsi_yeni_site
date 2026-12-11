@@ -11,7 +11,9 @@ class MediaItem extends Model
 
     protected $casts = [
         'genres' => 'array',
+        'cast_list' => 'array',
         'imdb_rating' => 'float',
+        'runtime_minutes' => 'integer',
         'is_featured' => 'boolean',
         'is_trending' => 'boolean',
         'download_count' => 'integer',

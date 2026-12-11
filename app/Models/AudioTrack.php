@@ -13,6 +13,7 @@ class AudioTrack extends Model
         'season_number' => 'integer',
         'episode_number' => 'integer',
         'duration_minutes' => 'integer',
+        'imdb_rating' => 'float',
         'download_count' => 'integer',
     ];
 

@@ -50,6 +50,18 @@ class AuthController extends Controller
             'terms.accepted' => 'Kullanım Koşulları ve Gizlilik Politikası kabul edilmelidir.',
         ]);
 
+        if (! preg_match('/^\p{L}/u', trim($validated['name']))) {
+            return response()->json([
+                'message' => 'Kullanıcı adı bir harf ile başlamalıdır (rakam veya özel karakterle başlayamaz).',
+            ], 422);
+        }
+
+        if ($this->containsBannedWord($validated['name'])) {
+            return response()->json([
+                'message' => 'Bu kullanıcı adı yasaklı bir kelime içeriyor ve kullanılamaz.',
+            ], 422);
+        }
+
         // Standart kayıtlar her zaman 'user' rolü ile oluşturulur
         $user = User::create([
             'name' => trim($validated['name']),
@@ -81,5 +93,52 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json(['user' => $request->user()]);
+    }
+
+    public function checkUsername(Request $request): JsonResponse
+    {
+        $name = trim((string) $request->query('name', ''));
+
+        if (mb_strlen($name) < 2) {
+            return response()->json([
+                'available' => false,
+                'message' => 'Kullanıcı adı en az 2 karakter olmalıdır.',
+            ]);
+        }
+
+        if (! preg_match('/^\p{L}/u', $name)) {
+            return response()->json([
+                'available' => false,
+                'message' => 'Kullanıcı adı bir harf ile başlamalıdır.',
+            ]);
+        }
+
+        if ($this->containsBannedWord($name)) {
+            return response()->json([
+                'available' => false,
+                'message' => 'Bu kullanıcı adı yasaklı bir kelime içeriyor.',
+            ]);
+        }
+
+        $exists = User::whereRaw('LOWER(name) = ?', [mb_strtolower($name)])->exists();
+
+        return response()->json([
+            'available' => ! $exists,
+            'message' => $exists ? 'Bu kullanıcı adı zaten kullanılıyor.' : 'Kullanıcı adı kullanılabilir.',
+        ]);
+    }
+
+    private function containsBannedWord(string $username): bool
+    {
+        $normalized = mb_strtolower(trim($username));
+        $bannedWords = config('banned_usernames.words', []);
+
+        foreach ($bannedWords as $word) {
+            if ($word !== '' && str_contains($normalized, mb_strtolower($word))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

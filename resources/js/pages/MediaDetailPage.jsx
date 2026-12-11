@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
@@ -13,6 +14,12 @@ export default function MediaDetailPage() {
     const [similar, setSimilar] = useState([]);
     const [selectedSeason, setSelectedSeason] = useState(2);
     const [loading, setLoading] = useState(true);
+    const castScrollRef = useRef(null);
+
+    const scrollCast = (dir) => {
+        if (!castScrollRef.current) return;
+        castScrollRef.current.scrollBy({ left: dir * 460, behavior: 'smooth' });
+    };
 
     useEffect(() => {
         setLoading(true);
@@ -44,6 +51,7 @@ export default function MediaDetailPage() {
 
     const isSeries = media.type === 'series';
     const tracks = media.tracks || [];
+    const castList = Array.isArray(media.cast_list) ? media.cast_list : [];
     const seasons = isSeries
         ? [...new Set(tracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b)
         : [];
@@ -93,45 +101,61 @@ export default function MediaDetailPage() {
         });
     };
 
-    const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 2).join(', ') : 'Aksiyon';
+    const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
+    const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).join(', ') || 'TSI Stüdyo Kadrosu';
 
     return (
-        <div className="flex flex-col gap-[22px] w-full">
-            {/* Backdrop Hero */}
-            <div className="relative min-h-[270px] rounded-[22px] overflow-hidden w-full bg-[#161e24] border border-[#2a343c]/50">
+        <div className="flex flex-col gap-[20px] w-full">
+            {/* Backdrop Hero with Left Poster (Figma 26:173 & 26:457) */}
+            <div className="relative min-h-[270px] rounded-[22px] overflow-hidden w-full bg-[#161e24] border border-[#2a343c]/50 p-[28px] flex flex-col md:flex-row items-start md:items-center gap-[28px]">
                 <img
                     src={media.backdrop_url || media.poster_url}
                     alt={media.title}
                     className="absolute inset-0 size-full object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af0] via-[#0d141ac7] to-[#0d141a4d]" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af2] via-[#0d141ad9] to-[#0d141a59]" />
 
-                <div className="relative z-10 flex flex-col gap-[10px] items-start p-[32px] max-w-[760px]">
-                    <p className="font-medium text-[#f5c518] text-[13px]">
-                        {isSeries
-                            ? `${media.release_year}  •  2 Sezon  •  18 Bölüm  •  ${media.primary_format} / AC3  •  ${media.fps}  •  IMDB ★ ${Number(media.imdb_rating).toFixed(1)}`
-                            : `${media.release_year}  •  ${media.duration_text || '1s 56dk'}  •  ${genresText}  •  ${media.fps}  •  IMDB ★ ${Number(media.imdb_rating).toFixed(1)}`}
-                    </p>
-                    <h1 className="font-bold text-[#f9f8ff] text-[26px] md:text-[28px] leading-tight">
-                        {media.title} — {isSeries ? 'Dizi Ses Paketleri' : 'Türkçe Ses Paketi'}
+                {/* Hero Poster */}
+                <img
+                    src={media.poster_url || media.backdrop_url}
+                    alt={media.title}
+                    className="relative z-10 w-[140px] sm:w-[160px] h-[200px] sm:h-[224px] rounded-[16px] border-[1.5px] border-[#ffffff38] object-cover shrink-0 shadow-2xl"
+                />
+
+                {/* Hero Info */}
+                <div className="relative z-10 flex flex-col gap-[10px] items-start flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <p className="font-medium text-[#f5c518] text-[13px]">
+                            {isSeries
+                                ? `${media.release_year}  •  ${seasons.length || 2} Sezon  •  ${tracks.length || 18} Bölüm  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
+                                : `${media.release_year}  •  ${media.duration_text || '2s 05dk'}${media.runtime_minutes ? ` (${media.runtime_minutes} dk)` : ''}  •  ${genresText}  •  ${media.fps}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`}
+                        </p>
+                        {media.imdb_id && (
+                            <a
+                                href={`https://www.imdb.com/title/${media.imdb_id}/`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 bg-[#f5c518]/15 hover:bg-[#f5c518]/25 border border-[#f5c518]/40 text-[#f5c518] text-[11px] font-bold px-2.5 py-0.5 rounded-[8px] transition-colors"
+                            >
+                                <span>IMDb</span>
+                                <ExternalLink className="size-3" />
+                            </a>
+                        )}
+                    </div>
+
+                    <h1 className="font-bold text-[#f9f8ff] text-[24px] md:text-[28px] leading-tight">
+                        {media.title}
                     </h1>
-                    <p className="text-[#d1d5db] text-[13px] leading-[20px] max-w-[580px]">
+                    <p className="text-[#d1d5db] text-[13px] leading-[20px] max-w-[650px]">
                         {media.description}
                     </p>
                     <div className="flex flex-wrap gap-[12px] items-center pt-1">
-                        {isSeries ? (
+                        {isSeries && (
                             <button
                                 onClick={handleSeasonZip}
                                 className="bg-[#f5c518] hover:brightness-105 px-[20px] py-[11px] rounded-[14px] font-bold text-[#0e1518] text-[13px] cursor-pointer transition-all"
                             >
                                 {selectedSeason}. Sezonu Toplu İndir (ZIP • {media.file_size_text})
-                            </button>
-                        ) : (
-                            <button
-                                onClick={() => visibleTracks[0] && handleDownloadTrack(visibleTracks[0])}
-                                className="bg-[#f5c518] hover:brightness-105 px-[20px] py-[11px] rounded-[14px] font-bold text-[#0e1518] text-[13px] cursor-pointer transition-all"
-                            >
-                                Hızlı İndir ({media.primary_format} • {media.file_size_text})
                             </button>
                         )}
                         <button
@@ -148,17 +172,84 @@ export default function MediaDetailPage() {
                         </button>
                         <button
                             onClick={handleToggleFav}
-                            className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${
-                                media.is_favorited
+                            className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
                                     ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
                                     : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
-                            }`}
+                                }`}
                         >
                             {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
                         </button>
                     </div>
                 </div>
             </div>
+
+            {/* IMDb Cast Section (Single-Row Carousel + Internal Actor Profile Link) */}
+            {castList.length > 0 && (
+                <div className="flex flex-col gap-[12px] w-full">
+                    <div className="flex items-center justify-between gap-2">
+                        <h2 className="font-semibold text-[#f9f8ff] text-[16px]">
+                            {isSeries ? 'Seslendirme & Oyuncu Kadrosu (IMDb)' : 'Oyuncu Kadrosu (IMDb)'}
+                        </h2>
+                        <div className="flex items-center gap-2">
+                            <span className="text-[12px] text-[#959ca3] mr-1">{castList.length} oyuncu</span>
+                            <button
+                                type="button"
+                                onClick={() => scrollCast(-1)}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[10px] size-[32px] cursor-pointer transition-colors"
+                            >
+                                <ChevronLeft className="size-4 text-[#f9f8ff]" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => scrollCast(1)}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[10px] size-[32px] cursor-pointer transition-colors"
+                            >
+                                <ChevronRight className="size-4 text-[#f9f8ff]" />
+                            </button>
+                        </div>
+                    </div>
+                    <div
+                        ref={castScrollRef}
+                        className="flex gap-[12px] overflow-x-auto scroll-smooth pb-1 no-scrollbar"
+                    >
+                        {castList.map((actor, idx) => {
+                            const initials = (actor.name || '?')
+                                .split(' ')
+                                .map((w) => w[0])
+                                .slice(0, 2)
+                                .join('')
+                                .toUpperCase();
+
+                            return (
+                                <Link
+                                    key={idx}
+                                    to={`/actor/${encodeURIComponent(actor.name)}`}
+                                    state={{ actor }}
+                                    className="group bg-[#161e24] hover:bg-[#1a242b] border border-[#2a343c]/50 hover:border-[#f5c518]/40 px-[12px] py-[10px] rounded-[14px] flex items-center gap-[10px] w-[220px] shrink-0 transition-colors"
+                                >
+                                    {actor.photo ? (
+                                        <img
+                                            src={actor.photo}
+                                            alt={actor.name}
+                                            className="size-[42px] rounded-full object-cover border border-[#2a343c] shrink-0"
+                                        />
+                                    ) : (
+                                        <div className="size-[42px] rounded-full bg-[#263038] border border-[#2a343c] flex items-center justify-center text-[12px] font-bold text-[#f5c518] shrink-0">
+                                            {initials}
+                                        </div>
+                                    )}
+                                    <div className="min-w-0 flex flex-col gap-[2px]">
+                                        <p className="font-semibold text-[#f9f8ff] text-[13px] truncate group-hover:text-[#f5c518] transition-colors">
+                                            {actor.name}
+                                        </p>
+                                        <p className="text-[#959ca3] text-[11px] truncate">{actor.character}</p>
+                                    </div>
+                                </Link>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
 
             {/* Season Selector Bar (Series Only) */}
             {isSeries && seasons.length > 0 && (
@@ -171,11 +262,10 @@ export default function MediaDetailPage() {
                                 <button
                                     key={s}
                                     onClick={() => setSelectedSeason(s)}
-                                    className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                        active
+                                    className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${active
                                             ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                             : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                    }`}
+                                        }`}
                                 >
                                     Sezon {s} ({count} Bölüm)
                                 </button>
@@ -194,11 +284,6 @@ export default function MediaDetailPage() {
             <div className="flex flex-col lg:flex-row gap-[20px] items-start w-full">
                 {/* Left Column: Audio Tracks or Episodes */}
                 <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full flex flex-col gap-[12px] p-[20px] rounded-[18px]">
-                    {!isSeries && (
-                        <h3 className="font-semibold text-[#f9f8ff] text-[16px]">
-                            Mevcut Ses Sürümleri (İndirme Tablosu)
-                        </h3>
-                    )}
 
                     {visibleTracks.map((track) => (
                         <div
@@ -217,9 +302,22 @@ export default function MediaDetailPage() {
                                     {track.title}
                                 </p>
                                 <p className="text-[#959ca3] text-[11px] truncate">
-                                    {isSeries
-                                        ? `${track.duration_minutes || 41}dk  •  ${track.codec} ${track.channels}  •  ${track.file_size_text}  •  ${track.fps}`
-                                        : `${track.source_release} ${track.fps} • ${track.sample_rate}  •  ${track.file_size_text}`}
+                                    {isSeries ? (
+                                        <>
+                                            {track.duration_minutes || 41}dk • {track.codec} {track.channels} •{' '}
+                                            {track.file_size_text}
+                                            {track.imdb_rating ? (
+                                                <span className="text-[#f5c518] font-semibold">
+                                                    {' '}
+                                                    • IMDb ★ {Number(track.imdb_rating).toFixed(1)}
+                                                </span>
+                                            ) : (
+                                                ` • ${track.fps}`
+                                            )}
+                                        </>
+                                    ) : (
+                                        `${track.source_release} ${track.fps} • ${track.sample_rate}  •  ${track.file_size_text}`
+                                    )}
                                 </p>
                             </div>
                             <button
@@ -238,33 +336,35 @@ export default function MediaDetailPage() {
                     ))}
                 </div>
 
-                {/* Right Column: Technical Specs */}
-                <div className="bg-[#161e24] border border-[#2a343c]/50 w-full lg:w-[390px] shrink-0 flex flex-col gap-[12px] p-[20px] rounded-[18px]">
+                {/* Right Column: IMDb & Technical Specs (Figma 26:222 & 26:541) */}
+                <div className="bg-[#161e24] border border-[#2a343c]/50 w-full lg:w-[410px] shrink-0 flex flex-col gap-[10px] p-[20px] rounded-[18px]">
                     <h3 className="font-semibold text-[#f9f8ff] text-[16px]">
-                        {isSeries ? 'Sezon Paketi Özellikleri' : 'Teknik & Dublaj Künyesi'}
+                        {isSeries ? 'IMDb Künyesi & Sezon Paketi' : 'IMDb Künyesi & Teknik Bilgi'}
                     </h3>
                     {(isSeries
                         ? [
-                              ['Toplam Bölüm', `${visibleTracks.length} Bölüm (Sezon ${selectedSeason})`],
-                              ['Toplam Boyut', `${media.file_size_text} (ZIP Arşiv)`],
-                              ['Uyumlu Sürümler', media.compatible_releases],
-                              ['Zorunlu Altyazı', media.forced_subtitle],
-                              ['Toplu Dönüştürme', 'FFmpeg ile AC3/AAC'],
-                          ]
+                            ['Yaratıcılar (IMDb)', media.director_or_creators || 'Christian Linke, Alex Yee'],
+                            ['Başrol Seslendirme', leadVoiceCast],
+                            ['IMDb Dizi Puanı', `★ ${Number(media.imdb_rating).toFixed(1)} / 10 (${media.release_year})`],
+                            ['Toplam Boyut', `${media.file_size_text} (${visibleTracks.length} Bölüm ZIP)`],
+                            ['Uyumlu Sürümler', media.compatible_releases],
+                        ]
                         : [
-                              ['Dublaj Stüdyosu', media.dubbing_studio],
-                              ['Senkron & Düzenleme', media.sync_team],
-                              ['Uyumlu Sürümler', media.compatible_releases],
-                              ['Zorunlu Altyazı', media.forced_subtitle],
-                              ['Ses Doğrulama', media.verification_status],
-                          ]
+                            ['Yönetmen (IMDb)', media.director_or_creators || 'TSI Arşiv'],
+                            ['Senaryo', media.writers || media.dubbing_studio],
+                            [
+                                'IMDb Puanı / Süre',
+                                `★ ${Number(media.imdb_rating).toFixed(1)} / 10${media.runtime_minutes ? ` • ${media.runtime_minutes} dk` : ''}`,
+                            ],
+                            ['Uyumlu Sürümler', media.compatible_releases],
+                        ]
                     ).map(([label, val]) => (
                         <div
                             key={label}
                             className="bg-[#1f2830] flex items-center justify-between gap-3 px-[12px] py-[9px] rounded-[10px] text-[12px]"
                         >
-                            <span className="text-[#959ca3]">{label}</span>
-                            <span className="font-semibold text-[#f9f8ff] text-right">{val}</span>
+                            <span className="text-[#959ca3] shrink-0">{label}</span>
+                            <span className="font-semibold text-[#f9f8ff] text-right truncate">{val}</span>
                         </div>
                     ))}
                 </div>

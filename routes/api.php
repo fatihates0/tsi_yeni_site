@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 // Public & User SPA Endpoints
 Route::get('/media', [MediaController::class, 'index']);
 Route::get('/media/{slugOrId}', [MediaController::class, 'show']);
+Route::get('/actors/{name}', [MediaController::class, 'actorProfile']);
 Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
 Route::post('/tracks/{trackId}/download', [MediaController::class, 'downloadTrack']);
 Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack']);
@@ -36,6 +37,7 @@ Route::post('/vip-plans/subscribe', [SettingsController::class, 'subscribeVip'])
 // Auth Endpoints
 Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/register', [AuthController::class, 'register']);
+Route::get('/auth/check-username', [AuthController::class, 'checkUsername']);
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 
@@ -56,4 +58,5 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/requests/{id}', [AdminController::class, 'requestUpdate']);
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
+    Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
 });

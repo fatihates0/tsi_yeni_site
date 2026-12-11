@@ -176,4 +176,45 @@ class MediaController extends Controller
             'tracks_count' => $tracks->count(),
         ]);
     }
+
+    public function actorProfile(string $name): JsonResponse
+    {
+        $decodedName = trim(urldecode($name));
+        $needle = mb_strtolower($decodedName);
+
+        $allPublished = MediaItem::where('status', 'published')
+            ->orderByDesc('download_count')
+            ->get();
+
+        $matchedItems = [];
+        $actorPhoto = null;
+        $imdbPersonId = null;
+
+        foreach ($allPublished as $item) {
+            $cast = is_array($item->cast_list) ? $item->cast_list : [];
+            foreach ($cast as $member) {
+                $memberName = mb_strtolower(trim((string) ($member['name'] ?? '')));
+                if ($memberName === $needle) {
+                    if (! $actorPhoto && ! empty($member['photo'])) {
+                        $actorPhoto = $member['photo'];
+                    }
+                    if (! $imdbPersonId && ! empty($member['imdb_person_id'])) {
+                        $imdbPersonId = $member['imdb_person_id'];
+                    }
+                    $item->setAttribute('actor_character', $member['character'] ?? null);
+                    $matchedItems[] = $item;
+                    break;
+                }
+            }
+        }
+
+        return response()->json([
+            'actor' => [
+                'name' => $decodedName,
+                'photo' => $actorPhoto,
+                'imdb_person_id' => $imdbPersonId,
+            ],
+            'items' => $matchedItems,
+        ]);
+    }
 }
