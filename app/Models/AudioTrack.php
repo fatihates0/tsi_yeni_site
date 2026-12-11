@@ -1,0 +1,23 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class AudioTrack extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = [
+        'season_number' => 'integer',
+        'episode_number' => 'integer',
+        'duration_minutes' => 'integer',
+        'download_count' => 'integer',
+    ];
+
+    public function mediaItem(): BelongsTo
+    {
+        return $this->belongsTo(MediaItem::class);
+    }
+}

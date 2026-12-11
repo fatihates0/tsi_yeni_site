@@ -1,0 +1,66 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { AppProvider } from './context/AppContext';
+import Layout from './components/Layout';
+import HomePage from './pages/HomePage';
+import CatalogPage from './pages/CatalogPage';
+import FavoritesPage from './pages/FavoritesPage';
+import ComingSoonPage from './pages/ComingSoonPage';
+import TrendingPage from './pages/TrendingPage';
+import MediaDetailPage from './pages/MediaDetailPage';
+import ConverterPage from './pages/ConverterPage';
+import VipPlansPage from './pages/VipPlansPage';
+import SettingsSupportPage from './pages/SettingsSupportPage';
+import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
+import AdminDashboardPage from './pages/admin/AdminDashboardPage';
+import AdminMediaPage from './pages/admin/AdminMediaPage';
+import AdminJobsPage from './pages/admin/AdminJobsPage';
+import AdminRequestsPage from './pages/admin/AdminRequestsPage';
+import AdminUsersPage from './pages/admin/AdminUsersPage';
+
+function App() {
+    return (
+        <BrowserRouter>
+            <AppProvider>
+                <Routes>
+                    {/* Auth Routes */}
+                    <Route path="/login" element={<LoginPage />} />
+                    <Route path="/register" element={<RegisterPage />} />
+
+                    {/* Admin Routes */}
+                    <Route path="/admin" element={<AdminDashboardPage />} />
+                    <Route path="/admin/media" element={<AdminMediaPage />} />
+                    <Route path="/admin/jobs" element={<AdminJobsPage />} />
+                    <Route path="/admin/requests" element={<AdminRequestsPage />} />
+                    <Route path="/admin/users" element={<AdminUsersPage />} />
+
+                    {/* Public & User SPA Routes */}
+                    <Route
+                        path="/*"
+                        element={
+                            <Layout>
+                                <Routes>
+                                    <Route path="/" element={<HomePage />} />
+                                    <Route path="/movies" element={<CatalogPage type="movie" />} />
+                                    <Route path="/series" element={<CatalogPage type="series" />} />
+                                    <Route path="/favorites" element={<FavoritesPage />} />
+                                    <Route path="/coming-soon" element={<ComingSoonPage />} />
+                                    <Route path="/trending" element={<TrendingPage />} />
+                                    <Route path="/movie/:slug" element={<MediaDetailPage />} />
+                                    <Route path="/series/:slug" element={<MediaDetailPage />} />
+                                    <Route path="/converter" element={<ConverterPage />} />
+                                    <Route path="/vip" element={<VipPlansPage />} />
+                                    <Route path="/settings" element={<SettingsSupportPage />} />
+                                </Routes>
+                            </Layout>
+                        }
+                    />
+                </Routes>
+            </AppProvider>
+        </BrowserRouter>
+    );
+}
+
+createRoot(document.getElementById('root')).render(<App />);

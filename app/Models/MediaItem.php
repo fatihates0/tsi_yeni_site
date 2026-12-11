@@ -1,0 +1,29 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class MediaItem extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = [
+        'genres' => 'array',
+        'imdb_rating' => 'float',
+        'is_featured' => 'boolean',
+        'is_trending' => 'boolean',
+        'download_count' => 'integer',
+    ];
+
+    public function tracks(): HasMany
+    {
+        return $this->hasMany(AudioTrack::class)->orderBy('season_number')->orderBy('episode_number')->orderBy('id');
+    }
+
+    public function favorites(): HasMany
+    {
+        return $this->hasMany(Favorite::class);
+    }
+}

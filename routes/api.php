@@ -1,0 +1,59 @@
+<?php
+
+use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\ConverterController;
+use App\Http\Controllers\Api\FavoriteController;
+use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\SettingsController;
+use App\Http\Controllers\Api\SupportController;
+use Illuminate\Support\Facades\Route;
+
+// Public & User SPA Endpoints
+Route::get('/media', [MediaController::class, 'index']);
+Route::get('/media/{slugOrId}', [MediaController::class, 'show']);
+Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
+Route::post('/tracks/{trackId}/download', [MediaController::class, 'downloadTrack']);
+Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack']);
+Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip']);
+
+Route::get('/favorites', [FavoriteController::class, 'index']);
+Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
+
+Route::get('/converter', [ConverterController::class, 'index']);
+Route::post('/converter', [ConverterController::class, 'store']);
+Route::get('/converter/{id}', [ConverterController::class, 'show']);
+Route::get('/converter/{id}/download', [ConverterController::class, 'download']);
+
+Route::get('/support', [SupportController::class, 'index']);
+Route::post('/support', [SupportController::class, 'store']);
+
+Route::get('/profile', [SettingsController::class, 'profile']);
+Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
+Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
+Route::post('/vip-plans/subscribe', [SettingsController::class, 'subscribeVip']);
+
+// Auth Endpoints
+Route::post('/auth/login', [AuthController::class, 'login']);
+Route::post('/auth/register', [AuthController::class, 'register']);
+Route::post('/auth/logout', [AuthController::class, 'logout']);
+Route::get('/auth/me', [AuthController::class, 'me']);
+
+// Admin Panel API Endpoints (Admin Only)
+Route::prefix('admin')->middleware('admin')->group(function () {
+    Route::get('/dashboard', [AdminController::class, 'dashboard']);
+    Route::get('/media', [AdminController::class, 'mediaIndex']);
+    Route::post('/media', [AdminController::class, 'mediaStore']);
+    Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
+    Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
+    Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
+    Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
+
+    Route::get('/users', [AdminController::class, 'usersIndex']);
+    Route::put('/users/{id}', [AdminController::class, 'userUpdate']);
+
+    Route::get('/requests', [AdminController::class, 'requestsIndex']);
+    Route::put('/requests/{id}', [AdminController::class, 'requestUpdate']);
+
+    Route::get('/jobs', [AdminController::class, 'jobsIndex']);
+});

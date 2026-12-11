@@ -1,0 +1,224 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Check, EyeOff } from 'lucide-react';
+import { api } from '../lib/api';
+import { useApp } from '../context/AppContext';
+
+export default function LoginPage() {
+    const navigate = useNavigate();
+    const { setUser, notify } = useApp();
+
+    const [login, setLogin] = useState('');
+    const [password, setPassword] = useState('');
+    const [remember, setRemember] = useState(true);
+    const [showPass, setShowPass] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [error, setError] = useState('');
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        setSubmitting(true);
+        try {
+            const res = await api.post('/auth/login', { login, password, remember });
+            setUser(res.user);
+            notify(`Tekrar hoş geldin, ${res.user.name}!`);
+            if (res.user.role === 'admin') {
+                navigate('/admin');
+            } else {
+                navigate('/');
+            }
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const fillDemo = (email, pass) => {
+        setLogin(email);
+        setPassword(pass);
+    };
+
+    return (
+        <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col lg:flex-row">
+            {/* Left: Brand Showcase (Figma 24:3) */}
+            <div className="relative lg:w-[580px] lg:min-h-screen h-[280px] shrink-0 overflow-hidden">
+                <img
+                    src="/assets/figma/84c0ec94d6e945da.png"
+                    alt="TSI Brand Showcase"
+                    className="absolute inset-0 size-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a73] to-[#0d141af0]" />
+
+                <Link to="/" className="absolute left-[28px] lg:left-[44px] top-[28px] lg:top-[40px] flex gap-[10px] items-center z-10">
+                    <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
+                    <div className="flex flex-col items-start whitespace-nowrap">
+                        <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
+                        <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
+                    </div>
+                </Link>
+
+                <div className="hidden lg:flex absolute left-[44px] right-[44px] bottom-[56px] flex-col gap-[16px] items-start z-10">
+                    <div className="bg-[#f5c518] px-[12px] py-[5px] rounded-[10px]">
+                        <span className="font-bold text-[#0e1518] text-[11px]">TÜRKÇESESİNDİR.COM</span>
+                    </div>
+                    <h2 className="font-bold text-[#f9f8ff] text-[26px] leading-[34px]">
+                        Binlerce Film ve Dizi İçin Stüdyo Kalitesinde Türkçe Ses Dosyaları
+                    </h2>
+                    <div className="flex flex-wrap gap-[10px]">
+                        {['12.400+ Ses Paketi', 'EAC3 / DTS-HD / AC3', 'FFmpeg Dönüştürücü'].map((pill) => (
+                            <span
+                                key={pill}
+                                className="bg-[#ffffff24] backdrop-blur-sm px-[12px] py-[6px] rounded-[12px] font-medium text-[#f9f8ff] text-[12px]"
+                            >
+                                {pill}
+                            </span>
+                        ))}
+                    </div>
+                </div>
+            </div>
+
+            {/* Right: Login Form Container (Figma 24:30) */}
+            <div className="flex-1 flex items-center justify-center p-6 lg:px-[80px] py-12">
+                <form
+                    onSubmit={handleSubmit}
+                    className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-[28px] sm:p-[36px] w-full max-w-[460px] flex flex-col gap-[20px]"
+                >
+                    <div className="flex flex-col gap-[6px]">
+                        <h1 className="font-bold text-[#f9f8ff] text-[26px] leading-tight">Tekrar Hoş Geldiniz</h1>
+                        <p className="text-[#959ca3] text-[13px]">
+                            TSI hesabınıza giriş yapın ve Türkçe ses paketlerini indirin.
+                        </p>
+                    </div>
+
+                    {error && (
+                        <div className="bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#fca5a5] text-[13px] px-4 py-2.5 rounded-[12px]">
+                            {error}
+                        </div>
+                    )}
+
+                    <div className="flex flex-col gap-[6px]">
+                        <label className="font-medium text-[#f9f8ff] text-[12px]">E-posta veya Kullanıcı Adı</label>
+                        <input
+                            type="text"
+                            required
+                            value={login}
+                            onChange={(e) => setLogin(e.target.value)}
+                            placeholder="ornek@turkcesesindir.com"
+                            className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-[16px] py-[13px] text-[#f9f8ff] placeholder-[#959ca3] text-[13px] outline-none transition-colors"
+                        />
+                    </div>
+
+                    <div className="flex flex-col gap-[6px]">
+                        <label className="font-medium text-[#f9f8ff] text-[12px]">Şifre</label>
+                        <div className="bg-[#1f2830] border border-[#2a343c] focus-within:border-[#f5c518] rounded-[12px] px-[16px] py-[13px] flex items-center gap-[10px] transition-colors">
+                            <input
+                                type={showPass ? 'text' : 'password'}
+                                required
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                placeholder="••••••••••••"
+                                className="flex-1 bg-transparent text-[#f9f8ff] placeholder-[#959ca3] text-[13px] outline-none min-w-0"
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setShowPass((v) => !v)}
+                                className="shrink-0 cursor-pointer opacity-80 hover:opacity-100"
+                            >
+                                {showPass ? (
+                                    <EyeOff className="size-[16px] text-[#959ca3]" />
+                                ) : (
+                                    <img src="/assets/figma/87749e6518a5849c.svg" alt="Göster" className="size-[16px]" />
+                                )}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[12px]">
+                        <button
+                            type="button"
+                            onClick={() => setRemember((v) => !v)}
+                            className="flex items-center gap-[10px] cursor-pointer text-[#959ca3]"
+                        >
+                            <span
+                                className={`size-[16px] rounded-[4px] flex items-center justify-center transition-colors ${
+                                    remember ? 'bg-[#f5c518]' : 'bg-[#1f2830] border border-[#2a343c]'
+                                }`}
+                            >
+                                {remember && <Check className="size-3 text-[#0e1518] stroke-[3]" />}
+                            </span>
+                            <span>Beni hatırla</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => notify('Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.')}
+                            className="font-semibold text-[#f5c518] hover:underline cursor-pointer"
+                        >
+                            Şifremi unuttum?
+                        </button>
+                    </div>
+
+                    <button
+                        type="submit"
+                        disabled={submitting}
+                        className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 py-[14px] rounded-[14px] font-bold text-[#0e1518] text-[14px] w-full cursor-pointer transition-all"
+                    >
+                        {submitting ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
+                    </button>
+
+                    {/* Demo Role Quick Fill */}
+                    <div className="bg-[#1f2830]/70 border border-[#2a343c] rounded-[12px] p-3 flex flex-col gap-2">
+                        <span className="text-[11px] font-medium text-[#959ca3]">Hızlı Test Hesapları:</span>
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                onClick={() => fillDemo('yuki@turkcesesindir.com', 'password123')}
+                                className="flex-1 bg-[#263038] hover:bg-[#2f3b45] text-[#f9f8ff] text-[11px] font-semibold py-1.5 px-2.5 rounded-[8px] cursor-pointer"
+                            >
+                                Üye (user)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => fillDemo('admin@turkcesesindir.com', 'admin123')}
+                                className="flex-1 bg-[#f5c518]/15 hover:bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/30 text-[11px] font-semibold py-1.5 px-2.5 rounded-[8px] cursor-pointer"
+                            >
+                                Yönetici (admin)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex items-center gap-[12px] w-full">
+                        <div className="bg-[#2a343c] flex-1 h-px" />
+                        <span className="text-[#959ca3] text-[12px]">veya</span>
+                        <div className="bg-[#2a343c] flex-1 h-px" />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-[12px] w-full">
+                        <button
+                            type="button"
+                            onClick={() => notify('Google OAuth yakında aktif edilecektir.')}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] py-[12px] rounded-[12px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
+                        >
+                            Google ile Giriş
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => notify('Discord OAuth yakında aktif edilecektir.')}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] py-[12px] rounded-[12px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
+                        >
+                            Discord ile Giriş
+                        </button>
+                    </div>
+
+                    <div className="flex items-center justify-center gap-[6px] text-[13px]">
+                        <span className="text-[#959ca3]">Henüz hesabınız yok mu?</span>
+                        <Link to="/register" className="font-semibold text-[#f5c518] hover:underline">
+                            Kayıt Ol
+                        </Link>
+                    </div>
+                </form>
+            </div>
+        </div>
+    );
+}

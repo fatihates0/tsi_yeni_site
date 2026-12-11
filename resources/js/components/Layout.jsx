@@ -1,0 +1,384 @@
+import React, { useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+    ShieldCheck,
+    Menu,
+    X,
+    LogIn,
+    Home,
+    Heart,
+    CalendarClock,
+    TrendingUp,
+    AudioWaveform,
+    Crown,
+    Settings,
+    MessageSquarePlus,
+    Film,
+    Tv,
+    LogOut,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { api } from '../lib/api';
+
+const PRIMARY_NAV = [
+    { to: '/', label: 'Ana Sayfa', icon: Home },
+    { to: '/movies', label: 'Filmler', icon: Film },
+    { to: '/series', label: 'Diziler', icon: Tv },
+    { to: '/favorites', label: 'Favoriler', icon: Heart },
+    { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
+    { to: '/trending', label: 'Popüler', icon: TrendingUp },
+    { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
+    { to: '/vip', label: 'VIP Paketler', icon: Crown },
+];
+
+const SECONDARY_NAV = [
+    { to: '/settings', hash: '', label: 'Ayarlar', icon: Settings },
+    { to: '/settings#support', hash: '#support', label: 'Destek & İstek', icon: MessageSquarePlus },
+];
+
+export default function Layout({ children }) {
+    const { user, logout, recentDownloads, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter } = useApp();
+    const [mobileOpen, setMobileOpen] = useState(false);
+    const [catMenuOpen, setCatMenuOpen] = useState(false);
+    const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+    const [notifOpen, setNotifOpen] = useState(false);
+
+    const location = useLocation();
+    const navigate = useNavigate();
+
+    const categoryLabel =
+        categoryFilter === 'movie' ? 'Filmler' : categoryFilter === 'series' ? 'Diziler' : 'Tümü';
+
+    const handleSearchChange = (e) => {
+        setSearchQuery(e.target.value);
+        if (location.pathname !== '/' && location.pathname !== '/trending') {
+            navigate('/');
+        }
+    };
+
+    const SidebarContent = () => (
+        <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 overflow-y-auto border-r border-[#2a343c]/40">
+            <Link to="/" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
+                <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
+                <div className="flex flex-col items-start whitespace-nowrap">
+                    <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
+                    <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
+                </div>
+            </Link>
+
+            <nav className="flex flex-col gap-[6px] w-full">
+                {PRIMARY_NAV.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                        <NavLink
+                            key={item.to}
+                            to={item.to}
+                            end={item.to === '/'}
+                            onClick={() => setMobileOpen(false)}
+                            className={({ isActive }) =>
+                                `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${
+                                    isActive
+                                        ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
+                                        : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
+                                }`
+                            }
+                        >
+                            {({ isActive }) => (
+                                <>
+                                    <Icon
+                                        className={`size-[18px] shrink-0 ${
+                                            isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                        }`}
+                                    />
+                                    <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                                </>
+                            )}
+                        </NavLink>
+                    );
+                })}
+            </nav>
+
+            <nav className="flex flex-col gap-[6px] w-full">
+                {SECONDARY_NAV.map((item) => {
+                    const Icon = item.icon;
+                    const isActive =
+                        location.pathname === '/settings' &&
+                        (item.hash === '#support'
+                            ? location.hash === '#support'
+                            : location.hash !== '#support');
+                    return (
+                        <Link
+                            key={item.to}
+                            to={item.to}
+                            onClick={() => setMobileOpen(false)}
+                            className={`flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${
+                                isActive
+                                    ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
+                                    : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
+                            }`}
+                        >
+                            <Icon
+                                className={`size-[18px] shrink-0 ${
+                                    isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                }`}
+                            />
+                            <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                        </Link>
+                    );
+                })}
+                {user?.role === 'admin' && (
+                    <Link
+                        to="/admin"
+                        onClick={() => setMobileOpen(false)}
+                        className="flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] text-[#f5c518] bg-[#f5c518]/10 hover:bg-[#f5c518]/20 border border-[#f5c518]/25 font-semibold transition-colors mt-1"
+                    >
+                        <ShieldCheck className="size-[18px] shrink-0" />
+                        <span className="text-[14px] whitespace-nowrap">Yönetim Paneli</span>
+                    </Link>
+                )}
+            </nav>
+
+            <div className="flex flex-col gap-[12px] w-full">
+                <p className="font-semibold text-[#959ca3] text-[14px]">Son İndirilenler</p>
+                <div className="flex flex-col gap-[12px]">
+                    {recentDownloads.slice(0, 3).map((dl) => (
+                        <div
+                            key={dl.id}
+                            className="relative h-[108px] w-[212px] rounded-[14px] overflow-hidden shrink-0 border border-[#2a343c]/50"
+                        >
+                            <img
+                                src={dl.poster_url || '/assets/figma/56ca3981c8fc24a9.png'}
+                                alt={dl.title}
+                                className="absolute inset-0 size-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a8c] to-[#0d141ae6]" />
+                            <p className="absolute left-[12px] top-[10px] right-[12px] font-semibold text-[#f9f8ff] text-[12px] truncate">
+                                {dl.title}
+                            </p>
+                            <div className="absolute left-[12px] top-[66px] size-[26px] rounded-[14px] bg-[#ffffff47] flex items-center justify-center">
+                                <img src="/assets/figma/595f0eeadaea10f1.svg" alt="" className="size-[12px]" />
+                            </div>
+                            <div className="absolute left-[46px] top-[70px] bg-[#ffffff2e] px-[8px] py-[3px] rounded-[8px]">
+                                <span className="font-medium text-[#f9f8ff] text-[10px] whitespace-nowrap">
+                                    {dl.format_label}
+                                </span>
+                            </div>
+                            <span className="absolute right-[12px] top-[73px] font-semibold text-[#f9f8ff] text-[10px]">
+                                {dl.progress}%
+                            </span>
+                            <div className="absolute left-0 top-[105px] h-[3px] w-[212px] bg-[#ffffff40]">
+                                <div
+                                    className="h-full bg-[#f9f8ff] transition-all"
+                                    style={{ width: `${dl.progress}%` }}
+                                />
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+
+    return (
+        <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex">
+            {/* Desktop Sidebar */}
+            <aside className="hidden lg:block sticky top-0 h-screen">
+                <SidebarContent />
+            </aside>
+
+            {/* Mobile Drawer */}
+            {mobileOpen && (
+                <div className="fixed inset-0 z-50 lg:hidden flex">
+                    <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
+                    <div className="relative z-10 h-full">
+                        <SidebarContent />
+                    </div>
+                    <button
+                        onClick={() => setMobileOpen(false)}
+                        className="relative z-10 m-3 size-10 rounded-full bg-[#1f2830] flex items-center justify-center text-[#f9f8ff]"
+                    >
+                        <X className="size-5" />
+                    </button>
+                </div>
+            )}
+
+            {/* Main Content */}
+            <main className="flex-1 min-w-0 w-full flex flex-col gap-[24px] px-[16px] lg:pl-[20px] lg:pr-[32px] py-[24px]">
+                {/* TopBar */}
+                <header className="flex gap-[12px] md:gap-[16px] h-[48px] items-center w-full relative z-30">
+                    <button
+                        onClick={() => setMobileOpen(true)}
+                        className="lg:hidden bg-[#1f2830] size-[46px] rounded-[14px] flex items-center justify-center shrink-0"
+                    >
+                        <Menu className="size-5 text-[#f9f8ff]" />
+                    </button>
+
+                    {/* Category Dropdown */}
+                    <div className="relative shrink-0">
+                        <button
+                            onClick={() => setCatMenuOpen((v) => !v)}
+                            className="bg-[#1f2830] flex gap-[12px] md:gap-[16px] items-center px-[16px] md:px-[18px] py-[12px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
+                        >
+                            <span className="font-medium text-[#f9f8ff] text-[14px] whitespace-nowrap">
+                                {categoryLabel}
+                            </span>
+                            <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
+                        </button>
+                        {catMenuOpen && (
+                            <div className="absolute left-0 mt-2 w-40 bg-[#1f2830] border border-[#2a343c] rounded-[14px] py-1.5 shadow-xl z-40">
+                                {[
+                                    { value: 'all', label: 'Tümü' },
+                                    { value: 'movie', label: 'Filmler' },
+                                    { value: 'series', label: 'Diziler' },
+                                ].map((opt) => (
+                                    <button
+                                        key={opt.value}
+                                        onClick={() => {
+                                            setCategoryFilter(opt.value);
+                                            setCatMenuOpen(false);
+                                            if (opt.value === 'movie') navigate('/movies');
+                                            else if (opt.value === 'series') navigate('/series');
+                                            else navigate('/');
+                                        }}
+                                        className={`w-full text-left px-4 py-2 text-[13px] hover:bg-[#263038] transition-colors ${
+                                            categoryFilter === opt.value
+                                                ? 'text-[#f5c518] font-semibold'
+                                                : 'text-[#f9f8ff]'
+                                        }`}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Search Input */}
+                    <div className="bg-[#1f2830] flex flex-1 gap-[12px] items-center min-w-0 px-[16px] md:px-[18px] py-[12px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
+                        <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={handleSearchChange}
+                            placeholder="Film, dizi veya Türkçe ses paketi ara..."
+                            className="flex-1 min-w-0 bg-transparent text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none"
+                        />
+                        {searchQuery && (
+                            <button
+                                onClick={() => setSearchQuery('')}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] text-xs"
+                            >
+                                Temizle
+                            </button>
+                        )}
+                        <img src="/assets/figma/306d980645f97d0a.svg" alt="" className="size-[18px] shrink-0 opacity-80" />
+                    </div>
+
+                    {/* Notification Button */}
+                    <div className="relative shrink-0">
+                        <button
+                            onClick={() => setNotifOpen((v) => !v)}
+                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[46px] transition-colors cursor-pointer relative"
+                        >
+                            <img src="/assets/figma/e94229b96cb30cd3.svg" alt="Bildirimler" className="size-[18px]" />
+                            <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />
+                        </button>
+                        {notifOpen && (
+                            <div className="absolute right-0 mt-2 w-72 bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
+                                <p className="font-semibold text-[13px] text-[#f9f8ff] mb-2">Bildirimler</p>
+                                <div className="flex flex-col gap-2 text-[12px] text-[#959ca3]">
+                                    <div className="bg-[#1f2830] p-2.5 rounded-[10px]">
+                                        <span className="text-[#f5c518] font-semibold">Yeni Paket:</span> How to Train Your Dragon (2025) EAC3 5.1 eklendi.
+                                    </div>
+                                    <div className="bg-[#1f2830] p-2.5 rounded-[10px]">
+                                        <span className="text-[#f5c518] font-semibold">FFmpeg:</span> Sunucu motoru v7.1 aktif.
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Profile Pill or Auth Buttons */}
+                    {user ? (
+                        <div className="relative shrink-0">
+                            <button
+                                onClick={() => setProfileMenuOpen((v) => !v)}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px] transition-colors cursor-pointer"
+                            >
+                                <img
+                                    src={user.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                    alt={user.name}
+                                    className="size-[34px] rounded-full object-cover"
+                                />
+                                <div className="hidden sm:flex flex-col items-start whitespace-nowrap">
+                                    <span className="font-semibold text-[#f9f8ff] text-[13px] leading-tight">
+                                        {user.name}
+                                    </span>
+                                    <span className="font-medium text-[#f5c518] text-[11px] leading-tight">
+                                        {user.role === 'admin' ? 'Yönetici (Admin)' : user.vip_plan}
+                                    </span>
+                                </div>
+                                <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
+                            </button>
+                            {profileMenuOpen && (
+                                <div className="absolute right-0 mt-2 w-52 bg-[#161e24] border border-[#2a343c] rounded-[16px] py-2 shadow-2xl z-40">
+                                    <Link
+                                        to="/settings"
+                                        onClick={() => setProfileMenuOpen(false)}
+                                        className="block px-4 py-2 text-[13px] text-[#f9f8ff] hover:bg-[#1f2830]"
+                                    >
+                                        Hesap & Tercihler
+                                    </Link>
+                                    <Link
+                                        to="/vip"
+                                        onClick={() => setProfileMenuOpen(false)}
+                                        className="block px-4 py-2 text-[13px] text-[#f5c518] hover:bg-[#1f2830]"
+                                    >
+                                        VIP Üyelik Yönetimi
+                                    </Link>
+                                    {user.role === 'admin' && (
+                                        <Link
+                                            to="/admin"
+                                            onClick={() => setProfileMenuOpen(false)}
+                                            className="block px-4 py-2 text-[13px] text-[#f9f8ff] hover:bg-[#1f2830] border-t border-[#2a343c] mt-1 pt-2"
+                                        >
+                                            Yönetim Paneli (Admin)
+                                        </Link>
+                                    )}
+                                    <button
+                                        onClick={() => {
+                                            setProfileMenuOpen(false);
+                                            logout();
+                                        }}
+                                        className="w-full text-left px-4 py-2 text-[13px] text-[#ef4444] hover:bg-[#1f2830] flex items-center gap-2 border-t border-[#2a343c] mt-1 pt-2 cursor-pointer"
+                                    >
+                                        <LogOut className="size-3.5" />
+                                        Çıkış Yap
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="flex items-center gap-2 shrink-0">
+                            <Link
+                                to="/login"
+                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                            >
+                                <LogIn className="size-4 text-[#f5c518]" />
+                                <span className="hidden sm:inline">Giriş Yap</span>
+                            </Link>
+                            <Link
+                                to="/register"
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[14px] transition-all whitespace-nowrap"
+                            >
+                                Kayıt Ol
+                            </Link>
+                        </div>
+                    )}
+                </header>
+
+                {children}
+            </main>
+        </div>
+    );
+}

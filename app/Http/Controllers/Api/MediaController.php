@@ -1,0 +1,179 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AudioTrack;
+use App\Models\DownloadLog;
+use App\Models\Favorite;
+use App\Models\MediaItem;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class MediaController extends Controller
+{
+    private function currentUser(Request $request): ?User
+    {
+        return $request->user() ?? User::where('email', 'yuki@turkcesesindir.com')->first();
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $query = MediaItem::query()->withCount('tracks');
+
+        $status = $request->string('status', 'published')->toString();
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($request->filled('type') && $request->string('type')->toString() !== 'all') {
+            $query->where('type', $request->string('type')->toString());
+        }
+
+        if ($request->filled('genre') && $request->string('genre')->toString() !== 'Popüler') {
+            $genre = $request->string('genre')->toString();
+            $query->whereJsonContains('genres', $genre);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->string('search')->toString();
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('primary_format', 'like', "%{$search}%")
+                  ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->boolean('featured')) {
+            $query->where('is_featured', true);
+        }
+
+        if ($request->boolean('trending')) {
+            $query->where('is_trending', true)->orderByDesc('download_count');
+        } else {
+            $query->orderByDesc('is_featured')->orderByDesc('download_count');
+        }
+
+        $items = $query->get();
+
+        $user = $this->currentUser($request);
+        $favIds = $user ? Favorite::where('user_id', $user->id)->pluck('media_item_id')->all() : [];
+
+        $items->transform(function (MediaItem $item) use ($favIds) {
+            $item->setAttribute('is_favorited', in_array($item->id, $favIds, true));
+            return $item;
+        });
+
+        return response()->json([
+            'data' => $items,
+        ]);
+    }
+
+    public function show(Request $request, string $slugOrId): JsonResponse
+    {
+        $item = MediaItem::with('tracks')
+            ->where('slug', $slugOrId)
+            ->orWhere('id', is_numeric($slugOrId) ? (int) $slugOrId : 0)
+            ->firstOrFail();
+
+        $user = $this->currentUser($request);
+        $isFav = $user
+            ? Favorite::where('user_id', $user->id)->where('media_item_id', $item->id)->exists()
+            : false;
+        $item->setAttribute('is_favorited', $isFav);
+
+        $similar = MediaItem::where('id', '!=', $item->id)
+            ->where('status', 'published')
+            ->orderByDesc('download_count')
+            ->limit(5)
+            ->get();
+
+        return response()->json([
+            'data' => $item,
+            'similar' => $similar,
+        ]);
+    }
+
+    public function recentDownloads(Request $request): JsonResponse
+    {
+        $user = $this->currentUser($request);
+        $logs = DownloadLog::query()
+            ->when($user, fn ($q) => $q->where('user_id', $user->id))
+            ->latest()
+            ->limit(3)
+            ->get();
+
+        return response()->json(['data' => $logs]);
+    }
+
+    public function downloadTrack(Request $request, int $trackId): JsonResponse
+    {
+        $track = AudioTrack::with('mediaItem')->findOrFail($trackId);
+        $track->increment('download_count');
+        $track->mediaItem->increment('download_count');
+
+        $user = $this->currentUser($request);
+        DownloadLog::create([
+            'user_id' => $user?->id,
+            'media_item_id' => $track->media_item_id,
+            'audio_track_id' => $track->id,
+            'title' => $track->episode_code
+                ? "{$track->mediaItem->title}: {$track->episode_code}"
+                : $track->mediaItem->title,
+            'format_label' => "{$track->codec} • {$track->file_size_text}",
+            'progress' => 100,
+            'poster_url' => $track->mediaItem->poster_url,
+        ]);
+
+        return response()->json([
+            'message' => "{$track->file_name} indirme kuyruğuna eklendi.",
+            'file_name' => $track->file_name,
+            'file_size' => $track->file_size_text,
+            'cdn_url' => "/api/tracks/{$track->id}/stream",
+        ]);
+    }
+
+    public function streamTrack(int $trackId)
+    {
+        $track = AudioTrack::with('mediaItem')->findOrFail($trackId);
+        $content = "TSI (TürkçeSesİndir.com) Audio Package Manifest\n"
+            . "Title: {$track->mediaItem->title}\n"
+            . "Track: {$track->title}\n"
+            . "Codec: {$track->codec} ({$track->channels}, {$track->bitrate}, {$track->sample_rate})\n"
+            . "FPS: {$track->fps}\n"
+            . "Source: {$track->source_release}\n"
+            . "Verification: {$track->mediaItem->verification_status}\n";
+
+        return response($content, 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => "attachment; filename=\"{$track->file_name}.txt\"",
+        ]);
+    }
+
+    public function downloadSeasonZip(Request $request, int $mediaId, int $season): JsonResponse
+    {
+        $media = MediaItem::findOrFail($mediaId);
+        $tracks = AudioTrack::where('media_item_id', $mediaId)
+            ->where('season_number', $season)
+            ->get();
+
+        $media->increment('download_count');
+        $user = $this->currentUser($request);
+
+        DownloadLog::create([
+            'user_id' => $user?->id,
+            'media_item_id' => $media->id,
+            'title' => "{$media->title} (Sezon {$season} ZIP)",
+            'format_label' => "ZIP • {$tracks->count()} Bölüm",
+            'progress' => 100,
+            'poster_url' => $media->poster_url,
+        ]);
+
+        return response()->json([
+            'message' => "Sezon {$season} toplu ZIP paketi hazırlanıyor ({$tracks->count()} bölüm).",
+            'archive_name' => "{$media->slug}_S0{$season}_TR_Pack.zip",
+            'tracks_count' => $tracks->count(),
+        ]);
+    }
+}
