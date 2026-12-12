@@ -11,8 +11,8 @@ class AudioFileNamer
 {
     /**
      * Generates the canonical TSI filename:
-     * Movie:  IMDB_NAME.YAPIM_YILI.KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
-     * Series: IMDB_NAME.S01E01.KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
+     * Movie:  IMDB_NAME.YAPIM_YILI.[SURUM.]KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
+     * Series: IMDB_NAME.S01E01.[SURUM.]KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
      */
     public function build(
         MediaItem $media,
@@ -23,6 +23,7 @@ class AudioFileNamer
         ?string $codec,
         ?string $source,
         string $ext,
+        ?string $edition = null,
     ): string {
         $parts = [];
 
@@ -37,6 +38,10 @@ class AudioFileNamer
             if ($year = $this->extractYear($media->release_year)) {
                 $parts[] = $year;
             }
+        }
+
+        if ($editionToken = $this->sanitizeDotToken((string) $edition)) {
+            $parts[] = $editionToken;
         }
 
         if ($kbps = $this->formatKbps($bitrate)) {
@@ -84,6 +89,7 @@ class AudioFileNamer
             $track->codec,
             $track->audio_source ?: $track->source_release,
             $ext,
+            $track->edition,
         );
     }
 

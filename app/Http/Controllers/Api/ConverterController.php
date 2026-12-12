@@ -83,6 +83,7 @@ class ConverterController extends Controller
             'mediaItem:id,title,slug,poster_url,type,release_year',
             'audioSourceRef:id,name,image_path',
             'fpsProfileRef:id,name,image_path',
+            'audioEditionRef:id,name,image_path',
         ])->findOrFail($session['audio_track_id']);
 
         return response()->json([
@@ -137,6 +138,7 @@ class ConverterController extends Controller
                 $validated['target_codec'],
                 $track->audio_source ?: $track->source_release,
                 $cfg['ext'],
+                $track->edition,
             )
             : (Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_') . '.' . $cfg['ext']);
         $outputFile = $namer->makeUniqueFileName('convert', $rawName);

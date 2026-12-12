@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\FpsProfile;
 use App\Models\StorageServer;
@@ -62,6 +63,18 @@ class SettingsBackupService
             ];
         })->values()->all();
 
+        $audioEditions = AudioEdition::orderBy('sort_order')->orderBy('id')->get()->map(function (AudioEdition $e) use ($zip, $disk) {
+            $imageEntry = $this->addImageToZip($zip, $disk, $e->image_path, 'audio_editions');
+
+            return [
+                'name' => $e->name,
+                'matching_keys' => $e->matching_keys ?? [],
+                'is_active' => (bool) $e->is_active,
+                'sort_order' => (int) $e->sort_order,
+                'image_entry' => $imageEntry,
+            ];
+        })->values()->all();
+
         $storageServers = StorageServer::orderBy('id')->get()->map(function (StorageServer $srv) {
             return [
                 'name' => $srv->name,
@@ -98,6 +111,7 @@ class SettingsBackupService
             'exported_at' => now()->toIso8601String(),
             'audio_sources' => $audioSources,
             'fps_profiles' => $fpsProfiles,
+            'audio_editions' => $audioEditions,
             'storage_servers' => $storageServers,
             'vip_plans' => $vipPlans,
         ];
@@ -139,6 +153,7 @@ class SettingsBackupService
             $counts = [
                 'audio_sources' => 0,
                 'fps_profiles' => 0,
+                'audio_editions' => 0,
                 'storage_servers' => 0,
                 'vip_plans' => 0,
                 'images' => 0,
@@ -179,6 +194,24 @@ class SettingsBackupService
                     }
                     FpsProfile::updateOrCreate(['name' => trim((string) $row['name'])], $attrs);
                     $counts['fps_profiles']++;
+                }
+
+                foreach (($data['audio_editions'] ?? []) as $row) {
+                    if (! is_array($row) || empty($row['name'])) {
+                        continue;
+                    }
+                    $attrs = [
+                        'matching_keys' => TrackTaxonomyMatcher::parseKeys($row['matching_keys'] ?? []),
+                        'is_active' => (bool) ($row['is_active'] ?? true),
+                        'sort_order' => (int) ($row['sort_order'] ?? 0),
+                    ];
+                    $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'audio_editions');
+                    if ($restoredImage !== null) {
+                        $attrs['image_path'] = $restoredImage;
+                        $counts['images']++;
+                    }
+                    AudioEdition::updateOrCreate(['name' => trim((string) $row['name'])], $attrs);
+                    $counts['audio_editions']++;
                 }
 
                 foreach (($data['storage_servers'] ?? []) as $row) {

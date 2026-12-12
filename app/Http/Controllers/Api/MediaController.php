@@ -165,6 +165,7 @@ class MediaController extends Controller
         $item = MediaItem::with([
             'tracks.audioSourceRef:id,name,image_path',
             'tracks.fpsProfileRef:id,name,image_path',
+            'tracks.audioEditionRef:id,name,image_path',
         ])
             ->where('slug', $slugOrId)
             ->orWhere('id', is_numeric($slugOrId) ? (int) $slugOrId : 0)

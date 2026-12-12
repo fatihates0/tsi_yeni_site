@@ -164,6 +164,12 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     $taxonomyUpdates['fps'] = $matchedFps->name;
                 }
             }
+            if (empty($track->audio_edition_id) && empty($track->edition)) {
+                if ($matchedEdition = $matcher->matchAudioEdition($matchText)) {
+                    $taxonomyUpdates['audio_edition_id'] = $matchedEdition->id;
+                    $taxonomyUpdates['edition'] = $matchedEdition->name;
+                }
+            }
 
             $track->update(array_merge($taxonomyUpdates, [
                 'probe_status' => 'done',

@@ -68,6 +68,7 @@ export default function AdminMediaPage() {
     const [items, setItems] = useState([]);
     const [audioSources, setAudioSources] = useState([]);
     const [fpsProfiles, setFpsProfiles] = useState([]);
+    const [audioEditions, setAudioEditions] = useState([]);
     const [search, setSearch] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -113,6 +114,12 @@ export default function AdminMediaPage() {
             const yMatch = String(media.release_year || '').match(/(19\d{2}|20\d{2})/);
             if (yMatch) parts.push(yMatch[1]);
         }
+
+        const selectedEdition = audioEditions.find((ed) => String(ed.id) === String(editForm.audio_edition_id))?.name
+            || editForm.edition
+            || '';
+        const edToken = sanitizeDotToken(selectedEdition);
+        if (edToken) parts.push(edToken);
 
         const brMatch = String(editForm.bitrate || '').match(/(\d+(?:\.\d+)?)/);
         if (brMatch && Number(brMatch[1]) > 0) parts.push(`${Math.round(Number(brMatch[1]))}Kbps`);
@@ -167,6 +174,7 @@ export default function AdminMediaPage() {
     useEffect(() => {
         api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => {});
         api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => {});
+        api.get('/admin/audio-editions').then((res) => setAudioEditions(res.data || [])).catch(() => {});
     }, []);
 
     // Auto-refresh tracks modal while a background full-file scan is running
@@ -358,6 +366,8 @@ export default function AdminMediaPage() {
             fps: t.fps || '',
             fps_profile_id: t.fps_profile_id ?? '',
             source_release: t.source_release || '',
+            edition: t.edition || '',
+            audio_edition_id: t.audio_edition_id ?? '',
             audio_source: t.audio_source || '',
             audio_source_id: t.audio_source_id ?? '',
             duration_text: t.duration_text || '',
@@ -404,6 +414,8 @@ export default function AdminMediaPage() {
                 audio_source_id: trackEditForm.audio_source_id === '' ? null : Number(trackEditForm.audio_source_id),
                 fps_profile_id: trackEditForm.fps_profile_id === '' ? null : Number(trackEditForm.fps_profile_id),
                 duration_minutes: trackEditForm.duration_minutes === '' ? null : Number(trackEditForm.duration_minutes),
+                edition: trackEditForm.edition || null,
+                audio_edition_id: trackEditForm.audio_edition_id === '' ? null : Number(trackEditForm.audio_edition_id),
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
             };
@@ -1022,6 +1034,27 @@ export default function AdminMediaPage() {
                                             </label>
                                         </div>
                                         <label className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-[#959ca3]">Sürüm / Kurgu</span>
+                                            <select
+                                                value={trackEditForm.audio_edition_id ?? ''}
+                                                onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    const found = audioEditions.find((ed) => String(ed.id) === val);
+                                                    setTrackEditForm({
+                                                        ...trackEditForm,
+                                                        audio_edition_id: val,
+                                                        edition: found ? found.name : '',
+                                                    });
+                                                }}
+                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            >
+                                                <option value="">Belirtilmedi</option>
+                                                {audioEditions.map((ed) => (
+                                                    <option key={ed.id} value={ed.id}>{ed.name}</option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                        <label className="flex flex-col gap-1">
                                             <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
                                             <input
                                                 readOnly
@@ -1112,6 +1145,17 @@ export default function AdminMediaPage() {
                                         </p>
                                         <p className="text-[#6b7280] text-[11px] truncate flex items-center gap-2">
                                             <span className="truncate">{t.file_name}</span>
+                                            {t.audio_edition_ref?.image_url ? (
+                                                <img
+                                                    src={t.audio_edition_ref.image_url}
+                                                    alt={t.edition || ''}
+                                                    className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                                />
+                                            ) : t.edition ? (
+                                                <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                                    {t.edition}
+                                                </span>
+                                            ) : null}
                                             {t.storage_server && (
                                                 <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
                                                     {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})

@@ -2,12 +2,20 @@
 
 namespace App\Services;
 
+use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\FpsProfile;
 use Illuminate\Database\Eloquent\Model;
 
 class TrackTaxonomyMatcher
 {
+    public function matchAudioEdition(string $haystack): ?AudioEdition
+    {
+        $items = AudioEdition::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
+        /** @var AudioEdition|null */
+        return $this->matchFromCollection($items, $haystack);
+    }
+
     public function matchAudioSource(string $haystack): ?AudioSource
     {
         $items = AudioSource::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();

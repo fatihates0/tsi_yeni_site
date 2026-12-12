@@ -368,9 +368,10 @@ class PurePhpAudioParser
         };
 
         $codec = 'DTS';
-        $rest = fread($fh, 4096);
+        $rest = fread($fh, 8192);
         if ($rest !== false && str_contains($rest, "\x64\x58\x20\x25")) {
-            $codec = 'DTS-HD';
+            // 0x41A29547 = DTS XLL (Lossless Extension) sync word → DTS-HD Master Audio
+            $codec = str_contains($rest, "\x41\xA2\x95\x47") ? 'DTS-HD MA' : 'DTS-HD';
         }
 
         return [

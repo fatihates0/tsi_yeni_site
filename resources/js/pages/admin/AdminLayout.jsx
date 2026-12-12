@@ -18,7 +18,7 @@ import { useApp } from '../../context/AppContext';
 const ADMIN_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true },
     { to: '/admin/media', label: 'İçerikler', icon: Film },
-    { to: '/admin/sources', label: 'Ses Kaynakları', icon: Tags },
+    { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags },
     { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
     { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },
     { to: '/admin/users', label: 'Üyeler & VIP', icon: Users },

@@ -306,6 +306,17 @@ export default function MediaDetailPage() {
                                             ? `${track.codec}${track.bitrate ? ` (${track.bitrate})` : ''}`
                                             : track.title}
                                     </span>
+                                    {track.audio_edition_ref?.image_url ? (
+                                        <img
+                                            src={track.audio_edition_ref.image_url}
+                                            alt={track.edition || ''}
+                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                        />
+                                    ) : track.edition ? (
+                                        <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                            {track.edition}
+                                        </span>
+                                    ) : null}
                                 </p>
                                 <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
                                     {track.source_release && (

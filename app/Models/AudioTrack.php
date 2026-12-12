@@ -36,4 +36,9 @@ class AudioTrack extends Model
     {
         return $this->belongsTo(FpsProfile::class, 'fps_profile_id');
     }
+
+    public function audioEditionRef(): BelongsTo
+    {
+        return $this->belongsTo(AudioEdition::class, 'audio_edition_id');
+    }
 }

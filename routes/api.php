@@ -96,4 +96,9 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/fps-profiles', [AdminController::class, 'fpsProfileStore']);
     Route::put('/fps-profiles/{id}', [AdminController::class, 'fpsProfileUpdate']);
     Route::delete('/fps-profiles/{id}', [AdminController::class, 'fpsProfileDestroy']);
+
+    Route::get('/audio-editions', [AdminController::class, 'audioEditionsIndex']);
+    Route::post('/audio-editions', [AdminController::class, 'audioEditionStore']);
+    Route::put('/audio-editions/{id}', [AdminController::class, 'audioEditionUpdate']);
+    Route::delete('/audio-editions/{id}', [AdminController::class, 'audioEditionDestroy']);
 });

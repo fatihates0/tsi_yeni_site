@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
+use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
@@ -80,6 +81,7 @@ class AdminController extends Controller
             'tracks.storageServer:id,name,driver',
             'tracks.audioSourceRef:id,name,image_path',
             'tracks.fpsProfileRef:id,name,image_path',
+            'tracks.audioEditionRef:id,name,image_path',
         ])->latest();
 
         if ($request->filled('search')) {
@@ -323,6 +325,7 @@ class AdminController extends Controller
         $matcher = app(TrackTaxonomyMatcher::class);
         $matchedSource = $matcher->matchAudioSource($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
+        $matchedEdition = $matcher->matchAudioEdition($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -334,6 +337,8 @@ class AdminController extends Controller
             'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
             'fps_profile_id' => $matchedFps?->id,
             'source_release' => $overrideSource,
+            'edition' => $matchedEdition?->name,
+            'audio_edition_id' => $matchedEdition?->id,
             'audio_source' => $matchedSource?->name,
             'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => $meta['duration_minutes'],
@@ -360,6 +365,7 @@ class AdminController extends Controller
             'storageServer:id,name,driver',
             'audioSourceRef:id,name,image_path',
             'fpsProfileRef:id,name,image_path',
+            'audioEditionRef:id,name,image_path',
         ]);
 
         if (empty($media->primary_format) && ! $forceBackgroundScan) {
@@ -487,6 +493,7 @@ class AdminController extends Controller
         $matcher = app(TrackTaxonomyMatcher::class);
         $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
+        $matchedEdition = $matcher->matchAudioEdition($originalName . ' ' . ($meta['title'] ?? ''));
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
         $canonicalName = $namer->makeUniqueFileName(
             'files',
@@ -499,6 +506,7 @@ class AdminController extends Controller
                 $meta['codec'] ?? null,
                 $matchedSource?->name ?: $overrideSource,
                 $ext,
+                $matchedEdition?->name,
             ),
         );
         $remoteKey = 'files/' . $canonicalName;
@@ -528,6 +536,8 @@ class AdminController extends Controller
             'fps' => $resolvedFps,
             'fps_profile_id' => $matchedFps?->id,
             'source_release' => $overrideSource,
+            'edition' => $matchedEdition?->name,
+            'audio_edition_id' => $matchedEdition?->id,
             'audio_source' => $matchedSource?->name,
             'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => $meta['duration_minutes'],
@@ -693,6 +703,7 @@ class AdminController extends Controller
                 $matcher = app(TrackTaxonomyMatcher::class);
                 $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
                 $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
+                $matchedEdition = $matcher->matchAudioEdition($originalName . ' ' . ($meta['title'] ?? ''));
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
                 $namer = app(\App\Services\AudioFileNamer::class);
                 $canonicalName = $namer->makeUniqueFileName(
@@ -706,6 +717,7 @@ class AdminController extends Controller
                         $meta['codec'] ?? null,
                         $matchedSource?->name ?: $overrideSource,
                         $ext,
+                        $matchedEdition?->name,
                     ),
                 );
                 $remoteKey = 'files/' . $canonicalName;
@@ -735,6 +747,8 @@ class AdminController extends Controller
                     'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
                     'fps_profile_id' => $matchedFps?->id,
                     'source_release' => $overrideSource,
+                    'edition' => $matchedEdition?->name,
+                    'audio_edition_id' => $matchedEdition?->id,
                     'audio_source' => $matchedSource?->name,
                     'audio_source_id' => $matchedSource?->id,
                     'duration_minutes' => $meta['duration_minutes'],
@@ -827,6 +841,8 @@ class AdminController extends Controller
             'fps' => ['nullable', 'string', 'max:30'],
             'fps_profile_id' => ['nullable', 'integer', 'exists:fps_profiles,id'],
             'source_release' => ['nullable', 'string', 'max:80'],
+            'edition' => ['nullable', 'string', 'max:40'],
+            'audio_edition_id' => ['nullable', 'integer', 'exists:audio_editions,id'],
             'audio_source' => ['nullable', 'string', 'max:60'],
             'audio_source_id' => ['nullable', 'integer', 'exists:audio_sources,id'],
             'duration_text' => ['nullable', 'string', 'max:40'],
@@ -842,6 +858,11 @@ class AdminController extends Controller
         if (array_key_exists('audio_source_id', $validated)) {
             $validated['audio_source'] = $validated['audio_source_id']
                 ? AudioSource::find($validated['audio_source_id'])?->name
+                : null;
+        }
+        if (array_key_exists('audio_edition_id', $validated)) {
+            $validated['edition'] = $validated['audio_edition_id']
+                ? AudioEdition::find($validated['audio_edition_id'])?->name
                 : null;
         }
         if (array_key_exists('fps_profile_id', $validated)) {
@@ -916,13 +937,14 @@ class AdminController extends Controller
                 'storageServer:id,name,driver',
                 'audioSourceRef:id,name,image_path',
                 'fpsProfileRef:id,name,image_path',
+            'audioEditionRef:id,name,image_path',
             ]),
         ]);
     }
 
     public function trackCancelAnalysis(int $trackId): JsonResponse
     {
-        $track = AudioTrack::with(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef'])->findOrFail($trackId);
+        $track = AudioTrack::with(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef'])->findOrFail($trackId);
 
         if (! in_array($track->probe_status, ['pending', 'scanning'], true)) {
             return response()->json([
@@ -941,7 +963,7 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => 'Analiz iptal edildi.',
-            'data' => $track->fresh(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef']),
+            'data' => $track->fresh(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef']),
         ]);
     }
 
@@ -1375,15 +1397,43 @@ class AdminController extends Controller
         return response()->json(['message' => 'FPS değeri silindi.']);
     }
 
+    public function audioEditionsIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => AudioEdition::withCount('audioTracks')->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function audioEditionStore(Request $request): JsonResponse
+    {
+        return $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu eklendi.');
+    }
+
+    public function audioEditionUpdate(Request $request, int $id): JsonResponse
+    {
+        $item = AudioEdition::findOrFail($id);
+        return $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu güncellendi.', $item);
+    }
+
+    public function audioEditionDestroy(int $id): JsonResponse
+    {
+        $item = AudioEdition::findOrFail($id);
+        if ($item->image_path) {
+            Storage::disk('public')->delete($item->image_path);
+        }
+        $item->delete();
+        return response()->json(['message' => 'Sürüm / kurgu silindi.']);
+    }
+
     /**
-     * @param  class-string<AudioSource|FpsProfile>  $modelClass
+     * @param  class-string<AudioSource|FpsProfile|AudioEdition>  $modelClass
      */
     private function saveTaxonomy(
         Request $request,
         string $modelClass,
         string $table,
         string $message,
-        AudioSource|FpsProfile|null $existing = null,
+        AudioSource|FpsProfile|AudioEdition|null $existing = null,
     ): JsonResponse {
         $uniqueRule = $existing
             ? "unique:{$table},name,{$existing->id}"
