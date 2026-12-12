@@ -1041,6 +1041,34 @@ class AdminController extends Controller
         }
     }
 
+    public function refreshImdbRatings(ImdbScraperService $imdb): JsonResponse
+    {
+        $items = MediaItem::whereNotNull('imdb_id')->where('imdb_id', '!=', '')->get(['id', 'title', 'type', 'imdb_id', 'imdb_rating']);
+        $updated = 0;
+        $failed = 0;
+
+        foreach ($items as $item) {
+            $rating = $imdb->fetchRatingOnly((string) $item->imdb_id, (string) $item->type);
+            if ($rating !== null) {
+                $item->update(['imdb_rating' => $rating]);
+                $updated++;
+            } else {
+                $failed++;
+            }
+        }
+
+        return response()->json([
+            'message' => $failed > 0
+                ? "{$updated} içeriğin IMDb puanı güncellendi ({$failed} içerik alınamadı)."
+                : "{$updated} içeriğin IMDb puanı güncellendi.",
+            'data' => [
+                'total' => $items->count(),
+                'updated' => $updated,
+                'failed' => $failed,
+            ],
+        ]);
+    }
+
     public function activeProbes(): JsonResponse
     {
         $tracks = AudioTrack::with('mediaItem:id,title')

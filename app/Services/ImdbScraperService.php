@@ -48,6 +48,50 @@ class ImdbScraperService
         return $data;
     }
 
+    public function fetchRatingOnly(string $rawInput, string $type = 'movie'): ?float
+    {
+        if (! preg_match('/(tt\d{6,10})/i', trim($rawInput), $m)) {
+            return null;
+        }
+
+        $imdbId = strtolower($m[1]);
+
+        // 1. Try direct imdb.com JSON-LD rating
+        try {
+            $response = Http::withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'Accept-Language' => 'en-US,en;q=0.9',
+            ])->timeout(8)->get("https://www.imdb.com/title/{$imdbId}/");
+
+            if ($response->status() === 200 && preg_match('/<script type="application\/ld\+json">(.*?)<\/script>/s', $response->body(), $ldMatch)) {
+                $ld = json_decode(html_entity_decode($ldMatch[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+                if (is_array($ld) && isset($ld['aggregateRating']['ratingValue']) && is_numeric($ld['aggregateRating']['ratingValue'])) {
+                    return round((float) $ld['aggregateRating']['ratingValue'], 1);
+                }
+            }
+        } catch (\Throwable) {
+            // Fall through to Cinemeta
+        }
+
+        // 2. Fallback to Cinemeta exact IMDb rating
+        $primary = $type === 'series' ? 'series' : 'movie';
+        $alt = $primary === 'series' ? 'movie' : 'series';
+        foreach ([$primary, $alt] as $t) {
+            try {
+                $res = Http::timeout(8)->get("https://v3-cinemeta.strem.io/meta/{$t}/{$imdbId}.json");
+                $rating = $res->successful() ? ($res->json()['meta']['imdbRating'] ?? null) : null;
+                if (is_numeric($rating) && (float) $rating > 0) {
+                    return round((float) $rating, 1);
+                }
+            } catch (\Throwable) {
+                continue;
+            }
+        }
+
+        return null;
+    }
+
     private function tryImdbHtml(string $imdbId): ?array
     {
         try {

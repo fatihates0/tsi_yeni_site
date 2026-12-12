@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -74,6 +74,7 @@ export default function AdminMediaPage() {
     const [form, setForm] = useState(EMPTY_FORM);
     const [imdbInput, setImdbInput] = useState('');
     const [fetchingImdb, setFetchingImdb] = useState(false);
+    const [refreshingRatings, setRefreshingRatings] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
@@ -207,6 +208,19 @@ export default function AdminMediaPage() {
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
+        }
+    };
+
+    const handleRefreshRatings = async () => {
+        setRefreshingRatings(true);
+        try {
+            const res = await api.post('/admin/imdb/refresh-ratings');
+            notify(res.message || 'IMDb puanları güncellendi.');
+            loadMedia();
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setRefreshingRatings(false);
         }
     };
 
@@ -344,13 +358,24 @@ export default function AdminMediaPage() {
                     placeholder="İçerik, IMDb ID veya ses dosyası ara..."
                     className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
                 />
-                <button
-                    onClick={openCreate}
-                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                >
-                    <Plus className="size-4" />
-                    Yeni İçerik Ekle
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                        type="button"
+                        onClick={handleRefreshRatings}
+                        disabled={refreshingRatings}
+                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] disabled:opacity-60 text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                    >
+                        <RefreshCw className={`size-4 text-[#f5c518] ${refreshingRatings ? 'animate-spin' : ''}`} />
+                        {refreshingRatings ? 'Puanlar Güncelleniyor...' : 'IMDb Puanlarını Güncelle'}
+                    </button>
+                    <button
+                        onClick={openCreate}
+                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                    >
+                        <Plus className="size-4" />
+                        Yeni İçerik Ekle
+                    </button>
+                </div>
             </div>
 
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
