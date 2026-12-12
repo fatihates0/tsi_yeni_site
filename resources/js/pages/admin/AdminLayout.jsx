@@ -6,6 +6,7 @@ import {
     Cpu,
     MessageSquare,
     Users,
+    HardDrive,
     ArrowLeft,
     Menu,
     X,
@@ -18,6 +19,7 @@ const ADMIN_NAV = [
     { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
     { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },
     { to: '/admin/users', label: 'Üyeler & VIP', icon: Users },
+    { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive },
 ];
 
 export default function AdminLayout({ children, title, subtitle }) {

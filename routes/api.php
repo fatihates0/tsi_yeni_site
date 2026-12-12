@@ -48,6 +48,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media', [AdminController::class, 'mediaStore']);
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
+    Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign']);
+    Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete']);
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
 
@@ -59,4 +61,10 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
+
+    Route::get('/storage-servers', [AdminController::class, 'storageServersIndex']);
+    Route::post('/storage-servers', [AdminController::class, 'storageServerStore']);
+    Route::put('/storage-servers/{id}', [AdminController::class, 'storageServerUpdate']);
+    Route::delete('/storage-servers/{id}', [AdminController::class, 'storageServerDestroy']);
+    Route::post('/storage-servers/{id}/test', [AdminController::class, 'storageServerTest']);
 });

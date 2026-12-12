@@ -20,6 +20,7 @@ import AdminMediaPage from './pages/admin/AdminMediaPage';
 import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
+import AdminStoragePage from './pages/admin/AdminStoragePage';
 
 function App() {
     return (
@@ -36,6 +37,7 @@ function App() {
                     <Route path="/admin/jobs" element={<AdminJobsPage />} />
                     <Route path="/admin/requests" element={<AdminRequestsPage />} />
                     <Route path="/admin/users" element={<AdminUsersPage />} />
+                    <Route path="/admin/storage" element={<AdminStoragePage />} />
 
                     {/* Public & User SPA Routes */}
                     <Route

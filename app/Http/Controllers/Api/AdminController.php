@@ -3,19 +3,40 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\MediaItem;
+use App\Models\StorageServer;
 use App\Models\SupportRequest;
 use App\Models\User;
+use App\Services\AudioProbeService;
+use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
+    private const ALLOWED_AUDIO_EXT = ['ac3', 'eac3', 'ec3', 'dts', 'dtshd', 'thd', 'truehd', 'mka', 'mkv', 'mp4', 'm4a', 'aac', 'flac', 'mp3', 'wav', 'ogg', 'opus', 'mlp'];
+
+    private const VBR_FULL_SCAN_EXT = ['mlp', 'thd', 'truehd', 'dtshd'];
+
+    private function needsFullScan(array $meta, string $fileName): bool
+    {
+        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        $bitrate = (string) ($meta['bitrate'] ?? '');
+
+        return in_array($ext, self::VBR_FULL_SCAN_EXT, true)
+            || $bitrate === ''
+            || $bitrate === 'VBR'
+            || str_starts_with($bitrate, '~')
+            || empty($meta['duration_minutes']);
+    }
+
     public function dashboard(): JsonResponse
     {
         $totalDownloads = (int) MediaItem::sum('download_count');
@@ -48,7 +69,7 @@ class AdminController extends Controller
 
     public function mediaIndex(Request $request): JsonResponse
     {
-        $query = MediaItem::with('tracks')->latest();
+        $query = MediaItem::with('tracks.storageServer:id,name,driver')->latest();
 
         if ($request->filled('search')) {
             $s = $request->string('search')->toString();
@@ -73,14 +94,14 @@ class AdminController extends Controller
             'duration_text' => ['nullable', 'string', 'max:60'],
             'runtime_minutes' => ['nullable', 'integer', 'min:1'],
             'genres' => ['nullable', 'array'],
-            'imdb_rating' => ['required', 'numeric', 'min:0', 'max:10'],
+            'imdb_rating' => ['nullable', 'numeric', 'min:0', 'max:10'],
             'imdb_id' => ['nullable', 'string', 'max:20'],
             'director_or_creators' => ['nullable', 'string', 'max:255'],
             'writers' => ['nullable', 'string', 'max:255'],
             'cast_list' => ['nullable', 'array'],
-            'fps' => ['required', 'string', 'max:30'],
-            'primary_format' => ['required', 'string', 'max:30'],
-            'file_size_text' => ['required', 'string', 'max:30'],
+            'fps' => ['nullable', 'string', 'max:30'],
+            'primary_format' => ['nullable', 'string', 'max:30'],
+            'file_size_text' => ['nullable', 'string', 'max:30'],
             'poster_url' => ['nullable', 'string', 'max:500'],
             'backdrop_url' => ['nullable', 'string', 'max:500'],
             'description' => ['nullable', 'string'],
@@ -96,8 +117,14 @@ class AdminController extends Controller
 
         $item = MediaItem::create(array_merge($validated, [
             'slug' => $slug,
+            'imdb_rating' => $validated['imdb_rating'] ?? 0,
+            'fps' => $validated['fps'] ?? '',
+            'primary_format' => $validated['primary_format'] ?? '',
+            'file_size_text' => $validated['file_size_text'] ?? '',
+            'dubbing_studio' => $validated['dubbing_studio'] ?? '',
+            'compatible_releases' => $validated['compatible_releases'] ?? '',
             'poster_url' => $validated['poster_url'] ?: '/assets/figma/84c0ec94d6e945da.png',
-            'backdrop_url' => $validated['backdrop_url'] ?: '/assets/figma/84c0ec94d6e945da.png',
+            'backdrop_url' => $validated['backdrop_url'] ?: ($validated['poster_url'] ?: '/assets/figma/84c0ec94d6e945da.png'),
         ]));
 
         return response()->json(['message' => 'Ses paketi eklendi.', 'data' => $item], 201);
@@ -114,14 +141,14 @@ class AdminController extends Controller
             'duration_text' => ['nullable', 'string', 'max:60'],
             'runtime_minutes' => ['nullable', 'integer', 'min:1'],
             'genres' => ['nullable', 'array'],
-            'imdb_rating' => ['sometimes', 'numeric', 'min:0', 'max:10'],
+            'imdb_rating' => ['nullable', 'numeric', 'min:0', 'max:10'],
             'imdb_id' => ['nullable', 'string', 'max:20'],
             'director_or_creators' => ['nullable', 'string', 'max:255'],
             'writers' => ['nullable', 'string', 'max:255'],
             'cast_list' => ['nullable', 'array'],
-            'fps' => ['sometimes', 'string', 'max:30'],
-            'primary_format' => ['sometimes', 'string', 'max:30'],
-            'file_size_text' => ['sometimes', 'string', 'max:30'],
+            'fps' => ['nullable', 'string', 'max:30'],
+            'primary_format' => ['nullable', 'string', 'max:30'],
+            'file_size_text' => ['nullable', 'string', 'max:30'],
             'poster_url' => ['nullable', 'string', 'max:500'],
             'backdrop_url' => ['nullable', 'string', 'max:500'],
             'description' => ['nullable', 'string'],
@@ -145,9 +172,272 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi silindi.']);
     }
 
-    public function trackStore(Request $request, int $mediaId): JsonResponse
+    public function trackPresign(Request $request, int $mediaId, ExternalStorageService $storage): JsonResponse
     {
         MediaItem::findOrFail($mediaId);
+
+        $validated = $request->validate([
+            'file_name' => ['required', 'string', 'max:255'],
+        ]);
+
+        $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
+        if (! in_array($ext, self::ALLOWED_AUDIO_EXT, true)) {
+            return response()->json([
+                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: AC3, EAC3, DTS, DTS-HD, TrueHD, Atmos, MKA, AAC, FLAC, MP3, WAV, OPUS.",
+            ], 422);
+        }
+
+        $server = $storage->pickRandomActive();
+        if (! $server || $server->driver !== 's3' || empty($server->bucket)) {
+            return response()->json([
+                'mode' => 'server',
+                'storage_server_id' => $server?->id,
+                'server_name' => $server?->name,
+            ]);
+        }
+
+        $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
+        $presigned = $storage->presignPutUrl($server, $remoteKey);
+
+        return response()->json([
+            'mode' => 's3_direct',
+            'storage_server_id' => $server->id,
+            'server_name' => $server->name,
+            'upload_url' => $presigned['upload_url'],
+            'path' => $presigned['path'],
+            'public_url' => $presigned['public_url'],
+        ]);
+    }
+
+    public function trackComplete(
+        Request $request,
+        int $mediaId,
+        AudioProbeService $probe,
+        ExternalStorageService $storage
+    ): JsonResponse {
+        $media = MediaItem::findOrFail($mediaId);
+
+        $validated = $request->validate([
+            'storage_server_id' => ['required', 'integer', 'exists:storage_servers,id'],
+            'path' => ['required', 'string', 'max:500'],
+            'file_name' => ['required', 'string', 'max:255'],
+            'file_size_bytes' => ['nullable', 'integer', 'min:0'],
+            'fps' => ['nullable', 'string', 'max:30'],
+            'source_release' => ['nullable', 'string', 'max:80'],
+            'season_number' => ['nullable', 'integer', 'min:1'],
+            'episode_number' => ['nullable', 'integer', 'min:1'],
+            'probed_meta' => ['nullable', 'array'],
+            'probed_meta.title' => ['required_with:probed_meta', 'string', 'max:255'],
+            'probed_meta.codec' => ['required_with:probed_meta', 'string', 'max:30'],
+            'probed_meta.channels' => ['required_with:probed_meta', 'string', 'max:30'],
+            'probed_meta.bitrate' => ['required_with:probed_meta', 'string', 'max:30'],
+            'probed_meta.sample_rate' => ['required_with:probed_meta', 'string', 'max:30'],
+            'probed_meta.duration_minutes' => ['nullable', 'integer', 'min:1'],
+            'probed_meta.duration_text' => ['nullable', 'string', 'max:40'],
+            'probed_meta.file_size_text' => ['required_with:probed_meta', 'string', 'max:30'],
+            'probed_meta.fps' => ['nullable', 'string', 'max:30'],
+            'probed_meta.source_release' => ['nullable', 'string', 'max:80'],
+            'probed_meta.season_number' => ['nullable', 'integer'],
+            'probed_meta.episode_number' => ['nullable', 'integer'],
+            'probed_meta.episode_code' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        $server = StorageServer::findOrFail($validated['storage_server_id']);
+        if ($server->driver !== 's3') {
+            return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
+        }
+
+        if (! empty($validated['probed_meta'])) {
+            $meta = array_merge([
+                'fps' => '23.976 FPS',
+                'source_release' => 'WEB-DL',
+                'duration_minutes' => null,
+                'season_number' => null,
+                'episode_number' => null,
+                'episode_code' => null,
+            ], $validated['probed_meta']);
+        } else {
+            $probeUrl = $storage->presignGetUrl($server, $validated['path']);
+            try {
+                $meta = $probe->probe(
+                    $probeUrl,
+                    $validated['file_name'],
+                    $validated['file_size_bytes'] ?? null
+                );
+            } catch (\RuntimeException $e) {
+                $storage->delete($server, $validated['path']);
+
+                return response()->json(['message' => $e->getMessage()], 422);
+            }
+        }
+
+        $season = $validated['season_number'] ?? $meta['season_number'];
+        $episode = $validated['episode_number'] ?? $meta['episode_number'];
+        $episodeCode = ($season && $episode)
+            ? sprintf('S%02dE%02d', $season, $episode)
+            : $meta['episode_code'];
+
+        $overrideFps = trim((string) ($validated['fps'] ?? ''));
+        $overrideSource = trim((string) ($validated['source_release'] ?? ''));
+
+        $shouldScanFull = $this->needsFullScan($meta, $validated['file_name']);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $mediaId,
+            'title' => $meta['title'],
+            'codec' => $meta['codec'],
+            'channels' => $meta['channels'],
+            'bitrate' => $meta['bitrate'],
+            'sample_rate' => $meta['sample_rate'],
+            'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
+            'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+            'duration_minutes' => $meta['duration_minutes'],
+            'duration_text' => $meta['duration_text'] ?? null,
+            'file_size_text' => $meta['file_size_text'],
+            'file_name' => $validated['file_name'],
+            'file_path' => $validated['path'],
+            'storage_server_id' => $server->id,
+            'public_url' => $storage->buildPublicUrl($server, $validated['path']),
+            'probe_status' => $shouldScanFull ? 'pending' : 'done',
+            'season_number' => $season,
+            'episode_number' => $episode,
+            'episode_code' => $episodeCode,
+        ]);
+
+        if ($shouldScanFull) {
+            // Runs right after flushing the HTTP response so zero-config servers need no separate queue worker
+            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+        }
+
+        $track->load('storageServer:id,name,driver');
+
+        if (empty($media->primary_format)) {
+            $media->update([
+                'primary_format' => trim("{$track->channels} {$track->codec}"),
+                'fps' => $track->fps,
+                'file_size_text' => $track->file_size_text,
+            ]);
+        }
+
+        return response()->json([
+            'message' => "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz edildi.",
+            'data' => $track,
+        ], 201);
+    }
+
+    public function trackStore(
+        Request $request,
+        int $mediaId,
+        AudioProbeService $probe,
+        ExternalStorageService $storage
+    ): JsonResponse {
+        $media = MediaItem::findOrFail($mediaId);
+
+        $uploadedFiles = $request->file('files');
+        if (! $uploadedFiles && $request->hasFile('file')) {
+            $uploadedFiles = [$request->file('file')];
+        }
+
+        if ($uploadedFiles) {
+            $files = is_array($uploadedFiles) ? $uploadedFiles : [$uploadedFiles];
+            $allowedExt = self::ALLOWED_AUDIO_EXT;
+
+            $overrideFps = trim((string) $request->input('fps', ''));
+            $overrideSource = trim((string) $request->input('source_release', ''));
+            $overrideSeason = $request->filled('season_number') ? (int) $request->input('season_number') : null;
+            $overrideEpisode = $request->filled('episode_number') ? (int) $request->input('episode_number') : null;
+
+            $created = [];
+            foreach ($files as $file) {
+                if (! $file || ! $file->isValid()) {
+                    return response()->json(['message' => 'Dosya yüklenemedi.'], 422);
+                }
+
+                $originalName = $file->getClientOriginalName();
+                $ext = strtolower($file->getClientOriginalExtension());
+                if (! in_array($ext, $allowedExt, true)) {
+                    return response()->json([
+                        'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: AC3, EAC3, DTS, DTS-HD, TrueHD, Atmos, MKA, AAC, FLAC, MP3, WAV, OPUS.",
+                    ], 422);
+                }
+
+                $tempPath = $file->getRealPath();
+                try {
+                    $meta = $probe->probe($tempPath, $originalName);
+                } catch (\RuntimeException $e) {
+                    return response()->json(['message' => $e->getMessage()], 422);
+                }
+
+                $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
+                $server = $storage->pickRandomActive();
+                $publicUrl = null;
+                $storedPath = $remoteKey;
+
+                if ($server) {
+                    try {
+                        $uploaded = $storage->upload($server, $tempPath, $remoteKey, $file->getMimeType());
+                        $storedPath = $uploaded['path'];
+                        $publicUrl = $uploaded['public_url'];
+                    } catch (\RuntimeException $e) {
+                        return response()->json(['message' => $e->getMessage()], 502);
+                    }
+                } else {
+                    $storedPath = $file->storeAs("audio_tracks/{$mediaId}", basename($remoteKey), 'local');
+                }
+
+                $season = $overrideSeason ?? $meta['season_number'];
+                $episode = $overrideEpisode ?? $meta['episode_number'];
+                $episodeCode = ($season && $episode)
+                    ? sprintf('S%02dE%02d', $season, $episode)
+                    : $meta['episode_code'];
+
+                $shouldScanFull = $this->needsFullScan($meta, $originalName);
+
+                $track = AudioTrack::create([
+                    'media_item_id' => $mediaId,
+                    'title' => $meta['title'],
+                    'codec' => $meta['codec'],
+                    'channels' => $meta['channels'],
+                    'bitrate' => $meta['bitrate'],
+                    'sample_rate' => $meta['sample_rate'],
+                    'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
+                    'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+                    'duration_minutes' => $meta['duration_minutes'],
+                    'duration_text' => $meta['duration_text'] ?? null,
+                    'file_size_text' => $meta['file_size_text'],
+                    'file_name' => $originalName,
+                    'file_path' => $storedPath,
+                    'storage_server_id' => $server?->id,
+                    'public_url' => $publicUrl,
+                    'probe_status' => $shouldScanFull ? 'pending' : 'done',
+                    'season_number' => $season,
+                    'episode_number' => $episode,
+                    'episode_code' => $episodeCode,
+                ]);
+
+                if ($shouldScanFull) {
+                    ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+                }
+
+                $track->load('storageServer:id,name,driver');
+                $created[] = $track;
+
+                if (empty($media->primary_format)) {
+                    $media->update([
+                        'primary_format' => trim("{$track->channels} {$track->codec}"),
+                        'fps' => $track->fps,
+                        'file_size_text' => $track->file_size_text,
+                    ]);
+                }
+            }
+
+            $count = count($created);
+
+            return response()->json([
+                'message' => $count > 1 ? "{$count} ses sürümü analiz edilip eklendi." : 'Ses sürümü analiz edilip eklendi.',
+                'data' => $created,
+            ], 201);
+        }
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -167,14 +457,125 @@ class AdminController extends Controller
 
         $track = AudioTrack::create(array_merge($validated, ['media_item_id' => $mediaId]));
 
+        if (empty($media->primary_format)) {
+            $media->update([
+                'primary_format' => trim("{$track->channels} {$track->codec}"),
+                'fps' => $track->fps,
+                'file_size_text' => $track->file_size_text,
+            ]);
+        }
+
         return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
     }
 
-    public function trackDestroy(int $trackId): JsonResponse
+    public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
     {
-        AudioTrack::findOrFail($trackId)->delete();
+        $track = AudioTrack::with('storageServer')->findOrFail($trackId);
+        if ($track->file_path) {
+            if ($track->storageServer) {
+                $storage->delete($track->storageServer, $track->file_path);
+            } else {
+                Storage::disk('local')->delete($track->file_path);
+            }
+        }
+        $track->delete();
 
         return response()->json(['message' => 'Ses sürümü silindi.']);
+    }
+
+    public function storageServersIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => StorageServer::withCount('audioTracks')->latest()->get(),
+        ]);
+    }
+
+    public function storageServerStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'driver' => ['required', 'in:ftp,ftps,webdav,s3'],
+            'host' => ['required', 'string', 'max:500'],
+            'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'username' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'max:500'],
+            'bucket' => ['nullable', 'string', 'max:120'],
+            'region' => ['nullable', 'string', 'max:60'],
+            'base_path' => ['nullable', 'string', 'max:255'],
+            'public_url' => ['nullable', 'string', 'max:500'],
+            'use_path_style' => ['boolean'],
+            'verify_ssl' => ['boolean'],
+            'is_active' => ['boolean'],
+        ]);
+
+        if ($validated['driver'] === 's3' && empty($validated['bucket'])) {
+            return response()->json(['message' => 'S3 / RustFS için bucket adı zorunludur.'], 422);
+        }
+
+        $server = StorageServer::create($validated);
+
+        return response()->json([
+            'message' => 'Depolama sunucusu eklendi.',
+            'data' => $server->loadCount('audioTracks'),
+        ], 201);
+    }
+
+    public function storageServerUpdate(Request $request, int $id): JsonResponse
+    {
+        $server = StorageServer::findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'driver' => ['sometimes', 'in:ftp,ftps,webdav,s3'],
+            'host' => ['sometimes', 'string', 'max:500'],
+            'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'username' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'max:500'],
+            'bucket' => ['nullable', 'string', 'max:120'],
+            'region' => ['nullable', 'string', 'max:60'],
+            'base_path' => ['nullable', 'string', 'max:255'],
+            'public_url' => ['nullable', 'string', 'max:500'],
+            'use_path_style' => ['boolean'],
+            'verify_ssl' => ['boolean'],
+            'is_active' => ['boolean'],
+        ]);
+
+        if (array_key_exists('password', $validated) && ($validated['password'] === null || $validated['password'] === '')) {
+            unset($validated['password']);
+        }
+
+        $driver = $validated['driver'] ?? $server->driver;
+        $bucket = array_key_exists('bucket', $validated) ? $validated['bucket'] : $server->bucket;
+        if ($driver === 's3' && empty($bucket)) {
+            return response()->json(['message' => 'S3 / RustFS için bucket adı zorunludur.'], 422);
+        }
+
+        $server->update($validated);
+
+        return response()->json([
+            'message' => 'Depolama sunucusu güncellendi.',
+            'data' => $server->fresh()->loadCount('audioTracks'),
+        ]);
+    }
+
+    public function storageServerDestroy(int $id): JsonResponse
+    {
+        StorageServer::findOrFail($id)->delete();
+
+        return response()->json(['message' => 'Depolama sunucusu silindi.']);
+    }
+
+    public function storageServerTest(int $id, ExternalStorageService $storage): JsonResponse
+    {
+        $server = StorageServer::findOrFail($id);
+
+        try {
+            $result = $storage->testConnection($server);
+
+            return response()->json($result);
+        } catch (\RuntimeException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
     }
 
     public function usersIndex(): JsonResponse

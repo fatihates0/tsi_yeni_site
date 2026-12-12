@@ -16,11 +16,13 @@ export default function AudioPackCard({ item }) {
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                <div className="absolute top-[10px] right-[10px] bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[10px] py-[4px] rounded-[10px]">
-                    <span className="font-semibold text-[11px] text-[#f5c518] whitespace-nowrap">
-                        {item.primary_format}
-                    </span>
-                </div>
+                {item.primary_format && (
+                    <div className="absolute top-[10px] right-[10px] bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[10px] py-[4px] rounded-[10px]">
+                        <span className="font-semibold text-[11px] text-[#f5c518] whitespace-nowrap">
+                            {item.primary_format}
+                        </span>
+                    </div>
+                )}
             </div>
             <div className="flex flex-col gap-[3px] w-full overflow-hidden">
                 <p className="font-semibold text-[14px] text-[#f9f8ff] truncate group-hover:text-[#f5c518] transition-colors">

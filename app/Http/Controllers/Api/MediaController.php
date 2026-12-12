@@ -10,6 +10,7 @@ use App\Models\MediaItem;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class MediaController extends Controller
 {
@@ -130,13 +131,22 @@ class MediaController extends Controller
             'message' => "{$track->file_name} indirme kuyruğuna eklendi.",
             'file_name' => $track->file_name,
             'file_size' => $track->file_size_text,
-            'cdn_url' => "/api/tracks/{$track->id}/stream",
+            'cdn_url' => $track->public_url ?: "/api/tracks/{$track->id}/stream",
         ]);
     }
 
     public function streamTrack(int $trackId)
     {
         $track = AudioTrack::with('mediaItem')->findOrFail($trackId);
+
+        if ($track->public_url) {
+            return redirect()->away($track->public_url);
+        }
+
+        if ($track->file_path && Storage::disk('local')->exists($track->file_path)) {
+            return Storage::disk('local')->download($track->file_path, $track->file_name);
+        }
+
         $content = "TSI (TürkçeSesİndir.com) Audio Package Manifest\n"
             . "Title: {$track->mediaItem->title}\n"
             . "Track: {$track->title}\n"

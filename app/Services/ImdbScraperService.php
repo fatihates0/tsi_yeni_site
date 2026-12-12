@@ -25,14 +25,24 @@ class ImdbScraperService
             $data = $this->fetchFromImdbSuggestion($imdbId);
         }
 
-        // 3. Enrich full cast, director, writers, runtime from Wikidata (for movies) or TVMaze (for series)
+        // 3. Enrich exact IMDb rating, plot, runtime, genres, director, writers from Cinemeta
+        $data = $this->enrichFromCinemeta($imdbId, $data);
+
+        // 4. Enrich full cast (and any missing fields) from Wikidata (movies) or TVMaze (series)
         if ($data['type'] === 'series') {
             $data = $this->enrichSeriesFromTvMaze($imdbId, $data);
         } else {
             $data = $this->enrichMovieFromWikidata($imdbId, $data);
         }
 
-        // 4. Fetch missing actor photos concurrently from IMDb suggestion CDN
+        unset($data['_has_cinemeta']);
+
+        // 5. Translate plot summary to Turkish if it is not already Turkish
+        if (! empty($data['description'])) {
+            $data['description'] = $this->translateToTurkish($data['description']);
+        }
+
+        // 6. Fetch missing actor photos concurrently from IMDb suggestion CDN
         $data['cast_list'] = $this->attachActorPhotos($data['cast_list'] ?? []);
 
         return $data;
@@ -170,22 +180,93 @@ class ImdbScraperService
             'release_year' => $year,
             'duration_text' => $isSeries ? 'Dizi' : '2s 00dk',
             'runtime_minutes' => $isSeries ? 45 : 120,
-            'imdb_rating' => 8.0,
-            'genres' => ['Aksiyon', 'Drama'],
-            'description' => "{$item['l']} ({$year}) — IMDb kaydından otomatik çekilen içerik.",
-            'director_or_creators' => 'IMDb Arşiv',
-            'writers' => 'IMDb Arşiv',
+            'imdb_rating' => null,
+            'genres' => [],
+            'description' => '',
+            'director_or_creators' => '',
+            'writers' => '',
             'cast_list' => $castList,
             'poster_url' => $poster,
             'backdrop_url' => $poster,
         ];
     }
 
+    private function enrichFromCinemeta(string $imdbId, array $base): array
+    {
+        $type = ($base['type'] ?? 'movie') === 'series' ? 'series' : 'movie';
+
+        try {
+            $res = Http::timeout(8)->get("https://v3-cinemeta.strem.io/meta/{$type}/{$imdbId}.json");
+            $meta = $res->successful() ? ($res->json()['meta'] ?? null) : null;
+
+            if (! is_array($meta) || empty($meta['name'])) {
+                $altType = $type === 'series' ? 'movie' : 'series';
+                $res = Http::timeout(8)->get("https://v3-cinemeta.strem.io/meta/{$altType}/{$imdbId}.json");
+                $meta = $res->successful() ? ($res->json()['meta'] ?? null) : null;
+                if (is_array($meta) && ! empty($meta['name'])) {
+                    $base['type'] = $altType;
+                }
+            }
+
+            if (! is_array($meta) || empty($meta['name'])) {
+                return $base;
+            }
+
+            $base['_has_cinemeta'] = true;
+            $base['title'] = $meta['name'];
+
+            if (! empty($meta['releaseInfo'])) {
+                $base['release_year'] = (string) $meta['releaseInfo'];
+            }
+            if (isset($meta['imdbRating']) && is_numeric($meta['imdbRating'])) {
+                $base['imdb_rating'] = round((float) $meta['imdbRating'], 1);
+            }
+            if (! empty($meta['description'])) {
+                $base['description'] = trim((string) $meta['description']);
+            }
+            if (! empty($meta['runtime']) && preg_match('/(\d+)/', (string) $meta['runtime'], $rm)) {
+                $mins = (int) $rm[1];
+                if ($mins > 0) {
+                    $base['runtime_minutes'] = $mins;
+                    $h = intdiv($mins, 60);
+                    $m = $mins % 60;
+                    $base['duration_text'] = $h > 0 ? "{$h}s {$m}dk" : "{$m}dk";
+                }
+            }
+            if (! empty($meta['genres']) && is_array($meta['genres'])) {
+                $base['genres'] = $this->mapGenres($meta['genres']);
+            }
+            if (! empty($meta['director']) && is_array($meta['director'])) {
+                $base['director_or_creators'] = implode(', ', array_slice($meta['director'], 0, 3));
+            }
+            if (! empty($meta['writer']) && is_array($meta['writer'])) {
+                $base['writers'] = implode(', ', array_slice($meta['writer'], 0, 3));
+            }
+            if (empty($base['poster_url']) && ! empty($meta['poster'])) {
+                $base['poster_url'] = $meta['poster'];
+            }
+            if (! empty($meta['background'])) {
+                $base['backdrop_url'] = $meta['background'];
+            }
+            if (empty($base['cast_list']) && ! empty($meta['cast']) && is_array($meta['cast'])) {
+                $base['cast_list'] = array_map(fn ($name) => [
+                    'name' => $name,
+                    'character' => 'Oyuncu',
+                    'photo' => null,
+                ], $meta['cast']);
+            }
+        } catch (\Throwable) {
+            // Fall through to Wikidata / TVMaze
+        }
+
+        return $base;
+    }
+
     private function enrichMovieFromWikidata(string $imdbId, array $base): array
     {
         try {
             $sparql = <<<SPARQL
-SELECT ?actorLabel ?charLabel ?imdbPerson ?directorLabel ?writerLabel ?duration WHERE {
+SELECT ?actorLabel ?charLabel ?imdbPerson ?directorLabel ?writerLabel ?duration ?genreLabel ?trWiki ?enWiki WHERE {
   ?film wdt:P345 "{$imdbId}" .
   OPTIONAL {
     ?film p:P161 ?stmt .
@@ -196,9 +277,12 @@ SELECT ?actorLabel ?charLabel ?imdbPerson ?directorLabel ?writerLabel ?duration 
   OPTIONAL { ?film wdt:P57 ?director . }
   OPTIONAL { ?film wdt:P58 ?writer . }
   OPTIONAL { ?film wdt:P2047 ?duration . }
+  OPTIONAL { ?film wdt:P136 ?genre . }
+  OPTIONAL { ?trWiki schema:about ?film ; schema:isPartOf <https://tr.wikipedia.org/> . }
+  OPTIONAL { ?enWiki schema:about ?film ; schema:isPartOf <https://en.wikipedia.org/> . }
   SERVICE wikibase:label { bd:serviceParam wikibase:language "en,tr". }
 }
-LIMIT 60
+LIMIT 80
 SPARQL;
 
             $res = Http::withHeaders([
@@ -220,6 +304,8 @@ SPARQL;
             $castMap = [];
             $directors = [];
             $writers = [];
+            $genres = [];
+            $wikiUrl = null;
 
             foreach ($bindings as $row) {
                 if (! empty($row['directorLabel']['value'])) {
@@ -228,7 +314,15 @@ SPARQL;
                 if (! empty($row['writerLabel']['value'])) {
                     $writers[$row['writerLabel']['value']] = true;
                 }
-                if (! empty($row['duration']['value']) && empty($base['_has_duration'])) {
+                if (! empty($row['genreLabel']['value'])) {
+                    $genres[$row['genreLabel']['value']] = true;
+                }
+                if (! $wikiUrl && ! empty($row['trWiki']['value'])) {
+                    $wikiUrl = $row['trWiki']['value'];
+                } elseif (! $wikiUrl && ! empty($row['enWiki']['value'])) {
+                    $wikiUrl = $row['enWiki']['value'];
+                }
+                if (! empty($row['duration']['value']) && empty($base['_has_duration']) && empty($base['_has_cinemeta'])) {
                     $mins = (int) round((float) $row['duration']['value']);
                     if ($mins > 0) {
                         $base['runtime_minutes'] = $mins;
@@ -253,11 +347,20 @@ SPARQL;
 
             unset($base['_has_duration']);
 
-            if (! empty($directors)) {
+            if (! empty($directors) && empty($base['director_or_creators'])) {
                 $base['director_or_creators'] = implode(', ', array_slice(array_keys($directors), 0, 3));
             }
-            if (! empty($writers)) {
+            if (! empty($writers) && empty($base['writers'])) {
                 $base['writers'] = implode(', ', array_slice(array_keys($writers), 0, 3));
+            }
+            if (! empty($genres) && empty($base['genres'])) {
+                $base['genres'] = $this->mapGenres(array_slice(array_keys($genres), 0, 5));
+            }
+            if ($wikiUrl && empty($base['description'])) {
+                $summary = $this->fetchWikipediaSummary($wikiUrl);
+                if ($summary) {
+                    $base['description'] = $summary;
+                }
             }
             if (! empty($castMap)) {
                 // Keep existing lead actors first, then append all Wikidata cast members
@@ -300,16 +403,16 @@ SPARQL;
             if (! empty($show['name'])) {
                 $base['title'] = $show['name'];
             }
-            if (! empty($show['rating']['average'])) {
+            if (empty($base['imdb_rating']) && ! empty($show['rating']['average'])) {
                 $base['imdb_rating'] = round((float) $show['rating']['average'], 1);
             }
-            if (! empty($show['averageRuntime'])) {
+            if (empty($base['runtime_minutes']) && ! empty($show['averageRuntime'])) {
                 $base['runtime_minutes'] = (int) $show['averageRuntime'];
             }
-            if (! empty($show['genres'])) {
+            if (empty($base['genres']) && ! empty($show['genres'])) {
                 $base['genres'] = $this->mapGenres($show['genres']);
             }
-            if (! empty($show['summary'])) {
+            if (empty($base['description']) && ! empty($show['summary'])) {
                 $base['description'] = trim(strip_tags((string) $show['summary']));
             }
 
@@ -402,28 +505,112 @@ SPARQL;
         ));
     }
 
+    private function fetchWikipediaSummary(string $wikiUrl): ?string
+    {
+        if (! preg_match('#^https://(tr|en)\.wikipedia\.org/wiki/(.+)$#', $wikiUrl, $m)) {
+            return null;
+        }
+
+        try {
+            $res = Http::withHeaders(['User-Agent' => 'TSI-Yeni-Site/1.0'])
+                ->timeout(6)
+                ->get("https://{$m[1]}.wikipedia.org/api/rest_v1/page/summary/{$m[2]}");
+
+            if ($res->successful() && ! empty($res->json()['extract'])) {
+                return trim((string) $res->json()['extract']);
+            }
+        } catch (\Throwable) {
+            // Keep fallback description
+        }
+
+        return null;
+    }
+
+    private function isLikelyTurkish(string $text): bool
+    {
+        if (preg_match('/[ğĞşŞıİ]/u', $text)) {
+            return true;
+        }
+
+        return (bool) preg_match('/\b(bir|veya|için|olarak|tarafından|ancak|fakat|hikayesi|film|dizi)\b/iu', $text);
+    }
+
+    private function translateToTurkish(string $text): string
+    {
+        $text = trim($text);
+        if ($text === '' || $this->isLikelyTurkish($text)) {
+            return $text;
+        }
+
+        // shortcut: uses free MyMemory API (5000 chars/day limit, 500-byte query limit); switch to DeepL/Cloud Translate with API key if needed
+        try {
+            $chunks = mb_strlen($text) > 450
+                ? preg_split('/(?<=[.!?])\s+/', $text) ?: [$text]
+                : [$text];
+
+            $translatedParts = [];
+            foreach ($chunks as $chunk) {
+                $chunk = trim($chunk);
+                if ($chunk === '') {
+                    continue;
+                }
+
+                $res = Http::timeout(8)->get('https://api.mymemory.translated.net/get', [
+                    'q' => mb_substr($chunk, 0, 480),
+                    'langpair' => 'en|tr',
+                ]);
+
+                if (! $res->successful()) {
+                    return $text;
+                }
+
+                $translated = html_entity_decode(
+                    (string) ($res->json()['responseData']['translatedText'] ?? ''),
+                    ENT_QUOTES | ENT_HTML5,
+                    'UTF-8'
+                );
+
+                if ($translated === '' || str_contains(strtoupper($translated), 'MYMEMORY WARNING')) {
+                    return $text;
+                }
+
+                $translatedParts[] = trim($translated);
+            }
+
+            return ! empty($translatedParts) ? implode(' ', $translatedParts) : $text;
+        } catch (\Throwable) {
+            return $text;
+        }
+    }
+
     private function mapGenres(array $rawGenres): array
     {
         $genreMap = [
-            'Action' => 'Aksiyon',
-            'Adventure' => 'Macera',
-            'Comedy' => 'Komedi',
-            'Crime' => 'Suç',
-            'Drama' => 'Drama',
-            'Fantasy' => 'Fantastik',
-            'Horror' => 'Korku',
-            'Sci-Fi' => 'Bilim Kurgu',
-            'Science-Fiction' => 'Bilim Kurgu',
-            'Animation' => 'Animasyon',
-            'Thriller' => 'Gerilim',
-            'Mystery' => 'Gizem',
-            'Romance' => 'Romantik',
+            'action' => 'Aksiyon',
+            'adventure' => 'Macera',
+            'comedy' => 'Komedi',
+            'crime' => 'Suç',
+            'drama' => 'Drama',
+            'fantasy' => 'Fantastik',
+            'horror' => 'Korku',
+            'sci-fi' => 'Bilim Kurgu',
+            'science fiction' => 'Bilim Kurgu',
+            'science-fiction' => 'Bilim Kurgu',
+            'animation' => 'Animasyon',
+            'thriller' => 'Gerilim',
+            'political thriller' => 'Gerilim',
+            'mystery' => 'Gizem',
+            'romance' => 'Romantik',
         ];
 
-        $genres = array_values(array_unique(array_map(
-            fn ($g) => $genreMap[$g] ?? $g,
-            $rawGenres
-        )));
+        $genres = [];
+        foreach ($rawGenres as $g) {
+            $clean = trim(preg_replace('/\s+(film|movie|television series|tv series)$/i', '', (string) $g));
+            $key = strtolower($clean);
+            $genres[] = $genreMap[$key] ?? Str::title($clean);
+        }
+
+        $genres = array_values(array_unique(array_filter($genres)));
 
         return ! empty($genres) ? $genres : ['Aksiyon'];
     }

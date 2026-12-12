@@ -21,4 +21,9 @@ class AudioTrack extends Model
     {
         return $this->belongsTo(MediaItem::class);
     }
+
+    public function storageServer(): BelongsTo
+    {
+        return $this->belongsTo(StorageServer::class);
+    }
 }

@@ -1,0 +1,641 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\StorageServer;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+class ExternalStorageService
+{
+    public function pickRandomActive(): ?StorageServer
+    {
+        return StorageServer::where('is_active', true)->inRandomOrder()->first();
+    }
+
+    /**
+     * Streams a local file directly to the external server without buffering it in memory.
+     *
+     * @return array{path: string, public_url: ?string}
+     */
+    public function upload(StorageServer $server, string $localPath, string $remoteKey, ?string $mimeType = null): array
+    {
+        if (! is_file($localPath)) {
+            throw new RuntimeException('Yüklenecek yerel dosya bulunamadı.');
+        }
+
+        $key = $this->normalizeKey($server->base_path, $remoteKey);
+        $mime = $mimeType ?: 'application/octet-stream';
+
+        match ($server->driver) {
+            'ftp', 'ftps' => $this->uploadFtp($server, $localPath, $key),
+            'webdav' => $this->uploadWebDav($server, $localPath, $key, $mime),
+            's3' => $this->uploadS3($server, $localPath, $key, $mime),
+            default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
+        };
+
+        return [
+            'path' => $key,
+            'public_url' => $this->buildPublicUrl($server, $key),
+        ];
+    }
+
+    public function delete(StorageServer $server, string $remoteKey): void
+    {
+        $key = ltrim(str_replace('\\', '/', $remoteKey), '/');
+        if ($key === '') {
+            return;
+        }
+
+        try {
+            match ($server->driver) {
+                'ftp', 'ftps' => $this->deleteFtp($server, $key),
+                'webdav' => $this->deleteWebDav($server, $key),
+                's3' => $this->deleteS3($server, $key),
+                default => null,
+            };
+        } catch (\Throwable) {
+            // Best-effort cleanup so DB deletion is not blocked if remote file is already gone
+        }
+    }
+
+    /**
+     * Streams a remote FTP/FTPS/WebDAV object to a temporary local file for full-file ffprobe scanning.
+     */
+    public function downloadToTemp(StorageServer $server, string $remoteKey): string
+    {
+        $key = ltrim(str_replace('\\', '/', $remoteKey), '/');
+        $tmpFile = tempnam(sys_get_temp_dir(), 'tsi_scan_');
+        if ($tmpFile === false) {
+            throw new RuntimeException('Geçici tarama dosyası oluşturulamadı.');
+        }
+
+        $fh = fopen($tmpFile, 'wb');
+        if (! $fh) {
+            @unlink($tmpFile);
+            throw new RuntimeException('Geçici tarama dosyası açılamadı.');
+        }
+
+        $url = match ($server->driver) {
+            'ftp', 'ftps' => $this->buildFtpUrl($server, $key),
+            'webdav' => $this->buildWebDavUrl($server, $key),
+            's3' => $this->presignGetUrl($server, $key, 3600),
+            default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
+        };
+
+        $ch = curl_init($url);
+        try {
+            $opts = [
+                CURLOPT_FILE => $fh,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+            ];
+
+            if (in_array($server->driver, ['ftp', 'ftps', 'webdav'], true)) {
+                $opts[CURLOPT_USERPWD] = ($server->username ?? '') . ':' . ($server->password ?? '');
+            }
+            if ($server->driver === 'webdav') {
+                $opts[CURLOPT_HTTPAUTH] = CURLAUTH_BASIC;
+            }
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+            }
+
+            curl_setopt_array($ch, $opts);
+            $ok = curl_exec($ch);
+            $err = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($ok === false || $err !== '') {
+                throw new RuntimeException("Tam tarama için indirme hatası ({$server->name}): {$err}");
+            }
+            if (in_array($server->driver, ['webdav', 's3'], true) && ($status < 200 || $status >= 300)) {
+                throw new RuntimeException("Tam tarama için indirme hatası ({$server->name}): HTTP {$status}");
+            }
+
+            return $tmpFile;
+        } catch (\Throwable $e) {
+            @unlink($tmpFile);
+            throw $e;
+        } finally {
+            curl_close($ch);
+            fclose($fh);
+        }
+    }
+
+    public function testConnection(StorageServer $server): array
+    {
+        $tmpFile = tempnam(sys_get_temp_dir(), 'tsi_probe_');
+        if ($tmpFile === false) {
+            throw new RuntimeException('Geçici test dosyası oluşturulamadı.');
+        }
+
+        $testKey = '.tsi_connection_test_' . Str::random(8) . '.txt';
+        file_put_contents($tmpFile, 'TSI storage connectivity test ' . now()->toIso8601String());
+
+        try {
+            $result = $this->upload($server, $tmpFile, $testKey, 'text/plain');
+            $this->delete($server, $result['path']);
+
+            return [
+                'ok' => true,
+                'message' => "'{$server->name}' ({$server->driver}) bağlantısı ve yazma/silme testi başarılı.",
+            ];
+        } finally {
+            @unlink($tmpFile);
+        }
+    }
+
+    public function buildPublicUrl(StorageServer $server, string $key): ?string
+    {
+        $encodedKey = $this->encodePath($key);
+
+        if (! empty($server->public_url)) {
+            return rtrim($server->public_url, '/') . '/' . $encodedKey;
+        }
+
+        if ($server->driver === 's3' && ! empty($server->bucket)) {
+            [$scheme, $hostPort] = $this->parseEndpoint($server->host, $server->port, 'https');
+            if ($server->use_path_style) {
+                return "{$scheme}://{$hostPort}/{$server->bucket}/{$encodedKey}";
+            }
+
+            return "{$scheme}://{$server->bucket}.{$hostPort}/{$encodedKey}";
+        }
+
+        return null;
+    }
+
+    /**
+     * Generates a SigV4 presigned PUT URL so the browser can upload directly to S3 / RustFS.
+     *
+     * @return array{upload_url: string, path: string, public_url: ?string}
+     */
+    public function presignPutUrl(StorageServer $server, string $remoteKey, int $expiresSeconds = 900): array
+    {
+        if ($server->driver !== 's3' || empty($server->bucket)) {
+            throw new RuntimeException('Presigned URL yalnızca bucket tanımlı S3 / RustFS sunucuları için desteklenir.');
+        }
+
+        $key = $this->normalizeKey($server->base_path, $remoteKey);
+        $uploadUrl = $this->buildS3PresignedUrl($server, 'PUT', $key, $expiresSeconds);
+
+        return [
+            'upload_url' => $uploadUrl,
+            'path' => $key,
+            'public_url' => $this->buildPublicUrl($server, $key),
+        ];
+    }
+
+    /**
+     * Generates a short-lived SigV4 presigned GET URL (used by ffprobe to analyze remote files).
+     */
+    public function presignGetUrl(StorageServer $server, string $storedKey, int $expiresSeconds = 600): string
+    {
+        if ($server->driver !== 's3' || empty($server->bucket)) {
+            throw new RuntimeException('Presigned URL yalnızca bucket tanımlı S3 / RustFS sunucuları için desteklenir.');
+        }
+
+        $key = ltrim(str_replace('\\', '/', $storedKey), '/');
+
+        return $this->buildS3PresignedUrl($server, 'GET', $key, $expiresSeconds);
+    }
+
+    private function buildS3PresignedUrl(StorageServer $server, string $method, string $key, int $expiresSeconds): string
+    {
+        $target = $this->buildS3Target($server, $key);
+        $accessKey = (string) ($server->username ?? '');
+        $secretKey = (string) ($server->password ?? '');
+        $region = trim((string) ($server->region ?: 'us-east-1'));
+        $service = 's3';
+
+        $amzDate = gmdate('Ymd\THis\Z');
+        $dateStamp = gmdate('Ymd');
+        $credentialScope = "{$dateStamp}/{$region}/{$service}/aws4_request";
+
+        $queryParams = [
+            'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256',
+            'X-Amz-Credential' => "{$accessKey}/{$credentialScope}",
+            'X-Amz-Date' => $amzDate,
+            'X-Amz-Expires' => (string) $expiresSeconds,
+            'X-Amz-SignedHeaders' => 'host',
+        ];
+        ksort($queryParams);
+
+        $canonicalQuery = http_build_query($queryParams, '', '&', PHP_QUERY_RFC3986);
+        $canonicalHeaders = "host:{$target['host']}\n";
+
+        $canonicalRequest = implode("\n", [
+            $method,
+            $target['canonical_uri'],
+            $canonicalQuery,
+            $canonicalHeaders,
+            'host',
+            'UNSIGNED-PAYLOAD',
+        ]);
+
+        $stringToSign = implode("\n", [
+            'AWS4-HMAC-SHA256',
+            $amzDate,
+            $credentialScope,
+            hash('sha256', $canonicalRequest),
+        ]);
+
+        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4' . $secretKey, true);
+        $kRegion = hash_hmac('sha256', $region, $kDate, true);
+        $kService = hash_hmac('sha256', $service, $kRegion, true);
+        $kSigning = hash_hmac('sha256', 'aws4_request', $kService, true);
+        $signature = hash_hmac('sha256', $stringToSign, $kSigning);
+
+        return "{$target['url']}?{$canonicalQuery}&X-Amz-Signature={$signature}";
+    }
+
+    private function uploadFtp(StorageServer $server, string $localPath, string $key): void
+    {
+        $url = $this->buildFtpUrl($server, $key);
+        $size = filesize($localPath);
+        $fh = fopen($localPath, 'rb');
+        if (! $fh) {
+            throw new RuntimeException('Yerel ses dosyası okunmak üzere açılamadı.');
+        }
+
+        $ch = curl_init($url);
+        try {
+            $opts = [
+                CURLOPT_UPLOAD => true,
+                CURLOPT_INFILE => $fh,
+                CURLOPT_INFILESIZE => $size,
+                CURLOPT_FTP_CREATE_MISSING_DIRS => CURLFTP_CREATE_MISSING_DIRS,
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_RETURNTRANSFER => true,
+            ];
+
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+                $opts[CURLOPT_SSL_VERIFYPEER] = (bool) $server->verify_ssl;
+                $opts[CURLOPT_SSL_VERIFYHOST] = $server->verify_ssl ? 2 : 0;
+            }
+
+            curl_setopt_array($ch, $opts);
+            $ok = curl_exec($ch);
+            $err = curl_error($ch);
+            $code = curl_errno($ch);
+
+            if ($ok === false || $code !== 0) {
+                throw new RuntimeException("FTP/FTPS yükleme hatası ({$server->name}): {$err}");
+            }
+        } finally {
+            curl_close($ch);
+            fclose($fh);
+        }
+    }
+
+    private function deleteFtp(StorageServer $server, string $key): void
+    {
+        $url = $this->buildFtpUrl($server, '');
+        $ch = curl_init($url);
+        try {
+            $opts = [
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_QUOTE => ['DELE ' . $key],
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_RETURNTRANSFER => true,
+            ];
+
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+                $opts[CURLOPT_SSL_VERIFYPEER] = (bool) $server->verify_ssl;
+                $opts[CURLOPT_SSL_VERIFYHOST] = $server->verify_ssl ? 2 : 0;
+            }
+
+            curl_setopt_array($ch, $opts);
+            curl_exec($ch);
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    private function buildFtpUrl(StorageServer $server, string $key): string
+    {
+        $host = preg_replace('#^(ftps?|https?)://#i', '', trim($server->host));
+        $host = rtrim($host, '/');
+        $port = $server->port ?: 21;
+        $scheme = ($server->driver === 'ftps' && $port === 990) ? 'ftps' : 'ftp';
+
+        if (! str_contains($host, ':')) {
+            $host = "{$host}:{$port}";
+        }
+
+        return "{$scheme}://{$host}/" . ($key !== '' ? $this->encodePath($key) : '');
+    }
+
+    private function uploadWebDav(StorageServer $server, string $localPath, string $key, string $mime): void
+    {
+        $this->ensureWebDavDirs($server, dirname($key));
+
+        $url = $this->buildWebDavUrl($server, $key);
+        $size = filesize($localPath);
+        $fh = fopen($localPath, 'rb');
+        if (! $fh) {
+            throw new RuntimeException('Yerel ses dosyası okunmak üzere açılamadı.');
+        }
+
+        $ch = curl_init($url);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_UPLOAD => true,
+                CURLOPT_INFILE => $fh,
+                CURLOPT_INFILESIZE => $size,
+                CURLOPT_HTTPHEADER => ["Content-Type: {$mime}"],
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+
+            $body = curl_exec($ch);
+            $err = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($body === false || $err !== '') {
+                throw new RuntimeException("WebDAV bağlantı hatası ({$server->name}): {$err}");
+            }
+            if ($status < 200 || $status >= 300) {
+                throw new RuntimeException("WebDAV yükleme hatası ({$server->name}): HTTP {$status}");
+            }
+        } finally {
+            curl_close($ch);
+            fclose($fh);
+        }
+    }
+
+    private function ensureWebDavDirs(StorageServer $server, string $dir): void
+    {
+        $dir = trim(str_replace('\\', '/', $dir), '/.');
+        if ($dir === '') {
+            return;
+        }
+
+        $current = '';
+        foreach (explode('/', $dir) as $segment) {
+            if ($segment === '') {
+                continue;
+            }
+            $current = $current === '' ? $segment : "{$current}/{$segment}";
+            $ch = curl_init($this->buildWebDavUrl($server, $current) . '/');
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'MKCOL',
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 15,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            curl_exec($ch);
+            curl_close($ch);
+        }
+    }
+
+    private function deleteWebDav(StorageServer $server, string $key): void
+    {
+        $ch = curl_init($this->buildWebDavUrl($server, $key));
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'DELETE',
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            curl_exec($ch);
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    private function buildWebDavUrl(StorageServer $server, string $key): string
+    {
+        [$scheme, $hostPort, $prefix] = $this->parseEndpoint($server->host, $server->port, 'https');
+        $base = "{$scheme}://{$hostPort}" . ($prefix !== '' ? "/{$prefix}" : '');
+
+        return rtrim($base, '/') . '/' . $this->encodePath($key);
+    }
+
+    private function uploadS3(StorageServer $server, string $localPath, string $key, string $mime): void
+    {
+        if (empty($server->bucket)) {
+            throw new RuntimeException("S3/RustFS sunucusu '{$server->name}' için bucket adı tanımlı değil.");
+        }
+
+        $target = $this->buildS3Target($server, $key);
+        $headers = $this->signS3Request($server, 'PUT', $target['host'], $target['canonical_uri'], [
+            'content-type' => $mime,
+        ]);
+
+        $size = filesize($localPath);
+        $fh = fopen($localPath, 'rb');
+        if (! $fh) {
+            throw new RuntimeException('Yerel ses dosyası okunmak üzere açılamadı.');
+        }
+
+        $ch = curl_init($target['url']);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_UPLOAD => true,
+                CURLOPT_INFILE => $fh,
+                CURLOPT_INFILESIZE => $size,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+
+            $body = curl_exec($ch);
+            $err = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($body === false || $err !== '') {
+                throw new RuntimeException("S3/RustFS bağlantı hatası ({$server->name}): {$err}");
+            }
+            if ($status < 200 || $status >= 300) {
+                $detail = trim(strip_tags(substr((string) $body, 0, 240)));
+                throw new RuntimeException("S3/RustFS yükleme hatası ({$server->name}): HTTP {$status}" . ($detail ? " — {$detail}" : ''));
+            }
+        } finally {
+            curl_close($ch);
+            fclose($fh);
+        }
+    }
+
+    private function deleteS3(StorageServer $server, string $key): void
+    {
+        if (empty($server->bucket)) {
+            return;
+        }
+
+        $target = $this->buildS3Target($server, $key);
+        $headers = $this->signS3Request($server, 'DELETE', $target['host'], $target['canonical_uri']);
+
+        $ch = curl_init($target['url']);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'DELETE',
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 20,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            curl_exec($ch);
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    /**
+     * @return array{url: string, host: string, canonical_uri: string}
+     */
+    private function buildS3Target(StorageServer $server, string $key): array
+    {
+        [$scheme, $hostPort] = $this->parseEndpoint($server->host, $server->port, 'https');
+        $encodedKey = $this->encodePath($key);
+        $bucket = trim($server->bucket, '/');
+
+        if ($server->use_path_style) {
+            $canonicalUri = "/{$bucket}/{$encodedKey}";
+            $hostHeader = $hostPort;
+        } else {
+            $canonicalUri = "/{$encodedKey}";
+            $hostHeader = "{$bucket}.{$hostPort}";
+        }
+
+        return [
+            'url' => "{$scheme}://{$hostHeader}{$canonicalUri}",
+            'host' => $hostHeader,
+            'canonical_uri' => $canonicalUri,
+        ];
+    }
+
+    /**
+     * AWS Signature Version 4 headers using UNSIGNED-PAYLOAD for zero-memory streaming uploads.
+     * Compatible with AWS S3, RustFS, MinIO, Cloudflare R2, Wasabi, etc.
+     *
+     * @return list<string>
+     */
+    private function signS3Request(
+        StorageServer $server,
+        string $method,
+        string $host,
+        string $canonicalUri,
+        array $extraHeaders = []
+    ): array {
+        $accessKey = (string) ($server->username ?? '');
+        $secretKey = (string) ($server->password ?? '');
+        $region = trim((string) ($server->region ?: 'us-east-1'));
+        $service = 's3';
+
+        $amzDate = gmdate('Ymd\THis\Z');
+        $dateStamp = gmdate('Ymd');
+        $payloadHash = 'UNSIGNED-PAYLOAD';
+
+        $headers = array_merge($extraHeaders, [
+            'host' => $host,
+            'x-amz-content-sha256' => $payloadHash,
+            'x-amz-date' => $amzDate,
+        ]);
+        ksort($headers);
+
+        $canonicalHeaders = '';
+        foreach ($headers as $k => $v) {
+            $canonicalHeaders .= strtolower($k) . ':' . trim((string) $v) . "\n";
+        }
+        $signedHeaders = implode(';', array_map('strtolower', array_keys($headers)));
+
+        $canonicalRequest = implode("\n", [
+            $method,
+            $canonicalUri,
+            '',
+            $canonicalHeaders,
+            $signedHeaders,
+            $payloadHash,
+        ]);
+
+        $credentialScope = "{$dateStamp}/{$region}/{$service}/aws4_request";
+        $stringToSign = implode("\n", [
+            'AWS4-HMAC-SHA256',
+            $amzDate,
+            $credentialScope,
+            hash('sha256', $canonicalRequest),
+        ]);
+
+        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4' . $secretKey, true);
+        $kRegion = hash_hmac('sha256', $region, $kDate, true);
+        $kService = hash_hmac('sha256', $service, $kRegion, true);
+        $kSigning = hash_hmac('sha256', 'aws4_request', $kService, true);
+        $signature = hash_hmac('sha256', $stringToSign, $kSigning);
+
+        $auth = "AWS4-HMAC-SHA256 Credential={$accessKey}/{$credentialScope}, SignedHeaders={$signedHeaders}, Signature={$signature}";
+
+        $curlHeaders = ["Authorization: {$auth}"];
+        foreach ($headers as $k => $v) {
+            if ($k === 'host') {
+                continue;
+            }
+            $curlHeaders[] = "{$k}: {$v}";
+        }
+
+        return $curlHeaders;
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function parseEndpoint(string $rawHost, ?int $port, string $defaultScheme): array
+    {
+        $raw = trim($rawHost);
+        if (! preg_match('#^https?://#i', $raw)) {
+            $raw = "{$defaultScheme}://{$raw}";
+        }
+
+        $parts = parse_url($raw);
+        $scheme = strtolower($parts['scheme'] ?? $defaultScheme);
+        $host = $parts['host'] ?? '';
+        $parsedPort = $parts['port'] ?? $port;
+        $path = trim($parts['path'] ?? '', '/');
+
+        $isDefaultPort = ($scheme === 'https' && $parsedPort === 443) || ($scheme === 'http' && $parsedPort === 80);
+        $hostPort = ($parsedPort && ! $isDefaultPort) ? "{$host}:{$parsedPort}" : $host;
+
+        return [$scheme, $hostPort, $path];
+    }
+
+    private function normalizeKey(?string $basePath, string $remoteKey): string
+    {
+        $base = trim(str_replace('\\', '/', (string) $basePath), '/');
+        $key = ltrim(str_replace('\\', '/', $remoteKey), '/');
+
+        return $base !== '' ? "{$base}/{$key}" : $key;
+    }
+
+    private function encodePath(string $path): string
+    {
+        return implode('/', array_map('rawurlencode', explode('/', ltrim($path, '/'))));
+    }
+}

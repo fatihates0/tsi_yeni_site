@@ -1,39 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Layers, X, DownloadCloud, Loader2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, DownloadCloud, Loader2, Upload } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 
-const POSTER_CHOICES = [
-    { label: 'How to Train Your Dragon', url: '/assets/figma/84c0ec94d6e945da.png' },
-    { label: 'Arcane / Straume', url: '/assets/figma/56ca3981c8fc24a9.png' },
-    { label: 'Blade Runner 2049', url: '/assets/figma/6f24cbcc9d079b93.png' },
-    { label: 'Dune: Part Two / Martian', url: '/assets/figma/a9350d4af42e4a15.png' },
-    { label: 'Lilo & Stitch', url: '/assets/figma/fde3ed706c13a7d9.png' },
-    { label: 'Mission: Impossible', url: '/assets/figma/69e383677fb21db2.png' },
-    { label: 'Avatar: Fire and Ash', url: '/assets/figma/8b6f1e0273db165d.png' },
-];
-
 const EMPTY_FORM = {
     title: '',
     type: 'movie',
-    release_year: '2025',
-    duration_text: '2s 05dk',
-    runtime_minutes: 125,
-    imdb_rating: 8.1,
+    release_year: '',
+    duration_text: '',
+    runtime_minutes: '',
+    imdb_rating: '',
     imdb_id: '',
     director_or_creators: '',
     writers: '',
-    genres: ['Aksiyon', 'Popüler'],
+    genres: [],
     cast_list: [],
-    fps: '23.976 FPS',
-    primary_format: 'EAC3 5.1',
-    file_size_text: '485 MB',
-    poster_url: '/assets/figma/84c0ec94d6e945da.png',
-    backdrop_url: '/assets/figma/84c0ec94d6e945da.png',
+    poster_url: '',
+    backdrop_url: '',
     description: '',
-    dubbing_studio: 'İmaj Stüdyoları',
-    compatible_releases: 'SparkS, FLUX, FGT',
     status: 'published',
     is_featured: false,
     is_trending: true,
@@ -51,19 +36,16 @@ export default function AdminMediaPage() {
     const [fetchingImdb, setFetchingImdb] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
-    const [trackForm, setTrackForm] = useState({
-        title: 'EAC3 5.1 (640 kbps)',
-        codec: 'EAC3',
-        channels: '5.1',
-        bitrate: '640 kbps',
-        sample_rate: '48 kHz',
-        fps: '23.976 FPS',
-        source_release: 'BluRay',
-        file_size_text: '485 MB',
-        file_name: 'yeni_ses_tr.eac3',
+    const [selectedFiles, setSelectedFiles] = useState([]);
+    const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+    const [uploadingTracks, setUploadingTracks] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(0);
+    const [uploadStatusText, setUploadStatusText] = useState('');
+    const [trackOptions, setTrackOptions] = useState({
+        fps: '',
+        source_release: '',
         season_number: '',
         episode_number: '',
-        episode_code: '',
     });
 
     const loadMedia = () => {
@@ -74,6 +56,27 @@ export default function AdminMediaPage() {
     useEffect(() => {
         loadMedia();
     }, [search]);
+
+    // Auto-refresh tracks modal while a background full-file scan is running
+    useEffect(() => {
+        if (!tracksModalItem) return;
+        const hasScanning = (tracksModalItem.tracks || []).some(
+            (t) => t.probe_status === 'pending' || t.probe_status === 'scanning'
+        );
+        if (!hasScanning) return;
+
+        const timer = setInterval(() => {
+            api.get(`/admin/media?search=${encodeURIComponent(tracksModalItem.title)}`).then((res) => {
+                const updated = (res.data || []).find((m) => m.id === tracksModalItem.id);
+                if (updated) {
+                    setTracksModalItem(updated);
+                    setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
+                }
+            });
+        }, 4000);
+
+        return () => clearInterval(timer);
+    }, [tracksModalItem]);
 
     const openCreate = () => {
         setEditingId(null);
@@ -138,6 +141,7 @@ export default function AdminMediaPage() {
         try {
             const payload = {
                 ...form,
+                imdb_rating: form.imdb_rating !== '' && form.imdb_rating !== null ? Number(form.imdb_rating) : 0,
                 runtime_minutes: form.runtime_minutes ? Number(form.runtime_minutes) : null,
             };
             if (editingId) {
@@ -168,19 +172,79 @@ export default function AdminMediaPage() {
     const handleAddTrack = async (e) => {
         e.preventDefault();
         if (!tracksModalItem) return;
+        if (!selectedFiles.length) {
+            notify('Lütfen en az bir ses dosyası seçin.', 'error');
+            return;
+        }
+        setUploadingTracks(true);
+        setUploadProgress(0);
+        setUploadStatusText('');
         try {
-            const payload = {
-                ...trackForm,
-                season_number: trackForm.season_number ? Number(trackForm.season_number) : null,
-                episode_number: trackForm.episode_number ? Number(trackForm.episode_number) : null,
-                episode_code: trackForm.episode_code || null,
-            };
-            const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks`, payload);
-            setTracksModalItem((prev) => ({ ...prev, tracks: [...(prev.tracks || []), res.data] }));
-            notify('Ses sürümü eklendi.');
+            const addedAll = [];
+            for (let i = 0; i < selectedFiles.length; i++) {
+                const file = selectedFiles[i];
+                const prefix = selectedFiles.length > 1 ? `[${i + 1}/${selectedFiles.length}] ` : '';
+
+                const presign = await api.post(`/admin/media/${tracksModalItem.id}/tracks/presign`, {
+                    file_name: file.name,
+                });
+
+                if (presign.mode === 's3_direct') {
+                    setUploadProgress(0);
+                    setUploadStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
+                    await api.putToUrl(presign.upload_url, file, (pct) => {
+                        setUploadProgress(pct);
+                    });
+
+                    setUploadStatusText(`${prefix}${file.name} → ses özellikleri analiz ediliyor...`);
+                    const completePayload = {
+                        storage_server_id: presign.storage_server_id,
+                        path: presign.path,
+                        file_name: file.name,
+                        file_size_bytes: file.size,
+                    };
+                    if (trackOptions.fps.trim()) completePayload.fps = trackOptions.fps.trim();
+                    if (trackOptions.source_release.trim()) completePayload.source_release = trackOptions.source_release.trim();
+                    if (trackOptions.season_number) completePayload.season_number = Number(trackOptions.season_number);
+                    if (trackOptions.episode_number) completePayload.episode_number = Number(trackOptions.episode_number);
+
+                    const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/complete`, completePayload);
+                    addedAll.push(res.data);
+                } else {
+                    setUploadProgress(0);
+                    setUploadStatusText(
+                        `${prefix}${file.name} → ${presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya'} yükleniyor...`
+                    );
+                    const fd = new FormData();
+                    fd.append('files[]', file);
+                    if (trackOptions.fps.trim()) fd.append('fps', trackOptions.fps.trim());
+                    if (trackOptions.source_release.trim()) fd.append('source_release', trackOptions.source_release.trim());
+                    if (trackOptions.season_number) fd.append('season_number', trackOptions.season_number);
+                    if (trackOptions.episode_number) fd.append('episode_number', trackOptions.episode_number);
+
+                    const res = await api.upload(`/admin/media/${tracksModalItem.id}/tracks`, fd, (pct) => {
+                        setUploadProgress(pct);
+                    });
+                    const added = Array.isArray(res.data) ? res.data : [res.data];
+                    addedAll.push(...added);
+                }
+            }
+
+            setTracksModalItem((prev) => ({ ...prev, tracks: [...(prev.tracks || []), ...addedAll] }));
+            setSelectedFiles([]);
+            setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+            notify(
+                addedAll.length > 1
+                    ? `${addedAll.length} ses sürümü eklendi.`
+                    : 'Ses sürümü eklendi.'
+            );
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
+        } finally {
+            setUploadingTracks(false);
+            setUploadProgress(0);
+            setUploadStatusText('');
         }
     };
 
@@ -248,8 +312,14 @@ export default function AdminMediaPage() {
                                     {item.type === 'series' ? 'Dizi' : 'Film'}
                                 </td>
                                 <td className="py-3 px-4">
-                                    <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
-                                    <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
+                                    {item.primary_format ? (
+                                        <>
+                                            <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
+                                            <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
+                                        </>
+                                    ) : (
+                                        <span className="text-[12px] text-[#959ca3]">Sürüm eklenmedi</span>
+                                    )}
                                 </td>
                                 <td className="py-3 px-4">
                                     <span className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f9f8ff]">
@@ -362,127 +432,207 @@ export default function AdminMediaPage() {
                             )}
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                            <input
-                                required
-                                value={form.title}
-                                onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                placeholder="İçerik Başlığı (Örn: Gladiator II)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                            />
-                            <select
-                                value={form.type}
-                                onChange={(e) => setForm({ ...form, type: e.target.value })}
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            >
-                                <option value="movie">Film</option>
-                                <option value="series">Dizi</option>
-                            </select>
-                            <input
-                                value={form.release_year}
-                                onChange={(e) => setForm({ ...form, release_year: e.target.value })}
-                                placeholder="Yıl (2025)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                type="number"
-                                step="0.1"
-                                value={form.imdb_rating}
-                                onChange={(e) => setForm({ ...form, imdb_rating: e.target.value })}
-                                placeholder="IMDb Puanı (8.4)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                value={form.imdb_id}
-                                onChange={(e) => setForm({ ...form, imdb_id: e.target.value })}
-                                placeholder="IMDb ID (Örn: tt15239678)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                type="number"
-                                value={form.runtime_minutes}
-                                onChange={(e) => setForm({ ...form, runtime_minutes: e.target.value })}
-                                placeholder="Süre (dk, örn: 166)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                value={form.director_or_creators}
-                                onChange={(e) => setForm({ ...form, director_or_creators: e.target.value })}
-                                placeholder="Yönetmen / Yaratıcılar (IMDb)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                value={form.writers}
-                                onChange={(e) => setForm({ ...form, writers: e.target.value })}
-                                placeholder="Senaryo (IMDb)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                value={form.primary_format}
-                                onChange={(e) => setForm({ ...form, primary_format: e.target.value })}
-                                placeholder="Format (EAC3 5.1)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <input
-                                value={form.file_size_text}
-                                onChange={(e) => setForm({ ...form, file_size_text: e.target.value })}
-                                placeholder="Boyut (485 MB)"
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            />
-                            <select
-                                value={form.status}
-                                onChange={(e) => setForm({ ...form, status: e.target.value })}
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
-                            >
-                                <option value="published">Yayında</option>
-                                <option value="coming_soon">Yakında</option>
-                                <option value="draft">Taslak</option>
-                            </select>
-                            <div className="flex items-center gap-2">
+                        {/* IMDb Preview Summary when fetched */}
+                        {form.title && (
+                            <div className="bg-[#1b242c] border border-[#2a343c] rounded-[16px] p-3.5 flex gap-3.5 items-start">
                                 {form.poster_url && (
                                     <img
                                         src={form.poster_url}
-                                        alt=""
-                                        className="size-10 rounded-[8px] object-cover border border-[#2a343c] shrink-0"
+                                        alt={form.title}
+                                        className="w-14 h-20 rounded-[10px] object-cover border border-[#2a343c] shrink-0"
                                     />
                                 )}
+                                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-bold text-[15px] text-[#f9f8ff] truncate">{form.title}</span>
+                                        {form.release_year && <span className="text-[12px] text-[#959ca3]">({form.release_year})</span>}
+                                        {form.imdb_rating !== '' && form.imdb_rating !== null && (
+                                            <span className="text-[11px] font-bold text-[#0e1518] bg-[#f5c518] px-2 py-0.5 rounded-[6px]">
+                                                IMDb {form.imdb_rating}
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="text-[12px] text-[#959ca3] flex flex-wrap gap-x-2 gap-y-0.5">
+                                        <span>{form.type === 'series' ? 'Dizi' : 'Film'}</span>
+                                        {form.runtime_minutes && <span>• {form.runtime_minutes} dk</span>}
+                                        {form.imdb_id && <span>• {form.imdb_id}</span>}
+                                    </div>
+                                    {form.genres?.length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                            {form.genres.map((g, idx) => (
+                                                <span key={idx} className="bg-[#263038] text-[#d1d5db] text-[11px] px-2 py-0.5 rounded-[6px]">
+                                                    {g}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* 2. Adım: IMDb Künye Bilgileri */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Başlık *</span>
+                                <input
+                                    required
+                                    value={form.title}
+                                    onChange={(e) => setForm({ ...form, title: e.target.value })}
+                                    placeholder="IMDb'den otomatik gelir"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Tür</span>
+                                <select
+                                    value={form.type}
+                                    onChange={(e) => setForm({ ...form, type: e.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="movie">Film</option>
+                                    <option value="series">Dizi</option>
+                                </select>
+                            </label>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[13px]">
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Yıl</span>
+                                <input
+                                    required
+                                    value={form.release_year}
+                                    onChange={(e) => setForm({ ...form, release_year: e.target.value })}
+                                    placeholder="2025"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">IMDb Puanı</span>
+                                <input
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    max="10"
+                                    value={form.imdb_rating}
+                                    onChange={(e) => setForm({ ...form, imdb_rating: e.target.value })}
+                                    placeholder="8.4"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Süre (dk)</span>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    value={form.runtime_minutes}
+                                    onChange={(e) => setForm({ ...form, runtime_minutes: e.target.value })}
+                                    placeholder="120"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">IMDb ID</span>
+                                <input
+                                    value={form.imdb_id}
+                                    onChange={(e) => setForm({ ...form, imdb_id: e.target.value })}
+                                    placeholder="tt15239678"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Yönetmen / Yaratıcılar</span>
+                                <input
+                                    value={form.director_or_creators}
+                                    onChange={(e) => setForm({ ...form, director_or_creators: e.target.value })}
+                                    placeholder="IMDb'den otomatik gelir"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Senaryo</span>
+                                <input
+                                    value={form.writers}
+                                    onChange={(e) => setForm({ ...form, writers: e.target.value })}
+                                    placeholder="IMDb'den otomatik gelir"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Kategoriler (virgülle)</span>
+                                <input
+                                    value={Array.isArray(form.genres) ? form.genres.join(', ') : ''}
+                                    onChange={(e) =>
+                                        setForm({
+                                            ...form,
+                                            genres: e.target.value
+                                                .split(',')
+                                                .map((g) => g.trim())
+                                                .filter(Boolean),
+                                        })
+                                    }
+                                    placeholder="Aksiyon, Gerilim, Drama"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Poster URL</span>
                                 <input
                                     type="text"
                                     value={form.poster_url}
                                     onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
-                                    placeholder="Poster URL (IMDb'den otomatik gelir)"
-                                    className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none"
+                                    placeholder="IMDb'den otomatik gelir"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                 />
-                            </div>
+                            </label>
                         </div>
 
-                        <textarea
-                            rows={3}
-                            value={form.description}
-                            onChange={(e) => setForm({ ...form, description: e.target.value })}
-                            placeholder="Paket açıklaması ve senkron notları..."
-                            className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
-                        />
+                        <label className="flex flex-col gap-1 text-[13px]">
+                            <span className="text-[11px] font-medium text-[#959ca3]">Özet / Açıklama</span>
+                            <textarea
+                                rows={3}
+                                value={form.description}
+                                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                                placeholder="IMDb'den çekilen film/dizi özeti..."
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                            />
+                        </label>
 
-                        <div className="flex gap-6 text-[13px]">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={form.is_featured}
-                                    onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
-                                    className="accent-[#f5c518]"
-                                />
-                                Öne Çıkan (Hero)
+                        <div className="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-[#2a343c] text-[13px]">
+                            <label className="flex items-center gap-2">
+                                <span className="text-[12px] text-[#959ca3]">Durum:</span>
+                                <select
+                                    value={form.status}
+                                    onChange={(e) => setForm({ ...form, status: e.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none"
+                                >
+                                    <option value="published">Yayında</option>
+                                    <option value="coming_soon">Yakında</option>
+                                    <option value="draft">Taslak</option>
+                                </select>
                             </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={form.is_trending}
-                                    onChange={(e) => setForm({ ...form, is_trending: e.target.checked })}
-                                    className="accent-[#f5c518]"
-                                />
-                                Popüler Listede Göster
-                            </label>
+                            <div className="flex gap-5">
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.is_featured}
+                                        onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
+                                        className="accent-[#f5c518]"
+                                    />
+                                    Öne Çıkan (Hero)
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <input
+                                        type="checkbox"
+                                        checked={form.is_trending}
+                                        onChange={(e) => setForm({ ...form, is_trending: e.target.checked })}
+                                        className="accent-[#f5c518]"
+                                    />
+                                    Popüler Listede Göster
+                                </label>
+                            </div>
                         </div>
 
                         <button
@@ -508,18 +658,45 @@ export default function AdminMediaPage() {
                             </button>
                         </div>
 
-                        <div className="flex flex-col gap-2 max-h-56 overflow-y-auto">
+                        <div className="flex flex-col gap-2 max-h-60 overflow-y-auto">
+                            {(tracksModalItem.tracks || []).length === 0 && (
+                                <p className="text-[12px] text-[#959ca3] text-center py-4 bg-[#1f2830]/50 rounded-[12px]">
+                                    Henüz ses sürümü eklenmemiş. Aşağıdan bir veya birden fazla ses dosyası yükleyin.
+                                </p>
+                            )}
                             {(tracksModalItem.tracks || []).map((t) => (
-                                <div key={t.id} className="bg-[#1f2830] px-4 py-2.5 rounded-[12px] flex items-center justify-between gap-3 text-[12px]">
-                                    <div>
-                                        <p className="font-semibold text-[#f9f8ff]">
+                                <div key={t.id} className="bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px]">
+                                    <div className="min-w-0">
+                                        <p className="font-semibold text-[#f9f8ff] truncate">
                                             {t.episode_code ? `${t.episode_code} • ` : ''}{t.title}
                                         </p>
-                                        <p className="text-[#959ca3]">{t.codec} • {t.bitrate} • {t.file_size_text} • {t.file_name}</p>
+                                        <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
+                                            {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
+                                            {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
+                                        </p>
+                                        <p className="text-[#6b7280] text-[11px] truncate flex items-center gap-2">
+                                            <span className="truncate">{t.file_name}</span>
+                                            {t.storage_server && (
+                                                <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
+                                                    {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})
+                                                </span>
+                                            )}
+                                            {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
+                                                    <Loader2 className="size-2.5 animate-spin" />
+                                                    Tam tarama...
+                                                </span>
+                                            )}
+                                            {t.probe_status === 'failed' && (
+                                                <span className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0">
+                                                    Tarama hatası
+                                                </span>
+                                            )}
+                                        </p>
                                     </div>
                                     <button
                                         onClick={() => handleDeleteTrack(t.id)}
-                                        className="text-[#ef4444] hover:underline cursor-pointer"
+                                        className="text-[#ef4444] hover:underline cursor-pointer shrink-0"
                                     >
                                         Sil
                                     </button>
@@ -528,40 +705,174 @@ export default function AdminMediaPage() {
                         </div>
 
                         <form onSubmit={handleAddTrack} className="border-t border-[#2a343c] pt-4 flex flex-col gap-3">
-                            <p className="font-semibold text-[13px] text-[#f5c518]">Yeni Ses Sürümü / Bölüm Ekle</p>
-                            <div className="grid grid-cols-2 gap-2 text-[12px]">
-                                <input
-                                    required
-                                    value={trackForm.title}
-                                    onChange={(e) => setTrackForm({ ...trackForm, title: e.target.value })}
-                                    placeholder="Başlık"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[#f9f8ff] outline-none"
-                                />
-                                <input
-                                    required
-                                    value={trackForm.file_name}
-                                    onChange={(e) => setTrackForm({ ...trackForm, file_name: e.target.value })}
-                                    placeholder="Dosya Adı"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[#f9f8ff] outline-none"
-                                />
-                                <input
-                                    value={trackForm.codec}
-                                    onChange={(e) => setTrackForm({ ...trackForm, codec: e.target.value })}
-                                    placeholder="Codec (EAC3)"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[#f9f8ff] outline-none"
-                                />
-                                <input
-                                    value={trackForm.file_size_text}
-                                    onChange={(e) => setTrackForm({ ...trackForm, file_size_text: e.target.value })}
-                                    placeholder="Boyut (485 MB)"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[#f9f8ff] outline-none"
-                                />
+                            <div>
+                                <p className="font-semibold text-[13px] text-[#f5c518]">Ses Dosyası Yükle (Çoklu Sürüm Destekli)</p>
+                                <p className="text-[11px] text-[#959ca3] mt-0.5">
+                                    2.0 AC3, 5.1 AC3, 5.1 E-AC3, DTS, DTS-HD, Atmos, TrueHD vb. dosyalar yükleyin; codec, kanal, bitrate, örnekleme, süre ve boyut otomatik okunur.
+                                </p>
                             </div>
+
+                            <label
+                                onDragEnter={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDraggingFiles(true);
+                                }}
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (!isDraggingFiles) setIsDraggingFiles(true);
+                                }}
+                                onDragLeave={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                                        setIsDraggingFiles(false);
+                                    }
+                                }}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    setIsDraggingFiles(false);
+                                    const dropped = Array.from(e.dataTransfer?.files || []);
+                                    if (dropped.length > 0) {
+                                        setSelectedFiles((prev) => [...prev, ...dropped]);
+                                    }
+                                }}
+                                className={`border-2 border-dashed transition-colors rounded-[14px] p-4 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
+                                    isDraggingFiles
+                                        ? 'border-[#f5c518] bg-[#f5c518]/10'
+                                        : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/60'
+                                }`}
+                            >
+                                <Upload className="size-5 text-[#f5c518]" />
+                                <span className="text-[13px] font-medium text-[#f9f8ff]">
+                                    {isDraggingFiles
+                                        ? 'Dosyaları buraya bırakın'
+                                        : selectedFiles.length > 0
+                                            ? `${selectedFiles.length} dosya seçildi (eklemek için sürükleyin veya tıklayın)`
+                                            : 'Ses dosyalarını buraya sürükleyip bırakın veya tıklayın'}
+                                </span>
+                                <span className="text-[11px] text-[#959ca3]">
+                                    .ac3, .eac3, .ec3, .dts, .dtshd, .thd, .truehd, .mka, .aac, .flac, .mp3, .wav, .opus
+                                </span>
+                                <input
+                                    type="file"
+                                    multiple
+                                    accept=".ac3,.eac3,.ec3,.dts,.dtshd,.thd,.truehd,.mka,.mkv,.mp4,.m4a,.aac,.flac,.mp3,.wav,.ogg,.opus,.mlp"
+                                    onChange={(e) => {
+                                        const picked = Array.from(e.target.files || []);
+                                        if (picked.length > 0) {
+                                            setSelectedFiles((prev) => [...prev, ...picked]);
+                                        }
+                                        e.target.value = '';
+                                    }}
+                                    className="hidden"
+                                />
+                            </label>
+
+                            {selectedFiles.length > 0 && (
+                                <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
+                                    {selectedFiles.map((f, idx) => (
+                                        <div key={`${f.name}-${idx}`} className="flex items-center justify-between bg-[#1f2830] px-3 py-1.5 rounded-[8px] text-[11px] gap-2">
+                                            <span className="text-[#f9f8ff] truncate flex-1">{f.name}</span>
+                                            <span className="text-[#959ca3] shrink-0">
+                                                {(f.size / (1024 * 1024)).toFixed(1)} MB
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                className="text-[#ef4444] hover:underline shrink-0 cursor-pointer"
+                                            >
+                                                Kaldır
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[10px] text-[#959ca3]">FPS (Opsiyonel)</span>
+                                    <input
+                                        value={trackOptions.fps}
+                                        onChange={(e) => setTrackOptions({ ...trackOptions, fps: e.target.value })}
+                                        placeholder="Oto (23.976 FPS)"
+                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                    />
+                                </label>
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[10px] text-[#959ca3]">Kaynak (Opsiyonel)</span>
+                                    <input
+                                        value={trackOptions.source_release}
+                                        onChange={(e) => setTrackOptions({ ...trackOptions, source_release: e.target.value })}
+                                        placeholder="Oto (BluRay / WEB-DL)"
+                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                    />
+                                </label>
+                                {tracksModalItem.type === 'series' && (
+                                    <>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-[#959ca3]">Sezon (Opsiyonel)</span>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                value={trackOptions.season_number}
+                                                onChange={(e) => setTrackOptions({ ...trackOptions, season_number: e.target.value })}
+                                                placeholder="Oto (S01)"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-[#959ca3]">Bölüm (Opsiyonel)</span>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                value={trackOptions.episode_number}
+                                                onChange={(e) => setTrackOptions({ ...trackOptions, episode_number: e.target.value })}
+                                                placeholder="Oto (E01)"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                    </>
+                                )}
+                            </div>
+
+                            {uploadingTracks && (
+                                <div className="flex flex-col gap-1.5">
+                                    <div className="flex items-center justify-between text-[12px]">
+                                        <span className="text-[#d1d5db] truncate pr-2">
+                                            {uploadStatusText || (uploadProgress < 100
+                                                ? 'Dosyalar yükleniyor...'
+                                                : 'Yüklendi — ses özellikleri analiz ediliyor...')}
+                                        </span>
+                                        <span className="font-bold text-[#f5c518]">%{uploadProgress}</span>
+                                    </div>
+                                    <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
+                                        <div
+                                            className="h-full bg-[#f5c518] transition-all duration-150"
+                                            style={{ width: `${uploadProgress}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+
                             <button
                                 type="submit"
-                                className="bg-[#f5c518] text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] cursor-pointer"
+                                disabled={uploadingTracks || selectedFiles.length === 0}
+                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
                             >
-                                Sürümü Ekle
+                                {uploadingTracks ? (
+                                    <>
+                                        <Loader2 className="size-4 animate-spin" />
+                                        {uploadProgress < 100 ? `Yükleniyor (%${uploadProgress})...` : 'Analiz Ediliyor...'}
+                                    </>
+                                ) : (
+                                    <>
+                                        <Upload className="size-4" />
+                                        Yükle ve Özellikleri Otomatik Algıla
+                                    </>
+                                )}
                             </button>
                         </form>
                     </div>
