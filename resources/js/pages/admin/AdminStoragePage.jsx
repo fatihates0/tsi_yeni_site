@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server, ShieldCheck } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -35,6 +35,7 @@ export default function AdminStoragePage() {
     const [editingHasPassword, setEditingHasPassword] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
     const [testingId, setTestingId] = useState(null);
+    const [corsLoadingId, setCorsLoadingId] = useState(null);
 
     const loadServers = () => {
         api.get('/admin/storage-servers').then((res) => setServers(res.data || []));
@@ -83,8 +84,8 @@ export default function AdminStoragePage() {
                 await api.put(`/admin/storage-servers/${editingId}`, payload);
                 notify('Depolama sunucusu güncellendi.');
             } else {
-                await api.post('/admin/storage-servers', payload);
-                notify('Depolama sunucusu eklendi.');
+                const res = await api.post('/admin/storage-servers', payload);
+                notify(res.message || 'Depolama sunucusu eklendi.', res.cors?.ok === false ? 'error' : 'success');
             }
             setModalOpen(false);
             loadServers();
@@ -112,6 +113,18 @@ export default function AdminStoragePage() {
             notify(err.message, 'error');
         } finally {
             setTestingId(null);
+        }
+    };
+
+    const handleConfigureCors = async (server) => {
+        setCorsLoadingId(server.id);
+        try {
+            const res = await api.post(`/admin/storage-servers/${server.id}/cors`);
+            notify(res.message || 'CORS yapılandırması uygulandı.');
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setCorsLoadingId(null);
         }
     };
 
@@ -212,6 +225,21 @@ export default function AdminStoragePage() {
                                     </td>
                                     <td className="py-3 px-4">
                                         <div className="flex items-center justify-end gap-2">
+                                            {s.driver === 's3' && (
+                                                <button
+                                                    onClick={() => handleConfigureCors(s)}
+                                                    disabled={corsLoadingId === s.id}
+                                                    title="Bucket CORS Yapılandırmasını Uygula"
+                                                    className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-60 px-3 py-2 rounded-[10px] text-[#4ade80] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                    {corsLoadingId === s.id ? (
+                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                    ) : (
+                                                        <ShieldCheck className="size-3.5" />
+                                                    )}
+                                                    CORS
+                                                </button>
+                                            )}
                                             <button
                                                 onClick={() => handleTest(s)}
                                                 disabled={testingId === s.id}

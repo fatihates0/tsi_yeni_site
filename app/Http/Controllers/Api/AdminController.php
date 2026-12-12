@@ -711,7 +711,7 @@ class AdminController extends Controller
         ]);
     }
 
-    public function storageServerStore(Request $request): JsonResponse
+    public function storageServerStore(Request $request, ExternalStorageService $storage): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -735,8 +735,21 @@ class AdminController extends Controller
 
         $server = StorageServer::create($validated);
 
+        $cors = null;
+        $message = 'Depolama sunucusu eklendi.';
+        if ($server->driver === 's3') {
+            try {
+                $cors = $storage->configureS3Cors($server);
+                $message = 'Depolama sunucusu eklendi ve CORS yapılandırması otomatik uygulandı.';
+            } catch (\Throwable $e) {
+                $cors = ['ok' => false, 'message' => $e->getMessage()];
+                $message = "Sunucu eklendi ancak otomatik CORS uygulanamadı: {$e->getMessage()}";
+            }
+        }
+
         return response()->json([
-            'message' => 'Depolama sunucusu eklendi.',
+            'message' => $message,
+            'cors' => $cors,
             'data' => $server->loadCount('audioTracks'),
         ], 201);
     }
@@ -792,6 +805,23 @@ class AdminController extends Controller
 
         try {
             $result = $storage->testConnection($server);
+
+            return response()->json($result);
+        } catch (\RuntimeException $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function storageServerConfigureCors(int $id, ExternalStorageService $storage): JsonResponse
+    {
+        $server = StorageServer::findOrFail($id);
+
+        if ($server->driver !== 's3') {
+            return response()->json(['ok' => false, 'message' => 'CORS yapılandırması yalnızca S3 / RustFS sunucuları için geçerlidir.'], 422);
+        }
+
+        try {
+            $result = $storage->configureS3Cors($server);
 
             return response()->json($result);
         } catch (\RuntimeException $e) {

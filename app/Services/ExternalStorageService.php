@@ -570,6 +570,98 @@ class ExternalStorageService
     }
 
     /**
+     * Applies a bucket-level S3 CORS policy (PutBucketCors) for direct browser uploads and downloads.
+     *
+     * @param  list<string>  $allowedOrigins
+     * @return array{ok: bool, message: string, origins: list<string>}
+     */
+    public function configureS3Cors(StorageServer $server, array $allowedOrigins = []): array
+    {
+        if ($server->driver !== 's3' || empty($server->bucket)) {
+            throw new RuntimeException('CORS yapılandırması yalnızca bucket tanımlı S3 / RustFS sunucuları için desteklenir.');
+        }
+
+        $origins = array_values(array_unique(array_filter(array_map('trim', $allowedOrigins))));
+        if (empty($origins)) {
+            $origins = ['*'];
+        }
+
+        $originXml = implode('', array_map(
+            fn (string $o) => '<AllowedOrigin>' . htmlspecialchars($o, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</AllowedOrigin>',
+            $origins
+        ));
+
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>'
+            . '<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            . '<CORSRule>'
+            . $originXml
+            . '<AllowedMethod>GET</AllowedMethod>'
+            . '<AllowedMethod>HEAD</AllowedMethod>'
+            . '<AllowedMethod>PUT</AllowedMethod>'
+            . '<AllowedMethod>POST</AllowedMethod>'
+            . '<AllowedHeader>*</AllowedHeader>'
+            . '<ExposeHeader>ETag</ExposeHeader>'
+            . '<ExposeHeader>Content-Length</ExposeHeader>'
+            . '<ExposeHeader>Content-Range</ExposeHeader>'
+            . '<ExposeHeader>Accept-Ranges</ExposeHeader>'
+            . '<MaxAgeSeconds>3600</MaxAgeSeconds>'
+            . '</CORSRule>'
+            . '</CORSConfiguration>';
+
+        $target = $this->buildS3Target($server, '');
+        $canonicalQuery = 'cors=';
+        $contentMd5 = base64_encode(md5($xml, true));
+        $payloadHash = hash('sha256', $xml);
+
+        $headers = $this->signS3Request(
+            $server,
+            'PUT',
+            $target['host'],
+            $target['canonical_uri'],
+            [
+                'content-md5' => $contentMd5,
+                'content-type' => 'application/xml',
+            ],
+            $canonicalQuery,
+            $payloadHash
+        );
+
+        $ch = curl_init("{$target['url']}?cors");
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'PUT',
+                CURLOPT_POSTFIELDS => $xml,
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+
+            $body = curl_exec($ch);
+            $err = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($body === false || $err !== '') {
+                throw new RuntimeException("S3/RustFS CORS bağlantı hatası ({$server->name}): {$err}");
+            }
+            if ($status < 200 || $status >= 300) {
+                $detail = trim(strip_tags(substr((string) $body, 0, 240)));
+                throw new RuntimeException("S3/RustFS CORS hatası ({$server->name}): HTTP {$status}" . ($detail ? " — {$detail}" : ''));
+            }
+        } finally {
+            curl_close($ch);
+        }
+
+        return [
+            'ok' => true,
+            'message' => "'{$server->name}' ({$server->bucket}) için CORS yapılandırması uygulandı.",
+            'origins' => $origins,
+        ];
+    }
+
+    /**
      * @return array{url: string, host: string, canonical_uri: string}
      */
     private function buildS3Target(StorageServer $server, string $key): array
@@ -604,7 +696,9 @@ class ExternalStorageService
         string $method,
         string $host,
         string $canonicalUri,
-        array $extraHeaders = []
+        array $extraHeaders = [],
+        string $canonicalQuery = '',
+        string $payloadHash = 'UNSIGNED-PAYLOAD'
     ): array {
         $accessKey = (string) ($server->username ?? '');
         $secretKey = (string) ($server->password ?? '');
@@ -613,7 +707,6 @@ class ExternalStorageService
 
         $amzDate = gmdate('Ymd\THis\Z');
         $dateStamp = gmdate('Ymd');
-        $payloadHash = 'UNSIGNED-PAYLOAD';
 
         $headers = array_merge($extraHeaders, [
             'host' => $host,
@@ -631,7 +724,7 @@ class ExternalStorageService
         $canonicalRequest = implode("\n", [
             $method,
             $canonicalUri,
-            '',
+            $canonicalQuery,
             $canonicalHeaders,
             $signedHeaders,
             $payloadHash,
