@@ -126,6 +126,52 @@ class ExternalStorageService
         }
     }
 
+    /**
+     * Streams a remote FTP/FTPS/WebDAV file straight to php://output without buffering in memory.
+     */
+    public function streamToOutput(StorageServer $server, string $remoteKey): void
+    {
+        $key = ltrim(str_replace('\\', '/', $remoteKey), '/');
+        $url = match ($server->driver) {
+            'ftp', 'ftps' => $this->buildFtpUrl($server, $key),
+            'webdav' => $this->buildWebDavUrl($server, $key),
+            's3' => $this->presignGetUrl($server, $key, 3600),
+            default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
+        };
+
+        $ch = curl_init($url);
+        try {
+            $opts = [
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 0,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_WRITEFUNCTION => function ($ch, $chunk) {
+                    echo $chunk;
+                    flush();
+
+                    return strlen($chunk);
+                },
+            ];
+
+            if (in_array($server->driver, ['ftp', 'ftps', 'webdav'], true)) {
+                $opts[CURLOPT_USERPWD] = ($server->username ?? '') . ':' . ($server->password ?? '');
+            }
+            if ($server->driver === 'webdav') {
+                $opts[CURLOPT_HTTPAUTH] = CURLAUTH_BASIC;
+            }
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+            }
+
+            curl_setopt_array($ch, $opts);
+            curl_exec($ch);
+        } finally {
+            curl_close($ch);
+        }
+    }
+
     public function testConnection(StorageServer $server): array
     {
         $tmpFile = tempnam(sys_get_temp_dir(), 'tsi_probe_');
@@ -191,21 +237,35 @@ class ExternalStorageService
     }
 
     /**
-     * Generates a short-lived SigV4 presigned GET URL (used by ffprobe to analyze remote files).
+     * Generates a short-lived SigV4 presigned GET URL (for ffprobe or direct browser download).
      */
-    public function presignGetUrl(StorageServer $server, string $storedKey, int $expiresSeconds = 600): string
-    {
+    public function presignGetUrl(
+        StorageServer $server,
+        string $storedKey,
+        int $expiresSeconds = 600,
+        ?string $downloadFileName = null
+    ): string {
         if ($server->driver !== 's3' || empty($server->bucket)) {
             throw new RuntimeException('Presigned URL yalnızca bucket tanımlı S3 / RustFS sunucuları için desteklenir.');
         }
 
         $key = ltrim(str_replace('\\', '/', $storedKey), '/');
+        $extraQuery = [];
+        if ($downloadFileName !== null && $downloadFileName !== '') {
+            $safeName = str_replace(['"', "\r", "\n"], '', $downloadFileName);
+            $extraQuery['response-content-disposition'] = "attachment; filename=\"{$safeName}\"";
+        }
 
-        return $this->buildS3PresignedUrl($server, 'GET', $key, $expiresSeconds);
+        return $this->buildS3PresignedUrl($server, 'GET', $key, $expiresSeconds, $extraQuery);
     }
 
-    private function buildS3PresignedUrl(StorageServer $server, string $method, string $key, int $expiresSeconds): string
-    {
+    private function buildS3PresignedUrl(
+        StorageServer $server,
+        string $method,
+        string $key,
+        int $expiresSeconds,
+        array $extraQuery = []
+    ): string {
         $target = $this->buildS3Target($server, $key);
         $accessKey = (string) ($server->username ?? '');
         $secretKey = (string) ($server->password ?? '');
@@ -216,13 +276,13 @@ class ExternalStorageService
         $dateStamp = gmdate('Ymd');
         $credentialScope = "{$dateStamp}/{$region}/{$service}/aws4_request";
 
-        $queryParams = [
+        $queryParams = array_merge($extraQuery, [
             'X-Amz-Algorithm' => 'AWS4-HMAC-SHA256',
             'X-Amz-Credential' => "{$accessKey}/{$credentialScope}",
             'X-Amz-Date' => $amzDate,
             'X-Amz-Expires' => (string) $expiresSeconds,
             'X-Amz-SignedHeaders' => 'host',
-        ];
+        ]);
         ksort($queryParams);
 
         $canonicalQuery = http_build_query($queryParams, '', '&', PHP_QUERY_RFC3986);

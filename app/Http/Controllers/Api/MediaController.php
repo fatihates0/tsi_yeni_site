@@ -8,6 +8,7 @@ use App\Models\DownloadLog;
 use App\Models\Favorite;
 use App\Models\MediaItem;
 use App\Models\User;
+use App\Services\ExternalStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -108,9 +109,28 @@ class MediaController extends Controller
         return response()->json(['data' => $logs]);
     }
 
-    public function downloadTrack(Request $request, int $trackId): JsonResponse
+    private function resolveDirectDownloadUrl(AudioTrack $track, ExternalStorageService $storage): ?string
     {
-        $track = AudioTrack::with('mediaItem')->findOrFail($trackId);
+        $server = $track->storageServer;
+
+        if ($server && $server->driver === 's3' && ! empty($track->file_path)) {
+            if (! empty($server->public_url)) {
+                return $track->public_url ?: $storage->buildPublicUrl($server, $track->file_path);
+            }
+
+            return $storage->presignGetUrl($server, $track->file_path, 3600, $track->file_name);
+        }
+
+        if (! empty($track->public_url)) {
+            return $track->public_url;
+        }
+
+        return null;
+    }
+
+    public function downloadTrack(Request $request, int $trackId, ExternalStorageService $storage): JsonResponse
+    {
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
         $track->increment('download_count');
         $track->mediaItem->increment('download_count');
 
@@ -127,20 +147,34 @@ class MediaController extends Controller
             'poster_url' => $track->mediaItem->poster_url,
         ]);
 
+        $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
+
         return response()->json([
-            'message' => "{$track->file_name} indirme kuyruğuna eklendi.",
+            'message' => "{$track->file_name} indiriliyor...",
             'file_name' => $track->file_name,
             'file_size' => $track->file_size_text,
-            'cdn_url' => $track->public_url ?: "/api/tracks/{$track->id}/stream",
+            'cdn_url' => $directUrl ?: "/api/tracks/{$track->id}/stream",
+            'is_direct' => $directUrl !== null,
         ]);
     }
 
-    public function streamTrack(int $trackId)
+    public function streamTrack(int $trackId, ExternalStorageService $storage)
     {
-        $track = AudioTrack::with('mediaItem')->findOrFail($trackId);
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
-        if ($track->public_url) {
-            return redirect()->away($track->public_url);
+        $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
+        if ($directUrl !== null) {
+            return redirect()->away($directUrl);
+        }
+
+        if ($track->storageServer && ! empty($track->file_path)) {
+            $safeName = str_replace(['"', "\r", "\n"], '', $track->file_name);
+
+            return response()->streamDownload(function () use ($storage, $track) {
+                $storage->streamToOutput($track->storageServer, $track->file_path);
+            }, $safeName, [
+                'Content-Type' => 'application/octet-stream',
+            ]);
         }
 
         if ($track->file_path && Storage::disk('local')->exists($track->file_path)) {

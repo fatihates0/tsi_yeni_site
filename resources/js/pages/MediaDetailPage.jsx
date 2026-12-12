@@ -64,7 +64,13 @@ export default function MediaDetailPage() {
             const res = await api.post(`/tracks/${track.id}/download`);
             notify(res.message);
             refreshRecentDownloads();
-            window.open(res.cdn_url, '_blank');
+            const link = document.createElement('a');
+            link.href = res.cdn_url;
+            link.download = res.file_name || track.file_name || '';
+            link.rel = 'noopener noreferrer';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
         } catch (err) {
             notify(err.message, 'error');
         }
