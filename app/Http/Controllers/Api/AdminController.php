@@ -326,6 +326,212 @@ class AdminController extends Controller
         ], 201);
     }
 
+    public function trackChunkUpload(Request $request, int $mediaId): JsonResponse
+    {
+        MediaItem::findOrFail($mediaId);
+
+        $validated = $request->validate([
+            'upload_id' => ['required', 'string', 'regex:/^[a-zA-Z0-9_-]{8,80}$/'],
+            'chunk_index' => ['required', 'integer', 'min:0'],
+            'total_chunks' => ['required', 'integer', 'min:1'],
+            'file_name' => ['required', 'string', 'max:255'],
+            'chunk' => ['required', 'file', 'max:35840'], // 35 MB safety cap per chunk
+        ]);
+
+        $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
+        if (! in_array($ext, self::ALLOWED_AUDIO_EXT, true)) {
+            return response()->json([
+                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}).",
+            ], 422);
+        }
+
+        $chunkDir = storage_path('app/private/chunks');
+        if (! is_dir($chunkDir) && ! mkdir($chunkDir, 0755, true) && ! is_dir($chunkDir)) {
+            return response()->json(['message' => 'Parça dizini oluşturulamadı.'], 500);
+        }
+
+        $partPath = "{$chunkDir}/{$validated['upload_id']}.part";
+        $mode = ((int) $validated['chunk_index'] === 0) ? 'wb' : 'ab';
+        $in = fopen($request->file('chunk')->getRealPath(), 'rb');
+        $out = fopen($partPath, $mode);
+
+        if (! $in || ! $out) {
+            if ($in) {
+                fclose($in);
+            }
+            if ($out) {
+                fclose($out);
+            }
+
+            return response()->json(['message' => 'Dosya parçası yazılamadı.'], 500);
+        }
+
+        try {
+            stream_copy_to_stream($in, $out);
+        } finally {
+            fclose($in);
+            fclose($out);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'chunk_index' => (int) $validated['chunk_index'],
+            'received_bytes' => (int) filesize($partPath),
+        ]);
+    }
+
+    public function trackChunkFinish(
+        Request $request,
+        int $mediaId,
+        AudioProbeService $probe,
+        ExternalStorageService $storage
+    ): JsonResponse {
+        @set_time_limit(0);
+
+        $media = MediaItem::findOrFail($mediaId);
+
+        $validated = $request->validate([
+            'upload_id' => ['required', 'string', 'regex:/^[a-zA-Z0-9_-]{8,80}$/'],
+            'file_name' => ['required', 'string', 'max:255'],
+            'file_size_bytes' => ['nullable', 'integer', 'min:1'],
+            'storage_server_id' => ['nullable', 'integer', 'exists:storage_servers,id'],
+            'fps' => ['nullable', 'string', 'max:30'],
+            'source_release' => ['nullable', 'string', 'max:80'],
+            'season_number' => ['nullable', 'integer', 'min:1'],
+            'episode_number' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $partPath = storage_path("app/private/chunks/{$validated['upload_id']}.part");
+        if (! is_file($partPath)) {
+            return response()->json(['message' => 'Birleştirilecek yükleme parçası bulunamadı.'], 404);
+        }
+
+        $originalName = $validated['file_name'];
+        $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        $fileSize = (int) (filesize($partPath) ?: ($validated['file_size_bytes'] ?? 0));
+
+        try {
+            $meta = $probe->probe($partPath, $originalName, $fileSize);
+        } catch (\RuntimeException $e) {
+            @unlink($partPath);
+
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        $server = ! empty($validated['storage_server_id'])
+            ? StorageServer::find($validated['storage_server_id'])
+            : $storage->pickRandomActive();
+
+        $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
+        $publicUrl = null;
+        $storedPath = $remoteKey;
+
+        if ($server) {
+            // Stream assembled file to external server after returning HTTP 201 so Cloudflare never hits 524 timeout
+            $probeStatus = 'pending';
+        } else {
+            $localDir = storage_path("app/private/audio_tracks/{$mediaId}");
+            if (! is_dir($localDir)) {
+                mkdir($localDir, 0755, true);
+            }
+            $localDest = "{$localDir}/" . basename($remoteKey);
+            rename($partPath, $localDest);
+            $probeStatus = $this->needsFullScan($meta, $originalName) ? 'pending' : 'done';
+        }
+
+        $season = $validated['season_number'] ?? $meta['season_number'];
+        $episode = $validated['episode_number'] ?? $meta['episode_number'];
+        $episodeCode = ($season && $episode)
+            ? sprintf('S%02dE%02d', $season, $episode)
+            : $meta['episode_code'];
+
+        $overrideFps = trim((string) ($validated['fps'] ?? ''));
+        $overrideSource = trim((string) ($validated['source_release'] ?? ''));
+
+        $track = AudioTrack::create([
+            'media_item_id' => $mediaId,
+            'title' => $meta['title'],
+            'codec' => $meta['codec'],
+            'channels' => $meta['channels'],
+            'bitrate' => $meta['bitrate'],
+            'sample_rate' => $meta['sample_rate'],
+            'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
+            'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+            'duration_minutes' => $meta['duration_minutes'],
+            'duration_text' => $meta['duration_text'] ?? null,
+            'file_size_text' => $meta['file_size_text'],
+            'file_name' => $originalName,
+            'file_path' => $storedPath,
+            'storage_server_id' => $server?->id,
+            'public_url' => $publicUrl,
+            'probe_status' => $probeStatus,
+            'season_number' => $season,
+            'episode_number' => $episode,
+            'episode_code' => $episodeCode,
+        ]);
+
+        if (empty($media->primary_format)) {
+            $media->update([
+                'primary_format' => trim("{$track->channels} {$track->codec}"),
+                'fps' => $track->fps,
+                'file_size_text' => $track->file_size_text,
+            ]);
+        }
+
+        if ($server) {
+            $trackId = $track->id;
+            $shouldScanFull = $this->needsFullScan($meta, $originalName);
+            dispatch(function () use ($trackId, $server, $partPath, $remoteKey, $shouldScanFull) {
+                @set_time_limit(0);
+                $t = AudioTrack::find($trackId);
+                if (! $t || ! is_file($partPath)) {
+                    return;
+                }
+                $storage = app(ExternalStorageService::class);
+                $probe = app(AudioProbeService::class);
+                try {
+                    $t->update(['probe_status' => 'scanning']);
+                    if ($shouldScanFull) {
+                        try {
+                            $exact = $probe->probeFullExact($partPath);
+                            $t->update([
+                                'bitrate' => $exact['bitrate'],
+                                'duration_minutes' => $exact['duration_minutes'],
+                                'duration_text' => $exact['duration_text'],
+                                'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
+                            ]);
+                        } catch (\Throwable) {
+                            // Keep initial probe values if full scan fails
+                        }
+                    }
+
+                    $uploaded = $storage->upload($server, $partPath, $remoteKey);
+                    $t->update([
+                        'file_path' => $uploaded['path'],
+                        'public_url' => $uploaded['public_url'],
+                        'probe_status' => 'done',
+                    ]);
+                } catch (\Throwable $e) {
+                    $t->update(['probe_status' => 'failed']);
+                    report($e);
+                } finally {
+                    @unlink($partPath);
+                }
+            })->afterResponse();
+        } elseif ($this->needsFullScan($meta, $originalName)) {
+            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+        }
+
+        $track->load('storageServer:id,name,driver');
+
+        return response()->json([
+            'message' => $server
+                ? "Parçalar birleştirildi; '{$server->name}' sunucusuna aktarım ve tam analiz arka planda başlatıldı."
+                : 'Ses sürümü analiz edilip eklendi.',
+            'data' => $track,
+        ], 201);
+    }
+
     public function trackStore(
         Request $request,
         int $mediaId,

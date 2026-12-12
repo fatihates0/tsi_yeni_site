@@ -4,6 +4,8 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 
+const CHUNK_SIZE = 25 * 1024 * 1024; // 25 MB keeps every request well under Cloudflare Free's 100 MB limit
+
 const EMPTY_FORM = {
     title: '',
     type: 'movie',
@@ -228,21 +230,72 @@ export default function AdminMediaPage() {
                     const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/complete`, completePayload);
                     addedAll.push(res.data);
                 } else {
+                    const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+                    const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+                    const targetLabel = presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya';
+
                     setUploadProgress(0);
                     setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
-                    setUploadStatusText(
-                        `${prefix}${file.name} → ${presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya'} yükleniyor...`
-                    );
-                    const fd = new FormData();
-                    fd.append('files[]', file);
-                    if (trackOptions.fps.trim()) fd.append('fps', trackOptions.fps.trim());
-                    if (trackOptions.source_release.trim()) fd.append('source_release', trackOptions.source_release.trim());
-                    if (trackOptions.season_number) fd.append('season_number', trackOptions.season_number);
-                    if (trackOptions.episode_number) fd.append('episode_number', trackOptions.episode_number);
 
-                    const res = await api.upload(`/admin/media/${tracksModalItem.id}/tracks`, fd, applyProgress, file.size);
-                    const added = Array.isArray(res.data) ? res.data : [res.data];
-                    addedAll.push(...added);
+                    let completedBytes = 0;
+                    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+                        const start = chunkIndex * CHUNK_SIZE;
+                        const end = Math.min(file.size, start + CHUNK_SIZE);
+                        const blob = file.slice(start, end);
+                        const chunkSize = end - start;
+
+                        setUploadStatusText(
+                            `${prefix}${file.name} → parça ${chunkIndex + 1}/${totalChunks} (${targetLabel})`
+                        );
+
+                        const fd = new FormData();
+                        fd.append('upload_id', uploadId);
+                        fd.append('chunk_index', String(chunkIndex));
+                        fd.append('total_chunks', String(totalChunks));
+                        fd.append('file_name', file.name);
+                        fd.append('chunk', blob, `${file.name}.part${chunkIndex}`);
+
+                        await api.upload(
+                            `/admin/media/${tracksModalItem.id}/tracks/chunk`,
+                            fd,
+                            (p) => {
+                                const totalLoaded = completedBytes + (p.loaded || 0);
+                                const rawPct = file.size > 0 ? Math.min(100, (totalLoaded / file.size) * 100) : 0;
+                                setUploadProgress(rawPct);
+                                setUploadStats({
+                                    percentLabel: rawPct > 0 && rawPct < 1 ? rawPct.toFixed(2) : rawPct.toFixed(1),
+                                    loadedMB: totalLoaded / (1024 * 1024),
+                                    totalMB: file.size / (1024 * 1024),
+                                    speedText: p.speedText || '',
+                                    etaText: p.speedBps > 0
+                                        ? (() => {
+                                            const s = Math.round((file.size - totalLoaded) / p.speedBps);
+                                            if (s >= 3600) return `${Math.floor(s / 3600)} sa ${Math.floor((s % 3600) / 60)} dk`;
+                                            if (s >= 60) return `${Math.floor(s / 60)} dk ${s % 60} sn`;
+                                            return s > 0 ? `${s} sn` : '';
+                                        })()
+                                        : '',
+                                });
+                            },
+                            chunkSize
+                        );
+                        completedBytes += chunkSize;
+                    }
+
+                    setUploadStatusText(`${prefix}${file.name} → parçalar birleştiriliyor ve analiz başlatılıyor...`);
+                    const finishPayload = {
+                        upload_id: uploadId,
+                        file_name: file.name,
+                        file_size_bytes: file.size,
+                    };
+                    if (presign.storage_server_id) finishPayload.storage_server_id = presign.storage_server_id;
+                    if (trackOptions.fps.trim()) finishPayload.fps = trackOptions.fps.trim();
+                    if (trackOptions.source_release.trim()) finishPayload.source_release = trackOptions.source_release.trim();
+                    if (trackOptions.season_number) finishPayload.season_number = Number(trackOptions.season_number);
+                    if (trackOptions.episode_number) finishPayload.episode_number = Number(trackOptions.episode_number);
+
+                    const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/chunk/finish`, finishPayload);
+                    addedAll.push(res.data);
                 }
             }
 

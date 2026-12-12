@@ -50,6 +50,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
     Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign']);
     Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete']);
+    Route::post('/media/{mediaId}/tracks/chunk', [AdminController::class, 'trackChunkUpload']);
+    Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish']);
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
 
