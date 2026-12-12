@@ -1,0 +1,258 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AudioTrack;
+use App\Models\ConversionJob;
+use App\Models\MediaItem;
+use Illuminate\Support\Str;
+
+class AudioFileNamer
+{
+    /**
+     * Generates the canonical TSI filename:
+     * Movie:  IMDB_NAME.YAPIM_YILI.KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
+     * Series: IMDB_NAME.S01E01.KBPS.FPS.KANAL.FORMAT.KAYNAK.TR.Audio.TSI.ext
+     */
+    public function build(
+        MediaItem $media,
+        ?string $episodeCode,
+        ?string $bitrate,
+        ?string $fps,
+        ?string $channels,
+        ?string $codec,
+        ?string $source,
+        string $ext,
+    ): string {
+        $parts = [];
+
+        $imdbName = $this->sanitizeDotToken($media->title ?: 'Audio');
+        $parts[] = $imdbName !== '' ? $imdbName : 'Audio';
+
+        if ($media->type === 'series') {
+            if ($ep = $this->formatEpisodeCode($episodeCode)) {
+                $parts[] = $ep;
+            }
+        } else {
+            if ($year = $this->extractYear($media->release_year)) {
+                $parts[] = $year;
+            }
+        }
+
+        if ($kbps = $this->formatKbps($bitrate)) {
+            $parts[] = $kbps;
+        }
+
+        if ($fpsToken = $this->formatFps($fps)) {
+            $parts[] = $fpsToken;
+        }
+
+        if ($chToken = $this->formatChannels($channels)) {
+            $parts[] = $chToken;
+        }
+
+        if ($fmtToken = $this->formatCodec($codec)) {
+            $parts[] = $fmtToken;
+        }
+
+        if ($srcToken = $this->sanitizeDotToken((string) $source)) {
+            $parts[] = $srcToken;
+        }
+
+        $parts[] = 'TR';
+        $parts[] = 'Audio';
+        $parts[] = 'TSI';
+
+        $cleanExt = ltrim(strtolower(trim($ext)), '.');
+        if ($cleanExt === '') {
+            $cleanExt = 'ac3';
+        }
+
+        return implode('.', array_filter($parts, fn ($p) => $p !== '')) . '.' . $cleanExt;
+    }
+
+    public function buildForTrack(AudioTrack $track, MediaItem $media, ?string $extOverride = null): string
+    {
+        $ext = $extOverride ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION);
+
+        return $this->build(
+            $media,
+            $track->episode_code,
+            $track->bitrate,
+            $track->fps,
+            $track->channels,
+            $track->codec,
+            $track->audio_source ?: $track->source_release,
+            $ext,
+        );
+    }
+
+    /**
+     * Ensures no two AudioTrack or ConversionJob records collide on the same remote path.
+     */
+    public function makeUniqueFileName(string $dir, string $fileName, ?int $ignoreTrackId = null, ?int $ignoreJobId = null): string
+    {
+        $ext = pathinfo($fileName, PATHINFO_EXTENSION);
+        $base = pathinfo($fileName, PATHINFO_FILENAME);
+
+        $candidate = $fileName;
+        $counter = 2;
+
+        while ($this->pathExists($dir . '/' . $candidate, $ignoreTrackId, $ignoreJobId) && $counter < 100) {
+            if (str_ends_with($base, '.TR.Audio.TSI')) {
+                $prefix = substr($base, 0, -strlen('.TR.Audio.TSI'));
+                $candidate = "{$prefix}.{$counter}.TR.Audio.TSI.{$ext}";
+            } else {
+                $candidate = "{$base}.{$counter}.{$ext}";
+            }
+            $counter++;
+        }
+
+        return $candidate;
+    }
+
+    private function pathExists(string $relativeKey, ?int $ignoreTrackId, ?int $ignoreJobId): bool
+    {
+        $escaped = addcslashes($relativeKey, '%_\\');
+
+        $trackExists = AudioTrack::query()
+            ->when($ignoreTrackId, fn ($q) => $q->where('id', '!=', $ignoreTrackId))
+            ->where(function ($q) use ($relativeKey, $escaped) {
+                $q->where('file_path', $relativeKey)
+                    ->orWhere('file_path', 'like', "%/{$escaped}");
+            })
+            ->exists();
+
+        if ($trackExists) {
+            return true;
+        }
+
+        return ConversionJob::query()
+            ->when($ignoreJobId, fn ($q) => $q->where('id', '!=', $ignoreJobId))
+            ->where(function ($q) use ($relativeKey, $escaped) {
+                $q->where('output_path', $relativeKey)
+                    ->orWhere('output_path', 'like', "%/{$escaped}");
+            })
+            ->exists();
+    }
+
+    private function sanitizeDotToken(string $value): string
+    {
+        $ascii = Str::ascii(trim($value));
+        $cleaned = preg_replace('/[^A-Za-z0-9\-]+/', '.', $ascii);
+        $cleaned = preg_replace('/\.{2,}/', '.', (string) $cleaned);
+
+        return trim((string) $cleaned, '.-');
+    }
+
+    private function extractYear($value): ?string
+    {
+        if (preg_match('/(19\d{2}|20\d{2})/', (string) $value, $m)) {
+            return $m[1];
+        }
+
+        return null;
+    }
+
+    private function formatEpisodeCode(?string $code): ?string
+    {
+        if (! $code) {
+            return null;
+        }
+        if (preg_match('/S(\d{1,2})\s*E(\d{1,2})/i', $code, $m)) {
+            return sprintf('S%02dE%02d', (int) $m[1], (int) $m[2]);
+        }
+
+        return null;
+    }
+
+    private function formatKbps(?string $bitrate): ?string
+    {
+        if (! $bitrate) {
+            return null;
+        }
+        if (preg_match('/(\d+(?:\.\d+)?)/', $bitrate, $m)) {
+            $val = (int) round((float) $m[1]);
+
+            return $val > 0 ? "{$val}Kbps" : null;
+        }
+
+        return null;
+    }
+
+    private function formatFps(?string $fps): ?string
+    {
+        if (! $fps) {
+            return null;
+        }
+        if (preg_match('/(\d+(?:\.\d+)?)/', $fps, $m)) {
+            $val = (float) $m[1];
+            if ($val >= 20 && $val <= 120) {
+                return ((int) floor($val)) . 'Fps';
+            }
+        }
+
+        return null;
+    }
+
+    private function formatChannels(?string $channels): ?string
+    {
+        if (! $channels) {
+            return null;
+        }
+        if (str_contains($channels, '7.1') || str_contains($channels, '8')) {
+            return '8Ch';
+        }
+        if (str_contains($channels, '5.1') || str_contains($channels, '6')) {
+            return '6Ch';
+        }
+        if (str_contains($channels, '2.0') || stripos($channels, 'stereo') !== false || str_contains($channels, '2')) {
+            return '2Ch';
+        }
+        if (str_contains($channels, '1.0') || stripos($channels, 'mono') !== false || str_contains($channels, '1')) {
+            return '1Ch';
+        }
+
+        return null;
+    }
+
+    private function formatCodec(?string $codec): ?string
+    {
+        if (! $codec) {
+            return null;
+        }
+        $upper = strtoupper(trim($codec));
+        if ($upper === '-' || $upper === '') {
+            return null;
+        }
+        if (str_contains($upper, 'TRUEHD')) {
+            return 'TrueHD';
+        }
+        if (str_contains($upper, 'DTS-HD') || str_contains($upper, 'DTSHD')) {
+            return 'DTS-HD';
+        }
+        if (str_contains($upper, 'DTS') || str_contains($upper, 'DCA')) {
+            return 'DTS';
+        }
+        if (str_contains($upper, 'E-AC3') || str_contains($upper, 'EAC3') || str_contains($upper, 'DDP')) {
+            return 'E-AC3';
+        }
+        if (str_contains($upper, 'AC3') || str_contains($upper, 'AC-3')) {
+            return 'AC3';
+        }
+        if (str_contains($upper, 'AAC')) {
+            return 'AAC';
+        }
+        if (str_contains($upper, 'FLAC')) {
+            return 'FLAC';
+        }
+        if (str_contains($upper, 'OPUS')) {
+            return 'OPUS';
+        }
+        if (str_contains($upper, 'MP3')) {
+            return 'MP3';
+        }
+
+        return $this->sanitizeDotToken($codec);
+    }
+}

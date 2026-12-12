@@ -123,9 +123,21 @@ class ConverterController extends Controller
 
         $cfg = $check['codec_config'];
         $source = $check['source'];
-        $baseName = Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_');
         $brLabel = "{$check['bitrate_kbps']} kbps";
-        $outputFile = "{$baseName}_{$check['channel_label']}_{$check['bitrate_kbps']}k.{$cfg['ext']}";
+        $namer = app(\App\Services\AudioFileNamer::class);
+        $rawName = $track->mediaItem
+            ? $namer->build(
+                $track->mediaItem,
+                $track->episode_code,
+                $brLabel,
+                $check['target_fps'],
+                $check['channel_label'],
+                $validated['target_codec'],
+                $track->audio_source ?: $track->source_release,
+                $cfg['ext'],
+            )
+            : (Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_') . '.' . $cfg['ext']);
+        $outputFile = $namer->makeUniqueFileName('convert', $rawName);
 
         $queueName = $this->resolveQueueName($request);
         $jobUuid = ConversionJob::where('uuid', $validated['session_uuid'])->exists()

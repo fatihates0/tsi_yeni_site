@@ -85,6 +85,75 @@ export default function AdminMediaPage() {
     const [savingTrack, setSavingTrack] = useState(false);
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
 
+    const sanitizeDotToken = (val) =>
+        String(val || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/ı/g, 'i')
+            .replace(/İ/g, 'I')
+            .replace(/[^A-Za-z0-9-]+/g, '.')
+            .replace(/\.{2,}/g, '.')
+            .replace(/^[.-]+|[.-]+$/g, '');
+
+    const previewCanonicalFileName = (media, editForm, fallbackFileName) => {
+        if (!media) return fallbackFileName || '';
+        const parts = [];
+        parts.push(sanitizeDotToken(media.title || 'Audio') || 'Audio');
+
+        if (media.type === 'series') {
+            const epRaw = editForm.episode_code || (editForm.season_number && editForm.episode_number
+                ? `S${String(editForm.season_number).padStart(2, '0')}E${String(editForm.episode_number).padStart(2, '0')}`
+                : '');
+            const epMatch = String(epRaw).match(/S(\d{1,2})\s*E(\d{1,2})/i);
+            if (epMatch) {
+                parts.push(`S${String(epMatch[1]).padStart(2, '0')}E${String(epMatch[2]).padStart(2, '0')}`);
+            }
+        } else {
+            const yMatch = String(media.release_year || '').match(/(19\d{2}|20\d{2})/);
+            if (yMatch) parts.push(yMatch[1]);
+        }
+
+        const brMatch = String(editForm.bitrate || '').match(/(\d+(?:\.\d+)?)/);
+        if (brMatch && Number(brMatch[1]) > 0) parts.push(`${Math.round(Number(brMatch[1]))}Kbps`);
+
+        const selectedFps = fpsProfiles.find((f) => String(f.id) === String(editForm.fps_profile_id))?.name || editForm.fps || '';
+        const fpsMatch = String(selectedFps).match(/(\d+(?:\.\d+)?)/);
+        if (fpsMatch && Number(fpsMatch[1]) >= 20 && Number(fpsMatch[1]) <= 120) {
+            parts.push(`${Math.floor(Number(fpsMatch[1]))}Fps`);
+        }
+
+        const ch = String(editForm.channels || '');
+        if (ch.includes('7.1') || ch.includes('8')) parts.push('8Ch');
+        else if (ch.includes('5.1') || ch.includes('6')) parts.push('6Ch');
+        else if (ch.includes('2.0') || /stereo/i.test(ch) || ch.includes('2')) parts.push('2Ch');
+        else if (ch.includes('1.0') || /mono/i.test(ch) || ch.includes('1')) parts.push('1Ch');
+
+        const codecUp = String(editForm.codec || '').trim().toUpperCase();
+        if (codecUp && codecUp !== '-') {
+            if (codecUp.includes('TRUEHD')) parts.push('TrueHD');
+            else if (codecUp.includes('DTS-HD') || codecUp.includes('DTSHD')) parts.push('DTS-HD');
+            else if (codecUp.includes('DTS') || codecUp.includes('DCA')) parts.push('DTS');
+            else if (codecUp.includes('E-AC3') || codecUp.includes('EAC3') || codecUp.includes('DDP')) parts.push('E-AC3');
+            else if (codecUp.includes('AC3') || codecUp.includes('AC-3')) parts.push('AC3');
+            else if (codecUp.includes('AAC')) parts.push('AAC');
+            else if (codecUp.includes('FLAC')) parts.push('FLAC');
+            else if (codecUp.includes('OPUS')) parts.push('OPUS');
+            else if (codecUp.includes('MP3')) parts.push('MP3');
+            else parts.push(sanitizeDotToken(editForm.codec));
+        }
+
+        const selectedSrc = audioSources.find((s) => String(s.id) === String(editForm.audio_source_id))?.name
+            || editForm.audio_source
+            || editForm.source_release
+            || '';
+        const srcToken = sanitizeDotToken(selectedSrc);
+        if (srcToken) parts.push(srcToken);
+
+        parts.push('TR', 'Audio', 'TSI');
+        const ext = (String(fallbackFileName || '').split('.').pop() || 'ac3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'ac3';
+        return `${parts.filter(Boolean).join('.')}.${ext}`;
+    };
+
     const loadMedia = () => {
         const params = search ? `?search=${encodeURIComponent(search)}` : '';
         api.get(`/admin/media${params}`).then((res) => setItems(res.data || []));
@@ -924,25 +993,15 @@ export default function AdminMediaPage() {
                                                 />
                                             </label>
                                         </div>
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Dosya Adı</span>
-                                                <input
-                                                    value={trackEditForm.file_name}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, file_name: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Genel İndirme URL’si</span>
-                                                <input
-                                                    value={trackEditForm.public_url}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, public_url: e.target.value })}
-                                                    placeholder="Opsiyonel"
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                        </div>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
+                                            <input
+                                                readOnly
+                                                value={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
+                                                title={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
+                                                className="bg-[#0e1518]/70 border border-[#2a343c]/70 rounded-[8px] px-2.5 py-1.5 text-[#f5c518] cursor-default outline-none select-all"
+                                            />
+                                        </label>
                                         {tracksModalItem.type === 'series' && (
                                             <div className="grid grid-cols-3 gap-2">
                                                 <label className="flex flex-col gap-1">

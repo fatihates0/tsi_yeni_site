@@ -227,7 +227,7 @@ class AdminController extends Controller
             ]);
         }
 
-        $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
+        $remoteKey = 'files/' . Str::uuid() . '.' . $ext;
         $presigned = $storage->presignPutUrl($server, $remoteKey);
 
         return response()->json([
@@ -474,23 +474,8 @@ class AdminController extends Controller
             ? StorageServer::find($validated['storage_server_id'])
             : $storage->pickRandomActive();
 
-        $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
-        $publicUrl = null;
-        $storedPath = $remoteKey;
-
-        if ($server) {
-            // Stream assembled file to external server after returning HTTP 201 so Cloudflare never hits 524 timeout
-            $probeStatus = 'pending';
-        } else {
-            $localDir = storage_path("app/private/audio_tracks/{$mediaId}");
-            if (! is_dir($localDir)) {
-                mkdir($localDir, 0755, true);
-            }
-            $localDest = "{$localDir}/" . basename($remoteKey);
-            rename($partPath, $localDest);
-            $probeStatus = $this->needsFullScan($meta, $originalName) ? 'pending' : 'done';
-        }
-
+        $media = MediaItem::findOrFail($mediaId);
+        $namer = app(\App\Services\AudioFileNamer::class);
         $season = $validated['season_number'] ?? $meta['season_number'];
         $episode = $validated['episode_number'] ?? $meta['episode_number'];
         $episodeCode = ($season && $episode)
@@ -502,6 +487,36 @@ class AdminController extends Controller
         $matcher = app(TrackTaxonomyMatcher::class);
         $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
+        $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
+        $canonicalName = $namer->makeUniqueFileName(
+            'files',
+            $namer->build(
+                $media,
+                $episodeCode,
+                $meta['bitrate'] ?? null,
+                $resolvedFps,
+                $meta['channels'] ?? null,
+                $meta['codec'] ?? null,
+                $matchedSource?->name ?: $overrideSource,
+                $ext,
+            ),
+        );
+        $remoteKey = 'files/' . $canonicalName;
+        $publicUrl = null;
+        $storedPath = $remoteKey;
+
+        if ($server) {
+            // Stream assembled file to external server after returning HTTP 201 so Cloudflare never hits 524 timeout
+            $probeStatus = 'pending';
+        } else {
+            $localDir = storage_path('app/private/files');
+            if (! is_dir($localDir)) {
+                mkdir($localDir, 0755, true);
+            }
+            $localDest = "{$localDir}/" . basename($remoteKey);
+            rename($partPath, $localDest);
+            $probeStatus = $this->needsFullScan($meta, $originalName) ? 'pending' : 'done';
+        }
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -510,7 +525,7 @@ class AdminController extends Controller
             'channels' => $meta['channels'],
             'bitrate' => $meta['bitrate'],
             'sample_rate' => $meta['sample_rate'],
-            'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
+            'fps' => $resolvedFps,
             'fps_profile_id' => $matchedFps?->id,
             'source_release' => $overrideSource,
             'audio_source' => $matchedSource?->name,
@@ -668,7 +683,32 @@ class AdminController extends Controller
                     return response()->json(['message' => $e->getMessage()], 422);
                 }
 
-                $remoteKey = "audio_tracks/{$mediaId}/" . Str::uuid() . '.' . $ext;
+                $season = $overrideSeason ?? $meta['season_number'];
+                $episode = $overrideEpisode ?? $meta['episode_number'];
+                $episodeCode = ($season && $episode)
+                    ? sprintf('S%02dE%02d', $season, $episode)
+                    : $meta['episode_code'];
+
+                $shouldScanFull = $this->needsFullScan($meta, $originalName);
+                $matcher = app(TrackTaxonomyMatcher::class);
+                $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
+                $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
+                $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
+                $namer = app(\App\Services\AudioFileNamer::class);
+                $canonicalName = $namer->makeUniqueFileName(
+                    'files',
+                    $namer->build(
+                        $media,
+                        $episodeCode,
+                        $meta['bitrate'] ?? null,
+                        $resolvedFps,
+                        $meta['channels'] ?? null,
+                        $meta['codec'] ?? null,
+                        $matchedSource?->name ?: $overrideSource,
+                        $ext,
+                    ),
+                );
+                $remoteKey = 'files/' . $canonicalName;
                 $server = $storage->pickRandomActive();
                 $publicUrl = null;
                 $storedPath = $remoteKey;
@@ -682,19 +722,8 @@ class AdminController extends Controller
                         return response()->json(['message' => $e->getMessage()], 502);
                     }
                 } else {
-                    $storedPath = $file->storeAs("audio_tracks/{$mediaId}", basename($remoteKey), 'local');
+                    $storedPath = $file->storeAs('files', basename($remoteKey), 'local');
                 }
-
-                $season = $overrideSeason ?? $meta['season_number'];
-                $episode = $overrideEpisode ?? $meta['episode_number'];
-                $episodeCode = ($season && $episode)
-                    ? sprintf('S%02dE%02d', $season, $episode)
-                    : $meta['episode_code'];
-
-                $shouldScanFull = $this->needsFullScan($meta, $originalName);
-                $matcher = app(TrackTaxonomyMatcher::class);
-                $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
-                $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
 
                 $track = AudioTrack::create([
                     'media_item_id' => $mediaId,
@@ -775,9 +804,13 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
     }
 
-    public function trackUpdate(Request $request, int $trackId): JsonResponse
-    {
-        $track = AudioTrack::findOrFail($trackId);
+    public function trackUpdate(
+        Request $request,
+        int $trackId,
+        ExternalStorageService $storage,
+        \App\Services\AudioFileNamer $namer,
+    ): JsonResponse {
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -822,10 +855,57 @@ class AdminController extends Controller
             $validated['episode_code'] = sprintf('S%02dE%02d', $validated['season_number'], $validated['episode_number']);
         }
 
+        $originalFilePath = $track->file_path;
         $track->update($validated);
+        $track->refresh();
+
+        $renamedOnServer = false;
+        $renameError = null;
+        if ($track->mediaItem && ! empty($originalFilePath)) {
+            $ext = strtolower(pathinfo($originalFilePath, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
+            $canonical = $namer->makeUniqueFileName(
+                'files',
+                $namer->buildForTrack($track, $track->mediaItem, $ext),
+                $track->id,
+            );
+            $newRelKey = 'files/' . $canonical;
+            $expectedPath = $track->storageServer
+                ? trim(trim((string) $track->storageServer->base_path, '/') . '/' . $newRelKey, '/')
+                : $newRelKey;
+
+            if ($originalFilePath !== $expectedPath) {
+                try {
+                    if ($track->storageServer) {
+                        $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
+                        $track->update([
+                            'file_name' => $canonical,
+                            'file_path' => $moved['path'],
+                            'public_url' => $moved['public_url'],
+                        ]);
+                        $renamedOnServer = true;
+                    } elseif (Storage::disk('local')->exists($originalFilePath)) {
+                        Storage::disk('local')->move($originalFilePath, $newRelKey);
+                        $track->update([
+                            'file_name' => $canonical,
+                            'file_path' => $newRelKey,
+                        ]);
+                        $renamedOnServer = true;
+                    }
+                } catch (\Throwable $e) {
+                    $renameError = $e->getMessage();
+                    report($e);
+                }
+            }
+        }
+
+        $message = $renameError
+            ? "Bilgiler güncellendi ancak sunucudaki dosya adı değiştirilemedi: {$renameError}"
+            : ($renamedOnServer
+                ? 'Ses sürümü ve sunucudaki dosya adı güncellendi.'
+                : 'Ses sürümü güncellendi.');
 
         return response()->json([
-            'message' => 'Ses sürümü güncellendi.',
+            'message' => $message,
             'data' => $track->fresh()->load([
                 'storageServer:id,name,driver',
                 'audioSourceRef:id,name,image_path',

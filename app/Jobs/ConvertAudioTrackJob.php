@@ -160,7 +160,7 @@ class ConvertAudioTrackJob implements ShouldQueue
             }
 
             $outputSize = (int) filesize($tmpOutput);
-            $remoteKey = 'converted/' . $job->id . '_' . $job->output_file;
+            $remoteKey = 'convert/' . $job->output_file;
 
             $job->update([
                 'stage' => "Depolama sunucusuna yükleniyor ({$targetServer->name})...",

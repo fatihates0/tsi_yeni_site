@@ -60,6 +60,131 @@ class ExternalStorageService
     }
 
     /**
+     * Renames/moves an existing object on the external storage server to a new key under base_path.
+     *
+     * @return array{path: string, public_url: ?string}
+     */
+    public function rename(StorageServer $server, string $oldStoredKey, string $newRelativeKey): array
+    {
+        $srcKey = ltrim(str_replace('\\', '/', $oldStoredKey), '/');
+        $dstKey = $this->normalizeKey($server->base_path, $newRelativeKey);
+
+        if ($srcKey === $dstKey) {
+            return [
+                'path' => $dstKey,
+                'public_url' => $this->buildPublicUrl($server, $dstKey),
+            ];
+        }
+
+        match ($server->driver) {
+            'ftp', 'ftps' => $this->renameFtp($server, $srcKey, $dstKey),
+            'webdav' => $this->renameWebDav($server, $srcKey, $dstKey),
+            's3' => $this->renameS3($server, $srcKey, $dstKey),
+            default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
+        };
+
+        return [
+            'path' => $dstKey,
+            'public_url' => $this->buildPublicUrl($server, $dstKey),
+        ];
+    }
+
+    private function renameFtp(StorageServer $server, string $srcKey, string $dstKey): void
+    {
+        $url = $this->buildFtpUrl($server, '');
+        $ch = curl_init($url);
+        try {
+            $opts = [
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_QUOTE => ['RNFR ' . $srcKey, 'RNTO ' . $dstKey],
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_RETURNTRANSFER => true,
+            ];
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+                $opts[CURLOPT_SSL_VERIFYPEER] = (bool) $server->verify_ssl;
+                $opts[CURLOPT_SSL_VERIFYHOST] = $server->verify_ssl ? 2 : 0;
+            }
+            curl_setopt_array($ch, $opts);
+            $ok = curl_exec($ch);
+            $err = curl_error($ch);
+            if ($ok === false || $err !== '') {
+                throw new RuntimeException("FTP yeniden adlandırma hatası: {$err}");
+            }
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    private function renameWebDav(StorageServer $server, string $srcKey, string $dstKey): void
+    {
+        $srcUrl = $this->buildWebDavUrl($server, $srcKey);
+        $dstUrl = $this->buildWebDavUrl($server, $dstKey);
+        $ch = curl_init($srcUrl);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'MOVE',
+                CURLOPT_HTTPHEADER => ["Destination: {$dstUrl}", 'Overwrite: T'],
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            if ($status < 200 || $status >= 300) {
+                throw new RuntimeException("WebDAV yeniden adlandırma hatası: HTTP {$status}");
+            }
+        } finally {
+            curl_close($ch);
+        }
+    }
+
+    private function renameS3(StorageServer $server, string $srcKey, string $dstKey): void
+    {
+        if (empty($server->bucket)) {
+            throw new RuntimeException("S3/RustFS sunucusu '{$server->name}' için bucket adı tanımlı değil.");
+        }
+
+        $target = $this->buildS3Target($server, $dstKey);
+        $copySource = '/' . $server->bucket . '/' . $this->encodePath($srcKey);
+        $headers = $this->signS3Request($server, 'PUT', $target['host'], $target['canonical_uri'], [
+            'x-amz-copy-source' => $copySource,
+        ]);
+
+        $ch = curl_init($target['url']);
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_CUSTOMREQUEST => 'PUT',
+                CURLOPT_HTTPHEADER => $headers,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 60,
+                CURLOPT_RETURNTRANSFER => true,
+            ]);
+            $body = curl_exec($ch);
+            $err = curl_error($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+
+            if ($body === false || $err !== '') {
+                throw new RuntimeException("S3 kopyalama/yeniden adlandırma hatası: {$err}");
+            }
+            if ($status < 200 || $status >= 300) {
+                throw new RuntimeException("S3 kopyalama/yeniden adlandırma hatası: HTTP {$status}");
+            }
+        } finally {
+            curl_close($ch);
+        }
+
+        $this->deleteS3($server, $srcKey);
+    }
+
+    /**
      * Streams a remote FTP/FTPS/WebDAV object to a temporary local file for full-file ffprobe scanning.
      */
     public function downloadToTemp(StorageServer $server, string $remoteKey): string

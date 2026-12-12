@@ -143,6 +143,37 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 'probe_stage' => 'Tamamlandı',
             ]));
 
+            // Rename stored file to the canonical TSI naming standard under files/
+            $track->refresh();
+            if ($track->mediaItem && ! empty($track->file_path)) {
+                $namer = app(\App\Services\AudioFileNamer::class);
+                $canonical = $namer->makeUniqueFileName(
+                    'files',
+                    $namer->buildForTrack($track, $track->mediaItem),
+                    $track->id,
+                );
+                $newRelKey = 'files/' . $canonical;
+
+                try {
+                    if ($server) {
+                        $renamed = $storage->rename($server, $track->file_path, $newRelKey);
+                        $track->update([
+                            'file_name' => $canonical,
+                            'file_path' => $renamed['path'],
+                            'public_url' => $renamed['public_url'],
+                        ]);
+                    } elseif (Storage::disk('local')->exists($track->file_path) && $track->file_path !== $newRelKey) {
+                        Storage::disk('local')->move($track->file_path, $newRelKey);
+                        $track->update([
+                            'file_name' => $canonical,
+                            'file_path' => $newRelKey,
+                        ]);
+                    }
+                } catch (Throwable $renameError) {
+                    report($renameError);
+                }
+            }
+
             if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
                 $track->mediaItem->update([
                     'primary_format' => trim("{$track->channels} {$track->codec}"),
