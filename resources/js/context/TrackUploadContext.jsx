@@ -65,10 +65,10 @@ export function TrackUploadProvider({ children }) {
                 if (presign.mode === 's3_direct') {
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
-                    setStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
+                    setStatusText(`${prefix}${file.name}`);
                     await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
 
-                    setStatusText(`${prefix}${file.name} → analiz kuyruğuna alınıyor...`);
+                    setStatusText('Dosya s3 tarafından derleniyor');
                     const completePayload = {
                         storage_server_id: presign.storage_server_id,
                         path: presign.path,
@@ -88,7 +88,6 @@ export function TrackUploadProvider({ children }) {
                     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
                     activeUploadIdRef.current = uploadId;
                     const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-                    const targetLabel = presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya';
 
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
@@ -101,7 +100,7 @@ export function TrackUploadProvider({ children }) {
                         const blob = file.slice(start, end);
                         const chunkSize = end - start;
 
-                        setStatusText(`${prefix}${file.name} → parça ${chunkIndex + 1}/${totalChunks} (${targetLabel})`);
+                        setStatusText(`${prefix}${file.name} (${chunkIndex + 1}/${totalChunks})`);
 
                         const fd = new FormData();
                         fd.append('upload_id', uploadId);
@@ -140,7 +139,7 @@ export function TrackUploadProvider({ children }) {
 
                     if (controller.signal.aborted) break;
 
-                    setStatusText(`${prefix}${file.name} → parçalar birleştiriliyor ve analiz başlatılıyor...`);
+                    setStatusText(`${prefix}${file.name}`);
                     const finishPayload = {
                         upload_id: uploadId,
                         file_name: file.name,
