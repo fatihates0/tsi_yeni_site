@@ -182,12 +182,13 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             if ($track->mediaItem && ! empty($track->file_path)) {
                 $extOverride = strtolower(pathinfo((string) $track->file_path, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
                 $namer = app(\App\Services\AudioFileNamer::class);
+                $filesDir = $namer->filesDir($track->mediaItem);
                 $canonical = $namer->makeUniqueFileName(
-                    'files',
+                    $filesDir,
                     $namer->buildForTrack($track, $track->mediaItem, $extOverride),
                     $track->id,
                 );
-                $newRelKey = 'files/' . $canonical;
+                $newRelKey = $filesDir . '/' . $canonical;
 
                 try {
                     if ($server) {

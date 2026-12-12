@@ -91,6 +91,8 @@ class ExternalStorageService
 
     private function renameFtp(StorageServer $server, string $srcKey, string $dstKey): void
     {
+        $this->ensureFtpDirs($server, dirname($dstKey));
+
         $url = $this->buildFtpUrl($server, '');
         $ch = curl_init($url);
         try {
@@ -117,8 +119,42 @@ class ExternalStorageService
         }
     }
 
+    private function ensureFtpDirs(StorageServer $server, string $dir): void
+    {
+        $dir = trim(str_replace('\\', '/', $dir), '/.');
+        if ($dir === '') {
+            return;
+        }
+
+        $current = '';
+        foreach (explode('/', $dir) as $segment) {
+            if ($segment === '') {
+                continue;
+            }
+            $current = $current === '' ? $segment : "{$current}/{$segment}";
+            $ch = curl_init($this->buildFtpUrl($server, ''));
+            $opts = [
+                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_QUOTE => ['MKD ' . $current],
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 15,
+                CURLOPT_RETURNTRANSFER => true,
+            ];
+            if ($server->driver === 'ftps') {
+                $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+                $opts[CURLOPT_SSL_VERIFYPEER] = (bool) $server->verify_ssl;
+                $opts[CURLOPT_SSL_VERIFYHOST] = $server->verify_ssl ? 2 : 0;
+            }
+            curl_setopt_array($ch, $opts);
+            curl_exec($ch);
+            curl_close($ch);
+        }
+    }
+
     private function renameWebDav(StorageServer $server, string $srcKey, string $dstKey): void
     {
+        $this->ensureWebDavDirs($server, dirname($dstKey));
+
         $srcUrl = $this->buildWebDavUrl($server, $srcKey);
         $dstUrl = $this->buildWebDavUrl($server, $dstKey);
         $ch = curl_init($srcUrl);

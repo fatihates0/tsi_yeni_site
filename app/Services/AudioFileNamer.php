@@ -94,6 +94,22 @@ class AudioFileNamer
     }
 
     /**
+     * Returns the per-media storage folder under files/, e.g. "files/tt0822854".
+     * Falls back to "files/media-{id}" when imdb_id is missing.
+     */
+    public function filesDir(MediaItem $media): string
+    {
+        $raw = strtolower(trim((string) $media->imdb_id));
+        $folder = preg_replace('/[^a-z0-9_-]+/', '', $raw);
+
+        if ($folder === '') {
+            $folder = 'media-' . ($media->id ?: 'unknown');
+        }
+
+        return 'files/' . $folder;
+    }
+
+    /**
      * Ensures no two AudioTrack or ConversionJob records collide on the same remote path.
      */
     public function makeUniqueFileName(string $dir, string $fileName, ?int $ignoreTrackId = null, ?int $ignoreJobId = null): string

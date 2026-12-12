@@ -222,7 +222,7 @@ class AdminController extends Controller
 
     public function trackPresign(Request $request, int $mediaId, ExternalStorageService $storage): JsonResponse
     {
-        MediaItem::findOrFail($mediaId);
+        $media = MediaItem::findOrFail($mediaId);
 
         $validated = $request->validate([
             'file_name' => ['required', 'string', 'max:255'],
@@ -244,7 +244,8 @@ class AdminController extends Controller
             ]);
         }
 
-        $remoteKey = 'files/' . Str::uuid() . '.' . $ext;
+        $namer = app(\App\Services\AudioFileNamer::class);
+        $remoteKey = $namer->filesDir($media) . '/' . Str::uuid() . '.' . $ext;
         $presigned = $storage->presignPutUrl($server, $remoteKey);
 
         return response()->json([
@@ -507,13 +508,14 @@ class AdminController extends Controller
         $matchedFps = $matcher->matchFpsProfile($originalName);
         $matchedEdition = $matcher->matchAudioEdition($originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
-        $tempKey = 'files/' . Str::uuid() . '.' . ($ext ?: 'bin');
+        $filesDir = app(\App\Services\AudioFileNamer::class)->filesDir($media);
+        $tempKey = $filesDir . '/' . Str::uuid() . '.' . ($ext ?: 'bin');
         $publicUrl = null;
         $storedPath = $tempKey;
         $probeStatus = 'pending';
 
         if (! $server) {
-            $localDir = storage_path('app/private/files');
+            $localDir = storage_path('app/private/' . $filesDir);
             if (! is_dir($localDir)) {
                 mkdir($localDir, 0755, true);
             }
@@ -626,14 +628,15 @@ class AdminController extends Controller
                     }
 
                     // Build canonical filename ONLY from the final analyzed values.
+                    $finalDir = $t->mediaItem ? $namer->filesDir($t->mediaItem) : 'files';
                     $finalCanonical = $t->mediaItem
                         ? $namer->makeUniqueFileName(
-                            'files',
+                            $finalDir,
                             $namer->buildForTrack($t, $t->mediaItem, $ext),
                             $t->id,
                         )
                         : $originalName;
-                    $finalKey = 'files/' . $finalCanonical;
+                    $finalKey = $finalDir . '/' . $finalCanonical;
 
                     $t->update([
                         'probe_status' => 'scanning',
@@ -772,7 +775,8 @@ class AdminController extends Controller
                 $matchedEdition = $matcher->matchAudioEdition($originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
                 $canonicalName = $originalName;
-                $remoteKey = 'files/' . Str::uuid() . '.' . ($ext ?: 'bin');
+                $filesDir = app(\App\Services\AudioFileNamer::class)->filesDir($media);
+                $remoteKey = $filesDir . '/' . Str::uuid() . '.' . ($ext ?: 'bin');
                 $server = $storage->pickRandomActive();
                 $publicUrl = null;
                 $storedPath = $remoteKey;
@@ -786,7 +790,7 @@ class AdminController extends Controller
                         return response()->json(['message' => $e->getMessage()], 502);
                     }
                 } else {
-                    $storedPath = $file->storeAs('files', basename($remoteKey), 'local');
+                    $storedPath = $file->storeAs($filesDir, basename($remoteKey), 'local');
                 }
 
                 $track = AudioTrack::create([
@@ -934,12 +938,13 @@ class AdminController extends Controller
         $renameError = null;
         if ($track->mediaItem && ! empty($originalFilePath)) {
             $ext = strtolower(pathinfo($originalFilePath, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
+            $filesDir = $namer->filesDir($track->mediaItem);
             $canonical = $namer->makeUniqueFileName(
-                'files',
+                $filesDir,
                 $namer->buildForTrack($track, $track->mediaItem, $ext),
                 $track->id,
             );
-            $newRelKey = 'files/' . $canonical;
+            $newRelKey = $filesDir . '/' . $canonical;
             $expectedPath = $track->storageServer
                 ? trim(trim((string) $track->storageServer->base_path, '/') . '/' . $newRelKey, '/')
                 : $newRelKey;
