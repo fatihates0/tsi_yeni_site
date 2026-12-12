@@ -54,6 +54,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish']);
     Route::delete('/media/{mediaId}/tracks/chunk/{uploadId}', [AdminController::class, 'trackChunkCancel']);
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
+    Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
     Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes']);
 

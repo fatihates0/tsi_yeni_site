@@ -722,6 +722,40 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
     }
 
+    public function trackUpdate(Request $request, int $trackId): JsonResponse
+    {
+        $track = AudioTrack::findOrFail($trackId);
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'codec' => ['nullable', 'string', 'max:30'],
+            'channels' => ['nullable', 'string', 'max:30'],
+            'bitrate' => ['nullable', 'string', 'max:30'],
+            'sample_rate' => ['nullable', 'string', 'max:30'],
+            'fps' => ['nullable', 'string', 'max:30'],
+            'source_release' => ['nullable', 'string', 'max:80'],
+            'duration_text' => ['nullable', 'string', 'max:40'],
+            'duration_minutes' => ['nullable', 'integer', 'min:0'],
+            'file_size_text' => ['nullable', 'string', 'max:30'],
+            'file_name' => ['nullable', 'string', 'max:255'],
+            'public_url' => ['nullable', 'string', 'max:1000'],
+            'season_number' => ['nullable', 'integer', 'min:1'],
+            'episode_number' => ['nullable', 'integer', 'min:1'],
+            'episode_code' => ['nullable', 'string', 'max:20'],
+        ]);
+
+        if (empty($validated['episode_code']) && ! empty($validated['season_number']) && ! empty($validated['episode_number'])) {
+            $validated['episode_code'] = sprintf('S%02dE%02d', $validated['season_number'], $validated['episode_number']);
+        }
+
+        $track->update($validated);
+
+        return response()->json([
+            'message' => 'Ses sürümü güncellendi.',
+            'data' => $track->fresh()->load('storageServer:id,name,driver'),
+        ]);
+    }
+
     public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
     {
         $track = AudioTrack::with('storageServer')->findOrFail($trackId);

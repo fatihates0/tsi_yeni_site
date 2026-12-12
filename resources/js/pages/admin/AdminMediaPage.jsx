@@ -52,6 +52,9 @@ export default function AdminMediaPage() {
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [deletingTrackId, setDeletingTrackId] = useState(null);
+    const [editingTrackId, setEditingTrackId] = useState(null);
+    const [trackEditForm, setTrackEditForm] = useState({});
+    const [savingTrack, setSavingTrack] = useState(false);
     const [trackOptions, setTrackOptions] = useState({
         fps: '',
         source_release: '',
@@ -204,6 +207,8 @@ export default function AdminMediaPage() {
         }
         setSelectedFiles([]);
         setIsDraggingFiles(false);
+        setEditingTrackId(null);
+        setTrackEditForm({});
         setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
         setTracksModalItem(null);
     };
@@ -223,6 +228,55 @@ export default function AdminMediaPage() {
         if (ok) {
             setSelectedFiles([]);
             setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+        }
+    };
+
+    const openTrackEdit = (t) => {
+        setEditingTrackId(t.id);
+        setTrackEditForm({
+            title: t.title || '',
+            codec: t.codec || '',
+            channels: t.channels || '',
+            bitrate: t.bitrate || '',
+            sample_rate: t.sample_rate || '',
+            fps: t.fps || '',
+            source_release: t.source_release || '',
+            duration_text: t.duration_text || '',
+            duration_minutes: t.duration_minutes ?? '',
+            file_size_text: t.file_size_text || '',
+            file_name: t.file_name || '',
+            public_url: t.public_url || '',
+            season_number: t.season_number ?? '',
+            episode_number: t.episode_number ?? '',
+            episode_code: t.episode_code || '',
+        });
+    };
+
+    const handleSaveTrackEdit = async (e) => {
+        e.preventDefault();
+        if (!editingTrackId) return;
+        setSavingTrack(true);
+        try {
+            const payload = {
+                ...trackEditForm,
+                duration_minutes: trackEditForm.duration_minutes === '' ? null : Number(trackEditForm.duration_minutes),
+                season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
+                episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
+            };
+            const res = await api.put(`/admin/tracks/${editingTrackId}`, payload);
+            const updated = res.data;
+            setTracksModalItem((prev) => ({
+                ...prev,
+                tracks: (prev.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
+            }));
+            setEditingTrackId(null);
+            setTrackEditForm({});
+            notify(res.message || 'Ses sürümü güncellendi.');
+            loadMedia();
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSavingTrack(false);
         }
     };
 
@@ -657,13 +711,184 @@ export default function AdminMediaPage() {
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-2 max-h-60 overflow-y-auto">
+                        <div className="flex flex-col gap-2 max-h-80 overflow-y-auto">
                             {(tracksModalItem.tracks || []).length === 0 && (
                                 <p className="text-[12px] text-[#959ca3] text-center py-4 bg-[#1f2830]/50 rounded-[12px]">
                                     Henüz ses sürümü eklenmemiş. Aşağıdan bir veya birden fazla ses dosyası yükleyin.
                                 </p>
                             )}
                             {(tracksModalItem.tracks || []).map((t) => (
+                                editingTrackId === t.id ? (
+                                    <form
+                                        key={t.id}
+                                        onSubmit={handleSaveTrackEdit}
+                                        className="bg-[#1a232b] border border-[#f5c518]/40 px-4 py-3 rounded-[12px] flex flex-col gap-2.5 text-[11px]"
+                                    >
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Başlık *</span>
+                                                <input
+                                                    required
+                                                    value={trackEditForm.title}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, title: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
+                                                <input
+                                                    value={trackEditForm.source_release}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, source_release: e.target.value })}
+                                                    placeholder="WEB-DL / BluRay"
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Codec</span>
+                                                <input
+                                                    value={trackEditForm.codec}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, codec: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Kanal</span>
+                                                <input
+                                                    value={trackEditForm.channels}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, channels: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Bitrate</span>
+                                                <input
+                                                    value={trackEditForm.bitrate}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, bitrate: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Örnekleme</span>
+                                                <input
+                                                    value={trackEditForm.sample_rate}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, sample_rate: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                        </div>
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">FPS</span>
+                                                <input
+                                                    value={trackEditForm.fps}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, fps: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Süre (Metin)</span>
+                                                <input
+                                                    value={trackEditForm.duration_text}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_text: e.target.value })}
+                                                    placeholder="1s 56dk 3sn"
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Süre (dk)</span>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    value={trackEditForm.duration_minutes}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_minutes: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Boyut</span>
+                                                <input
+                                                    value={trackEditForm.file_size_text}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, file_size_text: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Dosya Adı</span>
+                                                <input
+                                                    value={trackEditForm.file_name}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, file_name: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Genel İndirme URL’si</span>
+                                                <input
+                                                    value={trackEditForm.public_url}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, public_url: e.target.value })}
+                                                    placeholder="Opsiyonel"
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                            </label>
+                                        </div>
+                                        {tracksModalItem.type === 'series' && (
+                                            <div className="grid grid-cols-3 gap-2">
+                                                <label className="flex flex-col gap-1">
+                                                    <span className="text-[10px] text-[#959ca3]">Sezon</span>
+                                                    <input
+                                                        type="number"
+                                                        min="1"
+                                                        value={trackEditForm.season_number}
+                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, season_number: e.target.value })}
+                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                    />
+                                                </label>
+                                                <label className="flex flex-col gap-1">
+                                                    <span className="text-[10px] text-[#959ca3]">Bölüm</span>
+                                                    <input
+                                                        type="number"
+                                                        min="1"
+                                                        value={trackEditForm.episode_number}
+                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_number: e.target.value })}
+                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                    />
+                                                </label>
+                                                <label className="flex flex-col gap-1">
+                                                    <span className="text-[10px] text-[#959ca3]">Bölüm Kodu</span>
+                                                    <input
+                                                        value={trackEditForm.episode_code}
+                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_code: e.target.value })}
+                                                        placeholder="Oto (S01E01)"
+                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                    />
+                                                </label>
+                                            </div>
+                                        )}
+                                        <div className="flex items-center justify-end gap-2 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setEditingTrackId(null);
+                                                    setTrackEditForm({});
+                                                }}
+                                                className="px-3 py-1.5 rounded-[8px] bg-[#263038] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
+                                            >
+                                                Vazgeç
+                                            </button>
+                                            <button
+                                                type="submit"
+                                                disabled={savingTrack}
+                                                className="px-3.5 py-1.5 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold hover:brightness-105 disabled:opacity-60 flex items-center gap-1 cursor-pointer"
+                                            >
+                                                {savingTrack && <Loader2 className="size-3 animate-spin" />}
+                                                {savingTrack ? 'Kaydediliyor...' : 'Kaydet'}
+                                            </button>
+                                        </div>
+                                    </form>
+                                ) : (
                                 <div
                                     key={t.id}
                                     className={`bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-opacity ${
@@ -706,21 +931,32 @@ export default function AdminMediaPage() {
                                             </div>
                                         )}
                                     </div>
-                                    <button
-                                        onClick={() => handleDeleteTrack(t.id)}
-                                        disabled={deletingTrackId === t.id}
-                                        className="text-[#ef4444] hover:underline cursor-pointer shrink-0 flex items-center gap-1 disabled:cursor-wait"
-                                    >
-                                        {deletingTrackId === t.id ? (
-                                            <>
-                                                <Loader2 className="size-3 animate-spin" />
-                                                Siliniyor...
-                                            </>
-                                        ) : (
-                                            'Sil'
-                                        )}
-                                    </button>
+                                    <div className="flex items-center gap-3 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => openTrackEdit(t)}
+                                            disabled={deletingTrackId === t.id}
+                                            className="text-[#f5c518] hover:underline cursor-pointer"
+                                        >
+                                            Düzenle
+                                        </button>
+                                        <button
+                                            onClick={() => handleDeleteTrack(t.id)}
+                                            disabled={deletingTrackId === t.id}
+                                            className="text-[#ef4444] hover:underline cursor-pointer flex items-center gap-1 disabled:cursor-wait"
+                                        >
+                                            {deletingTrackId === t.id ? (
+                                                <>
+                                                    <Loader2 className="size-3 animate-spin" />
+                                                    Siliniyor...
+                                                </>
+                                            ) : (
+                                                'Sil'
+                                            )}
+                                        </button>
+                                    </div>
                                 </div>
+                                )
                             ))}
                         </div>
 

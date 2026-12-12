@@ -5,12 +5,13 @@ namespace App\Jobs;
 use App\Models\AudioTrack;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
-class ScanAudioTrackMetadataJob implements ShouldQueue
+class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
@@ -18,25 +19,46 @@ class ScanAudioTrackMetadataJob implements ShouldQueue
 
     public int $tries = 2;
 
+    public int $uniqueFor = 3600;
+
     public function __construct(
         public int $audioTrackId,
         public ?int $fileSizeBytes = null,
     ) {}
 
+    public function uniqueId(): string
+    {
+        return "audio-track-{$this->audioTrackId}";
+    }
+
     public function handle(AudioProbeService $probe, ExternalStorageService $storage): void
     {
         @set_time_limit(0);
+
+        // Atomic claim guard prevents duplicate concurrent scans of the same track.
+        $claimed = AudioTrack::where('id', $this->audioTrackId)
+            ->where(function ($q) {
+                $q->whereIn('probe_status', ['pending', 'failed'])
+                    ->orWhere(function ($sq) {
+                        $sq->where('probe_status', 'scanning')
+                            ->where('updated_at', '<', now()->subMinutes(35));
+                    });
+            })
+            ->update([
+                'probe_status' => 'scanning',
+                'probe_progress' => 2,
+                'probe_stage' => 'Başlık okunuyor...',
+            ]);
+
+        if ($claimed === 0) {
+            return;
+        }
 
         $track = AudioTrack::with(['storageServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
             return;
         }
 
-        $track->update([
-            'probe_status' => 'scanning',
-            'probe_progress' => 2,
-            'probe_stage' => 'Başlık okunuyor...',
-        ]);
         $tmpFile = null;
 
         try {
