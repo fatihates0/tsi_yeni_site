@@ -28,7 +28,66 @@ export async function apiRequest(url, options = {}) {
     return data;
 }
 
-export function apiUpload(url, formData, onProgress) {
+const formatSpeed = (bps) => {
+    if (!Number.isFinite(bps) || bps <= 0) return '0 KB/s';
+    if (bps >= 1024 * 1024) return `${(bps / (1024 * 1024)).toFixed(2)} MB/s`;
+    return `${Math.round(bps / 1024)} KB/s`;
+};
+
+const formatEta = (seconds) => {
+    if (!Number.isFinite(seconds) || seconds <= 0) return '';
+    const s = Math.round(seconds);
+    if (s >= 3600) {
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return `${h} sa ${m} dk`;
+    }
+    if (s >= 60) {
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return `${m} dk ${rem} sn`;
+    }
+    return `${s} sn`;
+};
+
+const attachProgressTracker = (xhr, onProgress, fallbackTotal = 0) => {
+    if (typeof onProgress !== 'function') return;
+
+    let lastTime = performance.now();
+    let lastLoaded = 0;
+    let smoothedBps = 0;
+
+    xhr.upload.onprogress = (e) => {
+        const total = e.lengthComputable && e.total > 0 ? e.total : fallbackTotal;
+        const loaded = e.loaded || 0;
+        const now = performance.now();
+        const elapsedSec = (now - lastTime) / 1000;
+
+        if (elapsedSec >= 0.25) {
+            const instBps = (loaded - lastLoaded) / elapsedSec;
+            smoothedBps = smoothedBps > 0 ? smoothedBps * 0.65 + instBps * 0.35 : instBps;
+            lastTime = now;
+            lastLoaded = loaded;
+        } else if (smoothedBps === 0 && elapsedSec > 0 && loaded > 0) {
+            smoothedBps = loaded / elapsedSec;
+        }
+
+        const rawPct = total > 0 ? Math.min(100, (loaded / total) * 100) : 0;
+        const remaining = total > loaded && smoothedBps > 0 ? (total - loaded) / smoothedBps : 0;
+
+        onProgress({
+            percent: rawPct,
+            percentLabel: rawPct > 0 && rawPct < 1 ? rawPct.toFixed(2) : rawPct.toFixed(1),
+            loaded,
+            total,
+            speedBps: smoothedBps,
+            speedText: formatSpeed(smoothedBps),
+            etaText: formatEta(remaining),
+        });
+    };
+};
+
+export function apiUpload(url, formData, onProgress, fallbackTotal = 0) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `/api${url}`);
@@ -36,13 +95,7 @@ export function apiUpload(url, formData, onProgress) {
         xhr.setRequestHeader('Accept', 'application/json');
         xhr.setRequestHeader('X-CSRF-TOKEN', getCsrfToken());
 
-        if (typeof onProgress === 'function') {
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable && e.total > 0) {
-                    onProgress(Math.round((e.loaded / e.total) * 100));
-                }
-            };
-        }
+        attachProgressTracker(xhr, onProgress, fallbackTotal);
 
         xhr.onload = () => {
             let data = {};
@@ -69,13 +122,7 @@ export function apiPutToUrl(url, file, onProgress) {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', url);
 
-        if (typeof onProgress === 'function') {
-            xhr.upload.onprogress = (e) => {
-                if (e.lengthComputable && e.total > 0) {
-                    onProgress(Math.round((e.loaded / e.total) * 100));
-                }
-            };
-        }
+        attachProgressTracker(xhr, onProgress, file?.size || 0);
 
         xhr.onload = () => {
             if (xhr.status >= 200 && xhr.status < 300) {
@@ -93,7 +140,7 @@ export function apiPutToUrl(url, file, onProgress) {
 export const api = {
     get: (url) => apiRequest(url),
     post: (url, body) => apiRequest(url, { method: 'POST', body: JSON.stringify(body ?? {}) }),
-    upload: (url, formData, onProgress) => apiUpload(url, formData, onProgress),
+    upload: (url, formData, onProgress, fallbackTotal) => apiUpload(url, formData, onProgress, fallbackTotal),
     putToUrl: (url, file, onProgress) => apiPutToUrl(url, file, onProgress),
     put: (url, body) => apiRequest(url, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
     delete: (url) => apiRequest(url, { method: 'DELETE' }),

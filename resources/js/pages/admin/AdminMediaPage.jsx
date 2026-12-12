@@ -40,6 +40,7 @@ export default function AdminMediaPage() {
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [uploadingTracks, setUploadingTracks] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
+    const [uploadStats, setUploadStats] = useState({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
     const [uploadStatusText, setUploadStatusText] = useState('');
     const [trackOptions, setTrackOptions] = useState({
         fps: '',
@@ -176,8 +177,25 @@ export default function AdminMediaPage() {
             notify('Lütfen en az bir ses dosyası seçin.', 'error');
             return;
         }
+        const applyProgress = (p) => {
+            if (typeof p === 'number') {
+                setUploadProgress(p);
+                setUploadStats((prev) => ({ ...prev, percentLabel: p.toFixed(1) }));
+                return;
+            }
+            setUploadProgress(p.percent);
+            setUploadStats({
+                percentLabel: p.percentLabel,
+                loadedMB: p.loaded / (1024 * 1024),
+                totalMB: p.total / (1024 * 1024),
+                speedText: p.speedText,
+                etaText: p.etaText,
+            });
+        };
+
         setUploadingTracks(true);
         setUploadProgress(0);
+        setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
         setUploadStatusText('');
         try {
             const addedAll = [];
@@ -191,10 +209,9 @@ export default function AdminMediaPage() {
 
                 if (presign.mode === 's3_direct') {
                     setUploadProgress(0);
+                    setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setUploadStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
-                    await api.putToUrl(presign.upload_url, file, (pct) => {
-                        setUploadProgress(pct);
-                    });
+                    await api.putToUrl(presign.upload_url, file, applyProgress);
 
                     setUploadStatusText(`${prefix}${file.name} → ses özellikleri analiz ediliyor...`);
                     const completePayload = {
@@ -212,6 +229,7 @@ export default function AdminMediaPage() {
                     addedAll.push(res.data);
                 } else {
                     setUploadProgress(0);
+                    setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setUploadStatusText(
                         `${prefix}${file.name} → ${presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya'} yükleniyor...`
                     );
@@ -222,9 +240,7 @@ export default function AdminMediaPage() {
                     if (trackOptions.season_number) fd.append('season_number', trackOptions.season_number);
                     if (trackOptions.episode_number) fd.append('episode_number', trackOptions.episode_number);
 
-                    const res = await api.upload(`/admin/media/${tracksModalItem.id}/tracks`, fd, (pct) => {
-                        setUploadProgress(pct);
-                    });
+                    const res = await api.upload(`/admin/media/${tracksModalItem.id}/tracks`, fd, applyProgress, file.size);
                     const added = Array.isArray(res.data) ? res.data : [res.data];
                     addedAll.push(...added);
                 }
@@ -244,6 +260,7 @@ export default function AdminMediaPage() {
         } finally {
             setUploadingTracks(false);
             setUploadProgress(0);
+            setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
             setUploadStatusText('');
         }
     };
@@ -840,19 +857,32 @@ export default function AdminMediaPage() {
 
                             {uploadingTracks && (
                                 <div className="flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between text-[12px]">
-                                        <span className="text-[#d1d5db] truncate pr-2">
+                                    <div className="flex items-center justify-between text-[12px] gap-2">
+                                        <span className="text-[#d1d5db] truncate">
                                             {uploadStatusText || (uploadProgress < 100
                                                 ? 'Dosyalar yükleniyor...'
                                                 : 'Yüklendi — ses özellikleri analiz ediliyor...')}
                                         </span>
-                                        <span className="font-bold text-[#f5c518]">%{uploadProgress}</span>
+                                        <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
                                     </div>
                                     <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
                                         <div
                                             className="h-full bg-[#f5c518] transition-all duration-150"
-                                            style={{ width: `${uploadProgress}%` }}
+                                            style={{ width: `${Math.min(100, uploadProgress)}%` }}
                                         />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] text-[#959ca3]">
+                                        <span>
+                                            {uploadStats.totalMB > 0
+                                                ? `${uploadStats.loadedMB.toFixed(1)} MB / ${uploadStats.totalMB.toFixed(1)} MB`
+                                                : ''}
+                                        </span>
+                                        <span className="flex items-center gap-2">
+                                            {uploadStats.speedText && (
+                                                <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>
+                                            )}
+                                            {uploadStats.etaText && <span>Kalan: ~{uploadStats.etaText}</span>}
+                                        </span>
                                     </div>
                                 </div>
                             )}
@@ -865,7 +895,9 @@ export default function AdminMediaPage() {
                                 {uploadingTracks ? (
                                     <>
                                         <Loader2 className="size-4 animate-spin" />
-                                        {uploadProgress < 100 ? `Yükleniyor (%${uploadProgress})...` : 'Analiz Ediliyor...'}
+                                        {uploadProgress < 100
+                                            ? `Yükleniyor (%${uploadStats.percentLabel}${uploadStats.speedText ? ` • ${uploadStats.speedText}` : ''})...`
+                                            : 'Analiz Ediliyor...'}
                                     </>
                                 ) : (
                                     <>
