@@ -990,7 +990,7 @@ export default function AdminMediaPage() {
                                             )}
                                             <span className="truncate">
                                                 {t.episode_code ? `${t.episode_code} • ` : ''}
-                                                {t.audio_source ? `${t.audio_source} - ` : ''}
+                                                {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
                                                 {t.title}
                                             </span>
                                         </p>

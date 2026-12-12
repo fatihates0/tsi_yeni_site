@@ -312,7 +312,7 @@ export default function MediaDetailPage() {
                                         />
                                     )}
                                     <span className="truncate">
-                                        {track.audio_source ? `${track.audio_source} - ` : ''}
+                                        {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
                                         {track.codec
                                             ? `${track.codec}${track.bitrate ? ` (${track.bitrate})` : ''}`
                                             : track.title}

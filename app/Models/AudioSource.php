@@ -4,7 +4,6 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Support\Facades\Storage;
 
 class AudioSource extends Model
 {
@@ -20,7 +19,7 @@ class AudioSource extends Model
 
     public function getImageUrlAttribute(): ?string
     {
-        return $this->image_path ? Storage::disk('public')->url($this->image_path) : null;
+        return $this->image_path ? '/taxonomy-media/' . ltrim($this->image_path, '/') : null;
     }
 
     public function audioTracks(): HasMany
