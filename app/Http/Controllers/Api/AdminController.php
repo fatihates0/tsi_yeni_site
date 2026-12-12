@@ -317,7 +317,7 @@ class AdminController extends Controller
 
         if ($shouldScanFull) {
             // Queued to database so the HTTP response returns immediately without blocking PHP-FPM
-            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null);
+            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
         }
 
         $track->load('storageServer:id,name,driver');
@@ -550,9 +550,9 @@ class AdminController extends Controller
                 } finally {
                     @unlink($partPath);
                 }
-            });
+            })->onQueue('analiz');
         } elseif ($this->needsFullScan($meta, $originalName)) {
-            ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize);
+            ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
         }
 
         $track->load('storageServer:id,name,driver');
@@ -670,7 +670,7 @@ class AdminController extends Controller
                 ]);
 
                 if ($shouldScanFull) {
-                    ScanAudioTrackMetadataJob::dispatch($track->id);
+                    ScanAudioTrackMetadataJob::dispatch($track->id)->onQueue('analiz');
                 }
 
                 $track->load('storageServer:id,name,driver');
