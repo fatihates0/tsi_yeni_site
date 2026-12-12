@@ -21,6 +21,7 @@ import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
+import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 
 function App() {
     return (
@@ -38,6 +39,7 @@ function App() {
                     <Route path="/admin/requests" element={<AdminRequestsPage />} />
                     <Route path="/admin/users" element={<AdminUsersPage />} />
                     <Route path="/admin/storage" element={<AdminStoragePage />} />
+                    <Route path="/admin/settings" element={<AdminSettingsPage />} />
 
                     {/* Public & User SPA Routes */}
                     <Route

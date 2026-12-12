@@ -67,4 +67,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/storage-servers/{id}', [AdminController::class, 'storageServerUpdate']);
     Route::delete('/storage-servers/{id}', [AdminController::class, 'storageServerDestroy']);
     Route::post('/storage-servers/{id}/test', [AdminController::class, 'storageServerTest']);
+
+    Route::get('/system/status', [AdminController::class, 'systemStatus']);
+    Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe']);
 });

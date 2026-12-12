@@ -7,6 +7,7 @@ import {
     MessageSquare,
     Users,
     HardDrive,
+    Settings,
     ArrowLeft,
     Menu,
     X,
@@ -20,6 +21,7 @@ const ADMIN_NAV = [
     { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },
     { to: '/admin/users', label: 'Üyeler & VIP', icon: Users },
     { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive },
+    { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings },
 ];
 
 export default function AdminLayout({ children, title, subtitle }) {

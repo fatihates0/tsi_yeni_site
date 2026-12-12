@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
+use App\Services\SystemDiagnosticsService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -643,6 +644,27 @@ class AdminController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json([
                 'message' => $e->getMessage(),
+            ], 422);
+        }
+    }
+
+    public function systemStatus(SystemDiagnosticsService $diagnostics): JsonResponse
+    {
+        return response()->json([
+            'data' => $diagnostics->status(),
+        ]);
+    }
+
+    public function systemInstallFfprobe(SystemDiagnosticsService $diagnostics): JsonResponse
+    {
+        try {
+            $result = $diagnostics->installMediaBinaries();
+
+            return response()->json($result);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'status' => $diagnostics->status(),
             ], 422);
         }
     }

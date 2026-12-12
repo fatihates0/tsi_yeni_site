@@ -1,0 +1,215 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, AlertTriangle, Download, Loader2, RefreshCw, Copy, Terminal } from 'lucide-react';
+import AdminLayout from './AdminLayout';
+import { api } from '../../lib/api';
+import { useApp } from '../../context/AppContext';
+
+const SOURCE_LABELS = {
+    local: 'Proje İçi (storage/app/bin)',
+    system: 'Sistem PATH',
+    missing: 'Kurulu Değil',
+};
+
+export default function AdminSettingsPage() {
+    const { notify } = useApp();
+    const [status, setStatus] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [installing, setInstalling] = useState(false);
+
+    const loadStatus = () => {
+        setLoading(true);
+        api.get('/admin/system/status')
+            .then((res) => setStatus(res.data))
+            .catch((err) => notify(err.message, 'error'))
+            .finally(() => setLoading(false));
+    };
+
+    useEffect(() => {
+        loadStatus();
+    }, []);
+
+    const handleInstall = async () => {
+        setInstalling(true);
+        try {
+            const res = await api.post('/admin/system/install-ffprobe');
+            setStatus(res.status);
+            notify(res.message || 'ffprobe ve ffmpeg kuruldu.');
+        } catch (err) {
+            notify(err.message, 'error');
+            loadStatus();
+        } finally {
+            setInstalling(false);
+        }
+    };
+
+    const copyCmd = (cmd) => {
+        navigator.clipboard?.writeText(cmd);
+        notify('Komut kopyalandı.');
+    };
+
+    const commands = [
+        { label: 'Proje İçi Otomatik Kurulum (Önerilen, root gerekmez)', cmd: 'php artisan system:install-ffprobe' },
+        { label: 'Ubuntu / Debian (apt)', cmd: 'sudo apt update && sudo apt install -y ffmpeg' },
+        { label: 'AlmaLinux / Rocky / CentOS (dnf)', cmd: 'sudo dnf install -y epel-release && sudo dnf install -y ffmpeg' },
+    ];
+
+    return (
+        <AdminLayout
+            title="Sistem Ayarları"
+            subtitle="ffprobe, ffmpeg, PHP eklentileri ve sıfır sunucu gereksinimlerini kontrol edin ve tek tıkla kurun"
+        >
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+                {status && (
+                    <div
+                        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-semibold border ${
+                            status.healthy
+                                ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
+                                : 'bg-[#f59e0b]/10 border-[#f59e0b]/35 text-[#fbbf24]'
+                        }`}
+                    >
+                        {status.healthy ? (
+                            <>
+                                <CheckCircle2 className="size-4" />
+                                Sistem Sağlıklı — Tüm kritik bileşenler hazır
+                            </>
+                        ) : (
+                            <>
+                                <AlertTriangle className="size-4" />
+                                Eksik bileşen tespit edildi — Aşağıdan otomatik kurulum yapabilirsiniz
+                            </>
+                        )}
+                    </div>
+                )}
+
+                <button
+                    onClick={loadStatus}
+                    disabled={loading}
+                    className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] text-[13px] font-medium px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer"
+                >
+                    <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+                    Yeniden Kontrol Et
+                </button>
+            </div>
+
+            {status && (
+                <>
+                    {/* ffprobe / ffmpeg Installer Card */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-5">
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                            <div>
+                                <h2 className="font-bold text-[17px] text-[#f9f8ff]">ffprobe & ffmpeg (Otomatik Kurulum)</h2>
+                                <p className="text-[12px] text-[#959ca3] mt-1 max-w-xl">
+                                    Sıfır sunucuda ffprobe kurulu değilse root/sudo gerekmeden statik derlemeyi doğrudan
+                                    proje içindeki <code className="text-[#f5c518]">storage/app/bin/</code> klasörüne indirip etkinleştirir.
+                                    ({status.os} • {status.arch})
+                                </p>
+                            </div>
+                            <button
+                                onClick={handleInstall}
+                                disabled={installing || !status.can_auto_install}
+                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer shrink-0"
+                            >
+                                {installing ? (
+                                    <>
+                                        <Loader2 className="size-4 animate-spin" />
+                                        İndiriliyor ve Kuruluyor...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Download className="size-4" />
+                                        {status.ffprobe.installed ? 'ffprobe / ffmpeg Güncelle' : 'ffprobe & ffmpeg Otomatik Kur'}
+                                    </>
+                                )}
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {[
+                                { label: 'ffprobe', info: status.ffprobe },
+                                { label: 'ffmpeg', info: status.ffmpeg },
+                            ].map(({ label, info }) => (
+                                <div key={label} className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-4 flex flex-col gap-1.5 text-[12px]">
+                                    <div className="flex items-center justify-between">
+                                        <span className="font-bold text-[14px] text-[#f9f8ff]">{label}</span>
+                                        <span
+                                            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                                                info.installed
+                                                    ? 'bg-[#22c55e]/15 text-[#4ade80]'
+                                                    : 'bg-[#ef4444]/15 text-[#f87171]'
+                                            }`}
+                                        >
+                                            {SOURCE_LABELS[info.source] || info.source}
+                                        </span>
+                                    </div>
+                                    <p className="text-[#959ca3] truncate">{info.path || 'Bulunamadı'}</p>
+                                    {info.version && <p className="text-[#d1d5db] text-[11px] truncate">{info.version}</p>}
+                                </div>
+                            ))}
+                        </div>
+
+                        {/* Copyable SSH fallback commands */}
+                        <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2">
+                            <span className="text-[12px] font-semibold text-[#959ca3] flex items-center gap-1.5">
+                                <Terminal className="size-3.5 text-[#f5c518]" />
+                                Alternatif SSH Komutları (sunucu dış indirmeyi engelliyorsa)
+                            </span>
+                            {commands.map((c) => (
+                                <div key={c.cmd} className="bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2 flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="text-[10px] text-[#959ca3]">{c.label}</p>
+                                        <code className="text-[12px] text-[#f5c518] break-all">{c.cmd}</code>
+                                    </div>
+                                    <button
+                                        onClick={() => copyCmd(c.cmd)}
+                                        title="Kopyala"
+                                        className="text-[#959ca3] hover:text-[#f9f8ff] p-1.5 cursor-pointer shrink-0"
+                                    >
+                                        <Copy className="size-4" />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* System Checks */}
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3">
+                            <h3 className="font-bold text-[15px] text-[#f9f8ff]">Sistem Kontrolleri</h3>
+                            <div className="flex flex-col gap-2">
+                                {status.checks.map((c) => (
+                                    <div key={c.key} className="bg-[#1f2830] rounded-[10px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
+                                        <div className="min-w-0">
+                                            <p className="font-medium text-[#f9f8ff]">{c.label}</p>
+                                            <p className="text-[11px] text-[#959ca3] truncate">{c.value}</p>
+                                        </div>
+                                        {c.ok ? (
+                                            <CheckCircle2 className="size-4 text-[#4ade80] shrink-0" />
+                                        ) : (
+                                            <AlertTriangle className={`size-4 shrink-0 ${c.critical ? 'text-[#f87171]' : 'text-[#fbbf24]'}`} />
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3">
+                            <h3 className="font-bold text-[15px] text-[#f9f8ff]">PHP Eklentileri</h3>
+                            <div className="grid grid-cols-2 gap-2">
+                                {status.extensions.map((ext) => (
+                                    <div key={ext.name} className="bg-[#1f2830] rounded-[10px] px-3.5 py-2.5 flex items-center justify-between text-[12px]">
+                                        <code className="text-[#f9f8ff]">{ext.name}</code>
+                                        {ext.ok ? (
+                                            <CheckCircle2 className="size-4 text-[#4ade80]" />
+                                        ) : (
+                                            <AlertTriangle className="size-4 text-[#f87171]" />
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </>
+            )}
+        </AdminLayout>
+    );
+}
