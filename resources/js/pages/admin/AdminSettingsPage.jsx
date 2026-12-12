@@ -80,64 +80,7 @@ export default function AdminSettingsPage() {
             subtitle="ffprobe, ffmpeg, PHP eklentileri ve sıfır sunucu gereksinimlerini kontrol edin ve tek tıkla kurun"
         >
             <div className="flex items-center justify-between gap-3 flex-wrap">
-                {/* Export / Import Settings Card */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
-                            <Archive className="size-4 text-[#f5c518]" />
-                            Ayarları Dışa / İçe Aktar (ZIP)
-                        </h2>
-                        <p className="text-[12px] text-[#959ca3] mt-1 max-w-2xl">
-                            Ses kaynakları (görselleriyle), FPS değerleri (görselleriyle), sürüm/kurgu etiketleri (görselleriyle), depolama sunucuları ve VIP planlarını
-                            tek bir <code className="text-[#f5c518]">.zip</code> dosyası olarak yedekleyip başka bir sunucuya aktarabilirsiniz.
-                            Yedek dosyası depolama sunucusu şifrelerini içerdiği için güvenli saklayın.
-                        </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <a
-                            href="/api/admin/system/export"
-                            download
-                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2"
-                        >
-                            <Download className="size-4" />
-                            Dışa Aktar (.zip)
-                        </a>
-                        <label
-                            className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer ${
-                                importing ? 'opacity-60 pointer-events-none' : ''
-                            }`}
-                        >
-                            {importing ? (
-                                <>
-                                    <Loader2 className="size-4 animate-spin text-[#f5c518]" />
-                                    İçe Aktarılıyor...
-                                </>
-                            ) : (
-                                <>
-                                    <Upload className="size-4 text-[#f5c518]" />
-                                    İçe Aktar (.zip)
-                                </>
-                            )}
-                            <input
-                                type="file"
-                                accept=".zip,application/zip"
-                                onChange={handleImport}
-                                className="hidden"
-                            />
-                        </label>
-                    </div>
-                </div>
-                {importResult && (
-                    <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-[12px] px-4 py-2.5 text-[12px] text-[#4ade80]">
-                        Son içe aktarım: {importResult.audio_sources} ses kaynağı, {importResult.fps_profiles} FPS değeri, {importResult.audio_editions ?? 0} sürüm,{' '}
-                        {importResult.storage_servers} depolama sunucusu, {importResult.vip_plans} VIP plan,{' '}
-                        {importResult.images} görsel geri yüklendi.
-                    </div>
-                )}
-            </div>
-
-            {status && (
+                {status && (
                     <div
                         className={`flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-semibold border ${
                             status.healthy

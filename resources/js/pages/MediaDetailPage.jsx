@@ -277,7 +277,8 @@ export default function MediaDetailPage() {
             {/* Detail Columns */}
             <div className="flex flex-col lg:flex-row gap-[20px] items-start w-full">
                 {/* Left Column: Audio Tracks or Episodes */}
-                <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full flex flex-col gap-[12px] p-[20px] rounded-[18px]">
+                <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-[20px] rounded-[18px]">
+                    <div className="flex flex-col gap-[12px] max-h-[760px] overflow-y-auto pr-1">
 
                     {visibleTracks.map((track) => (
                         <div
@@ -379,6 +380,7 @@ export default function MediaDetailPage() {
                             </a>
                         </div>
                     ))}
+                    </div>
                 </div>
 
                 {/* Right Column: IMDb & Technical Specs (Figma 26:222 & 26:541) */}

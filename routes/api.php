@@ -48,6 +48,7 @@ Route::get('/auth/me', [AuthController::class, 'me']);
 Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard']);
     Route::get('/media', [AdminController::class, 'mediaIndex']);
+    Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster']);
     Route::post('/media', [AdminController::class, 'mediaStore']);
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
@@ -57,6 +58,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish']);
     Route::delete('/media/{mediaId}/tracks/chunk/{uploadId}', [AdminController::class, 'trackChunkCancel']);
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
+    Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy']);
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
     Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);

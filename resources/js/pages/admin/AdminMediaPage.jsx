@@ -80,7 +80,10 @@ export default function AdminMediaPage() {
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+    const [uploadingPoster, setUploadingPoster] = useState(false);
     const [deletingTrackId, setDeletingTrackId] = useState(null);
+    const [selectedTrackIds, setSelectedTrackIds] = useState([]);
+    const [bulkDeletingTracks, setBulkDeletingTracks] = useState(false);
     const [cancellingTrackId, setCancellingTrackId] = useState(null);
     const [editingTrackId, setEditingTrackId] = useState(null);
     const [trackEditForm, setTrackEditForm] = useState({});
@@ -328,6 +331,7 @@ export default function AdminMediaPage() {
         setSelectedFiles([]);
         setIsDraggingFiles(false);
         setEditingTrackId(null);
+        setSelectedTrackIds([]);
         setTrackEditForm({});
         setTrackOptions(EMPTY_TRACK_OPTIONS);
         setTracksModalItem(null);
@@ -445,12 +449,49 @@ export default function AdminMediaPage() {
                 ...prev,
                 tracks: (prev.tracks || []).filter((t) => t.id !== trackId),
             }));
+            setSelectedTrackIds((prev) => prev.filter((id) => id !== trackId));
             notify('Ses sürümü silindi.');
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
         } finally {
             setDeletingTrackId(null);
+        }
+    };
+
+    const toggleTrackSelection = (trackId) => {
+        setSelectedTrackIds((prev) =>
+            prev.includes(trackId) ? prev.filter((id) => id !== trackId) : [...prev, trackId],
+        );
+    };
+
+    const toggleAllTracksSelection = () => {
+        const allIds = (tracksModalItem?.tracks || []).map((t) => t.id);
+        setSelectedTrackIds((prev) => (prev.length === allIds.length && allIds.length > 0 ? [] : allIds));
+    };
+
+    const handleBulkDeleteTracks = async () => {
+        if (selectedTrackIds.length === 0 || bulkDeletingTracks) return;
+        if (!confirm(`Seçili ${selectedTrackIds.length} ses sürümünü ve sunucudaki dosyalarını silmek istediğinize emin misiniz?`)) return;
+        setBulkDeletingTracks(true);
+        try {
+            const res = await api.post('/admin/tracks/bulk-delete', { ids: selectedTrackIds });
+            const deletedIds = res.deleted_ids || [];
+            setTracksModalItem((prev) =>
+                prev
+                    ? {
+                          ...prev,
+                          tracks: (prev.tracks || []).filter((t) => !deletedIds.includes(t.id)),
+                      }
+                    : prev,
+            );
+            setSelectedTrackIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
+            notify(res.message || `${deletedIds.length} ses sürümü silindi.`);
+            loadMedia();
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setBulkDeletingTracks(false);
         }
     };
 
@@ -780,16 +821,56 @@ export default function AdminMediaPage() {
                                     className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                 />
                             </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Poster URL</span>
-                                <input
-                                    type="text"
-                                    value={form.poster_url}
-                                    onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
-                                    placeholder="IMDb'den otomatik gelir"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
+                            <div className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Poster URL / Manuel Afiş</span>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        type="text"
+                                        value={form.poster_url}
+                                        onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
+                                        placeholder="IMDb'den otomatik gelir veya yükleyin"
+                                        className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                    />
+                                    <label
+                                        className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f5c518] font-semibold text-[12px] px-3 py-2 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                                            uploadingPoster ? 'opacity-60 pointer-events-none' : ''
+                                        }`}
+                                    >
+                                        {uploadingPoster ? (
+                                            <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                            <Upload className="size-3.5" />
+                                        )}
+                                        {uploadingPoster ? '...' : 'Yükle'}
+                                        <input
+                                            type="file"
+                                            accept="image/png,image/jpeg,image/webp,image/gif"
+                                            className="hidden"
+                                            onChange={async (e) => {
+                                                const file = e.target.files?.[0];
+                                                e.target.value = '';
+                                                if (!file) return;
+                                                setUploadingPoster(true);
+                                                try {
+                                                    const fd = new FormData();
+                                                    fd.append('image', file);
+                                                    const res = await api.upload('/admin/media/upload-poster', fd);
+                                                    setForm((prev) => ({
+                                                        ...prev,
+                                                        poster_url: res.url,
+                                                        backdrop_url: res.url,
+                                                    }));
+                                                    notify('Afiş yüklendi. Kaydetmeyi unutmayın.');
+                                                } catch (err) {
+                                                    notify(err.message, 'error');
+                                                } finally {
+                                                    setUploadingPoster(false);
+                                                }
+                                            }}
+                                        />
+                                    </label>
+                                </div>
+                            </div>
                         </div>
 
                         <label className="flex flex-col gap-1 text-[13px]">
@@ -885,6 +966,41 @@ export default function AdminMediaPage() {
                                 </button>
                             </div>
                         </div>
+
+                        {(tracksModalItem.tracks || []).length > 0 && (
+                            <div className="flex items-center justify-between gap-2 px-1">
+                                <label className="flex items-center gap-2 text-[12px] text-[#d1d5db] cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={
+                                            selectedTrackIds.length > 0 &&
+                                            selectedTrackIds.length === (tracksModalItem.tracks || []).length
+                                        }
+                                        onChange={toggleAllTracksSelection}
+                                        disabled={bulkDeletingTracks}
+                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                    />
+                                    <span>Tümünü Seç ({(tracksModalItem.tracks || []).length})</span>
+                                </label>
+                                {selectedTrackIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkDeleteTracks}
+                                        disabled={bulkDeletingTracks}
+                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-1 rounded-[8px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                    >
+                                        {bulkDeletingTracks ? (
+                                            <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                            <Trash2 className="size-3.5" />
+                                        )}
+                                        {bulkDeletingTracks
+                                            ? 'Siliniyor...'
+                                            : `Seçilenleri Sil (${selectedTrackIds.length})`}
+                                    </button>
+                                )}
+                            </div>
+                        )}
 
                         <div className="flex flex-col gap-2 max-h-80 overflow-y-auto">
                             {(tracksModalItem.tracks || []).length === 0 && (
@@ -1121,10 +1237,19 @@ export default function AdminMediaPage() {
                                 <div
                                     key={t.id}
                                     className={`bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-opacity ${
-                                        deletingTrackId === t.id ? 'opacity-50 pointer-events-none' : ''
+                                        deletingTrackId === t.id || (bulkDeletingTracks && selectedTrackIds.includes(t.id))
+                                            ? 'opacity-50 pointer-events-none'
+                                            : ''
                                     }`}
                                 >
-                                    <div className="min-w-0">
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedTrackIds.includes(t.id)}
+                                        onChange={() => toggleTrackSelection(t.id)}
+                                        disabled={bulkDeletingTracks || deletingTrackId === t.id}
+                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer"
+                                    />
+                                    <div className="min-w-0 flex-1">
                                         <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
                                             {t.audio_source_ref?.image_url && (
                                                 <img

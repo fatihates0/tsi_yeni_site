@@ -109,6 +109,21 @@ class AdminController extends Controller
         return response()->json(['data' => $query->get()]);
     }
 
+    public function mediaUploadPoster(Request $request): JsonResponse
+    {
+        $request->validate([
+            'image' => ['required', 'image', 'mimes:png,jpg,jpeg,webp,gif', 'max:5120'],
+        ]);
+
+        $path = $request->file('image')->store('posters', 'public');
+
+        return response()->json([
+            'message' => 'Afiş yüklendi.',
+            'url' => '/taxonomy-media/' . ltrim($path, '/'),
+            'path' => $path,
+        ]);
+    }
+
     public function mediaStore(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -993,6 +1008,45 @@ class AdminController extends Controller
         return response()->json([
             'message' => 'Analiz iptal edildi.',
             'data' => $track->fresh(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef']),
+        ]);
+    }
+
+    public function trackBulkDestroy(Request $request, ExternalStorageService $storage): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $tracks = AudioTrack::with('storageServer')->whereIn('id', $validated['ids'])->get();
+        $deletedIds = [];
+        $failed = [];
+
+        foreach ($tracks as $track) {
+            try {
+                if ($track->file_path) {
+                    if ($track->storageServer) {
+                        $storage->delete($track->storageServer, $track->file_path);
+                    } else {
+                        Storage::disk('local')->delete($track->file_path);
+                    }
+                }
+                $deletedIds[] = $track->id;
+                $track->delete();
+            } catch (\Throwable $e) {
+                $failed[] = $track->file_name;
+                report($e);
+            }
+        }
+
+        $count = count($deletedIds);
+        $message = $failed
+            ? "{$count} ses sürümü silindi, " . count($failed) . ' dosya silinemedi.'
+            : "{$count} ses sürümü silindi.";
+
+        return response()->json([
+            'message' => $message,
+            'deleted_ids' => $deletedIds,
         ]);
     }
 
