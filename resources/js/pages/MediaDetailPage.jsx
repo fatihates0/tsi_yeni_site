@@ -286,26 +286,43 @@ export default function MediaDetailPage() {
                                     </span>
                                 </div>
                             )}
-                            <div className="flex-1 min-w-0 flex flex-col gap-[2px]">
+                            <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[13px] truncate">
                                     {track.title}
                                 </p>
-                                <p className="text-[#959ca3] text-[11px] truncate">
-                                    {isSeries ? (
+                                <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
+                                    {track.source_release && (
+                                        <span className="text-[#f5c518] font-medium">
+                                            {track.source_release}
+                                        </span>
+                                    )}
+                                    {[
+                                        track.codec,
+                                        track.channels,
+                                        track.bitrate,
+                                        track.sample_rate,
+                                        track.fps,
+                                        track.duration_text || (track.duration_minutes ? `${track.duration_minutes} dk` : null),
+                                        track.file_size_text,
+                                        track.file_name?.includes('.') ? track.file_name.split('.').pop().toUpperCase() : null,
+                                        track.download_count > 0 ? `${track.download_count} indirme` : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .map((item, idx) => (
+                                            <React.Fragment key={idx}>
+                                                {(idx > 0 || track.source_release) && (
+                                                    <span className="text-[#4b5563]">•</span>
+                                                )}
+                                                <span>{item}</span>
+                                            </React.Fragment>
+                                        ))}
+                                    {isSeries && track.imdb_rating && (
                                         <>
-                                            {track.duration_minutes || 41}dk • {track.codec} {track.channels} •{' '}
-                                            {track.file_size_text}
-                                            {track.imdb_rating ? (
-                                                <span className="text-[#f5c518] font-semibold">
-                                                    {' '}
-                                                    • IMDb ★ {Number(track.imdb_rating).toFixed(1)}
-                                                </span>
-                                            ) : (
-                                                ` • ${track.fps}`
-                                            )}
+                                            <span className="text-[#4b5563]">•</span>
+                                            <span className="text-[#f5c518] font-semibold">
+                                                IMDb ★ {Number(track.imdb_rating).toFixed(1)}
+                                            </span>
                                         </>
-                                    ) : (
-                                        `${track.source_release} ${track.fps} • ${track.sample_rate}  •  ${track.file_size_text}`
                                     )}
                                 </p>
                             </div>
