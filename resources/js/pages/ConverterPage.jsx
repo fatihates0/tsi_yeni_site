@@ -221,24 +221,51 @@ export default function ConverterPage() {
                             <img
                                 src={sourceTrack.media_item.poster_url}
                                 alt=""
-                                className="h-[68px] w-[50px] rounded-[10px] object-cover shrink-0"
+                                className="h-[80px] w-[56px] rounded-[10px] object-cover shrink-0"
                             />
                         )}
-                        <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
+                        <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
                             <span className="font-medium text-[#959ca3] text-[11px]">
                                 SEÇİLİ KAYNAK SES DOSYASI (ORİJİNAL DOSYA DEĞİŞTİRİLMEZ)
                             </span>
-                            <p className="font-semibold text-[#f9f8ff] text-[16px] truncate">
-                                {sourceTrack.media_item?.title
-                                    ? `${sourceTrack.media_item.title} — `
-                                    : ''}
-                                {sourceTrack.codec
-                                    ? `${sourceTrack.codec}${sourceTrack.bitrate ? ` (${sourceTrack.bitrate})` : ''}`
-                                    : sourceTrack.title}
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {sourceTrack.episode_code && (
+                                    <span className="bg-[#f5c518]/20 border border-[#f5c518]/40 text-[#f5c518] font-bold text-[12px] px-2.5 py-0.5 rounded-[8px] shrink-0">
+                                        {sourceTrack.episode_code}
+                                    </span>
+                                )}
+                                {sourceTrack.audio_source_ref?.image_url && (
+                                    <img
+                                        src={sourceTrack.audio_source_ref.image_url}
+                                        alt={sourceTrack.audio_source || ''}
+                                        className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                    />
+                                )}
+                                <p className="font-semibold text-[#f9f8ff] text-[16px] leading-snug">
+                                    {sourceTrack.media_item?.title
+                                        ? `${sourceTrack.media_item.title}${sourceTrack.media_item?.release_year && sourceTrack.media_item?.type !== 'series' ? ` (${sourceTrack.media_item.release_year})` : ''} — `
+                                        : ''}
+                                    {!sourceTrack.audio_source_ref?.image_url && sourceTrack.audio_source
+                                        ? `${sourceTrack.audio_source} - `
+                                        : ''}
+                                    {sourceTrack.codec
+                                        ? `${sourceTrack.codec}${sourceTrack.bitrate ? ` (${sourceTrack.bitrate})` : ''}`
+                                        : sourceTrack.title}
+                                </p>
+                            </div>
+                            {sourceTrack.file_name && (
+                                <p className="text-[12px] text-[#d1d5db] font-mono break-all">
+                                    {sourceTrack.file_name}
+                                </p>
+                            )}
                             <p className="text-[#f5c518] text-[12px]">
+                                {sourceTrack.season_number && sourceTrack.episode_number
+                                    ? `Sezon ${sourceTrack.season_number}, Bölüm ${sourceTrack.episode_number} • `
+                                    : ''}
                                 {sourceTrack.channels} • {sourceTrack.bitrate} • {sourceTrack.sample_rate || '48 kHz'} •{' '}
-                                {sourceTrack.fps} • {sourceTrack.file_size_text}
+                                {sourceTrack.fps}
+                                {sourceTrack.duration_text ? ` • ${sourceTrack.duration_text}` : ''} •{' '}
+                                {sourceTrack.file_size_text}
                             </p>
                         </div>
                         {sourceTrack.media_item?.slug && (
@@ -361,8 +388,8 @@ export default function ConverterPage() {
 
                             <div className="flex flex-col gap-[8px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[14px]">Ses Gecikmesi (Delay)</p>
-                                <div className="bg-[#1f2830] flex items-center justify-between gap-4 px-[16px] py-[12px] rounded-[12px] text-[13px]">
-                                    <span className="font-medium text-[#959ca3]">
+                                <div className="bg-[#1f2830] flex flex-wrap items-center justify-between gap-3 px-[16px] py-[12px] rounded-[12px] text-[13px]">
+                                    <span className="font-medium text-[#959ca3] min-w-0">
                                         Pozitif (+) geciktirir, negatif (-) öne alır
                                     </span>
                                     <div className="flex items-center gap-2 shrink-0">
@@ -380,13 +407,14 @@ export default function ConverterPage() {
                                 </div>
                             </div>
 
-                            <div className="mt-auto bg-[#1f2830]/70 border border-[#2a343c]/70 rounded-[14px] p-4 flex flex-wrap items-center justify-between gap-4">
-                                <div className="flex flex-col gap-0.5 text-[12px] text-[#959ca3]">
+                            <div className="mt-auto bg-[#1f2830]/70 border border-[#2a343c]/70 rounded-[14px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div className="flex flex-col gap-0.5 text-[12px] text-[#959ca3] min-w-0">
                                     <span className="text-[#f9f8ff] font-semibold text-[13px]">
                                         Özet: {currentCodecConfig?.label} • {channels} • {bitrate} kbps •{' '}
                                         {rules.sample_rate_label}
                                     </span>
                                     <span>
+                                        {sourceTrack.episode_code ? `${sourceTrack.episode_code} • ` : ''}
                                         FPS: {sourceFpsLabel} → {fpsSync} • Gecikme: {delayMs} ms
                                     </span>
                                 </div>
