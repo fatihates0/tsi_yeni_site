@@ -347,7 +347,7 @@ export default function AdminComingSoonPage() {
                                         </div>
                                     </td>
                                     <td className="py-3 px-4 text-[#959ca3]">
-                                        {item.type === 'series' ? 'Dizi' : 'Film'}
+                                        {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
                                     </td>
                                     <td className="py-3 px-4">
                                         <span className="bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold px-2.5 py-1 rounded-[8px]">
@@ -443,6 +443,7 @@ export default function AdminComingSoonPage() {
                                 >
                                     <option value="movie">Film</option>
                                     <option value="series">Dizi</option>
+                                    <option value="documentary">Belgesel</option>
                                 </select>
                             </label>
                             <label className="flex flex-col gap-1 text-[12px]">

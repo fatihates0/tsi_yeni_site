@@ -14,6 +14,7 @@ import {
     User,
     Film,
     Tv,
+    Clapperboard,
     LogOut,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -23,6 +24,7 @@ const PRIMARY_NAV = [
     { to: '/', label: 'Ana Sayfa', icon: Home },
     { to: '/movies', label: 'Filmler', icon: Film },
     { to: '/series', label: 'Diziler', icon: Tv },
+    { to: '/documentaries', label: 'Belgeseller', icon: Clapperboard },
     { to: '/favorites', label: 'Favoriler', icon: Heart },
     { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/trending', label: 'Popüler', icon: TrendingUp },
@@ -58,7 +60,13 @@ export default function Layout({ children }) {
     const navigate = useNavigate();
 
     const categoryLabel =
-        categoryFilter === 'movie' ? 'Filmler' : categoryFilter === 'series' ? 'Diziler' : 'Tümü';
+        categoryFilter === 'movie'
+            ? 'Filmler'
+            : categoryFilter === 'series'
+            ? 'Diziler'
+            : categoryFilter === 'documentary'
+            ? 'Belgeseller'
+            : 'Tümü';
 
     const handleSearchChange = (e) => {
         setSearchQuery(e.target.value);
@@ -234,6 +242,7 @@ export default function Layout({ children }) {
                                     { value: 'all', label: 'Tümü' },
                                     { value: 'movie', label: 'Filmler' },
                                     { value: 'series', label: 'Diziler' },
+                                    { value: 'documentary', label: 'Belgeseller' },
                                 ].map((opt) => (
                                     <button
                                         key={opt.value}
@@ -242,6 +251,7 @@ export default function Layout({ children }) {
                                             setCatMenuOpen(false);
                                             if (opt.value === 'movie') navigate('/movies');
                                             else if (opt.value === 'series') navigate('/series');
+                                            else if (opt.value === 'documentary') navigate('/documentaries');
                                             else navigate('/');
                                         }}
                                         className={`w-full text-left px-4 py-2 text-[13px] hover:bg-[#263038] transition-colors ${

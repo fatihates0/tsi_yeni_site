@@ -59,6 +59,7 @@ function App() {
                                     <Route path="/" element={<HomePage />} />
                                     <Route path="/movies" element={<CatalogPage type="movie" />} />
                                     <Route path="/series" element={<CatalogPage type="series" />} />
+                                    <Route path="/documentaries" element={<CatalogPage type="documentary" />} />
                                     <Route path="/favorites" element={<FavoritesPage />} />
                                     <Route path="/coming-soon" element={<ComingSoonPage />} />
                                     <Route path="/trending" element={<TrendingPage />} />

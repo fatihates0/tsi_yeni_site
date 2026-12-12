@@ -77,7 +77,7 @@ export default function ComingSoonPage() {
                                         {item.title}
                                     </p>
                                     <p className="text-[#959ca3] text-[11px] truncate">
-                                        {[item.type === 'series' ? 'Dizi' : 'Film', item.release_year].filter(Boolean).join(' • ')}
+                                        {[item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film', item.release_year].filter(Boolean).join(' • ')}
                                     </p>
                                 </div>
                             </div>

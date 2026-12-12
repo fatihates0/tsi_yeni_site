@@ -106,11 +106,11 @@ export default function AdminMediaPage() {
         const parts = [];
         parts.push(sanitizeDotToken(media.title || 'Audio') || 'Audio');
 
-        if (media.type === 'series') {
-            const epRaw = editForm.episode_code || (editForm.season_number && editForm.episode_number
-                ? `S${String(editForm.season_number).padStart(2, '0')}E${String(editForm.episode_number).padStart(2, '0')}`
-                : '');
-            const epMatch = String(epRaw).match(/S(\d{1,2})\s*E(\d{1,2})/i);
+        const epRaw = editForm.episode_code || (editForm.season_number && editForm.episode_number
+            ? `S${String(editForm.season_number).padStart(2, '0')}E${String(editForm.episode_number).padStart(2, '0')}`
+            : '');
+        const epMatch = String(epRaw).match(/S(\d{1,2})\s*E(\d{1,2})/i);
+        if (media.type === 'series' || (media.type === 'documentary' && epMatch)) {
             if (epMatch) {
                 parts.push(`S${String(epMatch[1]).padStart(2, '0')}E${String(epMatch[2]).padStart(2, '0')}`);
             }
@@ -559,7 +559,7 @@ export default function AdminMediaPage() {
                                     </div>
                                 </td>
                                 <td className="py-3 px-4 text-[#d1d5db]">
-                                    {item.type === 'series' ? 'Dizi' : 'Film'}
+                                    {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
                                 </td>
                                 <td className="py-3 px-4">
                                     {item.primary_format ? (
@@ -703,7 +703,7 @@ export default function AdminMediaPage() {
                                         )}
                                     </div>
                                     <div className="text-[12px] text-[#959ca3] flex flex-wrap gap-x-2 gap-y-0.5">
-                                        <span>{form.type === 'series' ? 'Dizi' : 'Film'}</span>
+                                        <span>{form.type === 'series' ? 'Dizi' : form.type === 'documentary' ? 'Belgesel' : 'Film'}</span>
                                         {form.runtime_minutes && <span>• {form.runtime_minutes} dk</span>}
                                         {form.imdb_id && <span>• {form.imdb_id}</span>}
                                     </div>
@@ -741,6 +741,7 @@ export default function AdminMediaPage() {
                                 >
                                     <option value="movie">Film</option>
                                     <option value="series">Dizi</option>
+                                    <option value="documentary">Belgesel</option>
                                 </select>
                             </label>
                         </div>
@@ -1197,7 +1198,7 @@ export default function AdminMediaPage() {
                                                 className="bg-[#0e1518]/70 border border-[#2a343c]/70 rounded-[8px] px-2.5 py-1.5 text-[#f5c518] cursor-default outline-none select-all"
                                             />
                                         </label>
-                                        {tracksModalItem.type === 'series' && (
+                                        {(tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary') && (
                                             <div className="grid grid-cols-3 gap-2">
                                                 <label className="flex flex-col gap-1">
                                                     <span className="text-[10px] text-[#959ca3]">Sezon</span>

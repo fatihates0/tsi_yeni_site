@@ -45,6 +45,12 @@ class ImdbScraperService
         // 6. Fetch missing actor photos concurrently from IMDb suggestion CDN
         $data['cast_list'] = $this->attachActorPhotos($data['cast_list'] ?? []);
 
+        // 7. Auto-classify documentary items as type = 'documentary'
+        $genresLower = array_map('strtolower', $data['genres'] ?? []);
+        if (in_array('belgesel', $genresLower, true) || in_array('documentary', $genresLower, true)) {
+            $data['type'] = 'documentary';
+        }
+
         return $data;
     }
 
@@ -668,6 +674,7 @@ SPARQL;
             'political thriller' => 'Gerilim',
             'mystery' => 'Gizem',
             'romance' => 'Romantik',
+            'documentary' => 'Belgesel',
         ];
 
         $genres = [];

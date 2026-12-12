@@ -29,8 +29,11 @@ export default function MediaDetailPage() {
             .then((res) => {
                 setMedia(res.data);
                 setSimilar(res.similar || []);
-                if (res.data?.type === 'series' && res.data?.tracks?.length) {
-                    const seasons = [...new Set(res.data.tracks.map((t) => t.season_number).filter(Boolean))];
+                const tracks = res.data?.tracks || [];
+                const docHasEpisodes = res.data?.type === 'documentary'
+                    && tracks.some((t) => t.season_number || /S\d{1,2}\s*E\d{1,2}/i.test(t.episode_code || t.file_name || ''));
+                if ((res.data?.type === 'series' || docHasEpisodes) && tracks.length) {
+                    const seasons = [...new Set(tracks.map((t) => t.season_number).filter(Boolean))];
                     if (seasons.length > 0) {
                         setSelectedSeason(Math.min(...seasons));
                     }
@@ -51,8 +54,10 @@ export default function MediaDetailPage() {
         );
     }
 
-    const isSeries = media.type === 'series';
     const tracks = media.tracks || [];
+    const docHasEpisodes = media.type === 'documentary'
+        && tracks.some((t) => t.season_number || /S\d{1,2}\s*E\d{1,2}/i.test(t.episode_code || t.file_name || ''));
+    const isSeries = media.type === 'series' || docHasEpisodes;
     const castList = Array.isArray(media.cast_list) ? media.cast_list : [];
     const seasons = isSeries
         ? [...new Set(tracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b)

@@ -30,8 +30,9 @@ class AudioFileNamer
         $imdbName = $this->sanitizeDotToken($media->title ?: 'Audio');
         $parts[] = $imdbName !== '' ? $imdbName : 'Audio';
 
-        if ($media->type === 'series') {
-            if ($ep = $this->formatEpisodeCode($episodeCode)) {
+        $ep = $this->formatEpisodeCode($episodeCode);
+        if ($media->type === 'series' || ($media->type === 'documentary' && $ep)) {
+            if ($ep) {
                 $parts[] = $ep;
             }
         } else {

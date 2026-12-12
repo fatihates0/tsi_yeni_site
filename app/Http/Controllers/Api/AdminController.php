@@ -151,7 +151,7 @@ class AdminController extends Controller
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
-            'type' => ['required', 'in:movie,series'],
+            'type' => ['required', 'in:movie,series,documentary'],
             'release_year' => ['required', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
             'runtime_minutes' => ['nullable', 'integer', 'min:1'],
@@ -198,7 +198,7 @@ class AdminController extends Controller
 
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
-            'type' => ['sometimes', 'in:movie,series'],
+            'type' => ['sometimes', 'in:movie,series,documentary'],
             'release_year' => ['sometimes', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
             'runtime_minutes' => ['nullable', 'integer', 'min:1'],

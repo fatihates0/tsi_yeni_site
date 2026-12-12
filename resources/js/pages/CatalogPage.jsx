@@ -12,10 +12,18 @@ export default function CatalogPage({ type }) {
     const [loading, setLoading] = useState(true);
 
     const isSeries = type === 'series';
-    const title = isSeries ? 'Türkçe Dizi Ses Paketleri' : 'Türkçe Film Ses Paketleri';
-    const subtitle = isSeries
+    const isDocumentary = type === 'documentary';
+    const title = isDocumentary
+        ? 'Türkçe Belgesel Ses Paketleri'
+        : isSeries
+        ? 'Türkçe Dizi Ses Paketleri'
+        : 'Türkçe Film Ses Paketleri';
+    const subtitle = isDocumentary
+        ? 'Türkçe dublajlı ve senkronlu belgesel arşivleri'
+        : isSeries
         ? 'Sezon ve bölüm bazlı senkronlu Türkçe dublaj arşivleri'
         : 'BluRay, Remux ve WEB-DL sürümleriyle tam senkronlu film dublajları';
+    const unitLabel = isDocumentary ? 'belgesel' : isSeries ? 'dizi' : 'film';
 
     useEffect(() => {
         let mounted = true;
@@ -23,6 +31,7 @@ export default function CatalogPage({ type }) {
         const params = new URLSearchParams({
             status: 'published',
             type,
+            sort: 'latest',
         });
         if (activeGenre !== 'Tümü') params.set('genre', activeGenre);
         if (searchQuery.trim()) params.set('search', searchQuery.trim());
@@ -46,7 +55,7 @@ export default function CatalogPage({ type }) {
                         <h1 className="font-bold text-[#f9f8ff] text-[26px]">{title}</h1>
                         <div className="bg-[#1f2830] px-[12px] py-[4px] rounded-[12px]">
                             <span className="font-semibold text-[#f5c518] text-[13px]">
-                                {items.length} {isSeries ? 'dizi' : 'film'}
+                                {items.length} {unitLabel}
                             </span>
                         </div>
                     </div>
@@ -83,7 +92,7 @@ export default function CatalogPage({ type }) {
             ) : items.length === 0 ? (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
                     <p className="text-[#f9f8ff] font-semibold text-[16px]">
-                        Bu kategoride eşleşen {isSeries ? 'dizi' : 'film'} ses paketi bulunamadı.
+                        Bu kategoride eşleşen {unitLabel} ses paketi bulunamadı.
                     </p>
                     <button
                         onClick={() => setActiveGenre('Tümü')}
