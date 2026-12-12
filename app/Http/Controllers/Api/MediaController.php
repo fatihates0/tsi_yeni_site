@@ -125,6 +125,10 @@ class MediaController extends Controller
             return $track->public_url;
         }
 
+        if ($server && ! empty($server->public_url) && ! empty($track->file_path)) {
+            return $storage->buildPublicUrl($server, $track->file_path);
+        }
+
         return null;
     }
 
