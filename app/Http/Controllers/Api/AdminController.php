@@ -248,6 +248,7 @@ class AdminController extends Controller
             return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
         }
 
+        $forceBackgroundScan = false;
         if (! empty($validated['probed_meta'])) {
             $meta = array_merge([
                 'fps' => '23.976 FPS',
@@ -266,9 +267,31 @@ class AdminController extends Controller
                     $validated['file_size_bytes'] ?? null
                 );
             } catch (\RuntimeException $e) {
-                $storage->delete($server, $validated['path']);
+                if (str_contains($e->getMessage(), 'geçerli bir ses akışı bulunamadı')) {
+                    $storage->delete($server, $validated['path']);
 
-                return response()->json(['message' => $e->getMessage()], 422);
+                    return response()->json(['message' => $e->getMessage()], 422);
+                }
+
+                // File is already safely uploaded to S3; keep the record and retry analysis in the background.
+                $hints = $probe->parseFileNameHints($validated['file_name']);
+                $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
+                $meta = [
+                    'title' => $validated['file_name'],
+                    'codec' => $ext,
+                    'channels' => '-',
+                    'bitrate' => 'VBR',
+                    'sample_rate' => '48 kHz',
+                    'duration_minutes' => null,
+                    'duration_text' => null,
+                    'file_size_text' => $probe->formatBytes((int) ($validated['file_size_bytes'] ?? 0)),
+                    'fps' => $hints['fps'],
+                    'source_release' => $hints['source_release'],
+                    'season_number' => $hints['season_number'],
+                    'episode_number' => $hints['episode_number'],
+                    'episode_code' => $hints['episode_code'],
+                ];
+                $forceBackgroundScan = true;
             }
         }
 
@@ -281,7 +304,7 @@ class AdminController extends Controller
         $overrideFps = trim((string) ($validated['fps'] ?? ''));
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
 
-        $shouldScanFull = $this->needsFullScan($meta, $validated['file_name']);
+        $shouldScanFull = $forceBackgroundScan || $this->needsFullScan($meta, $validated['file_name']);
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,

@@ -414,7 +414,7 @@ class AudioProbeService
         return $count > 0 ? "{$count}.0" : '2.0';
     }
 
-    private function formatBytes(int $bytes): string
+    public function formatBytes(int $bytes): string
     {
         if ($bytes >= 1073741824) {
             return round($bytes / 1073741824, 2) . ' GB';
@@ -429,7 +429,7 @@ class AudioProbeService
         return "{$bytes} B";
     }
 
-    private function parseFileNameHints(string $fileName): array
+    public function parseFileNameHints(string $fileName): array
     {
         $fps = '23.976 FPS';
         if (preg_match('/(23\.976|23\.98|24\.000|24|25|29\.97|30)\s*fps/i', $fileName, $m)) {

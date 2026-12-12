@@ -1,10 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, Layers, X, DownloadCloud, Loader2, Upload } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
-
-const CHUNK_SIZE = 25 * 1024 * 1024; // 25 MB keeps every request well under Cloudflare Free's 100 MB limit
+import { useTrackUpload } from '../../context/TrackUploadContext';
 
 const EMPTY_FORM = {
     title: '',
@@ -29,6 +28,18 @@ const EMPTY_FORM = {
 
 export default function AdminMediaPage() {
     const { notify } = useApp();
+    const {
+        uploading: uploadingTracks,
+        minimized: uploadMinimized,
+        setMinimized: setUploadMinimized,
+        progress: uploadProgress,
+        stats: uploadStats,
+        statusText: uploadStatusText,
+        lastCompleted,
+        targetMedia: uploadTargetMedia,
+        startUpload,
+        cancelUpload: handleCancelUpload,
+    } = useTrackUpload();
     const [items, setItems] = useState([]);
     const [search, setSearch] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
@@ -40,12 +51,6 @@ export default function AdminMediaPage() {
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-    const [uploadingTracks, setUploadingTracks] = useState(false);
-    const [uploadProgress, setUploadProgress] = useState(0);
-    const [uploadStats, setUploadStats] = useState({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
-    const [uploadStatusText, setUploadStatusText] = useState('');
-    const uploadAbortRef = useRef(null);
-    const activeUploadIdRef = useRef(null);
     const [trackOptions, setTrackOptions] = useState({
         fps: '',
         source_release: '',
@@ -174,6 +179,34 @@ export default function AdminMediaPage() {
         }
     };
 
+    useEffect(() => {
+        if (!lastCompleted) return;
+        loadMedia();
+        setTracksModalItem((prev) =>
+            prev && prev.id === lastCompleted.mediaId
+                ? { ...prev, tracks: [...(prev.tracks || []), ...lastCompleted.tracks] }
+                : prev
+        );
+    }, [lastCompleted]);
+
+    // If user navigated back to /admin/media from the minimized floating upload card, reopen its modal
+    useEffect(() => {
+        if (!uploadingTracks || uploadMinimized || !uploadTargetMedia || tracksModalItem) return;
+        const found = items.find((it) => it.id === uploadTargetMedia.id);
+        if (found) setTracksModalItem(found);
+    }, [uploadingTracks, uploadMinimized, uploadTargetMedia, tracksModalItem, items]);
+
+    const closeTracksModal = () => {
+        if (uploadingTracks) {
+            setUploadMinimized(true);
+            return;
+        }
+        setSelectedFiles([]);
+        setIsDraggingFiles(false);
+        setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+        setTracksModalItem(null);
+    };
+
     const handleAddTrack = async (e) => {
         e.preventDefault();
         if (!tracksModalItem) return;
@@ -181,169 +214,14 @@ export default function AdminMediaPage() {
             notify('Lütfen en az bir ses dosyası seçin.', 'error');
             return;
         }
-        const applyProgress = (p) => {
-            if (typeof p === 'number') {
-                setUploadProgress(p);
-                setUploadStats((prev) => ({ ...prev, percentLabel: p.toFixed(1) }));
-                return;
-            }
-            setUploadProgress(p.percent);
-            setUploadStats({
-                percentLabel: p.percentLabel,
-                loadedMB: p.loaded / (1024 * 1024),
-                totalMB: p.total / (1024 * 1024),
-                speedText: p.speedText,
-                etaText: p.etaText,
-            });
-        };
-
-        const controller = new AbortController();
-        uploadAbortRef.current = controller;
-        activeUploadIdRef.current = null;
-
-        setUploadingTracks(true);
-        setUploadProgress(0);
-        setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
-        setUploadStatusText('');
-        try {
-            const addedAll = [];
-            for (let i = 0; i < selectedFiles.length; i++) {
-                if (controller.signal.aborted) break;
-                const file = selectedFiles[i];
-                const prefix = selectedFiles.length > 1 ? `[${i + 1}/${selectedFiles.length}] ` : '';
-
-                const presign = await api.post(`/admin/media/${tracksModalItem.id}/tracks/presign`, {
-                    file_name: file.name,
-                });
-
-                if (presign.mode === 's3_direct') {
-                    setUploadProgress(0);
-                    setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
-                    setUploadStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
-                    await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
-
-                    setUploadStatusText(`${prefix}${file.name} → ses özellikleri analiz ediliyor...`);
-                    const completePayload = {
-                        storage_server_id: presign.storage_server_id,
-                        path: presign.path,
-                        file_name: file.name,
-                        file_size_bytes: file.size,
-                    };
-                    if (trackOptions.fps.trim()) completePayload.fps = trackOptions.fps.trim();
-                    if (trackOptions.source_release.trim()) completePayload.source_release = trackOptions.source_release.trim();
-                    if (trackOptions.season_number) completePayload.season_number = Number(trackOptions.season_number);
-                    if (trackOptions.episode_number) completePayload.episode_number = Number(trackOptions.episode_number);
-
-                    const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/complete`, completePayload);
-                    addedAll.push(res.data);
-                } else {
-                    const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
-                    activeUploadIdRef.current = uploadId;
-                    const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-                    const targetLabel = presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya';
-
-                    setUploadProgress(0);
-                    setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
-
-                    let completedBytes = 0;
-                    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
-                        if (controller.signal.aborted) break;
-                        const start = chunkIndex * CHUNK_SIZE;
-                        const end = Math.min(file.size, start + CHUNK_SIZE);
-                        const blob = file.slice(start, end);
-                        const chunkSize = end - start;
-
-                        setUploadStatusText(
-                            `${prefix}${file.name} → parça ${chunkIndex + 1}/${totalChunks} (${targetLabel})`
-                        );
-
-                        const fd = new FormData();
-                        fd.append('upload_id', uploadId);
-                        fd.append('chunk_index', String(chunkIndex));
-                        fd.append('total_chunks', String(totalChunks));
-                        fd.append('file_name', file.name);
-                        fd.append('chunk', blob, `${file.name}.part${chunkIndex}`);
-
-                        await api.upload(
-                            `/admin/media/${tracksModalItem.id}/tracks/chunk`,
-                            fd,
-                            (p) => {
-                                const totalLoaded = completedBytes + (p.loaded || 0);
-                                const rawPct = file.size > 0 ? Math.min(100, (totalLoaded / file.size) * 100) : 0;
-                                setUploadProgress(rawPct);
-                                setUploadStats({
-                                    percentLabel: rawPct > 0 && rawPct < 1 ? rawPct.toFixed(2) : rawPct.toFixed(1),
-                                    loadedMB: totalLoaded / (1024 * 1024),
-                                    totalMB: file.size / (1024 * 1024),
-                                    speedText: p.speedText || '',
-                                    etaText: p.speedBps > 0
-                                        ? (() => {
-                                            const s = Math.round((file.size - totalLoaded) / p.speedBps);
-                                            if (s >= 3600) return `${Math.floor(s / 3600)} sa ${Math.floor((s % 3600) / 60)} dk`;
-                                            if (s >= 60) return `${Math.floor(s / 60)} dk ${s % 60} sn`;
-                                            return s > 0 ? `${s} sn` : '';
-                                        })()
-                                        : '',
-                                });
-                            },
-                            chunkSize,
-                            controller.signal
-                        );
-                        completedBytes += chunkSize;
-                    }
-
-                    if (controller.signal.aborted) break;
-
-                    setUploadStatusText(`${prefix}${file.name} → parçalar birleştiriliyor ve analiz başlatılıyor...`);
-                    const finishPayload = {
-                        upload_id: uploadId,
-                        file_name: file.name,
-                        file_size_bytes: file.size,
-                    };
-                    if (presign.storage_server_id) finishPayload.storage_server_id = presign.storage_server_id;
-                    if (trackOptions.fps.trim()) finishPayload.fps = trackOptions.fps.trim();
-                    if (trackOptions.source_release.trim()) finishPayload.source_release = trackOptions.source_release.trim();
-                    if (trackOptions.season_number) finishPayload.season_number = Number(trackOptions.season_number);
-                    if (trackOptions.episode_number) finishPayload.episode_number = Number(trackOptions.episode_number);
-
-                    const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/chunk/finish`, finishPayload);
-                    activeUploadIdRef.current = null;
-                    addedAll.push(res.data);
-                }
-            }
-
-            if (addedAll.length > 0) {
-                setTracksModalItem((prev) => ({ ...prev, tracks: [...(prev.tracks || []), ...addedAll] }));
-                setSelectedFiles([]);
-                setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
-                notify(
-                    addedAll.length > 1
-                        ? `${addedAll.length} ses sürümü eklendi.`
-                        : 'Ses sürümü eklendi.'
-                );
-                loadMedia();
-            }
-        } catch (err) {
-            if (err?.name === 'AbortError') {
-                notify('Yükleme iptal edildi.');
-            } else {
-                notify(err.message, 'error');
-            }
-        } finally {
-            uploadAbortRef.current = null;
-            activeUploadIdRef.current = null;
-            setUploadingTracks(false);
-            setUploadProgress(0);
-            setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
-            setUploadStatusText('');
-        }
-    };
-
-    const handleCancelUpload = () => {
-        const uploadId = activeUploadIdRef.current;
-        uploadAbortRef.current?.abort();
-        if (uploadId && tracksModalItem) {
-            api.delete(`/admin/media/${tracksModalItem.id}/tracks/chunk/${uploadId}`).catch(() => {});
+        const ok = await startUpload({
+            media: tracksModalItem,
+            files: selectedFiles,
+            options: trackOptions,
+        });
+        if (ok) {
+            setSelectedFiles([]);
+            setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
         }
     };
 
@@ -745,16 +623,33 @@ export default function AdminMediaPage() {
             )}
 
             {/* Tracks / Episodes Modal */}
-            {tracksModalItem && (
+            {tracksModalItem && !(uploadingTracks && uploadMinimized) && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col gap-4">
-                        <div className="flex items-center justify-between">
-                            <h3 className="font-bold text-[18px] text-[#f9f8ff]">
+                        <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-bold text-[18px] text-[#f9f8ff] truncate">
                                 {tracksModalItem.title} — Ses Sürümleri ({tracksModalItem.tracks?.length || 0})
                             </h3>
-                            <button onClick={() => setTracksModalItem(null)} className="text-[#959ca3] hover:text-[#f9f8ff]">
-                                <X className="size-5" />
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                                {uploadingTracks && (
+                                    <button
+                                        type="button"
+                                        title="Alta Al ve Gezinmeye Devam Et"
+                                        onClick={() => setUploadMinimized(true)}
+                                        className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer"
+                                    >
+                                        <Minus className="size-3.5" />
+                                        Alta Al
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={closeTracksModal}
+                                    className="text-[#959ca3] hover:text-[#f9f8ff] p-1 cursor-pointer"
+                                >
+                                    <X className="size-5" />
+                                </button>
+                            </div>
                         </div>
 
                         <div className="flex flex-col gap-2 max-h-60 overflow-y-auto">
@@ -886,13 +781,15 @@ export default function AdminMediaPage() {
                                             <span className="text-[#959ca3] shrink-0">
                                                 {(f.size / (1024 * 1024)).toFixed(1)} MB
                                             </span>
-                                            <button
-                                                type="button"
-                                                onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                                className="text-[#ef4444] hover:underline shrink-0 cursor-pointer"
-                                            >
-                                                Kaldır
-                                            </button>
+                                            {!uploadingTracks && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                    className="text-[#ef4444] hover:underline shrink-0 cursor-pointer"
+                                                >
+                                                    Kaldır
+                                                </button>
+                                            )}
                                         </div>
                                     ))}
                                 </div>

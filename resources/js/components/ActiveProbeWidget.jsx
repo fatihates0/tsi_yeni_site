@@ -1,10 +1,24 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Loader2, ChevronDown, ChevronUp, Activity } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Loader2, ChevronDown, ChevronUp, Activity, Upload, Maximize2, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useTrackUpload } from '../context/TrackUploadContext';
 import { api } from '../lib/api';
 
 export default function ActiveProbeWidget() {
     const { user, notify } = useApp();
+    const {
+        uploading,
+        minimized,
+        setMinimized,
+        targetMedia,
+        progress,
+        stats,
+        statusText,
+        cancelUpload,
+    } = useTrackUpload();
+    const navigate = useNavigate();
+
     const [probes, setProbes] = useState([]);
     const [collapsed, setCollapsed] = useState(false);
     const prevIdsRef = useRef(new Set());
@@ -20,13 +34,13 @@ export default function ActiveProbeWidget() {
         let timer;
 
         const poll = async () => {
+            if (timer) clearTimeout(timer);
             try {
                 const res = await api.get('/admin/tracks/active-probes');
                 if (cancelled) return;
                 const list = res.data || [];
                 const nextIds = new Set(list.map((p) => p.id));
 
-                // Notify briefly when a background scan finishes while user is elsewhere in the app
                 for (const prevId of prevIdsRef.current) {
                     if (!nextIds.has(prevId)) {
                         notify('Arka plan ses analizi tamamlandı.');
@@ -44,61 +58,124 @@ export default function ActiveProbeWidget() {
             }
         };
 
+        const handleTrigger = () => poll();
+        window.addEventListener('tsi:probes-updated', handleTrigger);
         poll();
 
         return () => {
             cancelled = true;
+            window.removeEventListener('tsi:probes-updated', handleTrigger);
             if (timer) clearTimeout(timer);
         };
     }, [user, notify]);
 
-    if (!user || user.role !== 'admin' || probes.length === 0) {
+    const showUpload = Boolean(user?.role === 'admin' && uploading && minimized);
+    const showProbes = Boolean(user?.role === 'admin' && probes.length > 0);
+
+    if (!showUpload && !showProbes) {
         return null;
     }
 
     return (
-        <div className="fixed bottom-4 right-4 z-[60] w-[320px] max-w-[calc(100vw-2rem)] bg-[#161e24] border border-[#2a343c] rounded-[16px] shadow-2xl overflow-hidden text-[#f9f8ff]">
-            <button
-                type="button"
-                onClick={() => setCollapsed((v) => !v)}
-                className="w-full px-4 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold cursor-pointer"
-            >
-                <span className="flex items-center gap-2 text-[#38bdf8]">
-                    <Activity className="size-4" />
-                    Arka Planda Analiz ({probes.length})
-                </span>
-                {collapsed ? <ChevronUp className="size-4 text-[#959ca3]" /> : <ChevronDown className="size-4 text-[#959ca3]" />}
-            </button>
+        <div className="fixed bottom-4 right-4 z-[60] w-[340px] max-w-[calc(100vw-2rem)] flex flex-col gap-2 text-[#f9f8ff]">
+            {showUpload && (
+                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] shadow-2xl overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold">
+                        <span className="flex items-center gap-2 text-[#f5c518] truncate">
+                            <Upload className="size-3.5 shrink-0" />
+                            <span className="truncate">{targetMedia?.title || 'Ses Yükleniyor'}</span>
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="text-[#f5c518] font-bold">%{stats.percentLabel}</span>
+                            <button
+                                type="button"
+                                title="Modalı Aç"
+                                onClick={() => {
+                                    setMinimized(false);
+                                    navigate('/admin/media');
+                                }}
+                                className="p-1 rounded hover:bg-[#2a343c] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
+                            >
+                                <Maximize2 className="size-3.5" />
+                            </button>
+                            <button
+                                type="button"
+                                title="Yüklemeyi İptal Et"
+                                onClick={cancelUpload}
+                                className="p-1 rounded hover:bg-[#ef4444]/20 text-[#f87171] cursor-pointer"
+                            >
+                                <X className="size-3.5" />
+                            </button>
+                        </div>
+                    </div>
+                    <div className="p-3 flex flex-col gap-1.5 text-[11px]">
+                        <p className="text-[#d1d5db] truncate">{statusText || 'Yükleniyor...'}</p>
+                        <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
+                            <div
+                                className="h-full bg-[#f5c518] transition-all duration-150"
+                                style={{ width: `${Math.min(100, progress)}%` }}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-[#959ca3]">
+                            <span>
+                                {stats.totalMB > 0
+                                    ? `${stats.loadedMB.toFixed(1)} / ${stats.totalMB.toFixed(1)} MB`
+                                    : ''}
+                            </span>
+                            <span className="flex items-center gap-2">
+                                {stats.speedText && <span className="text-[#f5c518] font-medium">{stats.speedText}</span>}
+                                {stats.etaText && <span>~{stats.etaText}</span>}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            )}
 
-            {!collapsed && (
-                <div className="p-3 flex flex-col gap-2.5 max-h-60 overflow-y-auto">
-                    {probes.map((p) => {
-                        const pct = Math.max(0, Math.min(100, Number(p.probe_progress ?? 0)));
-                        return (
-                            <div key={p.id} className="bg-[#1f2830]/70 rounded-[10px] p-2.5 flex flex-col gap-1.5 text-[11px]">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="font-semibold text-[#f9f8ff] truncate">
-                                        {p.media_item?.title ? `${p.media_item.title} • ` : ''}
-                                        {p.title || p.file_name}
-                                    </span>
-                                    <span className="font-bold text-[#38bdf8] shrink-0">%{pct}</span>
-                                </div>
-                                <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
-                                    <div
-                                        className="h-full bg-[#38bdf8] transition-all duration-300"
-                                        style={{ width: `${pct}%` }}
-                                    />
-                                </div>
-                                <div className="flex items-center justify-between gap-2 text-[10px] text-[#959ca3]">
-                                    <span className="flex items-center gap-1 truncate">
-                                        <Loader2 className="size-2.5 animate-spin text-[#38bdf8] shrink-0" />
-                                        <span className="truncate">{p.probe_stage || 'Tam paket analizi'}</span>
-                                    </span>
-                                    <span className="truncate max-w-[110px]">{p.file_name}</span>
-                                </div>
-                            </div>
-                        );
-                    })}
+            {showProbes && (
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] shadow-2xl overflow-hidden">
+                    <button
+                        type="button"
+                        onClick={() => setCollapsed((v) => !v)}
+                        className="w-full px-4 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold cursor-pointer"
+                    >
+                        <span className="flex items-center gap-2 text-[#38bdf8]">
+                            <Activity className="size-4" />
+                            Arka Planda Analiz ({probes.length})
+                        </span>
+                        {collapsed ? <ChevronUp className="size-4 text-[#959ca3]" /> : <ChevronDown className="size-4 text-[#959ca3]" />}
+                    </button>
+
+                    {!collapsed && (
+                        <div className="p-3 flex flex-col gap-2.5 max-h-60 overflow-y-auto">
+                            {probes.map((p) => {
+                                const pct = Math.max(0, Math.min(100, Number(p.probe_progress ?? 0)));
+                                return (
+                                    <div key={p.id} className="bg-[#1f2830]/70 rounded-[10px] p-2.5 flex flex-col gap-1.5 text-[11px]">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-[#f9f8ff] truncate">
+                                                {p.media_item?.title ? `${p.media_item.title} • ` : ''}
+                                                {p.title || p.file_name}
+                                            </span>
+                                            <span className="font-bold text-[#38bdf8] shrink-0">%{pct}</span>
+                                        </div>
+                                        <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
+                                            <div
+                                                className="h-full bg-[#38bdf8] transition-all duration-300"
+                                                style={{ width: `${Math.max(2, pct)}%` }}
+                                            />
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#959ca3]">
+                                            <span className="flex items-center gap-1 truncate">
+                                                <Loader2 className="size-2.5 animate-spin text-[#38bdf8] shrink-0" />
+                                                <span className="truncate">{p.probe_stage || 'Tam paket analizi'}</span>
+                                            </span>
+                                            <span className="truncate max-w-[110px]">{p.file_name}</span>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
                 </div>
             )}
         </div>

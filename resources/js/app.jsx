@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
+import { TrackUploadProvider } from './context/TrackUploadContext';
 import Layout from './components/Layout';
 import HomePage from './pages/HomePage';
 import CatalogPage from './pages/CatalogPage';
@@ -28,7 +29,8 @@ function App() {
     return (
         <BrowserRouter>
             <AppProvider>
-                <Routes>
+                <TrackUploadProvider>
+                    <Routes>
                     {/* Auth Routes */}
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/register" element={<RegisterPage />} />
@@ -66,6 +68,7 @@ function App() {
                     />
                 </Routes>
                 <ActiveProbeWidget />
+                </TrackUploadProvider>
             </AppProvider>
         </BrowserRouter>
     );
