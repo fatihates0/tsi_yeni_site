@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AudioCodec;
 use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\FpsProfile;
@@ -9,6 +10,49 @@ use Illuminate\Database\Eloquent\Model;
 
 class TrackTaxonomyMatcher
 {
+    public function matchAudioCodec(string $haystack): ?AudioCodec
+    {
+        $items = AudioCodec::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
+        /** @var AudioCodec|null */
+        return $this->matchFromCollection($items, $haystack);
+    }
+
+    /**
+     * Match a detected codec name against existing AudioCodec records (exact name or matching_keys).
+     * If no match exists, create a new active AudioCodec record and return it.
+     */
+    public function findOrCreateAudioCodec(?string $rawCodec): ?AudioCodec
+    {
+        $name = trim((string) $rawCodec);
+        if ($name === '' || $name === '-') {
+            return null;
+        }
+
+        $lower = mb_strtolower($name, 'UTF-8');
+
+        // 1. Exact case-insensitive name match (includes inactive records to avoid duplicates)
+        $exact = AudioCodec::whereRaw('LOWER(name) = ?', [$lower])->first();
+        if ($exact) {
+            return $exact;
+        }
+
+        // 2. Keyword match against active codecs
+        $matched = $this->matchAudioCodec($name);
+        if ($matched) {
+            return $matched;
+        }
+
+        // 3. Auto-create missing codec so it appears in the select dropdown & VIP permissions
+        $maxOrder = (int) (AudioCodec::max('sort_order') ?? 0);
+
+        return AudioCodec::create([
+            'name' => $name,
+            'matching_keys' => [$lower],
+            'is_active' => true,
+            'sort_order' => $maxOrder + 10,
+        ]);
+    }
+
     public function matchAudioEdition(string $haystack): ?AudioEdition
     {
         $items = AudioEdition::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();

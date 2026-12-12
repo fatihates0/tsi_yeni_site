@@ -41,4 +41,9 @@ class AudioTrack extends Model
     {
         return $this->belongsTo(AudioEdition::class, 'audio_edition_id');
     }
+
+    public function audioCodecRef(): BelongsTo
+    {
+        return $this->belongsTo(AudioCodec::class, 'audio_codec_id');
+    }
 }

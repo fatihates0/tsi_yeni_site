@@ -69,6 +69,7 @@ export default function AdminMediaPage() {
     const [audioSources, setAudioSources] = useState([]);
     const [fpsProfiles, setFpsProfiles] = useState([]);
     const [audioEditions, setAudioEditions] = useState([]);
+    const [audioCodecs, setAudioCodecs] = useState([]);
     const [search, setSearch] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -178,6 +179,7 @@ export default function AdminMediaPage() {
         api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => {});
         api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => {});
         api.get('/admin/audio-editions').then((res) => setAudioEditions(res.data || [])).catch(() => {});
+        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => {});
     }, []);
 
     // Auto-refresh tracks modal while a background full-file scan is running
@@ -361,9 +363,13 @@ export default function AdminMediaPage() {
             return;
         }
         setEditingTrackId(t.id);
+        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => {});
+        const matchedCodec = audioCodecs.find((c) => String(c.id) === String(t.audio_codec_id))
+            || audioCodecs.find((c) => c.name.toLowerCase() === String(t.codec || '').trim().toLowerCase());
         setTrackEditForm({
             title: t.title || '',
-            codec: t.codec || '',
+            codec: matchedCodec ? matchedCodec.name : (t.codec || ''),
+            audio_codec_id: matchedCodec ? matchedCodec.id : (t.audio_codec_id ?? ''),
             channels: t.channels || '',
             bitrate: t.bitrate || '',
             sample_rate: t.sample_rate || '',
@@ -1066,11 +1072,23 @@ export default function AdminMediaPage() {
                                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                             <label className="flex flex-col gap-1">
                                                 <span className="text-[10px] text-[#959ca3]">Codec</span>
-                                                <input
-                                                    value={trackEditForm.codec}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, codec: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
+                                                <select
+                                                    value={trackEditForm.audio_codec_id || ''}
+                                                    onChange={(e) => {
+                                                        const found = audioCodecs.find((c) => String(c.id) === e.target.value);
+                                                        setTrackEditForm({
+                                                            ...trackEditForm,
+                                                            audio_codec_id: e.target.value ? Number(e.target.value) : '',
+                                                            codec: found ? found.name : '',
+                                                        });
+                                                    }}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] cursor-pointer"
+                                                >
+                                                    <option value="">Seçiniz</option>
+                                                    {audioCodecs.map((c) => (
+                                                        <option key={c.id} value={c.id}>{c.name}</option>
+                                                    ))}
+                                                </select>
                                             </label>
                                             <label className="flex flex-col gap-1">
                                                 <span className="text-[10px] text-[#959ca3]">Kanal</span>

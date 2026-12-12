@@ -8,6 +8,7 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Services\AudioConversionRules;
 use App\Services\ExternalStorageService;
+use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -44,6 +45,7 @@ class ConverterController extends Controller
             'jobs' => $jobs,
             'queue_name' => $queueName,
             'active_queue_count' => $this->activeQueueCount($queueName),
+            'vip_summary' => $user ? app(VipAccessService::class)->buildUserSummary($user) : null,
         ]);
     }
 
@@ -86,10 +88,13 @@ class ConverterController extends Controller
             'audioEditionRef:id,name,image_path',
         ])->findOrFail($session['audio_track_id']);
 
+        $user = $request->user();
+
         return response()->json([
             'uuid' => $uuid,
             'track' => $track,
             'rules' => $rules->buildOptionsForTrack($track),
+            'vip_summary' => $user ? app(VipAccessService::class)->buildUserSummary($user) : null,
         ]);
     }
 
@@ -122,6 +127,19 @@ class ConverterController extends Controller
 
         if (isset($check['error'])) {
             return response()->json(['message' => $check['error']], 422);
+        }
+
+        // Server-side VIP authorization & quota enforcement (atomic check + blocked-attempt log)
+        $user = $request->user();
+        if ($user) {
+            $vipError = app(VipAccessService::class)->checkCanConvert($user, $track, [
+                'target_codec' => $validated['target_codec'],
+                'channels' => $check['channel_label'],
+                'bitrate_kbps' => (int) $check['bitrate_kbps'],
+            ], $request->ip());
+            if ($vipError !== null) {
+                return response()->json(['message' => $vipError], 403);
+            }
         }
 
         $cfg = $check['codec_config'];
@@ -171,7 +189,9 @@ class ConverterController extends Controller
             'queue_name' => $queueName,
             'stage' => $queueName === 'admin_convert'
                 ? 'Yönetici öncelikli kuyruğunda bekleniyor...'
-                : 'Kuyrukta bekleniyor...',
+                : ($queueName === 'vip_convert'
+                    ? 'VIP öncelikli kuyruğunda bekleniyor...'
+                    : 'Kuyrukta bekleniyor...'),
             'output_file' => $outputFile,
         ]);
 
@@ -180,7 +200,9 @@ class ConverterController extends Controller
         return response()->json([
             'message' => $queueName === 'admin_convert'
                 ? 'Dönüştürme işlemi öncelikli yönetici kuyruğuna eklendi.'
-                : 'Dönüştürme işlemi kuyruğa eklendi.',
+                : ($queueName === 'vip_convert'
+                    ? 'Dönüştürme işlemi VIP öncelikli kuyruğuna eklendi.'
+                    : 'Dönüştürme işlemi kuyruğa eklendi.'),
             'data' => $this->serializeJob($job),
             'queue_name' => $queueName,
             'active_queue_count' => $this->activeQueueCount($queueName),
@@ -249,7 +271,12 @@ class ConverterController extends Controller
 
     private function resolveQueueName(Request $request): string
     {
-        return $request->user()?->role === 'admin' ? 'admin_convert' : 'convert';
+        $user = $request->user();
+        if (! $user) {
+            return 'convert';
+        }
+
+        return app(VipAccessService::class)->resolveConvertQueue($user);
     }
 
     private function findJob(string $uuidOrId, bool $withStorage = false): ConversionJob

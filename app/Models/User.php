@@ -7,6 +7,8 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
@@ -16,7 +18,18 @@ use Illuminate\Notifications\Notifiable;
     'password',
     'role',
     'vip_plan',
+    'vip_plan_id',
+    'vip_starts_at',
     'vip_expires_at',
+    'vip_status',
+    'vip_custom_limits',
+    'vip_bonus_convert',
+    'vip_bonus_request',
+    'vip_bonus_download',
+    'vip_notes',
+    'banned_at',
+    'ban_reason',
+    'banned_until',
     'avatar_url',
     'default_format',
     'default_fps',
@@ -39,8 +52,54 @@ class User extends Authenticatable
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'vip_starts_at' => 'datetime',
             'vip_expires_at' => 'datetime',
+            'vip_custom_limits' => 'array',
+            'vip_bonus_convert' => 'integer',
+            'vip_bonus_request' => 'integer',
+            'vip_bonus_download' => 'integer',
+            'banned_at' => 'datetime',
+            'banned_until' => 'datetime',
             'auto_extract' => 'boolean',
         ];
+    }
+
+    public function vipPlanRef(): BelongsTo
+    {
+        return $this->belongsTo(VipPlan::class, 'vip_plan_id');
+    }
+
+    public function vipUsageCounters(): HasMany
+    {
+        return $this->hasMany(VipUsageCounter::class);
+    }
+
+    public function vipHistory(): HasMany
+    {
+        return $this->hasMany(VipSubscriptionHistory::class)->latest();
+    }
+
+    public function vipAccessLogs(): HasMany
+    {
+        return $this->hasMany(VipAccessLog::class)->latest();
+    }
+
+    public function isBanned(): bool
+    {
+        return $this->banned_at !== null
+            && ($this->banned_until === null || $this->banned_until->isFuture());
+    }
+
+    public function banMessage(): string
+    {
+        $msg = $this->banned_until
+            ? 'Hesabınız '.$this->banned_until->format('d.m.Y H:i').' tarihine kadar yasaklanmıştır.'
+            : 'Hesabınız süresiz olarak yasaklanmıştır.';
+
+        if ($this->ban_reason) {
+            $msg .= ' Sebep: '.$this->ban_reason;
+        }
+
+        return $msg;
     }
 }

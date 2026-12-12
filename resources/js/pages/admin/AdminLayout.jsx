@@ -9,6 +9,7 @@ import {
     HardDrive,
     Settings,
     Tags,
+    Crown,
     ArrowLeft,
     Menu,
     X,
@@ -21,7 +22,8 @@ const ADMIN_NAV = [
     { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags },
     { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
     { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },
-    { to: '/admin/users', label: 'Üyeler & VIP', icon: Users },
+    { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown },
+    { to: '/admin/users', label: 'Üyeler', icon: Users },
     { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive },
     { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings },
 ];

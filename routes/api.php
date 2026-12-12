@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AdminController;
+use App\Http\Controllers\Api\AdminVipController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\FavoriteController;
@@ -33,6 +34,10 @@ Route::get('/support', [SupportController::class, 'index']);
 Route::post('/support', [SupportController::class, 'store']);
 
 Route::get('/profile', [SettingsController::class, 'profile']);
+Route::get('/profile/history', [SettingsController::class, 'history']);
+Route::put('/profile', [SettingsController::class, 'updateProfile']);
+Route::post('/profile/avatar', [SettingsController::class, 'updateAvatar']);
+Route::put('/profile/password', [SettingsController::class, 'updatePassword']);
 Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::post('/vip-plans/subscribe', [SettingsController::class, 'subscribeVip']);
@@ -66,6 +71,22 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/users', [AdminController::class, 'usersIndex']);
     Route::put('/users/{id}', [AdminController::class, 'userUpdate']);
+    Route::post('/users/{id}/ban', [AdminController::class, 'userBan']);
+    Route::post('/users/{id}/unban', [AdminController::class, 'userUnban']);
+    Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail']);
+    Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip']);
+    Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip']);
+    Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides']);
+
+    Route::get('/vip-plans', [AdminVipController::class, 'plansIndex']);
+    Route::post('/vip-plans', [AdminVipController::class, 'planStore']);
+    Route::put('/vip-plans/{id}', [AdminVipController::class, 'planUpdate']);
+    Route::post('/vip-plans/{id}/toggle', [AdminVipController::class, 'planToggleActive']);
+    Route::delete('/vip-plans/{id}', [AdminVipController::class, 'planDestroy']);
+    Route::get('/vip/codecs', [AdminVipController::class, 'codecsList']);
+    Route::get('/vip/overview', [AdminVipController::class, 'overview']);
+    Route::get('/vip/history', [AdminVipController::class, 'historyIndex']);
+    Route::get('/vip/access-logs', [AdminVipController::class, 'accessLogsIndex']);
 
     Route::get('/requests', [AdminController::class, 'requestsIndex']);
     Route::put('/requests/{id}', [AdminController::class, 'requestUpdate']);
@@ -103,4 +124,9 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/audio-editions', [AdminController::class, 'audioEditionStore']);
     Route::put('/audio-editions/{id}', [AdminController::class, 'audioEditionUpdate']);
     Route::delete('/audio-editions/{id}', [AdminController::class, 'audioEditionDestroy']);
+
+    Route::get('/audio-codecs', [AdminController::class, 'audioCodecsIndex']);
+    Route::post('/audio-codecs', [AdminController::class, 'audioCodecStore']);
+    Route::put('/audio-codecs/{id}', [AdminController::class, 'audioCodecUpdate']);
+    Route::delete('/audio-codecs/{id}', [AdminController::class, 'audioCodecDestroy']);
 });

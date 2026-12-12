@@ -185,6 +185,20 @@ class ConvertAudioTrackJob implements ShouldQueue
                 'completed_at' => now(),
                 'expires_at' => now()->addDays(7),
             ]);
+
+            // Deduct VIP conversion usage ONLY on successful completion, atomically once.
+            if ($job->user_id && ! $job->usage_counted) {
+                \Illuminate\Support\Facades\DB::transaction(function () use ($job) {
+                    $locked = ConversionJob::where('id', $job->id)->lockForUpdate()->first();
+                    if ($locked && ! $locked->usage_counted && $locked->user_id) {
+                        $user = \App\Models\User::find($locked->user_id);
+                        if ($user && $user->role !== 'admin') {
+                            app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'convert');
+                        }
+                        $locked->update(['usage_counted' => true]);
+                    }
+                });
+            }
         } catch (Throwable $e) {
             $this->failJob($job, $e->getMessage());
             report($e);

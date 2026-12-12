@@ -22,6 +22,7 @@ import AdminSourcesPage from './pages/admin/AdminSourcesPage';
 import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
+import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 import ActiveProbeWidget from './components/ActiveProbeWidget';
@@ -43,6 +44,7 @@ function App() {
                     <Route path="/admin/jobs" element={<AdminJobsPage />} />
                     <Route path="/admin/requests" element={<AdminRequestsPage />} />
                     <Route path="/admin/users" element={<AdminUsersPage />} />
+                    <Route path="/admin/vip" element={<AdminVipPage />} />
                     <Route path="/admin/storage" element={<AdminStoragePage />} />
                     <Route path="/admin/settings" element={<AdminSettingsPage />} />
 

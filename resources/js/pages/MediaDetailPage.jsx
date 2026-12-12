@@ -159,7 +159,7 @@ export default function MediaDetailPage() {
                             onClick={() => setTrailerOpen(true)}
                             className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
                         >
-                            Fragmanı İzle ({media.trailer_duration})
+                            Fragmanı İzle
                         </button>
                         {!isSeries && (
                             <button
@@ -280,106 +280,106 @@ export default function MediaDetailPage() {
                 <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-[20px] rounded-[18px]">
                     <div className="flex flex-col gap-[12px] max-h-[760px] overflow-y-auto pr-1">
 
-                    {visibleTracks.map((track) => (
-                        <div
-                            key={track.id}
-                            className="bg-[#1f2830] flex flex-wrap sm:flex-nowrap gap-[12px] items-center px-[14px] py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
-                        >
-                            {isSeries && track.episode_code && (
-                                <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0">
-                                    <span className="font-bold text-[#f5c518] text-[11px]">
-                                        {track.episode_code}
-                                    </span>
+                        {visibleTracks.map((track) => (
+                            <div
+                                key={track.id}
+                                className="bg-[#1f2830] flex flex-wrap sm:flex-nowrap gap-[12px] items-center px-[14px] py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
+                            >
+                                {isSeries && track.episode_code && (
+                                    <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0">
+                                        <span className="font-bold text-[#f5c518] text-[11px]">
+                                            {track.episode_code}
+                                        </span>
+                                    </div>
+                                )}
+                                <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
+                                    <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
+                                        {track.audio_source_ref?.image_url && (
+                                            <img
+                                                src={track.audio_source_ref.image_url}
+                                                alt={track.audio_source || ''}
+                                                className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                                            />
+                                        )}
+                                        <span className="truncate">
+                                            {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
+                                            {track.codec || track.title}
+                                        </span>
+                                        {track.audio_edition_ref?.image_url ? (
+                                            <img
+                                                src={track.audio_edition_ref.image_url}
+                                                alt={track.edition || ''}
+                                                className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                            />
+                                        ) : track.edition ? (
+                                            <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                                {track.edition}
+                                            </span>
+                                        ) : null}
+                                    </p>
+                                    <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
+                                        {track.source_release && (
+                                            <span className="text-[#f5c518] font-medium">
+                                                {track.source_release}
+                                            </span>
+                                        )}
+                                        {[
+                                            track.codec,
+                                            track.bitrate,
+                                            track.fps ? (
+                                                <span className="inline-flex items-center gap-1">
+                                                    {track.fps_profile_ref?.image_url && (
+                                                        <img
+                                                            src={track.fps_profile_ref.image_url}
+                                                            alt={track.fps}
+                                                            className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
+                                                        />
+                                                    )}
+                                                    <span>{track.fps}</span>
+                                                </span>
+                                            ) : null,
+                                            track.channels,
+                                            track.duration_text || (track.duration_minutes ? `${track.duration_minutes} dk` : null),
+                                            track.file_size_text,
+                                        ]
+                                            .filter(Boolean)
+                                            .map((item, idx) => (
+                                                <React.Fragment key={idx}>
+                                                    {(idx > 0 || track.source_release) && (
+                                                        <span className="text-[#4b5563]">•</span>
+                                                    )}
+                                                    <span>{item}</span>
+                                                </React.Fragment>
+                                            ))}
+                                        {isSeries && track.imdb_rating && (
+                                            <>
+                                                <span className="text-[#4b5563]">•</span>
+                                                <span className="text-[#f5c518] font-semibold">
+                                                    IMDb ★ {Number(track.imdb_rating).toFixed(1)}
+                                                </span>
+                                            </>
+                                        )}
+                                    </p>
                                 </div>
-                            )}
-                            <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
-                                <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
-                                    {track.audio_source_ref?.image_url && (
-                                        <img
-                                            src={track.audio_source_ref.image_url}
-                                            alt={track.audio_source || ''}
-                                            className="h-4 w-auto max-w-[48px] object-contain shrink-0"
-                                        />
-                                    )}
-                                    <span className="truncate">
-                                        {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
-                                        {track.codec || track.title}
-                                    </span>
-                                    {track.audio_edition_ref?.image_url ? (
-                                        <img
-                                            src={track.audio_edition_ref.image_url}
-                                            alt={track.edition || ''}
-                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                        />
-                                    ) : track.edition ? (
-                                        <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
-                                            {track.edition}
-                                        </span>
-                                    ) : null}
-                                </p>
-                                <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
-                                    {track.source_release && (
-                                        <span className="text-[#f5c518] font-medium">
-                                            {track.source_release}
-                                        </span>
-                                    )}
-                                    {[
-                                        track.codec,
-                                        track.bitrate,
-                                        track.fps ? (
-                                            <span className="inline-flex items-center gap-1">
-                                                {track.fps_profile_ref?.image_url && (
-                                                    <img
-                                                        src={track.fps_profile_ref.image_url}
-                                                        alt={track.fps}
-                                                        className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
-                                                    />
-                                                )}
-                                                <span>{track.fps}</span>
-                                            </span>
-                                        ) : null,
-                                        track.channels,
-                                        track.duration_text || (track.duration_minutes ? `${track.duration_minutes} dk` : null),
-                                        track.file_size_text,
-                                    ]
-                                        .filter(Boolean)
-                                        .map((item, idx) => (
-                                            <React.Fragment key={idx}>
-                                                {(idx > 0 || track.source_release) && (
-                                                    <span className="text-[#4b5563]">•</span>
-                                                )}
-                                                <span>{item}</span>
-                                            </React.Fragment>
-                                        ))}
-                                    {isSeries && track.imdb_rating && (
-                                        <>
-                                            <span className="text-[#4b5563]">•</span>
-                                            <span className="text-[#f5c518] font-semibold">
-                                                IMDb ★ {Number(track.imdb_rating).toFixed(1)}
-                                            </span>
-                                        </>
-                                    )}
-                                </p>
+                                <button
+                                    onClick={() => handleConvertTrack(track)}
+                                    className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
+                                >
+                                    Format Dönüştür
+                                </button>
+                                <a
+                                    href={`/api/tracks/${track.id}/stream`}
+                                    download={track.file_name || undefined}
+                                    onClick={() => {
+                                        notify(`${track.file_name || track.title} indiriliyor...`);
+                                        setTimeout(refreshRecentDownloads, 800);
+                                    }}
+                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
+                                >
+                                    İndir
+                                </a>
                             </div>
-                            <button
-                                onClick={() => handleConvertTrack(track)}
-                                className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
-                            >
-                                Format Dönüştür
-                            </button>
-                            <a
-                                href={`/api/tracks/${track.id}/stream`}
-                                download={track.file_name || undefined}
-                                onClick={() => {
-                                    notify(`${track.file_name || track.title} indiriliyor...`);
-                                    setTimeout(refreshRecentDownloads, 800);
-                                }}
-                                className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
-                            >
-                                İndir
-                            </a>
-                        </div>
-                    ))}
+                        ))}
                     </div>
                 </div>
 

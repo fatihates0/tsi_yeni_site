@@ -170,6 +170,12 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     $taxonomyUpdates['edition'] = $matchedEdition->name;
                 }
             }
+            if (empty($track->audio_codec_id) && ! empty($track->codec) && $track->codec !== '-') {
+                if ($matchedCodec = $matcher->findOrCreateAudioCodec($track->codec)) {
+                    $taxonomyUpdates['audio_codec_id'] = $matchedCodec->id;
+                    $taxonomyUpdates['codec'] = $matchedCodec->name;
+                }
+            }
 
             $track->update(array_merge($taxonomyUpdates, [
                 'probe_stage' => 'Dosya ismi güncelleniyor...',

@@ -4,7 +4,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
 Route::get('/taxonomy-media/{folder}/{filename}', function (string $folder, string $filename) {
-    if (! in_array($folder, ['audio_sources', 'fps_profiles', 'audio_editions', 'posters'], true)) {
+    if (! in_array($folder, ['audio_sources', 'fps_profiles', 'audio_editions', 'audio_codecs', 'posters'], true)) {
         abort(404);
     }
 

@@ -24,6 +24,10 @@ Schedule::command('queue:work --queue=admin_convert --stop-when-empty --max-time
     ->withoutOverlapping(35);
 
 // Runs queued audio format conversions safely on the dedicated 'convert' queue.
+Schedule::command('queue:work --queue=vip_convert --stop-when-empty --max-time=1800 --timeout=1800')
+    ->everyMinute()
+    ->withoutOverlapping(35);
+
 Schedule::command('queue:work --queue=convert --stop-when-empty --max-time=1800 --timeout=1800')
     ->everyMinute()
     ->withoutOverlapping(35);
@@ -35,5 +39,10 @@ Schedule::command('uploads:clean-stale --hours=2')
 
 // Hourly cleanup of converted audio files older than 7 days (remote storage + DB).
 Schedule::command('converter:clean-expired')
+    ->hourly()
+    ->withoutOverlapping(10);
+
+// Hourly VIP expiry sweep.
+Schedule::command('vip:process-lifecycle')
     ->hourly()
     ->withoutOverlapping(10);

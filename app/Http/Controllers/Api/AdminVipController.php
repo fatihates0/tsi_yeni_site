@@ -1,0 +1,399 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AudioCodec;
+use App\Models\ConversionJob;
+use App\Models\SupportRequest;
+use App\Models\User;
+use App\Models\VipAccessLog;
+use App\Models\VipPlan;
+use App\Models\VipSubscriptionHistory;
+use App\Models\VipUsageCounter;
+use App\Services\VipAccessService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class AdminVipController extends Controller
+{
+    public function plansIndex(): JsonResponse
+    {
+        $plans = VipPlan::with('audioCodecs:id,name,image_path')
+            ->withCount('users')
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'data' => $plans,
+        ]);
+    }
+
+    public function planStore(Request $request): JsonResponse
+    {
+        $validated = $this->validatePlan($request);
+        $codecIds = $validated['audio_codec_ids'] ?? [];
+        unset($validated['audio_codec_ids']);
+
+        $validated['slug'] = ! empty($validated['slug'])
+            ? Str::slug($validated['slug'])
+            : Str::slug($validated['name']);
+        if (VipPlan::where('slug', $validated['slug'])->exists()) {
+            $validated['slug'] .= '-' . Str::lower(Str::random(4));
+        }
+
+        $plan = DB::transaction(function () use ($validated, $codecIds) {
+            $plan = VipPlan::create($validated);
+            $plan->audioCodecs()->sync($codecIds);
+            $plan->update(['features' => $plan->load('audioCodecs')->buildDynamicFeatures()]);
+
+            return $plan;
+        });
+
+        return response()->json([
+            'message' => 'VIP paketi oluşturuldu.',
+            'data' => $plan->load('audioCodecs:id,name,image_path')->loadCount('users'),
+        ], 201);
+    }
+
+    public function planUpdate(Request $request, int $id): JsonResponse
+    {
+        $plan = VipPlan::findOrFail($id);
+        $validated = $this->validatePlan($request, $plan->id);
+        $codecIds = $validated['audio_codec_ids'] ?? null;
+        unset($validated['audio_codec_ids']);
+
+        if (isset($validated['slug'])) {
+            $validated['slug'] = Str::slug($validated['slug']);
+        }
+
+        DB::transaction(function () use ($plan, $validated, $codecIds) {
+            $plan->update($validated);
+            if ($codecIds !== null) {
+                $plan->audioCodecs()->sync($codecIds);
+            }
+            $plan->load('audioCodecs');
+            $plan->update(['features' => $plan->buildDynamicFeatures()]);
+        });
+
+        return response()->json([
+            'message' => 'VIP paketi güncellendi.',
+            'data' => $plan->fresh('audioCodecs:id,name,image_path')->loadCount('users'),
+        ]);
+    }
+
+    public function planDestroy(int $id): JsonResponse
+    {
+        $plan = VipPlan::findOrFail($id);
+        $activeUsers = User::where('vip_plan_id', $plan->id)->where('vip_status', 'active')->count();
+        if ($activeUsers > 0) {
+            return response()->json([
+                'message' => "Bu pakete bağlı {$activeUsers} aktif kullanıcı bulunuyor. Silmeden önce kullanıcıları başka pakete taşıyın veya paketi pasife alın.",
+            ], 422);
+        }
+
+        $plan->delete();
+
+        return response()->json(['message' => 'VIP paketi silindi.']);
+    }
+
+    public function planToggleActive(int $id): JsonResponse
+    {
+        $plan = VipPlan::findOrFail($id);
+        $plan->update(['is_active' => ! $plan->is_active]);
+
+        return response()->json([
+            'message' => $plan->is_active ? 'Paket aktif edildi.' : 'Paket pasife alındı.',
+            'data' => $plan->fresh('audioCodecs:id,name,image_path')->loadCount('users'),
+        ]);
+    }
+
+    public function codecsList(): JsonResponse
+    {
+        return response()->json([
+            'data' => AudioCodec::where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name', 'image_path']),
+        ]);
+    }
+
+    public function userVipDetail(int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::with('vipPlanRef.audioCodecs')->findOrFail($userId);
+
+        return response()->json([
+            'user' => $user,
+            'vip_summary' => $vip->buildUserSummary($user),
+            'history' => VipSubscriptionHistory::with(['plan:id,name', 'previousPlan:id,name', 'actor:id,name'])
+                ->where('user_id', $user->id)
+                ->latest()
+                ->limit(40)
+                ->get(),
+            'access_logs' => VipAccessLog::with('plan:id,name')
+                ->where('user_id', $user->id)
+                ->latest()
+                ->limit(30)
+                ->get(),
+        ]);
+    }
+
+    public function assignUserVip(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'vip_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
+            'starts_at' => ['nullable', 'date'],
+            'expires_at' => ['nullable', 'date'],
+            'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
+            'transfer_mode' => ['nullable', 'in:keep_usage,reset'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $plan = ! empty($validated['vip_plan_id'])
+            ? VipPlan::findOrFail($validated['vip_plan_id'])
+            : null;
+
+        $updated = $vip->assignPlan($user, $plan, $validated, $request->user());
+
+        return response()->json([
+            'message' => $plan ? "{$user->name} kullanıcısına {$plan->name} paketi atandı." : "{$user->name} kullanıcısının VIP üyeliği sonlandırıldı.",
+            'data' => $updated,
+            'vip_summary' => $vip->buildUserSummary($updated),
+        ]);
+    }
+
+    public function extendUserVip(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+        $validated = $request->validate([
+            'days' => ['required', 'integer', 'min:-3650', 'max:3650'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $updated = $vip->extendVip($user, (int) $validated['days'], $request->user(), $validated['note'] ?? null);
+
+        return response()->json([
+            'message' => $validated['days'] >= 0
+                ? "VIP süresi {$validated['days']} gün uzatıldı."
+                : 'VIP süresi ' . abs((int) $validated['days']) . ' gün kısaltıldı.',
+            'data' => $updated,
+            'vip_summary' => $vip->buildUserSummary($updated),
+        ]);
+    }
+
+    public function updateUserOverrides(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'vip_custom_limits' => ['nullable', 'array'],
+            'vip_bonus_convert' => ['sometimes', 'integer', 'min:0', 'max:100000'],
+            'vip_bonus_request' => ['sometimes', 'integer', 'min:0', 'max:100000'],
+            'vip_bonus_download' => ['sometimes', 'integer', 'min:0', 'max:100000'],
+            'vip_notes' => ['nullable', 'string', 'max:1000'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $note = $validated['note'] ?? null;
+        unset($validated['note']);
+
+        // Strip empty strings in custom limits so only explicit overrides remain.
+        if (array_key_exists('vip_custom_limits', $validated) && is_array($validated['vip_custom_limits'])) {
+            $cleaned = [];
+            foreach ($validated['vip_custom_limits'] as $k => $v) {
+                if ($v === '' || $v === null) {
+                    continue;
+                }
+                $cleaned[$k] = $v;
+            }
+            $validated['vip_custom_limits'] = empty($cleaned) ? null : $cleaned;
+        }
+
+        $user->update($validated);
+
+        VipSubscriptionHistory::create([
+            'user_id' => $user->id,
+            'vip_plan_id' => $user->vip_plan_id,
+            'previous_plan_id' => $user->vip_plan_id,
+            'actor_id' => $request->user()?->id,
+            'action' => 'override_updated',
+            'meta' => [
+                'custom_limits' => $user->vip_custom_limits,
+                'bonus_convert' => $user->vip_bonus_convert,
+                'bonus_request' => $user->vip_bonus_request,
+                'bonus_download' => $user->vip_bonus_download,
+            ],
+            'note' => $note ?: 'Kullanıcıya özel limit / bonus güncellendi.',
+        ]);
+
+        return response()->json([
+            'message' => 'Kullanıcı özel limit ve bonus hakları güncellendi.',
+            'data' => $user->fresh('vipPlanRef.audioCodecs'),
+            'vip_summary' => $vip->buildUserSummary($user->fresh()),
+        ]);
+    }
+
+    public function overview(VipAccessService $vip): JsonResponse
+    {
+        $vip->expireDueSubscriptions();
+
+        $activeUsersCount = User::where('vip_status', 'active')
+            ->where(fn ($q) => $q->whereNull('vip_expires_at')->orWhere('vip_expires_at', '>', now()))
+            ->count();
+
+        $expiringSoon = User::with('vipPlanRef:id,name,badge')
+            ->where('vip_status', 'active')
+            ->whereNotNull('vip_expires_at')
+            ->whereBetween('vip_expires_at', [now(), now()->addDays(7)])
+            ->orderBy('vip_expires_at')
+            ->get(['id', 'name', 'email', 'vip_plan_id', 'vip_plan', 'vip_expires_at']);
+
+        $currentMonthKey = now()->format('Y-m');
+        $monthlyUsage = VipUsageCounter::where('period_type', 'monthly')
+            ->where(fn ($q) => $q->where('period_key', $currentMonthKey)->orWhere('period_key', 'like', 'anniv:%'))
+            ->selectRaw('COALESCE(SUM(convert_used),0) as converts, COALESCE(SUM(request_used),0) as requests, COALESCE(SUM(download_used),0) as downloads')
+            ->first();
+
+        $planStats = VipPlan::withCount([
+            'users as active_users_count' => fn ($q) => $q->where('vip_status', 'active')
+                ->where(fn ($sub) => $sub->whereNull('vip_expires_at')->orWhere('vip_expires_at', '>', now())),
+        ])->orderBy('sort_order')->get()->map(function (VipPlan $p) {
+            $userIds = User::where('vip_plan_id', $p->id)->pluck('id');
+            $usage = $userIds->isEmpty()
+                ? ['converts' => 0, 'requests' => 0, 'downloads' => 0]
+                : VipUsageCounter::whereIn('user_id', $userIds)
+                    ->where('period_type', 'monthly')
+                    ->selectRaw('COALESCE(SUM(convert_used),0) as converts, COALESCE(SUM(request_used),0) as requests, COALESCE(SUM(download_used),0) as downloads')
+                    ->first()
+                    ->toArray();
+
+            return [
+                'id' => $p->id,
+                'name' => $p->name,
+                'is_active' => (bool) $p->is_active,
+                'active_users_count' => (int) $p->active_users_count,
+                'converts' => (int) ($usage['converts'] ?? 0),
+                'requests' => (int) ($usage['requests'] ?? 0),
+                'downloads' => (int) ($usage['downloads'] ?? 0),
+            ];
+        });
+
+        $blockedToday = VipAccessLog::where('created_at', '>=', now()->startOfDay())->count();
+        $totalConvertsMonth = ConversionJob::where('status', 'completed')->where('created_at', '>=', now()->startOfMonth())->count();
+        $totalRequestsMonth = SupportRequest::where('type', 'audio_request')->where('created_at', '>=', now()->startOfMonth())->count();
+
+        return response()->json([
+            'kpis' => [
+                'active_vip_users' => $activeUsersCount,
+                'active_plans' => VipPlan::where('is_active', true)->count(),
+                'expiring_7_days' => $expiringSoon->count(),
+                'blocked_today' => $blockedToday,
+                'monthly_converts' => (int) ($monthlyUsage->converts ?? 0),
+                'monthly_requests' => (int) ($monthlyUsage->requests ?? 0),
+                'monthly_downloads' => (int) ($monthlyUsage->downloads ?? 0),
+                'completed_jobs_month' => $totalConvertsMonth,
+                'audio_requests_month' => $totalRequestsMonth,
+            ],
+            'expiring_soon' => $expiringSoon,
+            'plan_stats' => $planStats,
+        ]);
+    }
+
+    public function historyIndex(Request $request): JsonResponse
+    {
+        $limit = min(200, max(10, (int) $request->query('limit', 80)));
+
+        $rows = VipSubscriptionHistory::with([
+            'user:id,name,email',
+            'plan:id,name',
+            'previousPlan:id,name',
+            'actor:id,name',
+        ])
+            ->when($request->query('action'), fn ($q, $a) => $q->where('action', $a))
+            ->when($request->query('user_id'), fn ($q, $u) => $q->where('user_id', (int) $u))
+            ->latest()
+            ->limit($limit)
+            ->get();
+
+        return response()->json(['data' => $rows]);
+    }
+
+    public function accessLogsIndex(Request $request): JsonResponse
+    {
+        $limit = min(200, max(10, (int) $request->query('limit', 80)));
+
+        $rows = VipAccessLog::with([
+            'user:id,name,email',
+            'plan:id,name',
+        ])
+            ->when($request->query('action'), fn ($q, $a) => $q->where('action', $a))
+            ->when($request->query('user_id'), fn ($q, $u) => $q->where('user_id', (int) $u))
+            ->latest()
+            ->limit($limit)
+            ->get();
+
+        return response()->json(['data' => $rows]);
+    }
+
+    private function validatePlan(Request $request, ?int $ignoreId = null): array
+    {
+        $slugRule = ['nullable', 'string', 'max:100'];
+        if ($ignoreId) {
+            $slugRule[] = "unique:vip_plans,slug,{$ignoreId}";
+        }
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'slug' => $slugRule,
+            'badge' => ['nullable', 'string', 'max:60'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'monthly_price' => ['required', 'integer', 'min:0'],
+            'yearly_price' => ['required', 'integer', 'min:0'],
+            'currency' => ['nullable', 'string', 'max:10'],
+            'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
+            'is_lifetime' => ['boolean'],
+            'billing_cycle_mode' => ['nullable', 'in:anniversary,calendar'],
+            'allow_rollover' => ['boolean'],
+            'priority_level' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'queue_name' => ['nullable', 'in:convert,vip_convert'],
+            'all_codecs_allowed' => ['boolean'],
+            'daily_convert_limit' => ['nullable', 'integer', 'min:0'],
+            'weekly_convert_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_convert_limit' => ['nullable', 'integer', 'min:0'],
+            'daily_request_limit' => ['nullable', 'integer', 'min:0'],
+            'weekly_request_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_request_limit' => ['nullable', 'integer', 'min:0'],
+            'daily_download_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_download_limit' => ['nullable', 'integer', 'min:0'],
+            'concurrent_convert_limit' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'max_file_size_mb' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'min_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
+            'max_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
+            'allowed_channels' => ['nullable', 'array'],
+            'features' => ['nullable', 'array'],
+            'is_popular' => ['boolean'],
+            'is_active' => ['boolean'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
+            'audio_codec_ids' => ['nullable', 'array'],
+            'audio_codec_ids.*' => ['integer', 'exists:audio_codecs,id'],
+        ]);
+
+        $data['description'] = $data['description'] ?? '';
+        $data['features'] = $data['features'] ?? [];
+        $data['currency'] = $data['currency'] ?? 'TRY';
+        $data['billing_cycle_mode'] = $data['billing_cycle_mode'] ?? 'anniversary';
+        $data['queue_name'] = $data['queue_name'] ?? 'convert';
+        $data['priority_level'] = $data['priority_level'] ?? 0;
+        $data['sort_order'] = $data['sort_order'] ?? 0;
+        if (! empty($data['is_lifetime'])) {
+            $data['duration_days'] = null;
+        }
+
+        return $data;
+    }
+}

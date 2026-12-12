@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
+use App\Models\AudioCodec;
 use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\AudioTrack;
@@ -883,6 +884,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'codec' => ['nullable', 'string', 'max:30'],
+            'audio_codec_id' => ['nullable', 'integer', 'exists:audio_codecs,id'],
             'channels' => ['nullable', 'string', 'max:30'],
             'bitrate' => ['nullable', 'string', 'max:30'],
             'sample_rate' => ['nullable', 'string', 'max:30'],
@@ -903,6 +905,18 @@ class AdminController extends Controller
             'episode_code' => ['nullable', 'string', 'max:20'],
         ]);
 
+        if (array_key_exists('audio_codec_id', $validated) && $validated['audio_codec_id']) {
+            $codecModel = AudioCodec::find($validated['audio_codec_id']);
+            if ($codecModel) {
+                $validated['codec'] = $codecModel->name;
+            }
+        } elseif (! empty($validated['codec'])) {
+            $codecModel = app(\App\Services\TrackTaxonomyMatcher::class)->findOrCreateAudioCodec($validated['codec']);
+            if ($codecModel) {
+                $validated['audio_codec_id'] = $codecModel->id;
+                $validated['codec'] = $codecModel->name;
+            }
+        }
         if (array_key_exists('audio_source_id', $validated)) {
             $validated['audio_source'] = $validated['audio_source_id']
                 ? AudioSource::find($validated['audio_source_id'])?->name
@@ -1195,11 +1209,28 @@ class AdminController extends Controller
         }
     }
 
-    public function usersIndex(): JsonResponse
+    public function usersIndex(Request $request): JsonResponse
     {
-        return response()->json([
-            'data' => User::orderByDesc('id')->get(),
-        ]);
+        $query = User::with('vipPlanRef:id,name,badge,is_active')->orderByDesc('id');
+
+        if ($request->filled('search')) {
+            $s = $request->string('search')->trim()->toString();
+            $query->where(function ($q) use ($s) {
+                $q->where('name', 'like', "%{$s}%")
+                    ->orWhere('email', 'like', "%{$s}%")
+                    ->orWhere('vip_plan', 'like', "%{$s}%")
+                    ->orWhereHas('vipPlanRef', function ($pq) use ($s) {
+                        $pq->where('name', 'like', "%{$s}%");
+                    });
+                if (ctype_digit($s)) {
+                    $q->orWhere('id', (int) $s);
+                }
+            });
+        }
+
+        $perPage = max(1, min(100, (int) $request->input('per_page', 20)));
+
+        return response()->json($query->paginate($perPage));
     }
 
     public function userUpdate(Request $request, int $id): JsonResponse
@@ -1214,6 +1245,51 @@ class AdminController extends Controller
         $user->update($validated);
 
         return response()->json(['message' => 'Kullanıcı güncellendi.', 'data' => $user->fresh()]);
+    }
+
+    public function userBan(Request $request, int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+
+        if ($request->user()?->id === $user->id) {
+            return response()->json(['message' => 'Kendi hesabınızı banlayamazsınız.'], 422);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+            'banned_until' => ['nullable', 'date', 'after:now'],
+        ]);
+
+        $user->update([
+            'banned_at' => now(),
+            'ban_reason' => isset($validated['reason']) ? trim($validated['reason']) ?: null : null,
+            'banned_until' => $validated['banned_until'] ?? null,
+        ]);
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
+            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
+
+        return response()->json([
+            'message' => "{$user->name} banlandı.",
+            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,is_active'),
+        ]);
+    }
+
+    public function userUnban(int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+
+        $user->update([
+            'banned_at' => null,
+            'ban_reason' => null,
+            'banned_until' => null,
+        ]);
+
+        return response()->json([
+            'message' => "{$user->name} banı kaldırıldı.",
+            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,is_active'),
+        ]);
     }
 
     public function requestsIndex(): JsonResponse
@@ -1513,15 +1589,43 @@ class AdminController extends Controller
         return response()->json(['message' => 'Sürüm / kurgu silindi.']);
     }
 
+    public function audioCodecsIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => AudioCodec::withCount('audioTracks')->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function audioCodecStore(Request $request): JsonResponse
+    {
+        return $this->saveTaxonomy($request, AudioCodec::class, 'audio_codecs', 'Codec eklendi.');
+    }
+
+    public function audioCodecUpdate(Request $request, int $id): JsonResponse
+    {
+        $item = AudioCodec::findOrFail($id);
+        return $this->saveTaxonomy($request, AudioCodec::class, 'audio_codecs', 'Codec güncellendi.', $item);
+    }
+
+    public function audioCodecDestroy(int $id): JsonResponse
+    {
+        $item = AudioCodec::findOrFail($id);
+        if ($item->image_path) {
+            Storage::disk('public')->delete($item->image_path);
+        }
+        $item->delete();
+        return response()->json(['message' => 'Codec silindi.']);
+    }
+
     /**
-     * @param  class-string<AudioSource|FpsProfile|AudioEdition>  $modelClass
+     * @param  class-string<AudioSource|FpsProfile|AudioEdition|AudioCodec>  $modelClass
      */
     private function saveTaxonomy(
         Request $request,
         string $modelClass,
         string $table,
         string $message,
-        AudioSource|FpsProfile|AudioEdition|null $existing = null,
+        AudioSource|FpsProfile|AudioEdition|AudioCodec|null $existing = null,
     ): JsonResponse {
         $uniqueRule = $existing
             ? "unique:{$table},name,{$existing->id}"

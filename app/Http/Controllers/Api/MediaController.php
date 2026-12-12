@@ -266,6 +266,14 @@ class MediaController extends Controller
     public function downloadTrack(Request $request, int $trackId, ExternalStorageService $storage): JsonResponse
     {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        $user = $request->user();
+        if ($user && $user->role !== 'admin') {
+            $vipError = app(\App\Services\VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
+            if ($vipError !== null) {
+                return response()->json(['message' => $vipError], 403);
+            }
+            app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'download');
+        }
         $this->recordDownload($request, $track);
 
         $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
@@ -287,6 +295,14 @@ class MediaController extends Controller
         $range = $request->header('Range');
         $isInitialRequest = $request->isMethod('GET') && ($range === null || str_starts_with($range, 'bytes=0-'));
         if ($isInitialRequest) {
+            $user = $request->user();
+            if ($user && $user->role !== 'admin') {
+                $vipError = app(\App\Services\VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
+                if ($vipError !== null) {
+                    abort(403, $vipError);
+                }
+                app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'download');
+            }
             $this->recordDownload($request, $track);
         }
 

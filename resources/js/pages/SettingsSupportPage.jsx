@@ -1,261 +1,516 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AudioWaveform, Camera, Crown, Download, History, KeyRound, LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
+const USAGE_LABELS = {
+    convert: 'Ses Dönüştürme',
+    request: 'Ses Talebi',
+    download: 'İndirme',
+};
+
+const VIP_ACTION_LABELS = {
+    assigned: 'Paket Atandı',
+    changed: 'Paket Değiştirildi',
+    extended: 'Süre Uzatıldı',
+    shortened: 'Süre Kısaltıldı',
+    revoked: 'Sonlandırıldı',
+    expired: 'Süresi Doldu',
+    subscribed: 'Satın Alındı / Geçiş',
+};
+
+const CONV_STATUS_BADGE = {
+    queued: { label: 'Sırada', cls: 'bg-[#1f2830] text-[#959ca3]' },
+    processing: { label: 'İşleniyor', cls: 'bg-[#f5c518]/15 text-[#f5c518]' },
+    completed: { label: 'Tamamlandı', cls: 'bg-emerald-500/15 text-emerald-400' },
+    failed: { label: 'Başarısız', cls: 'bg-red-500/15 text-red-400' },
+    cancelled: { label: 'İptal', cls: 'bg-orange-500/15 text-orange-400' },
+};
+
 export default function SettingsSupportPage() {
-    const { user, setUser, notify } = useApp();
-    const [requests, setRequests] = useState([]);
-    const [modalType, setModalType] = useState(null); // 'audio_request' | 'sync_issue' | 'guide' | null
-    const [form, setForm] = useState({ title: '', description: '', fps_info: '23.976 FPS', timecode: '' });
+    const { user, authLoading, setUser, logout, notify } = useApp();
+    const navigate = useNavigate();
+    const fileInputRef = useRef(null);
+
+    const [vipSummary, setVipSummary] = useState(null);
+    const [history, setHistory] = useState({ downloads: [], vip_history: [], conversions: [] });
+    const [historyTab, setHistoryTab] = useState('downloads');
+    const [historyLoading, setHistoryLoading] = useState(false);
+    const [profileForm, setProfileForm] = useState({ name: '', email: '' });
+    const [passwordForm, setPasswordForm] = useState({
+        current_password: '',
+        password: '',
+        password_confirmation: '',
+    });
+    const [savingProfile, setSavingProfile] = useState(false);
+    const [savingPassword, setSavingPassword] = useState(false);
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
     useEffect(() => {
-        api.get('/support').then((res) => setRequests(res.data || []));
-    }, []);
+        if (!user) return;
+        setProfileForm({ name: user.name || '', email: user.email || '' });
+        api.get('/profile')
+            .then((res) => setVipSummary(res.vip_summary || null))
+            .catch(() => {});
+        setHistoryLoading(true);
+        api.get('/profile/history')
+            .then((res) =>
+                setHistory({
+                    downloads: res.downloads || [],
+                    vip_history: res.vip_history || [],
+                    conversions: res.conversions || [],
+                })
+            )
+            .catch(() => {})
+            .finally(() => setHistoryLoading(false));
+    }, [user?.id]);
 
-    const updatePref = async (field, value) => {
+    if (authLoading) {
+        return (
+            <div className="flex items-center justify-center py-20 text-[13px] text-[#959ca3]">
+                Profil yükleniyor...
+            </div>
+        );
+    }
+
+    if (!user) {
+        return (
+            <div className="flex flex-col items-center justify-center py-20 gap-4 text-center">
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-8 max-w-md w-full flex flex-col gap-4">
+                    <h1 className="font-bold text-[22px] text-[#f9f8ff]">Profilim</h1>
+                    <p className="text-[13px] text-[#959ca3]">
+                        Hesap bilgilerinizi görüntülemek ve düzenlemek için giriş yapmanız gerekiyor.
+                    </p>
+                    <div className="flex gap-3 justify-center pt-1">
+                        <Link
+                            to="/login"
+                            className="bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] hover:brightness-105"
+                        >
+                            Giriş Yap
+                        </Link>
+                        <Link
+                            to="/register"
+                            className="bg-[#1f2830] text-[#f9f8ff] font-medium text-[13px] px-5 py-2.5 rounded-[12px] hover:bg-[#263038]"
+                        >
+                            Kayıt Ol
+                        </Link>
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    const handleProfileSave = async (e) => {
+        e.preventDefault();
+        setSavingProfile(true);
         try {
-            const res = await api.put('/profile/preferences', { [field]: value });
+            const res = await api.put('/profile', profileForm);
             setUser(res.data);
             notify(res.message);
         } catch (err) {
             notify(err.message, 'error');
+        } finally {
+            setSavingProfile(false);
         }
     };
 
-    const handleSubmitRequest = async (e) => {
+    const handlePasswordSave = async (e) => {
         e.preventDefault();
+        setSavingPassword(true);
         try {
-            const res = await api.post('/support', {
-                type: modalType,
-                ...form,
-            });
-            setRequests((prev) => [res.data, ...prev]);
-            setModalType(null);
-            setForm({ title: '', description: '', fps_info: '23.976 FPS', timecode: '' });
+            const res = await api.put('/profile/password', passwordForm);
+            setPasswordForm({ current_password: '', password: '', password_confirmation: '' });
             notify(res.message);
         } catch (err) {
             notify(err.message, 'error');
+        } finally {
+            setSavingPassword(false);
         }
     };
 
+    const handleAvatarChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setUploadingAvatar(true);
+        try {
+            const fd = new FormData();
+            fd.append('avatar', file);
+            const res = await api.upload('/profile/avatar', fd);
+            setUser(res.data);
+            notify(res.message);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setUploadingAvatar(false);
+            e.target.value = '';
+        }
+    };
+
+    const handleLogout = async () => {
+        await logout();
+        navigate('/');
+    };
+
+    const usageEntries = vipSummary?.usage
+        ? Object.entries(vipSummary.usage).filter(([, m]) => m && (m.effective_limit === null || m.effective_limit > 0))
+        : [];
+
     return (
-        <div className="flex flex-col gap-[24px] w-full">
-            <h1 className="font-bold text-[#f9f8ff] text-[26px]">Ayarlar & Ses İsteği</h1>
+        <div className="flex flex-col gap-[24px] w-full max-w-5xl">
+            <h1 className="font-bold text-[#f9f8ff] text-[26px]">Profilim</h1>
 
-            {/* Account & Membership */}
+            {/* Account Summary Card */}
             <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-wrap sm:flex-nowrap gap-[20px] items-center px-[24px] py-[22px] rounded-[20px] w-full">
-                <img
-                    src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
-                    alt={user?.name || 'Yuki R.'}
-                    className="size-[64px] rounded-full object-cover shrink-0"
-                />
-                <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
-                    <h2 className="font-bold text-[#f9f8ff] text-[20px]">{user?.name || 'Yuki R.'}</h2>
-                    <p className="text-[#959ca3] text-[13px]">
-                        {user?.vip_plan || 'Premium'} Üye • Sınırsız yüksek hızlı Türkçe ses indirme
-                    </p>
+                <div className="relative shrink-0">
+                    <img
+                        src={user.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                        alt={user.name}
+                        className="size-[72px] rounded-full object-cover border-2 border-[#2a343c]"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={uploadingAvatar}
+                        title="Profil fotoğrafını değiştir"
+                        className="absolute -bottom-1 -right-1 bg-[#f5c518] text-[#0e1518] size-7 rounded-full flex items-center justify-center shadow hover:brightness-105 cursor-pointer disabled:opacity-60"
+                    >
+                        <Camera className="size-3.5" />
+                    </button>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        onChange={handleAvatarChange}
+                        className="hidden"
+                    />
                 </div>
-                <Link
-                    to="/vip"
-                    className="bg-[#f5c518] hover:brightness-105 px-[18px] py-[10px] rounded-[12px] font-bold text-[#0e1518] text-[13px] whitespace-nowrap transition-all"
-                >
-                    Üyeliği Yönet
-                </Link>
+
+                <div className="flex-1 min-w-0 flex flex-col gap-[6px]">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="font-bold text-[#f9f8ff] text-[20px] truncate">{user.name}</h2>
+                        <span className="inline-flex items-center gap-1 bg-[#1f2830] text-[#f5c518] text-[11px] font-bold px-2.5 py-0.5 rounded-[8px]">
+                            {user.role === 'admin' ? <ShieldCheck className="size-3" /> : <Crown className="size-3" />}
+                            {user.role === 'admin' ? 'Yönetici' : (vipSummary?.plan_name || user.vip_plan || 'Standart Üye')}
+                        </span>
+                    </div>
+                    <p className="text-[#959ca3] text-[13px] truncate">{user.email}</p>
+                    {user.created_at && (
+                        <p className="text-[#6c757d] text-[12px]">
+                            Kayıt tarihi: {new Date(user.created_at).toLocaleDateString('tr-TR')}
+                        </p>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                    <Link
+                        to="/vip"
+                        className="bg-[#f5c518] hover:brightness-105 px-[16px] py-[10px] rounded-[12px] font-bold text-[#0e1518] text-[13px] whitespace-nowrap transition-all"
+                    >
+                        VIP Üyelik
+                    </Link>
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="inline-flex items-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 hover:text-red-400 px-[16px] py-[10px] rounded-[12px] font-semibold text-[#f9f8ff] text-[13px] whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                        <LogOut className="size-4" /> Çıkış Yap
+                    </button>
+                </div>
             </div>
 
-            {/* Settings Columns */}
+            {/* VIP Usage Summary */}
+            {vipSummary && (
+                <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-semibold text-[#f9f8ff] text-[17px] flex items-center gap-2">
+                            <Crown className="size-4 text-[#f5c518]" /> Üyelik & Kullanım Özeti
+                        </h3>
+                        <span className="text-[12px] text-[#959ca3]">
+                            {vipSummary.is_lifetime
+                                ? 'Süresiz (Lifetime)'
+                                : vipSummary.expires_at
+                                ? `Bitiş: ${new Date(vipSummary.expires_at).toLocaleDateString('tr-TR')}`
+                                : 'Standart Erişim'}
+                        </span>
+                    </div>
+
+                    {usageEntries.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {usageEntries.map(([key, m]) => {
+                                const limit = m.effective_limit;
+                                const pct = limit ? Math.min(100, Math.round((m.used / limit) * 100)) : 0;
+                                return (
+                                    <div key={key} className="bg-[#1f2830] rounded-[14px] p-4 flex flex-col gap-2">
+                                        <div className="flex items-center justify-between text-[12px]">
+                                            <span className="text-[#959ca3]">{USAGE_LABELS[key] || key}</span>
+                                            <span className="font-bold text-[#f9f8ff]">
+                                                {m.used} / {limit === null ? '∞' : limit}
+                                            </span>
+                                        </div>
+                                        {limit !== null && (
+                                            <div className="h-1.5 w-full bg-[#0e1518] rounded-full overflow-hidden">
+                                                <div
+                                                    className="h-full bg-[#f5c518] rounded-full"
+                                                    style={{ width: `${pct}%` }}
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* Profile & Security Forms */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[24px] w-full">
-                {/* Left: İndirme Tercihleri */}
-                <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[14px] p-[24px] rounded-[20px]">
-                    <h3 className="font-semibold text-[#f9f8ff] text-[18px]">İndirme Tercihleri</h3>
+                {/* Profile Info */}
+                <form
+                    onSubmit={handleProfileSave}
+                    className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[16px] p-[24px] rounded-[20px]"
+                >
+                    <h3 className="font-semibold text-[#f9f8ff] text-[18px] flex items-center gap-2">
+                        <UserIcon className="size-4 text-[#f5c518]" /> Profil Bilgileri
+                    </h3>
 
-                    <div className="bg-[#1f2830] flex items-center justify-between px-[16px] py-[12px] rounded-[12px] text-[13px]">
-                        <span className="font-medium text-[#f9f8ff]">Varsayılan Ses Formatı</span>
-                        <select
-                            value={user?.default_format || 'EAC3 5.1 / AC3'}
-                            onChange={(e) => updatePref('default_format', e.target.value)}
-                            className="bg-transparent font-semibold text-[#f5c518] outline-none cursor-pointer text-right"
-                        >
-                            <option className="bg-[#161e24]" value="EAC3 5.1 / AC3">EAC3 5.1 / AC3</option>
-                            <option className="bg-[#161e24]" value="DTS-HD MA">DTS-HD MA</option>
-                            <option className="bg-[#161e24]" value="AAC 2.0">AAC 2.0</option>
-                        </select>
-                    </div>
+                    <label className="flex flex-col gap-1.5 text-[12px]">
+                        <span className="text-[#959ca3]">Kullanıcı Adı</span>
+                        <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={120}
+                            value={profileForm.name}
+                            onChange={(e) => setProfileForm((f) => ({ ...f, name: e.target.value }))}
+                            className={inputCls}
+                        />
+                    </label>
 
-                    <div className="bg-[#1f2830] flex items-center justify-between px-[16px] py-[12px] rounded-[12px] text-[13px]">
-                        <span className="font-medium text-[#f9f8ff]">Varsayılan FPS Senkronu</span>
-                        <select
-                            value={user?.default_fps || '23.976 FPS (BluRay)'}
-                            onChange={(e) => updatePref('default_fps', e.target.value)}
-                            className="bg-transparent font-semibold text-[#f5c518] outline-none cursor-pointer text-right"
-                        >
-                            <option className="bg-[#161e24]" value="23.976 FPS (BluRay)">23.976 FPS (BluRay)</option>
-                            <option className="bg-[#161e24]" value="24.000 FPS (WEB-DL)">24.000 FPS (WEB-DL)</option>
-                            <option className="bg-[#161e24]" value="25.000 FPS (PAL)">25.000 FPS (PAL)</option>
-                        </select>
-                    </div>
-
-                    <button
-                        onClick={() => updatePref('auto_extract', !user?.auto_extract)}
-                        className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-between px-[16px] py-[12px] rounded-[12px] text-[13px] cursor-pointer transition-colors"
-                    >
-                        <span className="font-medium text-[#f9f8ff]">Otomatik ZIP / RAR Açma</span>
-                        <span className={`font-semibold ${user?.auto_extract ? 'text-[#f5c518]' : 'text-[#959ca3]'}`}>
-                            {user?.auto_extract ? 'Etkin' : 'Kapalı'}
-                        </span>
-                    </button>
-
-                    <div className="bg-[#1f2830] flex items-center justify-between px-[16px] py-[12px] rounded-[12px] text-[13px]">
-                        <span className="font-medium text-[#f9f8ff]">İndirme Sunucusu</span>
-                        <select
-                            value={user?.cdn_server || 'İstanbul / Avrupa CDN'}
-                            onChange={(e) => updatePref('cdn_server', e.target.value)}
-                            className="bg-transparent font-semibold text-[#959ca3] outline-none cursor-pointer text-right"
-                        >
-                            <option className="bg-[#161e24]" value="İstanbul / Avrupa CDN">İstanbul / Avrupa CDN</option>
-                            <option className="bg-[#161e24]" value="Frankfurt CDN">Frankfurt CDN</option>
-                            <option className="bg-[#161e24]" value="Amsterdam CDN">Amsterdam CDN</option>
-                        </select>
-                    </div>
-                </div>
-
-                {/* Right: Destek & Ses İsteği */}
-                <div id="support" className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[14px] p-[24px] rounded-[20px]">
-                    <h3 className="font-semibold text-[#f9f8ff] text-[18px]">Destek & Ses İsteği</h3>
+                    <label className="flex flex-col gap-1.5 text-[12px]">
+                        <span className="text-[#959ca3]">E-posta Adresi</span>
+                        <input
+                            type="email"
+                            required
+                            maxLength={255}
+                            value={profileForm.email}
+                            onChange={(e) => setProfileForm((f) => ({ ...f, email: e.target.value }))}
+                            className={inputCls}
+                        />
+                    </label>
 
                     <button
-                        onClick={() => setModalType('audio_request')}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-transparent hover:border-[#f5c518]/40 flex flex-col gap-[4px] items-start px-[16px] py-[14px] rounded-[12px] text-left cursor-pointer transition-all"
+                        type="submit"
+                        disabled={savingProfile}
+                        className="mt-auto bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] py-2.5 px-5 rounded-[12px] self-start cursor-pointer disabled:opacity-50"
                     >
-                        <span className="font-semibold text-[#f9f8ff] text-[14px]">Yeni Türkçe Ses İsteği Gönder</span>
-                        <span className="text-[#959ca3] text-[12px]">
-                            Arşivde olmayan film veya dizi için dublaj talebi oluşturun
-                        </span>
+                        {savingProfile ? 'Kaydediliyor...' : 'Bilgileri Güncelle'}
                     </button>
+                </form>
+
+                {/* Change Password */}
+                <form
+                    onSubmit={handlePasswordSave}
+                    className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[16px] p-[24px] rounded-[20px]"
+                >
+                    <h3 className="font-semibold text-[#f9f8ff] text-[18px] flex items-center gap-2">
+                        <KeyRound className="size-4 text-[#f5c518]" /> Şifre Değiştir
+                    </h3>
+
+                    <label className="flex flex-col gap-1.5 text-[12px]">
+                        <span className="text-[#959ca3]">Mevcut Şifre</span>
+                        <input
+                            type="password"
+                            required
+                            value={passwordForm.current_password}
+                            onChange={(e) => setPasswordForm((f) => ({ ...f, current_password: e.target.value }))}
+                            className={inputCls}
+                        />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5 text-[12px]">
+                        <span className="text-[#959ca3]">Yeni Şifre</span>
+                        <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={passwordForm.password}
+                            onChange={(e) => setPasswordForm((f) => ({ ...f, password: e.target.value }))}
+                            className={inputCls}
+                        />
+                    </label>
+
+                    <label className="flex flex-col gap-1.5 text-[12px]">
+                        <span className="text-[#959ca3]">Yeni Şifre (Tekrar)</span>
+                        <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={passwordForm.password_confirmation}
+                            onChange={(e) => setPasswordForm((f) => ({ ...f, password_confirmation: e.target.value }))}
+                            className={inputCls}
+                        />
+                    </label>
 
                     <button
-                        onClick={() => setModalType('sync_issue')}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-transparent hover:border-[#f5c518]/40 flex flex-col gap-[4px] items-start px-[16px] py-[14px] rounded-[12px] text-left cursor-pointer transition-all"
+                        type="submit"
+                        disabled={savingPassword}
+                        className="mt-auto bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] py-2.5 px-5 rounded-[12px] self-start cursor-pointer disabled:opacity-50"
                     >
-                        <span className="font-semibold text-[#f9f8ff] text-[14px]">Senkron / FPS Sorunu Bildir</span>
-                        <span className="text-[#959ca3] text-[12px]">
-                            Ses kayması yaşayan dosyalar için zaman kodu paylaşın
-                        </span>
+                        {savingPassword ? 'Güncelleniyor...' : 'Şifreyi Değiştir'}
                     </button>
-
-                    <button
-                        onClick={() => setModalType('guide')}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-transparent hover:border-[#f5c518]/40 flex flex-col gap-[4px] items-start px-[16px] py-[14px] rounded-[12px] text-left cursor-pointer transition-all"
-                    >
-                        <span className="font-semibold text-[#f9f8ff] text-[14px]">MKVToolNix Birleştirme Rehberi</span>
-                        <span className="text-[#959ca3] text-[12px]">
-                            İndirdiğiniz Türkçe ses dosyasını videoya ekleme adımları
-                        </span>
-                    </button>
-                </div>
+                </form>
             </div>
 
-            {/* User's Recent Support Requests */}
-            {requests.length > 0 && (
-                <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-3">
-                    <h3 className="font-semibold text-[#f9f8ff] text-[16px]">Taleplerim</h3>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {requests.map((req) => (
-                            <div key={req.id} className="bg-[#1f2830] p-4 rounded-[14px] flex flex-col gap-1.5">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="font-semibold text-[#f9f8ff] text-[13px] truncate">{req.title}</span>
-                                    <span className="px-2.5 py-0.5 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f5c518] shrink-0">
-                                        {req.status === 'pending'
-                                            ? 'Beklemede'
-                                            : req.status === 'in_progress'
-                                            ? 'İşleniyor'
-                                            : req.status === 'resolved'
-                                            ? 'Tamamlandı'
-                                            : 'Reddedildi'}
+            {/* Account History */}
+            <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="font-semibold text-[#f9f8ff] text-[18px] flex items-center gap-2">
+                        <History className="size-4 text-[#f5c518]" /> Hesap Geçmişi
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {[
+                            { id: 'downloads', label: `İndirmeler (${history.downloads.length})`, icon: Download },
+                            { id: 'vip', label: `VIP Geçmişi (${history.vip_history.length})`, icon: Crown },
+                            { id: 'conversions', label: `Dönüştürmeler (${history.conversions.length})`, icon: AudioWaveform },
+                        ].map((tab) => {
+                            const Icon = tab.icon;
+                            const active = historyTab === tab.id;
+                            return (
+                                <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() => setHistoryTab(tab.id)}
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                        active
+                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                            : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                    }`}
+                                >
+                                    <Icon className="size-3.5" /> {tab.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {historyLoading ? (
+                    <p className="text-[13px] text-[#959ca3] py-6 text-center">Geçmiş yükleniyor...</p>
+                ) : historyTab === 'downloads' ? (
+                    history.downloads.length === 0 ? (
+                        <p className="text-[13px] text-[#959ca3] py-6 text-center">Henüz indirme kaydınız bulunmuyor.</p>
+                    ) : (
+                        <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto pr-1">
+                            {history.downloads.map((d) => {
+                                const href = d.media_item?.slug
+                                    ? (d.media_item.type === 'series' ? `/series/${d.media_item.slug}` : `/movie/${d.media_item.slug}`)
+                                    : null;
+                                return (
+                                    <div key={d.id} className="flex items-center gap-3 bg-[#1f2830] rounded-[12px] px-3.5 py-2.5">
+                                        {d.poster_url && (
+                                            <img
+                                                src={d.poster_url}
+                                                alt=""
+                                                className="w-9 h-12 rounded-[6px] object-cover shrink-0 bg-[#0e1518]"
+                                            />
+                                        )}
+                                        <div className="flex-1 min-w-0">
+                                            {href ? (
+                                                <Link to={href} className="font-semibold text-[13px] text-[#f9f8ff] hover:text-[#f5c518] truncate block">
+                                                    {d.title}
+                                                </Link>
+                                            ) : (
+                                                <span className="font-semibold text-[13px] text-[#f9f8ff] truncate block">{d.title}</span>
+                                            )}
+                                            <span className="text-[12px] text-[#959ca3]">{d.format_label}</span>
+                                        </div>
+                                        <span className="text-[11px] text-[#959ca3] whitespace-nowrap">
+                                            {new Date(d.created_at).toLocaleString('tr-TR')}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )
+                ) : historyTab === 'vip' ? (
+                    history.vip_history.length === 0 ? (
+                        <p className="text-[13px] text-[#959ca3] py-6 text-center">Henüz VIP işlem geçmişiniz bulunmuyor.</p>
+                    ) : (
+                        <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto pr-1">
+                            {history.vip_history.map((h) => {
+                                const cycle = h.meta?.billing_cycle;
+                                const price = cycle === 'yearly'
+                                    ? h.plan?.price_yearly
+                                    : cycle === 'monthly'
+                                    ? h.plan?.price_monthly
+                                    : null;
+                                return (
+                                    <div key={h.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-[#1f2830] rounded-[12px] px-4 py-3 text-[12px]">
+                                        <div className="flex flex-col gap-1 min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="bg-[#f5c518]/15 text-[#f5c518] font-bold px-2 py-0.5 rounded-[6px] text-[11px]">
+                                                    {VIP_ACTION_LABELS[h.action] || h.action}
+                                                </span>
+                                                <span className="font-semibold text-[#f9f8ff]">
+                                                    {h.previous_plan?.name ? `${h.previous_plan.name} → ` : ''}
+                                                    {h.plan?.name || 'Standart Üye'}
+                                                </span>
+                                                {price !== null && price !== undefined && (
+                                                    <span className="text-emerald-400 font-semibold">
+                                                        ₺{Number(price).toLocaleString('tr-TR')} {cycle === 'yearly' ? '/ yıl' : '/ ay'}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-[#959ca3] text-[11px]">
+                                                {h.plan?.is_lifetime
+                                                    ? 'Süresiz (Lifetime)'
+                                                    : h.expires_at
+                                                    ? `Bitiş: ${new Date(h.expires_at).toLocaleDateString('tr-TR')}`
+                                                    : ''}
+                                                {h.note ? `${h.expires_at || h.plan?.is_lifetime ? ' • ' : ''}${h.note}` : ''}
+                                            </div>
+                                        </div>
+                                        <span className="text-[11px] text-[#959ca3] whitespace-nowrap">
+                                            {new Date(h.created_at).toLocaleString('tr-TR')}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )
+                ) : history.conversions.length === 0 ? (
+                    <p className="text-[13px] text-[#959ca3] py-6 text-center">Henüz ses dönüştürme kaydınız bulunmuyor.</p>
+                ) : (
+                    <div className="flex flex-col gap-2 max-h-[420px] overflow-y-auto pr-1">
+                        {history.conversions.map((c) => {
+                            const st = CONV_STATUS_BADGE[c.status] || { label: c.status, cls: 'bg-[#1f2830] text-[#959ca3]' };
+                            return (
+                                <div key={c.id} className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 bg-[#1f2830] rounded-[12px] px-4 py-3 text-[12px]">
+                                    <div className="flex flex-col gap-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className={`font-bold px-2 py-0.5 rounded-[6px] text-[11px] ${st.cls}`}>
+                                                {st.label}
+                                            </span>
+                                            <span className="font-semibold text-[#f9f8ff] truncate">
+                                                {c.output_file || c.source_title || c.source_file}
+                                            </span>
+                                        </div>
+                                        <span className="text-[11px] text-[#959ca3]">
+                                            {[c.target_codec, c.bitrate, c.channels, c.fps_sync].filter(Boolean).join(' • ')}
+                                        </span>
+                                    </div>
+                                    <span className="text-[11px] text-[#959ca3] whitespace-nowrap">
+                                        {new Date(c.created_at).toLocaleString('tr-TR')}
                                     </span>
                                 </div>
-                                <p className="text-[12px] text-[#959ca3]">{req.description}</p>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
-                </div>
-            )}
-
-            {/* Request / Guide Modal */}
-            {modalType && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-lg flex flex-col gap-4">
-                        <div className="flex items-center justify-between">
-                            <h3 className="font-bold text-[18px] text-[#f9f8ff]">
-                                {modalType === 'audio_request'
-                                    ? 'Yeni Türkçe Ses İsteği'
-                                    : modalType === 'sync_issue'
-                                    ? 'Senkron / FPS Sorunu Bildir'
-                                    : 'MKVToolNix Birleştirme Rehberi'}
-                            </h3>
-                            <button
-                                onClick={() => setModalType(null)}
-                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
-                            >
-                                <X className="size-5" />
-                            </button>
-                        </div>
-
-                        {modalType === 'guide' ? (
-                            <div className="flex flex-col gap-3 text-[13px] text-[#d1d5db]">
-                                <div className="bg-[#1f2830] p-3.5 rounded-[12px]">
-                                    <p className="font-semibold text-[#f5c518]">1. MKVToolNix GUI Açın</p>
-                                    <p className="text-[#959ca3] mt-1">Orijinal .mkv veya .mp4 video dosyanızı "Kaynak dosyalar" alanına sürükleyin.</p>
-                                </div>
-                                <div className="bg-[#1f2830] p-3.5 rounded-[12px]">
-                                    <p className="font-semibold text-[#f5c518]">2. TSI Türkçe Ses Dosyasını Ekleyin</p>
-                                    <p className="text-[#959ca3] mt-1">İndirdiğiniz .eac3 veya .ac3 dosyasını aynı alana ekleyin, dilini "tur (Turkish)" seçin.</p>
-                                </div>
-                                <div className="bg-[#1f2830] p-3.5 rounded-[12px]">
-                                    <p className="font-semibold text-[#f5c518]">3. Çoklamayı Başlatın</p>
-                                    <p className="text-[#959ca3] mt-1">Varsa Forced .SRT altyazıyı da ekleyip "Çoklamayı başlat" butonuna tıklayın.</p>
-                                </div>
-                            </div>
-                        ) : (
-                            <form onSubmit={handleSubmitRequest} className="flex flex-col gap-3">
-                                <input
-                                    type="text"
-                                    required
-                                    value={form.title}
-                                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                    placeholder={modalType === 'audio_request' ? 'Film / Dizi Adı ve Yılı' : 'Etkilenen Ses Paketi'}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-4 py-2.5 text-[14px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                                <textarea
-                                    required
-                                    rows={3}
-                                    value={form.description}
-                                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                                    placeholder="Sürüm bilgisi, FPS ve detaylar..."
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-4 py-2.5 text-[14px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                                {modalType === 'sync_issue' && (
-                                    <input
-                                        type="text"
-                                        value={form.timecode}
-                                        onChange={(e) => setForm({ ...form, timecode: e.target.value })}
-                                        placeholder="Örn: 00:45:12 (+350 ms)"
-                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-4 py-2.5 text-[14px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                    />
-                                )}
-                                <button
-                                    type="submit"
-                                    className="bg-[#f5c518] text-[#0e1518] font-bold text-[14px] py-3 rounded-[14px] hover:brightness-105 cursor-pointer"
-                                >
-                                    Talebi Gönder
-                                </button>
-                            </form>
-                        )}
-                    </div>
-                </div>
-            )}
+                )}
+            </div>
         </div>
     );
 }
+
+const inputCls = 'w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-4 py-2.5 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]';

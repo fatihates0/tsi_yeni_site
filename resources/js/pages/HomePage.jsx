@@ -84,23 +84,6 @@ export default function HomePage() {
         }
     };
 
-    const handleQuickDownload = async (item) => {
-        if (!item) return;
-        try {
-            const detail = await api.get(`/media/${item.slug}`);
-            const firstTrack = detail.data?.tracks?.[0];
-            if (!firstTrack) {
-                notify('Bu paket için henüz ses dosyası eklenmemiş.', 'error');
-                return;
-            }
-            const res = await api.post(`/tracks/${firstTrack.id}/download`);
-            notify(res.message);
-            refreshRecentDownloads();
-        } catch (err) {
-            notify(err.message, 'error');
-        }
-    };
-
     return (
         <div className="flex flex-col gap-[24px] w-full">
             {/* Hero Carousel */}
@@ -142,35 +125,27 @@ export default function HomePage() {
                                         {hero.title}
                                     </span>
                                     <span className="text-[13px] text-[#d1d5db]">
-                                        Fragmanı oynat • {hero.trailer_duration || '2:30'}
+                                        Fragmanı oynat
                                     </span>
                                 </div>
                             </button>
 
                             <div className="flex gap-[10px] items-center">
-                                <button
-                                    onClick={() => handleQuickDownload(hero)}
-                                    className="bg-[#f5c518] hover:brightness-105 flex gap-[8px] items-center px-[18px] py-[10px] rounded-[20px] cursor-pointer transition-all"
-                                >
-                                    <img src="/assets/figma/ab9e73bd5d0fe5ee.svg" alt="" className="size-[16px]" />
-                                    <span className="font-bold text-[#0e1518] text-[13px] whitespace-nowrap">
-                                        Türkçe Ses İndir
-                                    </span>
-                                </button>
                                 <Link
                                     to={hero.type === 'series' ? `/series/${hero.slug}` : `/movie/${hero.slug}`}
-                                    className="bg-[#141a1fbf] hover:bg-[#1f2830] border border-[#ffffff4d] px-[14px] py-[9px] rounded-[20px] text-[12px] font-semibold text-[#f9f8ff] whitespace-nowrap transition-colors"
+                                    className="bg-[#f5c518] hover:brightness-105 flex gap-[8px] items-center px-[18px] py-[10px] rounded-[20px] transition-all"
                                 >
-                                    Detay
+                                    <span className="font-bold text-[#0e1518] text-[13px] whitespace-nowrap">
+                                        Detayı Gör
+                                    </span>
                                 </Link>
                                 <button
                                     onClick={() => handleToggleFavorite(hero)}
                                     title="Favorilere Ekle"
-                                    className={`border flex items-center justify-center rounded-[22px] size-[40px] cursor-pointer transition-colors ${
-                                        hero.is_favorited
+                                    className={`border flex items-center justify-center rounded-[22px] size-[40px] cursor-pointer transition-colors ${hero.is_favorited
                                             ? 'bg-[#f5c518]/20 border-[#f5c518]'
                                             : 'bg-[#141a1fbf] border-[#ffffff4d] hover:bg-[#1f2830]'
-                                    }`}
+                                        }`}
                                 >
                                     <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
                                 </button>
@@ -209,11 +184,10 @@ export default function HomePage() {
                             <button
                                 key={genre}
                                 onClick={() => setActiveGenre(genre)}
-                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${
-                                    active
+                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${active
                                         ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                         : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                }`}
+                                    }`}
                             >
                                 {genre}
                             </button>

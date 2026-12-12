@@ -11,8 +11,7 @@ import {
     TrendingUp,
     AudioWaveform,
     Crown,
-    Settings,
-    MessageSquarePlus,
+    User,
     Film,
     Tv,
     LogOut,
@@ -32,8 +31,7 @@ const PRIMARY_NAV = [
 ];
 
 const SECONDARY_NAV = [
-    { to: '/settings', hash: '', label: 'Ayarlar', icon: Settings },
-    { to: '/settings#support', hash: '#support', label: 'Destek & İstek', icon: MessageSquarePlus },
+    { to: '/settings', hash: '', label: 'Profilim', icon: User },
 ];
 
 export default function Layout({ children }) {
@@ -114,11 +112,7 @@ export default function Layout({ children }) {
             <nav className="flex flex-col gap-[6px] w-full">
                 {SECONDARY_NAV.map((item) => {
                     const Icon = item.icon;
-                    const isActive =
-                        location.pathname === '/settings' &&
-                        (item.hash === '#support'
-                            ? location.hash === '#support'
-                            : location.hash !== '#support');
+                    const isActive = location.pathname === '/settings';
                     return (
                         <Link
                             key={item.to}
@@ -337,7 +331,7 @@ export default function Layout({ children }) {
                                         onClick={() => setProfileMenuOpen(false)}
                                         className="block px-4 py-2 text-[13px] text-[#f9f8ff] hover:bg-[#1f2830]"
                                     >
-                                        Hesap & Tercihler
+                                        Profilim
                                     </Link>
                                     <Link
                                         to="/vip"

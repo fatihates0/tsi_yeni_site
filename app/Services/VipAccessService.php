@@ -1,0 +1,671 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AudioCodec;
+use App\Models\AudioTrack;
+use App\Models\ConversionJob;
+use App\Models\User;
+use App\Models\VipAccessLog;
+use App\Models\VipPlan;
+use App\Models\VipSubscriptionHistory;
+use App\Models\VipUsageCounter;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+
+class VipAccessService
+{
+    public const LIMIT_KEYS = [
+        'daily_convert_limit',
+        'weekly_convert_limit',
+        'monthly_convert_limit',
+        'daily_request_limit',
+        'weekly_request_limit',
+        'monthly_request_limit',
+        'daily_download_limit',
+        'monthly_download_limit',
+        'concurrent_convert_limit',
+        'max_file_size_mb',
+        'min_bitrate_kbps',
+        'max_bitrate_kbps',
+        'priority_level',
+    ];
+
+    public function __construct(private readonly TrackTaxonomyMatcher $matcher) {}
+
+    /**
+     * Resolve the user's currently active VIP plan. Automatically transitions
+     * expired memberships to 'expired' status and writes history.
+     */
+    public function resolveActivePlan(User $user): ?VipPlan
+    {
+        if ($user->role === 'admin') {
+            return $user->vip_plan_id ? VipPlan::with('audioCodecs')->find($user->vip_plan_id) : null;
+        }
+
+        if ($user->vip_status === 'revoked' || ! $user->vip_plan_id) {
+            return null;
+        }
+
+        if ($user->vip_expires_at && $user->vip_expires_at->isPast()) {
+            if ($user->vip_status === 'active') {
+                $this->markUserExpired($user);
+            }
+
+            return null;
+        }
+
+        $plan = $user->relationLoaded('vipPlanRef')
+            ? $user->vipPlanRef
+            : VipPlan::with('audioCodecs')->find($user->vip_plan_id);
+
+        if (! $plan || ! $plan->is_active) {
+            return null;
+        }
+
+        if (! $plan->relationLoaded('audioCodecs')) {
+            $plan->load('audioCodecs');
+        }
+
+        return $plan;
+    }
+
+    /**
+     * Compute effective numeric/array limits merging plan defaults with
+     * per-user custom overrides. null = unlimited.
+     */
+    public function effectiveLimits(User $user): array
+    {
+        $plan = $this->resolveActivePlan($user);
+        $overrides = is_array($user->vip_custom_limits) ? $user->vip_custom_limits : [];
+
+        $limits = [];
+        foreach (self::LIMIT_KEYS as $key) {
+            if (array_key_exists($key, $overrides)) {
+                $limits[$key] = $overrides[$key] === null || $overrides[$key] === '' ? null : (int) $overrides[$key];
+            } else {
+                $val = $plan?->{$key};
+                $limits[$key] = $val === null ? null : (int) $val;
+            }
+        }
+
+        if (array_key_exists('allowed_channels', $overrides)) {
+            $limits['allowed_channels'] = is_array($overrides['allowed_channels'])
+                ? array_values(array_filter($overrides['allowed_channels']))
+                : null;
+        } else {
+            $limits['allowed_channels'] = is_array($plan?->allowed_channels) && count($plan->allowed_channels) > 0
+                ? array_values($plan->allowed_channels)
+                : null;
+        }
+
+        $limits['priority_level'] = $limits['priority_level'] ?? 0;
+        $limits['queue_name'] = $overrides['queue_name'] ?? ($plan?->queue_name ?: 'convert');
+        $limits['billing_cycle_mode'] = $plan?->billing_cycle_mode ?: 'anniversary';
+        $limits['allow_rollover'] = (bool) ($plan?->allow_rollover ?? false);
+
+        return $limits;
+    }
+
+    /**
+     * Returns null when all codecs are allowed (admin, no restrictive plan, or all_codecs_allowed=true).
+     * Otherwise returns array of allowed audio_codecs.id values.
+     */
+    public function allowedCodecIds(User $user): ?array
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $overrides = is_array($user->vip_custom_limits) ? $user->vip_custom_limits : [];
+        if (array_key_exists('all_codecs_allowed', $overrides) && $overrides['all_codecs_allowed'] === true) {
+            return null;
+        }
+        if (array_key_exists('allowed_codec_ids', $overrides) && is_array($overrides['allowed_codec_ids'])) {
+            return array_values(array_map('intval', $overrides['allowed_codec_ids']));
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        if (! $plan || $plan->all_codecs_allowed) {
+            return null;
+        }
+
+        return $plan->audioCodecs->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    }
+
+    public function canAccessCodec(User $user, AudioCodec|string|null $codec): bool
+    {
+        $allowedIds = $this->allowedCodecIds($user);
+        if ($allowedIds === null) {
+            return true;
+        }
+
+        if ($codec === null || $codec === '') {
+            return false;
+        }
+
+        $model = $codec instanceof AudioCodec
+            ? $codec
+            : $this->matcher->matchAudioCodec($codec);
+
+        if (! $model) {
+            // Fallback: compare normalized name against allowed codec names.
+            $needle = mb_strtolower(trim((string) $codec));
+            return AudioCodec::whereIn('id', $allowedIds)
+                ->get(['id', 'name'])
+                ->contains(fn (AudioCodec $c) => mb_strtolower(trim($c->name)) === $needle);
+        }
+
+        return in_array((int) $model->id, $allowedIds, true);
+    }
+
+    public function resolveConvertQueue(User $user): string
+    {
+        if ($user->role === 'admin') {
+            return 'admin_convert';
+        }
+
+        $limits = $this->effectiveLimits($user);
+        $queue = $limits['queue_name'] ?? 'convert';
+        if (in_array($queue, ['vip_convert', 'convert'], true)) {
+            return $queue;
+        }
+
+        return 'convert';
+    }
+
+    /**
+     * Compute period keys & boundaries for daily, weekly, and monthly counters.
+     */
+    public function getPeriods(User $user, ?VipPlan $plan = null): array
+    {
+        $now = now();
+        $plan = $plan ?? $this->resolveActivePlan($user);
+        $mode = $plan?->billing_cycle_mode ?: 'anniversary';
+
+        $dailyStart = $now->copy()->startOfDay();
+        $dailyEnd = $now->copy()->endOfDay();
+
+        $weeklyStart = $now->copy()->startOfWeek();
+        $weeklyEnd = $now->copy()->endOfWeek();
+
+        if ($mode === 'anniversary' && $user->vip_starts_at) {
+            $anchor = $user->vip_starts_at->copy();
+            $monthsDiff = max(0, (int) $anchor->diffInMonths($now));
+            $monthlyStart = $anchor->copy()->addMonthsNoOverflow($monthsDiff);
+            if ($monthlyStart->isFuture()) {
+                $monthlyStart = $anchor->copy()->addMonthsNoOverflow(max(0, $monthsDiff - 1));
+            }
+            $monthlyEnd = $monthlyStart->copy()->addMonthNoOverflow()->subSecond();
+            $monthlyKey = 'anniv:' . $monthlyStart->format('Y-m-d');
+        } else {
+            $monthlyStart = $now->copy()->startOfMonth();
+            $monthlyEnd = $now->copy()->endOfMonth();
+            $monthlyKey = $now->format('Y-m');
+        }
+
+        return [
+            'daily' => [
+                'key' => $now->format('Y-m-d'),
+                'starts_at' => $dailyStart,
+                'ends_at' => $dailyEnd,
+            ],
+            'weekly' => [
+                'key' => $now->format('o-\WW'),
+                'starts_at' => $weeklyStart,
+                'ends_at' => $weeklyEnd,
+            ],
+            'monthly' => [
+                'key' => $monthlyKey,
+                'starts_at' => $monthlyStart,
+                'ends_at' => $monthlyEnd,
+            ],
+        ];
+    }
+
+    /**
+     * Full usage snapshot for API responses & UI meters.
+     */
+    public function getUsageSnapshot(User $user): array
+    {
+        $plan = $this->resolveActivePlan($user);
+        $limits = $this->effectiveLimits($user);
+        $periods = $this->getPeriods($user, $plan);
+
+        $counters = VipUsageCounter::where('user_id', $user->id)
+            ->where(function ($q) use ($periods) {
+                foreach ($periods as $type => $info) {
+                    $q->orWhere(fn ($sub) => $sub->where('period_type', $type)->where('period_key', $info['key']));
+                }
+            })
+            ->get()
+            ->keyBy('period_type');
+
+        $buildMetric = function (string $period, string $usedCol, string $limitKey, int $bonus = 0) use ($counters, $periods) {
+            $row = $counters->get($period);
+            $used = (int) ($row?->{$usedCol} ?? 0);
+            $rollover = $period === 'monthly'
+                ? (int) ($usedCol === 'convert_used' ? ($row?->rollover_convert ?? 0) : ($usedCol === 'request_used' ? ($row?->rollover_request ?? 0) : 0))
+                : 0;
+            $baseLimit = $this->lastLimits[$limitKey] ?? null;
+            $effectiveMax = $baseLimit === null ? null : max(0, $baseLimit + $bonus + $rollover);
+
+            return [
+                'used' => $used,
+                'limit' => $baseLimit,
+                'bonus' => $bonus,
+                'rollover' => $rollover,
+                'effective_limit' => $effectiveMax,
+                'remaining' => $effectiveMax === null ? null : max(0, $effectiveMax - $used),
+                'period_key' => $periods[$period]['key'],
+                'resets_at' => $periods[$period]['ends_at']->toIso8601String(),
+            ];
+        };
+
+        $this->lastLimits = $limits;
+
+        $activeConcurrent = ConversionJob::where('user_id', $user->id)
+            ->whereIn('status', ['queued', 'processing'])
+            ->count();
+
+        return [
+            'convert' => [
+                'daily' => $buildMetric('daily', 'convert_used', 'daily_convert_limit'),
+                'weekly' => $buildMetric('weekly', 'convert_used', 'weekly_convert_limit'),
+                'monthly' => $buildMetric('monthly', 'convert_used', 'monthly_convert_limit', (int) $user->vip_bonus_convert),
+                'concurrent' => [
+                    'active' => $activeConcurrent,
+                    'limit' => $limits['concurrent_convert_limit'],
+                    'remaining' => $limits['concurrent_convert_limit'] === null
+                        ? null
+                        : max(0, $limits['concurrent_convert_limit'] - $activeConcurrent),
+                ],
+            ],
+            'request' => [
+                'daily' => $buildMetric('daily', 'request_used', 'daily_request_limit'),
+                'weekly' => $buildMetric('weekly', 'request_used', 'weekly_request_limit'),
+                'monthly' => $buildMetric('monthly', 'request_used', 'monthly_request_limit', (int) $user->vip_bonus_request),
+            ],
+            'download' => [
+                'daily' => $buildMetric('daily', 'download_used', 'daily_download_limit'),
+                'monthly' => $buildMetric('monthly', 'download_used', 'monthly_download_limit', (int) $user->vip_bonus_download),
+            ],
+        ];
+    }
+
+    private array $lastLimits = [];
+
+    /**
+     * Validate a conversion request against all active VIP rules.
+     * Logs and returns an error string on denial, or null if allowed.
+     */
+    public function checkCanConvert(User $user, AudioTrack $track, array $params, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        $limits = $this->effectiveLimits($user);
+
+        // 1. Target codec authorization
+        $targetCodec = (string) ($params['target_codec'] ?? '');
+        if ($targetCodec !== '' && ! $this->canAccessCodec($user, $targetCodec)) {
+            $this->logDenied($user, $plan, 'codec_access', 'target_codec_not_allowed', [
+                'target_codec' => $targetCodec,
+                'track_id' => $track->id,
+            ], $ip);
+
+            return "Mevcut VIP paketiniz {$targetCodec} formatına dönüştürme izni vermiyor.";
+        }
+
+        // 2. Channels authorization
+        $channels = (string) ($params['channels'] ?? '');
+        if ($limits['allowed_channels'] !== null && $channels !== '') {
+            $normalizedAllowed = array_map(fn ($c) => strtolower(trim((string) $c)), $limits['allowed_channels']);
+            if (! in_array(strtolower(trim($channels)), $normalizedAllowed, true)) {
+                $this->logDenied($user, $plan, 'convert', 'channel_not_allowed', [
+                    'channels' => $channels,
+                    'allowed' => $limits['allowed_channels'],
+                ], $ip);
+
+                return "VIP paketiniz {$channels} kanal sayısını desteklemiyor. İzin verilenler: " . implode(', ', $limits['allowed_channels']);
+            }
+        }
+
+        // 3. Bitrate bounds
+        $bitrateKbps = isset($params['bitrate_kbps']) ? (int) $params['bitrate_kbps'] : null;
+        if ($bitrateKbps !== null) {
+            if ($limits['min_bitrate_kbps'] !== null && $bitrateKbps < $limits['min_bitrate_kbps']) {
+                $this->logDenied($user, $plan, 'convert', 'bitrate_below_min', [
+                    'bitrate_kbps' => $bitrateKbps,
+                    'min' => $limits['min_bitrate_kbps'],
+                ], $ip);
+
+                return "Bitrate değeri en az {$limits['min_bitrate_kbps']} kbps olmalıdır.";
+            }
+            if ($limits['max_bitrate_kbps'] !== null && $bitrateKbps > $limits['max_bitrate_kbps']) {
+                $this->logDenied($user, $plan, 'convert', 'bitrate_above_max', [
+                    'bitrate_kbps' => $bitrateKbps,
+                    'max' => $limits['max_bitrate_kbps'],
+                ], $ip);
+
+                return "VIP paketiniz en fazla {$limits['max_bitrate_kbps']} kbps bitrate değerine izin veriyor.";
+            }
+        }
+
+        // 4. Max file size (MB)
+        if ($limits['max_file_size_mb'] !== null && ($track->file_size_bytes ?? 0) > 0) {
+            $sizeMb = round(((int) $track->file_size_bytes) / (1024 * 1024), 2);
+            if ($sizeMb > $limits['max_file_size_mb']) {
+                $this->logDenied($user, $plan, 'convert', 'file_size_exceeded', [
+                    'file_size_mb' => $sizeMb,
+                    'max_mb' => $limits['max_file_size_mb'],
+                ], $ip);
+
+                return "Bu ses dosyasının boyutu ({$sizeMb} MB), paketinizin {$limits['max_file_size_mb']} MB sınırını aşıyor.";
+            }
+        }
+
+        // 5. Usage quotas (concurrent + daily/weekly/monthly)
+        $usage = $this->getUsageSnapshot($user)['convert'];
+        if ($usage['concurrent']['remaining'] !== null && $usage['concurrent']['remaining'] <= 0) {
+            $this->logDenied($user, $plan, 'convert', 'concurrent_limit_reached', $usage['concurrent'], $ip);
+
+            return "Aynı anda en fazla {$usage['concurrent']['limit']} dönüştürme işlemi çalıştırabilirsiniz.";
+        }
+        foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
+            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                $this->logDenied($user, $plan, 'convert', "{$p}_convert_limit_reached", $usage[$p], $ip);
+
+                return "Bu {$label} dönemdeki ses dönüştürme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+            }
+        }
+
+        return null;
+    }
+
+    public function checkCanRequest(User $user, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        $usage = $this->getUsageSnapshot($user)['request'];
+
+        foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
+            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                $this->logDenied($user, $plan, 'request', "{$p}_request_limit_reached", $usage[$p], $ip);
+
+                return "Bu {$label} dönemdeki ses talep limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+            }
+        }
+
+        return null;
+    }
+
+    public function checkCanDownload(User $user, AudioTrack $track, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        $codecRef = $track->audio_codec_id ? AudioCodec::find($track->audio_codec_id) : (string) $track->codec;
+        if (! $this->canAccessCodec($user, $codecRef)) {
+            $this->logDenied($user, $plan, 'codec_access', 'download_codec_not_allowed', [
+                'codec' => $track->codec,
+                'track_id' => $track->id,
+            ], $ip);
+
+            return "Mevcut VIP paketiniz {$track->codec} formatındaki ses dosyalarını indirme izni vermiyor.";
+        }
+
+        $usage = $this->getUsageSnapshot($user)['download'];
+        foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
+            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                $this->logDenied($user, $plan, 'download', "{$p}_download_limit_reached", $usage[$p], $ip);
+
+                return "Bu {$label} dönemdeki indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Atomically increment usage across daily, weekly, and monthly counters.
+     * Call ONLY after the underlying operation has succeeded.
+     */
+    public function incrementUsageAtomic(User $user, string $metric): void
+    {
+        $col = match ($metric) {
+            'convert' => 'convert_used',
+            'request' => 'request_used',
+            'download' => 'download_used',
+            default => throw new RuntimeException("Unknown VIP usage metric: {$metric}"),
+        };
+
+        $plan = $this->resolveActivePlan($user);
+        $periods = $this->getPeriods($user, $plan);
+
+        DB::transaction(function () use ($user, $col, $periods) {
+            foreach ($periods as $type => $info) {
+                $counter = VipUsageCounter::where('user_id', $user->id)
+                    ->where('period_type', $type)
+                    ->where('period_key', $info['key'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $counter) {
+                    $counter = VipUsageCounter::create([
+                        'user_id' => $user->id,
+                        'period_type' => $type,
+                        'period_key' => $info['key'],
+                        'period_starts_at' => $info['starts_at'],
+                        'period_ends_at' => $info['ends_at'],
+                        'convert_used' => 0,
+                        'request_used' => 0,
+                        'download_used' => 0,
+                    ]);
+                }
+
+                $counter->increment($col);
+            }
+        });
+    }
+
+    /**
+     * Assign or change a user's VIP plan with full audit trail and transfer mode.
+     */
+    public function assignPlan(User $user, ?VipPlan $plan, array $options = [], ?User $actor = null): User
+    {
+        return DB::transaction(function () use ($user, $plan, $options, $actor) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+            $previousPlanId = $locked->vip_plan_id;
+            $previousExpiresAt = $locked->vip_expires_at;
+
+            $startsAt = ! empty($options['starts_at'])
+                ? Carbon::parse($options['starts_at'])
+                : ($locked->vip_starts_at ?: now());
+
+            $expiresAt = null;
+            if ($plan !== null) {
+                if (! empty($options['expires_at'])) {
+                    $expiresAt = Carbon::parse($options['expires_at']);
+                } elseif ($plan->is_lifetime && empty($options['duration_days'])) {
+                    $expiresAt = null;
+                } elseif (! empty($options['duration_days'])) {
+                    $expiresAt = $startsAt->copy()->addDays((int) $options['duration_days']);
+                } elseif ($plan->duration_days) {
+                    $expiresAt = $startsAt->copy()->addDays((int) $plan->duration_days);
+                } else {
+                    $expiresAt = $startsAt->copy()->addMonth();
+                }
+            }
+
+            $transferMode = $options['transfer_mode'] ?? 'keep_usage';
+            if ($plan !== null && $transferMode === 'reset') {
+                $periods = $this->getPeriods($locked, $plan);
+                VipUsageCounter::where('user_id', $locked->id)
+                    ->where('period_type', 'monthly')
+                    ->where('period_key', $periods['monthly']['key'])
+                    ->update(['convert_used' => 0, 'request_used' => 0, 'download_used' => 0]);
+            }
+
+            $action = 'assigned';
+            if ($plan === null) {
+                $action = 'revoked';
+            } elseif ($previousPlanId && (int) $previousPlanId !== (int) $plan->id) {
+                $prevPlan = VipPlan::find($previousPlanId);
+                $action = ($prevPlan && $plan->monthly_price >= $prevPlan->monthly_price) ? 'upgraded' : 'downgraded';
+            } elseif ($previousExpiresAt && $expiresAt) {
+                $action = $expiresAt->greaterThan($previousExpiresAt) ? 'extended' : 'shortened';
+            }
+
+            $locked->update([
+                'vip_plan' => $plan ? $plan->name : 'Standart Üye',
+                'vip_plan_id' => $plan?->id,
+                'vip_starts_at' => $plan ? $startsAt : null,
+                'vip_expires_at' => $plan ? $expiresAt : null,
+                'vip_status' => $plan ? ($expiresAt && $expiresAt->isPast() ? 'expired' : 'active') : 'revoked',
+            ]);
+
+            VipSubscriptionHistory::create([
+                'user_id' => $locked->id,
+                'vip_plan_id' => $plan?->id,
+                'previous_plan_id' => $previousPlanId,
+                'actor_id' => $actor?->id,
+                'action' => $action,
+                'transfer_mode' => $plan ? $transferMode : null,
+                'starts_at' => $plan ? $startsAt : null,
+                'expires_at' => $plan ? $expiresAt : null,
+                'previous_expires_at' => $previousExpiresAt,
+                'note' => $options['note'] ?? null,
+                'meta' => $options['meta'] ?? null,
+            ]);
+
+            return $locked->fresh('vipPlanRef.audioCodecs');
+        });
+    }
+
+    public function extendVip(User $user, int $days, ?User $actor = null, ?string $note = null): User
+    {
+        return DB::transaction(function () use ($user, $days, $actor, $note) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+            $prevExpires = $locked->vip_expires_at;
+            $base = ($prevExpires && $prevExpires->isFuture()) ? $prevExpires->copy() : now();
+            $newExpires = $base->addDays($days);
+
+            $locked->update([
+                'vip_expires_at' => $newExpires,
+                'vip_status' => $newExpires->isFuture() ? 'active' : 'expired',
+            ]);
+
+            VipSubscriptionHistory::create([
+                'user_id' => $locked->id,
+                'vip_plan_id' => $locked->vip_plan_id,
+                'previous_plan_id' => $locked->vip_plan_id,
+                'actor_id' => $actor?->id,
+                'action' => $days >= 0 ? 'extended' : 'shortened',
+                'starts_at' => $locked->vip_starts_at,
+                'expires_at' => $newExpires,
+                'previous_expires_at' => $prevExpires,
+                'meta' => ['days_delta' => $days],
+                'note' => $note,
+            ]);
+
+            return $locked->fresh('vipPlanRef.audioCodecs');
+        });
+    }
+
+    public function markUserExpired(User $user): void
+    {
+        DB::transaction(function () use ($user) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->first();
+            if (! $locked || $locked->vip_status !== 'active') {
+                return;
+            }
+            $locked->update(['vip_status' => 'expired']);
+
+            VipSubscriptionHistory::create([
+                'user_id' => $locked->id,
+                'vip_plan_id' => $locked->vip_plan_id,
+                'previous_plan_id' => $locked->vip_plan_id,
+                'actor_id' => null,
+                'action' => 'expired',
+                'starts_at' => $locked->vip_starts_at,
+                'expires_at' => $locked->vip_expires_at,
+                'previous_expires_at' => $locked->vip_expires_at,
+                'note' => 'VIP üyelik süresi dolduğu için sistem tarafından otomatik sonlandırıldı.',
+            ]);
+        });
+    }
+
+    public function expireDueSubscriptions(): int
+    {
+        $due = User::where('vip_status', 'active')
+            ->whereNotNull('vip_expires_at')
+            ->where('vip_expires_at', '<', now())
+            ->get();
+
+        $count = 0;
+        foreach ($due as $user) {
+            $this->markUserExpired($user);
+            $count++;
+        }
+
+        return $count;
+    }
+
+    public function logDenied(?User $user, ?VipPlan $plan, string $action, string $reason, array $details = [], ?string $ip = null): void
+    {
+        VipAccessLog::create([
+            'user_id' => $user?->id,
+            'vip_plan_id' => $plan?->id,
+            'action' => $action,
+            'reason' => $reason,
+            'details' => $details,
+            'ip_address' => $ip,
+        ]);
+    }
+
+    public function buildUserSummary(User $user): array
+    {
+        $plan = $this->resolveActivePlan($user);
+        $allowedIds = $this->allowedCodecIds($user);
+
+        return [
+            'status' => $user->role === 'admin' ? 'admin' : ($user->vip_status ?: 'none'),
+            'plan' => $plan ? [
+                'id' => $plan->id,
+                'name' => $plan->name,
+                'slug' => $plan->slug,
+                'badge' => $plan->badge,
+                'is_lifetime' => (bool) $plan->is_lifetime,
+                'all_codecs_allowed' => (bool) $plan->all_codecs_allowed,
+                'queue_name' => $plan->queue_name,
+                'priority_level' => (int) $plan->priority_level,
+                'billing_cycle_mode' => $plan->billing_cycle_mode,
+                'allow_rollover' => (bool) $plan->allow_rollover,
+            ] : null,
+            'starts_at' => $user->vip_starts_at?->toIso8601String(),
+            'expires_at' => $user->vip_expires_at?->toIso8601String(),
+            'is_lifetime' => (bool) ($plan?->is_lifetime && $user->vip_expires_at === null),
+            'days_remaining' => $user->vip_expires_at && $user->vip_expires_at->isFuture()
+                ? (int) now()->diffInDays($user->vip_expires_at, false)
+                : ($plan?->is_lifetime && $user->vip_expires_at === null ? null : 0),
+            'allowed_codec_ids' => $allowedIds,
+            'limits' => $this->effectiveLimits($user),
+            'usage' => $this->getUsageSnapshot($user),
+            'bonus' => [
+                'convert' => (int) $user->vip_bonus_convert,
+                'request' => (int) $user->vip_bonus_request,
+                'download' => (int) $user->vip_bonus_download,
+            ],
+            'has_custom_overrides' => is_array($user->vip_custom_limits) && count($user->vip_custom_limits) > 0,
+        ];
+    }
+}

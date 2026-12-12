@@ -14,6 +14,7 @@ class ConversionJob extends Model
         'loudnorm' => 'boolean',
         'center_boost_db' => 'float',
         'progress' => 'integer',
+        'usage_counted' => 'boolean',
         'output_size_bytes' => 'integer',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',

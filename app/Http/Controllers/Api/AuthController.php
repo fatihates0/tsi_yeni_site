@@ -27,11 +27,21 @@ class AuthController extends Controller
             return response()->json(['message' => 'E-posta/kullanıcı adı veya şifre hatalı.'], 422);
         }
 
+        $user = Auth::user();
+        if ($user && $user->isBanned()) {
+            $message = $user->banMessage();
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return response()->json(['message' => $message, 'banned' => true], 403);
+        }
+
         $request->session()->regenerate();
 
         return response()->json([
             'message' => 'Giriş başarılı.',
-            'user' => Auth::user(),
+            'user' => $user,
         ]);
     }
 

@@ -5,12 +5,16 @@ import { useApp } from '../context/AppContext';
 export default function VipPlansPage() {
     const { user, setUser, notify } = useApp();
     const [plans, setPlans] = useState([]);
+    const [vipSummary, setVipSummary] = useState(null);
     const [billing, setBilling] = useState('yearly'); // 'monthly' | 'yearly'
     const [loadingSlug, setLoadingSlug] = useState(null);
 
     useEffect(() => {
         api.get('/vip-plans').then((res) => setPlans(res.data || []));
-    }, []);
+        if (user) {
+            api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => {});
+        }
+    }, [user?.id]);
 
     const handleSubscribe = async (plan) => {
         setLoadingSlug(plan.slug);
@@ -20,6 +24,7 @@ export default function VipPlansPage() {
                 billing_cycle: billing,
             });
             setUser(res.data);
+            if (res.vip_summary) setVipSummary(res.vip_summary);
             notify(res.message);
         } catch (err) {
             notify(err.message, 'error');
@@ -67,6 +72,41 @@ export default function VipPlansPage() {
                 </p>
             </div>
 
+            {/* Live VIP Usage Summary (Logged-in users) */}
+            {vipSummary && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-[14px]">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Mevcut Paket</div>
+                        <div className="font-bold text-[18px] text-[#f5c518] mt-1">{vipSummary.plan?.name || 'Standart Üye'}</div>
+                        <div className="text-[11px] text-[#959ca3] mt-0.5">
+                            {vipSummary.is_lifetime
+                                ? 'Süresiz (Lifetime)'
+                                : vipSummary.expires_at
+                                    ? `Kalan: ${vipSummary.days_remaining} gün`
+                                    : 'Süresiz / Standart'}
+                        </div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Aylık Dönüştürme</div>
+                        <div className="font-bold text-[18px] text-[#f9f8ff] mt-1">
+                            {vipSummary.usage.convert.monthly.used} / {vipSummary.usage.convert.monthly.effective_limit ?? '∞'}
+                        </div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Aylık Ses Talebi</div>
+                        <div className="font-bold text-[18px] text-[#f9f8ff] mt-1">
+                            {vipSummary.usage.request.monthly.used} / {vipSummary.usage.request.monthly.effective_limit ?? '∞'}
+                        </div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Kuyruk Önceliği</div>
+                        <div className="font-bold text-[18px] text-emerald-400 mt-1">
+                            {vipSummary.plan?.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* VIP Pricing Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">
                 {plans.map((plan) => {
@@ -107,7 +147,9 @@ export default function VipPlansPage() {
                                 >
                                     ₺{price}
                                 </span>
-                                <span className="font-medium text-[#959ca3] text-[14px]">/ ay</span>
+                                <span className="font-medium text-[#959ca3] text-[14px]">
+                                    {plan.is_lifetime ? '/ süresiz' : '/ ay'}
+                                </span>
                             </div>
 
                             <p className="text-[#959ca3] text-[13px] min-h-[38px]">{plan.description}</p>
