@@ -51,6 +51,7 @@ export default function AdminMediaPage() {
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+    const [deletingTrackId, setDeletingTrackId] = useState(null);
     const [trackOptions, setTrackOptions] = useState({
         fps: '',
         source_release: '',
@@ -226,6 +227,8 @@ export default function AdminMediaPage() {
     };
 
     const handleDeleteTrack = async (trackId) => {
+        if (deletingTrackId === trackId) return;
+        setDeletingTrackId(trackId);
         try {
             await api.delete(`/admin/tracks/${trackId}`);
             setTracksModalItem((prev) => ({
@@ -236,6 +239,8 @@ export default function AdminMediaPage() {
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
+        } finally {
+            setDeletingTrackId(null);
         }
     };
 
@@ -659,7 +664,12 @@ export default function AdminMediaPage() {
                                 </p>
                             )}
                             {(tracksModalItem.tracks || []).map((t) => (
-                                <div key={t.id} className="bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px]">
+                                <div
+                                    key={t.id}
+                                    className={`bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-opacity ${
+                                        deletingTrackId === t.id ? 'opacity-50 pointer-events-none' : ''
+                                    }`}
+                                >
                                     <div className="min-w-0">
                                         <p className="font-semibold text-[#f9f8ff] truncate">
                                             {t.episode_code ? `${t.episode_code} • ` : ''}{t.title}
@@ -698,9 +708,17 @@ export default function AdminMediaPage() {
                                     </div>
                                     <button
                                         onClick={() => handleDeleteTrack(t.id)}
-                                        className="text-[#ef4444] hover:underline cursor-pointer shrink-0"
+                                        disabled={deletingTrackId === t.id}
+                                        className="text-[#ef4444] hover:underline cursor-pointer shrink-0 flex items-center gap-1 disabled:cursor-wait"
                                     >
-                                        Sil
+                                        {deletingTrackId === t.id ? (
+                                            <>
+                                                <Loader2 className="size-3 animate-spin" />
+                                                Siliniyor...
+                                            </>
+                                        ) : (
+                                            'Sil'
+                                        )}
                                     </button>
                                 </div>
                             ))}

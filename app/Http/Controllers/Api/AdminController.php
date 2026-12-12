@@ -259,40 +259,25 @@ class AdminController extends Controller
                 'episode_code' => null,
             ], $validated['probed_meta']);
         } else {
-            $probeUrl = $storage->presignGetUrl($server, $validated['path']);
-            try {
-                $meta = $probe->probe(
-                    $probeUrl,
-                    $validated['file_name'],
-                    $validated['file_size_bytes'] ?? null
-                );
-            } catch (\RuntimeException $e) {
-                if (str_contains($e->getMessage(), 'geçerli bir ses akışı bulunamadı')) {
-                    $storage->delete($server, $validated['path']);
-
-                    return response()->json(['message' => $e->getMessage()], 422);
-                }
-
-                // File is already safely uploaded to S3; keep the record and retry analysis in the background.
-                $hints = $probe->parseFileNameHints($validated['file_name']);
-                $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
-                $meta = [
-                    'title' => $validated['file_name'],
-                    'codec' => $ext,
-                    'channels' => '-',
-                    'bitrate' => 'VBR',
-                    'sample_rate' => '48 kHz',
-                    'duration_minutes' => null,
-                    'duration_text' => null,
-                    'file_size_text' => $probe->formatBytes((int) ($validated['file_size_bytes'] ?? 0)),
-                    'fps' => $hints['fps'],
-                    'source_release' => $hints['source_release'],
-                    'season_number' => $hints['season_number'],
-                    'episode_number' => $hints['episode_number'],
-                    'episode_code' => $hints['episode_code'],
-                ];
-                $forceBackgroundScan = true;
-            }
+            // Return immediately after S3 upload; header + full-file probing run asynchronously in the background.
+            $hints = $probe->parseFileNameHints($validated['file_name']);
+            $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
+            $meta = [
+                'title' => $validated['file_name'],
+                'codec' => $ext,
+                'channels' => '-',
+                'bitrate' => 'Analiz bekleniyor',
+                'sample_rate' => '-',
+                'duration_minutes' => null,
+                'duration_text' => null,
+                'file_size_text' => $probe->formatBytes((int) ($validated['file_size_bytes'] ?? 0)),
+                'fps' => $hints['fps'],
+                'source_release' => $hints['source_release'],
+                'season_number' => $hints['season_number'],
+                'episode_number' => $hints['episode_number'],
+                'episode_code' => $hints['episode_code'],
+            ];
+            $forceBackgroundScan = true;
         }
 
         $season = $validated['season_number'] ?? $meta['season_number'];
@@ -324,7 +309,7 @@ class AdminController extends Controller
             'public_url' => $storage->buildPublicUrl($server, $validated['path']),
             'probe_status' => $shouldScanFull ? 'pending' : 'done',
             'probe_progress' => $shouldScanFull ? 0 : 100,
-            'probe_stage' => $shouldScanFull ? 'Analiz hazırlanıyor...' : 'Tamamlandı',
+            'probe_stage' => $shouldScanFull ? 'Analiz kuyruğunda' : 'Tamamlandı',
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
@@ -337,7 +322,7 @@ class AdminController extends Controller
 
         $track->load('storageServer:id,name,driver');
 
-        if (empty($media->primary_format)) {
+        if (empty($media->primary_format) && ! $forceBackgroundScan) {
             $media->update([
                 'primary_format' => trim("{$track->channels} {$track->codec}"),
                 'fps' => $track->fps,
@@ -346,7 +331,9 @@ class AdminController extends Controller
         }
 
         return response()->json([
-            'message' => "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz edildi.",
+            'message' => $shouldScanFull
+                ? "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz kuyruğuna alındı."
+                : "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz edildi.",
             'data' => $track,
         ], 201);
     }

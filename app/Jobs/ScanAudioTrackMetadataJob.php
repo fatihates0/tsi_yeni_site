@@ -27,15 +27,15 @@ class ScanAudioTrackMetadataJob implements ShouldQueue
     {
         @set_time_limit(0);
 
-        $track = AudioTrack::with('storageServer')->find($this->audioTrackId);
+        $track = AudioTrack::with(['storageServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
             return;
         }
 
         $track->update([
             'probe_status' => 'scanning',
-            'probe_progress' => 1,
-            'probe_stage' => 'Tam paket analizi',
+            'probe_progress' => 2,
+            'probe_stage' => 'Başlık okunuyor...',
         ]);
         $tmpFile = null;
 
@@ -49,25 +49,66 @@ class ScanAudioTrackMetadataJob implements ShouldQueue
                 $tmpFile = $storage->downloadToTemp($server, $track->file_path);
                 $target = $tmpFile;
                 $knownSize = @filesize($tmpFile) ?: $this->fileSizeBytes;
-                $track->update(['probe_stage' => 'Tam paket analizi']);
+                $track->update(['probe_stage' => 'Başlık okunuyor...']);
             } else {
                 $target = Storage::disk('local')->path($track->file_path);
                 $knownSize = @filesize($target) ?: $this->fileSizeBytes;
             }
 
-            $exact = $probe->probeFullExact($target, $knownSize, function (int $pct) use ($track) {
-                $track->update(['probe_progress' => $pct]);
-            });
+            // Stage 1: Fast header probe when track was queued immediately without probing
+            $needsHeader = ($track->channels === '-' || $track->sample_rate === '-' || $track->bitrate === 'Analiz bekleniyor');
+            if ($needsHeader) {
+                $header = $probe->probe($target, $track->file_name, $knownSize);
+                $track->update([
+                    'title' => $header['title'],
+                    'codec' => $header['codec'],
+                    'channels' => $header['channels'],
+                    'bitrate' => $header['bitrate'],
+                    'sample_rate' => $header['sample_rate'],
+                    'duration_minutes' => $header['duration_minutes'],
+                    'duration_text' => $header['duration_text'] ?? null,
+                    'file_size_text' => $header['file_size_text'],
+                    'probe_progress' => 10,
+                ]);
+                $track->refresh();
+            }
+
+            // Stage 2: Full packet scan only for VBR / raw elementary streams lacking header bitrate/duration
+            $ext = strtolower(pathinfo($track->file_name, PATHINFO_EXTENSION));
+            $isVbrOrMissing = in_array($ext, ['mlp', 'thd', 'truehd', 'dtshd'], true)
+                || str_contains(strtoupper((string) $track->codec), 'TRUEHD')
+                || str_contains(strtoupper((string) $track->codec), 'DTS-HD')
+                || str_starts_with((string) $track->bitrate, '~')
+                || strtoupper((string) $track->bitrate) === 'VBR'
+                || $track->duration_minutes === null;
+
+            if ($isVbrOrMissing) {
+                $track->update(['probe_stage' => 'Tam paket analizi']);
+                $exact = $probe->probeFullExact($target, $knownSize, function (int $pct) use ($track) {
+                    $track->update(['probe_progress' => max(10, $pct)]);
+                });
+
+                $track->update([
+                    'bitrate' => $exact['bitrate'],
+                    'duration_minutes' => $exact['duration_minutes'],
+                    'duration_text' => $exact['duration_text'],
+                    'title' => trim("{$track->channels} {$track->codec} ({$exact['bitrate']})"),
+                ]);
+            }
 
             $track->update([
-                'bitrate' => $exact['bitrate'],
-                'duration_minutes' => $exact['duration_minutes'],
-                'duration_text' => $exact['duration_text'],
-                'title' => trim("{$track->channels} {$track->codec} ({$exact['bitrate']})"),
                 'probe_status' => 'done',
                 'probe_progress' => 100,
                 'probe_stage' => 'Tamamlandı',
             ]);
+
+            if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
+                $track->mediaItem->update([
+                    'primary_format' => trim("{$track->channels} {$track->codec}"),
+                    'fps' => $track->fps,
+                    'file_size_text' => $track->file_size_text,
+                ]);
+            }
         } catch (Throwable $e) {
             $track->update([
                 'probe_status' => 'failed',

@@ -68,7 +68,7 @@ export function TrackUploadProvider({ children }) {
                     setStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
                     await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
 
-                    setStatusText(`${prefix}${file.name} → ses özellikleri analiz ediliyor...`);
+                    setStatusText(`${prefix}${file.name} → analiz kuyruğuna alınıyor...`);
                     const completePayload = {
                         storage_server_id: presign.storage_server_id,
                         path: presign.path,
@@ -82,6 +82,8 @@ export function TrackUploadProvider({ children }) {
 
                     const res = await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
                     addedAll.push(res.data);
+                    setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
+                    window.dispatchEvent(new Event('tsi:probes-updated'));
                 } else {
                     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
                     activeUploadIdRef.current = uploadId;
@@ -153,13 +155,13 @@ export function TrackUploadProvider({ children }) {
                     const res = await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
                     activeUploadIdRef.current = null;
                     addedAll.push(res.data);
+                    setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
+                    window.dispatchEvent(new Event('tsi:probes-updated'));
                 }
             }
 
             if (addedAll.length > 0) {
                 succeeded = true;
-                setLastCompleted({ mediaId: media.id, tracks: addedAll, ts: Date.now() });
-                window.dispatchEvent(new Event('tsi:probes-updated'));
                 notify(
                     addedAll.length > 1
                         ? `${addedAll.length} ses sürümü eklendi.`
