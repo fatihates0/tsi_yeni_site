@@ -9,11 +9,11 @@ export default function AudioPackCard({ item }) {
             to={detailPath}
             className="group relative flex flex-col gap-[10px] w-full cursor-pointer transition-transform duration-200 hover:-translate-y-1"
         >
-            <div className="relative aspect-[188/252] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60">
+            <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60">
                 <img
                     src={item.poster_url || '/assets/figma/84c0ec94d6e945da.png'}
                     alt={item.title}
-                    className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                 {item.primary_format && (

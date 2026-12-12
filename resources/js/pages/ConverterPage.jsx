@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, Clock, Download, Loader2, Lock } from 'lucide-react';
+import { ArrowRight, Clock, Download, Loader2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -17,6 +17,7 @@ export default function ConverterPage() {
     const [targetCodec, setTargetCodec] = useState('');
     const [channels, setChannels] = useState('');
     const [bitrate, setBitrate] = useState(0);
+    const [sampleRateHz, setSampleRateHz] = useState(48000);
     const [fpsSync, setFpsSync] = useState('');
     const [delayMs, setDelayMs] = useState(0);
     const [submitting, setSubmitting] = useState(false);
@@ -24,13 +25,16 @@ export default function ConverterPage() {
     const [jobs, setJobs] = useState([]);
     const [activeQueueCount, setActiveQueueCount] = useState(0);
 
-    const applyCodecDefaults = useCallback((codecObj) => {
+    const applyCodecDefaults = useCallback((codecObj, preferredSampleRateHz = null) => {
         if (!codecObj) return;
         setTargetCodec(codecObj.codec);
         const defaultBr = codecObj.bitrates[codecObj.bitrates.length - 1];
         const defaultCh = codecObj.channels[codecObj.channels.length - 1]?.value || '2.0';
+        const srList = codecObj.sample_rates || [];
+        const matchedSr = preferredSampleRateHz && srList.find((s) => s.hz === preferredSampleRateHz);
         setBitrate(defaultBr);
         setChannels(defaultCh);
+        setSampleRateHz(matchedSr ? matchedSr.hz : (srList[srList.length - 1]?.hz || 48000));
     }, []);
 
     const fetchJobs = useCallback(async () => {
@@ -63,7 +67,7 @@ export default function ConverterPage() {
                 setSourceTrack(res.track);
                 setRules(res.rules);
                 if (res.rules?.codecs?.length) {
-                    applyCodecDefaults(res.rules.codecs[0]);
+                    applyCodecDefaults(res.rules.codecs[0], res.rules?.source?.sample_rate_hz);
                 }
                 const origFps = res.rules?.source?.fps_label || '23.976';
                 setFpsSync(origFps);
@@ -124,6 +128,10 @@ export default function ConverterPage() {
         if (!codecObj.channels.some((ch) => ch.value === channels)) {
             setChannels(codecObj.channels[codecObj.channels.length - 1]?.value || '2.0');
         }
+        const srList = codecObj.sample_rates || [];
+        if (srList.length > 0 && !srList.some((s) => s.hz === sampleRateHz)) {
+            setSampleRateHz(srList[srList.length - 1].hz);
+        }
     };
 
     const handleConvert = async () => {
@@ -135,6 +143,7 @@ export default function ConverterPage() {
                 target_codec: currentCodecConfig.codec,
                 channels,
                 bitrate: Number(bitrate),
+                sample_rate_hz: Number(sampleRateHz),
                 fps_sync: fpsSync,
                 delay_ms: Number(delayMs) || 0,
             });
@@ -345,14 +354,25 @@ export default function ConverterPage() {
                                 </div>
                             </div>
 
-                            <div className="bg-[#1f2830] flex items-center justify-between gap-3 px-[16px] py-[12px] rounded-[12px] text-[13px]">
-                                <span className="font-medium text-[#f9f8ff] flex items-center gap-2">
-                                    <Lock className="size-3.5 text-[#959ca3]" />
-                                    Örnekleme Frekansı
-                                </span>
-                                <span className="font-semibold text-[#f5c518]">
-                                    {rules.sample_rate_label} (Değiştirilemez)
-                                </span>
+                            <div className="flex flex-col gap-[8px]">
+                                <p className="font-semibold text-[#f9f8ff] text-[14px]">Örnekleme Frekansı (kHz)</p>
+                                <div className="flex flex-wrap gap-[8px]">
+                                    {(currentCodecConfig?.sample_rates || []).map((sr) => (
+                                        <button
+                                            key={sr.hz}
+                                            type="button"
+                                            onClick={() => setSampleRateHz(sr.hz)}
+                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
+                                                sampleRateHz === sr.hz
+                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
+                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                            }`}
+                                        >
+                                            {sr.label}
+                                            {rules?.source?.sample_rate_hz === sr.hz ? ' (Orijinal)' : ''}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                         </div>
 
@@ -411,7 +431,7 @@ export default function ConverterPage() {
                                 <div className="flex flex-col gap-0.5 text-[12px] text-[#959ca3] min-w-0">
                                     <span className="text-[#f9f8ff] font-semibold text-[13px]">
                                         Özet: {currentCodecConfig?.label} • {channels} • {bitrate} kbps •{' '}
-                                        {rules.sample_rate_label}
+                                        {(currentCodecConfig?.sample_rates || []).find((s) => s.hz === sampleRateHz)?.label || rules.sample_rate_label}
                                     </span>
                                     <span>
                                         {sourceTrack.episode_code ? `${sourceTrack.episode_code} • ` : ''}

@@ -16,6 +16,49 @@ use Illuminate\Support\Facades\Storage;
 
 class MediaController extends Controller
 {
+    private function applyStrongestCodec(iterable $items): void
+    {
+        foreach ($items as $item) {
+            if (! $item->relationLoaded('tracks') || $item->tracks->isEmpty()) {
+                continue;
+            }
+
+            $best = $item->tracks->sortByDesc(function (AudioTrack $track) {
+                $codec = strtoupper(trim((string) $track->codec));
+                $codecScore = match (true) {
+                    str_contains($codec, 'TRUEHD') && str_contains($codec, 'ATMOS') => 100,
+                    str_contains($codec, 'TRUEHD') => 95,
+                    str_contains($codec, 'DTS-HD') && str_contains($codec, 'MA') => 90,
+                    str_contains($codec, 'DTS-HD') || str_contains($codec, 'DTSHD') => 85,
+                    str_contains($codec, 'FLAC') => 80,
+                    str_contains($codec, 'PCM') => 75,
+                    str_contains($codec, 'DTS') => 70,
+                    (str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3')) && str_contains($codec, 'ATMOS') => 65,
+                    str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3') || str_contains($codec, 'DDP') => 60,
+                    str_contains($codec, 'AC3') || str_contains($codec, 'AC-3') => 50,
+                    str_contains($codec, 'AAC') => 40,
+                    str_contains($codec, 'OPUS') => 35,
+                    str_contains($codec, 'MP3') => 20,
+                    default => 10,
+                };
+
+                $ch = (string) $track->channels;
+                $chScore = str_contains($ch, '7.1') || str_contains($ch, '8') ? 8
+                    : (str_contains($ch, '5.1') || str_contains($ch, '6') ? 6
+                    : (str_contains($ch, '2.0') || str_contains($ch, '2') ? 2 : 1));
+
+                preg_match('/(\d+(?:\.\d+)?)/', (string) $track->bitrate, $m);
+                $brScore = isset($m[1]) ? (int) round((float) $m[1]) : 0;
+
+                return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
+            })->first();
+
+            if ($best && ! empty($best->codec)) {
+                $item->setAttribute('primary_format', trim($best->codec));
+            }
+        }
+    }
+
     private function currentUser(Request $request): ?User
     {
         return $request->user() ?? User::where('email', 'yuki@turkcesesindir.com')->first();
@@ -23,7 +66,9 @@ class MediaController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = MediaItem::query()->withCount('tracks');
+        $query = MediaItem::query()
+            ->withCount('tracks')
+            ->with('tracks:id,media_item_id,codec,channels,bitrate');
 
         $status = $request->string('status', 'published')->toString();
         if ($status !== 'all') {
@@ -67,8 +112,11 @@ class MediaController extends Controller
         $user = $this->currentUser($request);
         $favIds = $user ? Favorite::where('user_id', $user->id)->pluck('media_item_id')->all() : [];
 
+        $this->applyStrongestCodec($items);
+
         $items->transform(function (MediaItem $item) use ($favIds) {
             $item->setAttribute('is_favorited', in_array($item->id, $favIds, true));
+            $item->unsetRelation('tracks');
             return $item;
         });
 
@@ -123,11 +171,14 @@ class MediaController extends Controller
             : false;
         $item->setAttribute('is_favorited', $isFav);
 
-        $similar = MediaItem::where('id', '!=', $item->id)
+        $similar = MediaItem::with('tracks:id,media_item_id,codec,channels,bitrate')
+            ->where('id', '!=', $item->id)
             ->where('status', 'published')
             ->orderByDesc('download_count')
             ->limit(5)
             ->get();
+        $this->applyStrongestCodec($similar);
+        $similar->each->unsetRelation('tracks');
 
         return response()->json([
             'data' => $item,
@@ -280,9 +331,12 @@ class MediaController extends Controller
         $decodedName = trim(urldecode($name));
         $needle = mb_strtolower($decodedName);
 
-        $allPublished = MediaItem::where('status', 'published')
+        $allPublished = MediaItem::with('tracks:id,media_item_id,codec,channels,bitrate')
+            ->where('status', 'published')
             ->orderByDesc('download_count')
             ->get();
+        $this->applyStrongestCodec($allPublished);
+        $allPublished->each->unsetRelation('tracks');
 
         $matchedItems = [];
         $actorPhoto = null;

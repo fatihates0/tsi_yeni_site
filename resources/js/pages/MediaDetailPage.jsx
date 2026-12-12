@@ -124,7 +124,7 @@ export default function MediaDetailPage() {
                 <img
                     src={media.poster_url || media.backdrop_url}
                     alt={media.title}
-                    className="relative z-10 w-[140px] sm:w-[160px] h-[200px] sm:h-[224px] rounded-[16px] border-[1.5px] border-[#ffffff38] object-cover shrink-0 shadow-2xl"
+                    className="relative z-10 w-[140px] sm:w-[160px] aspect-[2/3] rounded-[16px] border-[1.5px] border-[#ffffff38] object-cover object-center shrink-0 shadow-2xl"
                 />
 
                 {/* Hero Info */}

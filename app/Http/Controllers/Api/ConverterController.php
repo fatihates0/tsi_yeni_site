@@ -99,6 +99,7 @@ class ConverterController extends Controller
             'target_codec' => ['required', 'string', 'in:' . implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
             'channels' => ['required', 'string', 'max:30'],
             'bitrate' => ['required', 'integer', 'min:32', 'max:10000'],
+            'sample_rate_hz' => ['nullable', 'integer', 'in:32000,44100,48000,96000'],
             'fps_sync' => ['required', 'string', 'max:30'],
             'delay_ms' => ['required', 'integer', 'min:-30000', 'max:30000'],
         ]);
@@ -115,6 +116,7 @@ class ConverterController extends Controller
             (int) $validated['bitrate'],
             $validated['channels'],
             $validated['fps_sync'],
+            isset($validated['sample_rate_hz']) ? (int) $validated['sample_rate_hz'] : null,
         );
 
         if (isset($check['error'])) {
@@ -154,7 +156,7 @@ class ConverterController extends Controller
             'target_codec' => $validated['target_codec'],
             'channels' => $check['channel_label'],
             'bitrate' => $brLabel,
-            'sample_rate' => $source['sample_rate_label'],
+            'sample_rate' => $check['sample_rate_label'],
             'source_fps' => $source['fps_label'],
             'fps_sync' => $check['target_fps'],
             'delay_ms' => (int) $validated['delay_ms'],

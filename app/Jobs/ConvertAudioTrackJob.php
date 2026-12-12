@@ -111,7 +111,7 @@ class ConvertAudioTrackJob implements ShouldQueue
                 $cfg,
                 $bitrateKbps,
                 $channelCount,
-                $sourceSpecs['sample_rate_hz'],
+                $rules->parseSampleRateHz((string) ($job->sample_rate ?: $sourceSpecs['sample_rate_label'])),
                 $sourceFps,
                 $targetFps,
                 (int) $job->delay_ms,

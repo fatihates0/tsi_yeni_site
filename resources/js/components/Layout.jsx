@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
     ShieldCheck,
@@ -37,11 +37,24 @@ const SECONDARY_NAV = [
 ];
 
 export default function Layout({ children }) {
-    const { user, logout, recentDownloads, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter } = useApp();
+    const { user, logout, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter } = useApp();
+    const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+
+    useEffect(() => {
+        api.get('/media')
+            .then((res) => {
+                const list = Array.isArray(res.data) ? res.data : [];
+                const top = [...list]
+                    .sort((a, b) => Number(b.imdb_rating || 0) - Number(a.imdb_rating || 0))
+                    .slice(0, 3);
+                setRecommended(top);
+            })
+            .catch(() => {});
+    }, []);
 
     const location = useLocation();
     const navigate = useNavigate();
@@ -139,40 +152,37 @@ export default function Layout({ children }) {
             </nav>
 
             <div className="flex flex-col gap-[12px] w-full">
-                <p className="font-semibold text-[#959ca3] text-[14px]">Son İndirilenler</p>
+                <p className="font-semibold text-[#959ca3] text-[14px]">Önerilenler</p>
                 <div className="flex flex-col gap-[12px]">
-                    {recentDownloads.slice(0, 3).map((dl) => (
-                        <div
-                            key={dl.id}
-                            className="relative h-[108px] w-[212px] rounded-[14px] overflow-hidden shrink-0 border border-[#2a343c]/50"
+                    {recommended.map((item) => (
+                        <Link
+                            key={item.id}
+                            to={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
+                            onClick={() => setMobileOpen(false)}
+                            className="group relative h-[108px] w-[212px] rounded-[14px] overflow-hidden shrink-0 border border-[#2a343c]/50 hover:border-[#f5c518]/50 transition-colors"
                         >
                             <img
-                                src={dl.poster_url || '/assets/figma/56ca3981c8fc24a9.png'}
-                                alt={dl.title}
-                                className="absolute inset-0 size-full object-cover"
+                                src={item.backdrop_url || item.poster_url || '/assets/figma/56ca3981c8fc24a9.png'}
+                                alt={item.title}
+                                className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
-                            <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a8c] to-[#0d141ae6]" />
-                            <p className="absolute left-[12px] top-[10px] right-[12px] font-semibold text-[#f9f8ff] text-[12px] truncate">
-                                {dl.title}
+                            <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a66] via-[#0d141a99] to-[#0d141ae6]" />
+                            <p className="absolute left-[12px] top-[10px] right-[12px] font-semibold text-[#f9f8ff] group-hover:text-[#f5c518] text-[12px] truncate transition-colors">
+                                {item.title}
                             </p>
-                            <div className="absolute left-[12px] top-[66px] size-[26px] rounded-[14px] bg-[#ffffff47] flex items-center justify-center">
-                                <img src="/assets/figma/595f0eeadaea10f1.svg" alt="" className="size-[12px]" />
-                            </div>
-                            <div className="absolute left-[46px] top-[70px] bg-[#ffffff2e] px-[8px] py-[3px] rounded-[8px]">
-                                <span className="font-medium text-[#f9f8ff] text-[10px] whitespace-nowrap">
-                                    {dl.format_label}
+                            {item.primary_format && (
+                                <div className="absolute left-[12px] bottom-[12px] bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff26] px-[8px] py-[3px] rounded-[8px]">
+                                    <span className="font-medium text-[#f9f8ff] text-[10px] whitespace-nowrap">
+                                        {item.primary_format}
+                                    </span>
+                                </div>
+                            )}
+                            {item.imdb_rating && (
+                                <span className="absolute right-[12px] bottom-[14px] font-semibold text-[#f5c518] text-[11px]">
+                                    ★ {Number(item.imdb_rating).toFixed(1)}
                                 </span>
-                            </div>
-                            <span className="absolute right-[12px] top-[73px] font-semibold text-[#f9f8ff] text-[10px]">
-                                {dl.progress}%
-                            </span>
-                            <div className="absolute left-0 top-[105px] h-[3px] w-[212px] bg-[#ffffff40]">
-                                <div
-                                    className="h-full bg-[#f9f8ff] transition-all"
-                                    style={{ width: `${dl.progress}%` }}
-                                />
-                            </div>
-                        </div>
+                            )}
+                        </Link>
                     ))}
                 </div>
             </div>

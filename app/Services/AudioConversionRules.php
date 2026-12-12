@@ -18,6 +18,7 @@ class AudioConversionRules
             'strict' => false,
             'max_bitrate' => 640,
             'max_channels' => 6,
+            'sample_rates' => [32000, 44100, 48000],
             'bitrates' => [96, 128, 160, 192, 224, 256, 320, 384, 448, 640],
         ],
         'E-AC3' => [
@@ -28,6 +29,7 @@ class AudioConversionRules
             'strict' => false,
             'max_bitrate' => 1536,
             'max_channels' => 8,
+            'sample_rates' => [32000, 44100, 48000],
             'bitrates' => [96, 128, 160, 192, 224, 256, 320, 384, 448, 640, 768, 1024, 1536],
         ],
         'AAC' => [
@@ -38,6 +40,7 @@ class AudioConversionRules
             'strict' => false,
             'max_bitrate' => 576,
             'max_channels' => 8,
+            'sample_rates' => [32000, 44100, 48000, 96000],
             'bitrates' => [64, 96, 128, 160, 192, 224, 256, 320, 384, 448, 576],
         ],
         'DTS' => [
@@ -48,6 +51,7 @@ class AudioConversionRules
             'strict' => true,
             'max_bitrate' => 1536,
             'max_channels' => 6,
+            'sample_rates' => [44100, 48000],
             'bitrates' => [384, 448, 640, 768, 1536],
         ],
         'DTS-HD' => [
@@ -58,6 +62,7 @@ class AudioConversionRules
             'strict' => true,
             'max_bitrate' => 4096,
             'max_channels' => 8,
+            'sample_rates' => [44100, 48000],
             'bitrates' => [768, 1536, 2048, 3072, 4096],
         ],
         'TrueHD' => [
@@ -68,6 +73,7 @@ class AudioConversionRules
             'strict' => true,
             'max_bitrate' => 6000,
             'max_channels' => 8,
+            'sample_rates' => [44100, 48000, 96000],
             'bitrates' => [1024, 1536, 2048, 3072, 4096, 5120, 6000],
         ],
     ];
@@ -153,6 +159,10 @@ class AudioConversionRules
                 'ext' => $cfg['ext'],
                 'bitrates' => $allowedBitrates,
                 'channels' => $allowedChannels,
+                'sample_rates' => array_map(fn (int $hz) => [
+                    'hz' => $hz,
+                    'label' => $this->formatSampleRate($hz),
+                ], $cfg['sample_rates']),
             ];
         }
 
@@ -174,7 +184,7 @@ class AudioConversionRules
             'source' => $source,
             'codecs' => $codecs,
             'fps_options' => $fpsOptions,
-            'sample_rate_locked' => true,
+            'sample_rate_locked' => false,
             'sample_rate_label' => $source['sample_rate_label'],
         ];
     }
@@ -210,6 +220,7 @@ class AudioConversionRules
         int $targetBitrateKbps,
         string $targetChannelValue,
         string $targetFpsValue,
+        ?int $targetSampleRateHz = null,
     ): array {
         $source = $this->parseSourceSpecs($track);
 
@@ -256,6 +267,10 @@ class AudioConversionRules
         }
 
         $targetFps = $this->formatFps($this->parseFps($targetFpsValue));
+        $sampleRateHz = $targetSampleRateHz ?: $source['sample_rate_hz'];
+        if (! in_array($sampleRateHz, $cfg['sample_rates'], true)) {
+            return ['error' => "{$targetCodec} seçilen örnekleme frekansını ({$this->formatSampleRate($sampleRateHz)}) desteklemiyor."];
+        }
 
         return [
             'source' => $source,
@@ -263,6 +278,8 @@ class AudioConversionRules
             'bitrate_kbps' => $targetBitrateKbps,
             'channel_count' => $matchedChannel['count'],
             'channel_label' => $matchedChannel['value'],
+            'sample_rate_hz' => $sampleRateHz,
+            'sample_rate_label' => $this->formatSampleRate($sampleRateHz),
             'target_fps' => $targetFps,
         ];
     }
@@ -428,6 +445,13 @@ class AudioConversionRules
         }
 
         return 48000;
+    }
+
+    public function formatSampleRate(int $hz): string
+    {
+        $khz = $hz / 1000;
+
+        return (fmod($khz, 1.0) === 0.0 ? (int) $khz : round($khz, 1)) . ' kHz';
     }
 
     public function parseFps(string $fps): float
