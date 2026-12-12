@@ -812,6 +812,12 @@ class AdminController extends Controller
     ): JsonResponse {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
+        if (in_array($track->probe_status, ['pending', 'scanning'], true)) {
+            return response()->json([
+                'message' => 'Analiz tamamlanmadan bu ses sürümü düzenlenemez.',
+            ], 409);
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'codec' => ['nullable', 'string', 'max:30'],
@@ -911,6 +917,31 @@ class AdminController extends Controller
                 'audioSourceRef:id,name,image_path',
                 'fpsProfileRef:id,name,image_path',
             ]),
+        ]);
+    }
+
+    public function trackCancelAnalysis(int $trackId): JsonResponse
+    {
+        $track = AudioTrack::with(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef'])->findOrFail($trackId);
+
+        if (! in_array($track->probe_status, ['pending', 'scanning'], true)) {
+            return response()->json([
+                'message' => 'Bu ses sürümünde devam eden bir analiz yok.',
+                'data' => $track,
+            ], 422);
+        }
+
+        \Illuminate\Support\Facades\Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+
+        $track->update([
+            'probe_status' => 'cancelled',
+            'probe_progress' => 0,
+            'probe_stage' => 'İptal edildi',
+        ]);
+
+        return response()->json([
+            'message' => 'Analiz iptal edildi.',
+            'data' => $track->fresh(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef']),
         ]);
     }
 

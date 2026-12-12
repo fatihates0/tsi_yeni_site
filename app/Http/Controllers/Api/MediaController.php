@@ -16,6 +16,37 @@ use Illuminate\Support\Facades\Storage;
 
 class MediaController extends Controller
 {
+    private function trackQualityScore(AudioTrack $track): int
+    {
+        $codec = strtoupper(trim((string) $track->codec));
+        $codecScore = match (true) {
+            str_contains($codec, 'TRUEHD') && str_contains($codec, 'ATMOS') => 100,
+            str_contains($codec, 'TRUEHD') => 95,
+            str_contains($codec, 'DTS-HD') && str_contains($codec, 'MA') => 90,
+            str_contains($codec, 'DTS-HD') || str_contains($codec, 'DTSHD') => 85,
+            str_contains($codec, 'FLAC') => 80,
+            str_contains($codec, 'PCM') => 75,
+            str_contains($codec, 'DTS') => 70,
+            (str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3')) && str_contains($codec, 'ATMOS') => 65,
+            str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3') || str_contains($codec, 'DDP') => 60,
+            str_contains($codec, 'AC3') || str_contains($codec, 'AC-3') => 50,
+            str_contains($codec, 'AAC') => 40,
+            str_contains($codec, 'OPUS') => 35,
+            str_contains($codec, 'MP3') => 20,
+            default => 10,
+        };
+
+        $ch = (string) $track->channels;
+        $chScore = str_contains($ch, '7.1') || str_contains($ch, '8') ? 8
+            : (str_contains($ch, '5.1') || str_contains($ch, '6') ? 6
+            : (str_contains($ch, '2.0') || str_contains($ch, '2') ? 2 : 1));
+
+        preg_match('/(\d+(?:\.\d+)?)/', (string) $track->bitrate, $m);
+        $brScore = isset($m[1]) ? (int) round((float) $m[1]) : 0;
+
+        return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
+    }
+
     private function applyStrongestCodec(iterable $items): void
     {
         foreach ($items as $item) {
@@ -23,35 +54,7 @@ class MediaController extends Controller
                 continue;
             }
 
-            $best = $item->tracks->sortByDesc(function (AudioTrack $track) {
-                $codec = strtoupper(trim((string) $track->codec));
-                $codecScore = match (true) {
-                    str_contains($codec, 'TRUEHD') && str_contains($codec, 'ATMOS') => 100,
-                    str_contains($codec, 'TRUEHD') => 95,
-                    str_contains($codec, 'DTS-HD') && str_contains($codec, 'MA') => 90,
-                    str_contains($codec, 'DTS-HD') || str_contains($codec, 'DTSHD') => 85,
-                    str_contains($codec, 'FLAC') => 80,
-                    str_contains($codec, 'PCM') => 75,
-                    str_contains($codec, 'DTS') => 70,
-                    (str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3')) && str_contains($codec, 'ATMOS') => 65,
-                    str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3') || str_contains($codec, 'DDP') => 60,
-                    str_contains($codec, 'AC3') || str_contains($codec, 'AC-3') => 50,
-                    str_contains($codec, 'AAC') => 40,
-                    str_contains($codec, 'OPUS') => 35,
-                    str_contains($codec, 'MP3') => 20,
-                    default => 10,
-                };
-
-                $ch = (string) $track->channels;
-                $chScore = str_contains($ch, '7.1') || str_contains($ch, '8') ? 8
-                    : (str_contains($ch, '5.1') || str_contains($ch, '6') ? 6
-                    : (str_contains($ch, '2.0') || str_contains($ch, '2') ? 2 : 1));
-
-                preg_match('/(\d+(?:\.\d+)?)/', (string) $track->bitrate, $m);
-                $brScore = isset($m[1]) ? (int) round((float) $m[1]) : 0;
-
-                return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
-            })->first();
+            $best = $item->tracks->sortByDesc(fn (AudioTrack $track) => $this->trackQualityScore($track))->first();
 
             if ($best && ! empty($best->codec)) {
                 $item->setAttribute('primary_format', trim($best->codec));
@@ -166,6 +169,13 @@ class MediaController extends Controller
             ->where('slug', $slugOrId)
             ->orWhere('id', is_numeric($slugOrId) ? (int) $slugOrId : 0)
             ->firstOrFail();
+
+        if ($item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
+            $item->setRelation(
+                'tracks',
+                $item->tracks->sortByDesc(fn (AudioTrack $track) => $this->trackQualityScore($track))->values(),
+            );
+        }
 
         if (empty($item->trailer_url) && ! empty($item->imdb_id)) {
             $trailerUrl = $imdb->fetchTrailerUrl($item->imdb_id, $item->type);

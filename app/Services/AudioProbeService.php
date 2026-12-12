@@ -220,7 +220,8 @@ class AudioProbeService
     public function probeFullExact(
         string $pathOrUrl,
         ?int $knownFileSizeBytes = null,
-        ?callable $onProgress = null
+        ?callable $onProgress = null,
+        ?callable $shouldCancel = null,
     ): array {
         $isRemote = (bool) preg_match('#^https?://#i', $pathOrUrl);
         if (! $isRemote && ! is_file($pathOrUrl)) {
@@ -248,8 +249,18 @@ class AudioProbeService
                 $totalSec = 0.0;
                 $lastPct = -1;
                 $lastReportAt = 0.0;
+                $lastCancelCheck = 0.0;
                 try {
                     while (($line = fgets($handle)) !== false) {
+                        if ($shouldCancel !== null) {
+                            $nowCheck = microtime(true);
+                            if (($nowCheck - $lastCancelCheck) >= 0.5) {
+                                $lastCancelCheck = $nowCheck;
+                                if ($shouldCancel()) {
+                                    throw new RuntimeException('__PROBE_CANCELLED__');
+                                }
+                            }
+                        }
                         $size = 0;
                         $dur = 0.0;
                         if (preg_match('/size=(\d+)/', $line, $sm)) {

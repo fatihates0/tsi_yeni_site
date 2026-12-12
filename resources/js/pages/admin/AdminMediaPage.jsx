@@ -80,6 +80,7 @@ export default function AdminMediaPage() {
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [deletingTrackId, setDeletingTrackId] = useState(null);
+    const [cancellingTrackId, setCancellingTrackId] = useState(null);
     const [editingTrackId, setEditingTrackId] = useState(null);
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
@@ -343,6 +344,10 @@ export default function AdminMediaPage() {
     };
 
     const openTrackEdit = (t) => {
+        if (t.probe_status === 'pending' || t.probe_status === 'scanning') {
+            notify('Analiz tamamlanmadan düzenleme yapılamaz.', 'error');
+            return;
+        }
         setEditingTrackId(t.id);
         setTrackEditForm({
             title: t.title || '',
@@ -364,6 +369,29 @@ export default function AdminMediaPage() {
             episode_number: t.episode_number ?? '',
             episode_code: t.episode_code || '',
         });
+    };
+
+    const handleCancelAnalysis = async (trackId) => {
+        setCancellingTrackId(trackId);
+        try {
+            const res = await api.post(`/admin/tracks/${trackId}/cancel-analysis`);
+            const updated = res.data;
+            if (updated) {
+                setTracksModalItem((prev) =>
+                    prev
+                        ? {
+                              ...prev,
+                              tracks: (prev.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
+                          }
+                        : prev,
+                );
+            }
+            notify(res.message || 'Analiz iptal edildi.');
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setCancellingTrackId(null);
+        }
     };
 
     const handleSaveTrackEdit = async (e) => {
@@ -1100,6 +1128,11 @@ export default function AdminMediaPage() {
                                                     Tarama hatası
                                                 </span>
                                             )}
+                                            {t.probe_status === 'cancelled' && (
+                                                <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
+                                                    İptal edildi
+                                                </span>
+                                            )}
                                         </p>
                                         {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
                                             <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden mt-1.5">
@@ -1111,14 +1144,32 @@ export default function AdminMediaPage() {
                                         )}
                                     </div>
                                     <div className="flex items-center gap-3 shrink-0">
-                                        <button
-                                            type="button"
-                                            onClick={() => openTrackEdit(t)}
-                                            disabled={deletingTrackId === t.id}
-                                            className="text-[#f5c518] hover:underline cursor-pointer"
-                                        >
-                                            Düzenle
-                                        </button>
+                                        {t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleCancelAnalysis(t.id)}
+                                                disabled={cancellingTrackId === t.id || deletingTrackId === t.id}
+                                                className="text-[#f59e0b] hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
+                                            >
+                                                {cancellingTrackId === t.id ? (
+                                                    <>
+                                                        <Loader2 className="size-3 animate-spin" />
+                                                        İptal ediliyor...
+                                                    </>
+                                                ) : (
+                                                    'İptal Et'
+                                                )}
+                                            </button>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => openTrackEdit(t)}
+                                                disabled={deletingTrackId === t.id}
+                                                className="text-[#f5c518] hover:underline cursor-pointer"
+                                            >
+                                                Düzenle
+                                            </button>
+                                        )}
                                         <button
                                             onClick={() => handleDeleteTrack(t.id)}
                                             disabled={deletingTrackId === t.id}

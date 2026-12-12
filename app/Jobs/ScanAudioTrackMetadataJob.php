@@ -9,6 +9,7 @@ use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
@@ -38,6 +39,11 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         TrackTaxonomyMatcher $matcher,
     ): void {
         @set_time_limit(0);
+
+        $cancelKey = "track_probe_cancel:{$this->audioTrackId}";
+        if (Cache::pull($cancelKey)) {
+            return;
+        }
 
         // Atomic claim guard prevents duplicate concurrent scans of the same track.
         $claimed = AudioTrack::where('id', $this->audioTrackId)
@@ -81,10 +87,17 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 $knownSize = @filesize($target) ?: $this->fileSizeBytes;
             }
 
+            if (Cache::get($cancelKey)) {
+                return;
+            }
+
             // Stage 1: Fast header probe when track was queued immediately without probing
             $needsHeader = ($track->channels === '-' || $track->sample_rate === '-' || $track->bitrate === 'Analiz bekleniyor');
             if ($needsHeader) {
                 $header = $probe->probe($target, $track->file_name, $knownSize);
+                if (Cache::get($cancelKey)) {
+                    return;
+                }
                 $track->update([
                     'title' => $header['title'],
                     'codec' => $header['codec'],
@@ -110,9 +123,20 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
             if ($isVbrOrMissing) {
                 $track->update(['probe_stage' => 'Tam paket analizi']);
-                $exact = $probe->probeFullExact($target, $knownSize, function (int $pct) use ($track) {
-                    $track->update(['probe_progress' => max(10, $pct)]);
-                });
+                $exact = $probe->probeFullExact(
+                    $target,
+                    $knownSize,
+                    function (int $pct) use ($track, $cancelKey) {
+                        if (! Cache::get($cancelKey)) {
+                            $track->update(['probe_progress' => max(10, $pct)]);
+                        }
+                    },
+                    fn () => (bool) Cache::get($cancelKey),
+                );
+
+                if (Cache::get($cancelKey)) {
+                    return;
+                }
 
                 $track->update([
                     'bitrate' => $exact['bitrate'],
@@ -120,6 +144,10 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     'duration_text' => $exact['duration_text'],
                     'title' => trim("{$track->channels} {$track->codec} ({$exact['bitrate']})"),
                 ]);
+            }
+
+            if (Cache::pull($cancelKey) || $track->fresh()?->probe_status === 'cancelled') {
+                return;
             }
 
             $matchText = trim("{$track->file_name} {$track->title} {$track->codec} {$track->source_release}");
@@ -182,6 +210,15 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 ]);
             }
         } catch (Throwable $e) {
+            if ($e->getMessage() === '__PROBE_CANCELLED__' || Cache::pull($cancelKey)) {
+                $track->update([
+                    'probe_status' => 'cancelled',
+                    'probe_progress' => 0,
+                    'probe_stage' => 'İptal edildi',
+                ]);
+
+                return;
+            }
             $track->update([
                 'probe_status' => 'failed',
                 'probe_stage' => 'Tarama hatası',
