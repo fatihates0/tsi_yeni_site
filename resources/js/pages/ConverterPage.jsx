@@ -253,9 +253,9 @@ export default function ConverterPage() {
                                         : sourceTrack.title}
                                 </p>
                             </div>
-                            {sourceTrack.file_name && (
+                            {(sourceTrack.file_path || sourceTrack.file_name) && (
                                 <p className="text-[12px] text-[#d1d5db] font-mono break-all">
-                                    {sourceTrack.file_name}
+                                    {(sourceTrack.file_path || sourceTrack.file_name).split('/').pop()}
                                 </p>
                             )}
                             <p className="text-[#f5c518] text-[12px]">
