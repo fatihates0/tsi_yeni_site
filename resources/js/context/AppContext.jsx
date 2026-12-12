@@ -73,23 +73,23 @@ export function AppProvider({ children }) {
         >
             {children}
             {/* Global Toast Stack */}
-            <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm">
+            <div className="fixed bottom-5 right-5 left-5 sm:left-auto z-50 flex flex-col items-end gap-2 pointer-events-none">
                 {toasts.map((t) => (
                     <div
                         key={t.id}
-                        className={`px-4 py-3 rounded-[14px] border text-[13px] font-medium shadow-xl backdrop-blur-md transition-all ${
+                        className={`pointer-events-auto max-w-full sm:max-w-[420px] px-4 py-3 rounded-[14px] border text-[13px] leading-snug font-medium shadow-xl backdrop-blur-md transition-all overflow-hidden ${
                             t.type === 'error'
                                 ? 'bg-[#2a161b]/95 border-[#ef4444]/40 text-[#fca5a5]'
                                 : 'bg-[#161e24]/95 border-[#f5c518]/40 text-[#f9f8ff]'
                         }`}
                     >
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-start gap-2.5 min-w-0">
                             <span
-                                className={`size-2 rounded-full shrink-0 ${
+                                className={`size-2 mt-[5px] rounded-full shrink-0 ${
                                     t.type === 'error' ? 'bg-[#ef4444]' : 'bg-[#f5c518]'
                                 }`}
                             />
-                            <span>{t.message}</span>
+                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{t.message}</span>
                         </div>
                     </div>
                 ))}
