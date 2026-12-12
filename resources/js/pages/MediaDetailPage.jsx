@@ -59,23 +59,6 @@ export default function MediaDetailPage() {
         ? tracks.filter((t) => t.season_number === selectedSeason)
         : tracks;
 
-    const handleDownloadTrack = async (track) => {
-        try {
-            const res = await api.post(`/tracks/${track.id}/download`);
-            notify(res.message);
-            refreshRecentDownloads();
-            const link = document.createElement('a');
-            link.href = res.cdn_url;
-            link.download = res.file_name || track.file_name || '';
-            link.rel = 'noopener noreferrer';
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-        } catch (err) {
-            notify(err.message, 'error');
-        }
-    };
-
     const handleSeasonZip = async () => {
         try {
             const res = await api.post(`/media/${media.id}/seasons/${selectedSeason}/zip`);
@@ -332,12 +315,17 @@ export default function MediaDetailPage() {
                             >
                                 Dönüştür
                             </button>
-                            <button
-                                onClick={() => handleDownloadTrack(track)}
-                                className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] cursor-pointer shrink-0 transition-all"
+                            <a
+                                href={`/api/tracks/${track.id}/stream`}
+                                download={track.file_name || undefined}
+                                onClick={() => {
+                                    notify(`${track.file_name || track.title} indiriliyor...`);
+                                    setTimeout(refreshRecentDownloads, 800);
+                                }}
+                                className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
                             >
                                 İndir
-                            </button>
+                            </a>
                         </div>
                     ))}
                 </div>

@@ -118,7 +118,7 @@ class MediaController extends Controller
                 return $track->public_url ?: $storage->buildPublicUrl($server, $track->file_path);
             }
 
-            return $storage->presignGetUrl($server, $track->file_path, 3600, $track->file_name);
+            return $storage->presignGetUrl($server, $track->file_path, 14400, $track->file_name);
         }
 
         if (! empty($track->public_url)) {
@@ -128,9 +128,8 @@ class MediaController extends Controller
         return null;
     }
 
-    public function downloadTrack(Request $request, int $trackId, ExternalStorageService $storage): JsonResponse
+    private function recordDownload(Request $request, AudioTrack $track): void
     {
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
         $track->increment('download_count');
         $track->mediaItem->increment('download_count');
 
@@ -146,6 +145,12 @@ class MediaController extends Controller
             'progress' => 100,
             'poster_url' => $track->mediaItem->poster_url,
         ]);
+    }
+
+    public function downloadTrack(Request $request, int $trackId, ExternalStorageService $storage): JsonResponse
+    {
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        $this->recordDownload($request, $track);
 
         $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
 
@@ -158,9 +163,16 @@ class MediaController extends Controller
         ]);
     }
 
-    public function streamTrack(int $trackId, ExternalStorageService $storage)
+    public function streamTrack(Request $request, int $trackId, ExternalStorageService $storage)
     {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+
+        // Skip HEAD probes and non-initial Range chunks so IDM multi-part downloads count once.
+        $range = $request->header('Range');
+        $isInitialRequest = $request->isMethod('GET') && ($range === null || str_starts_with($range, 'bytes=0-'));
+        if ($isInitialRequest) {
+            $this->recordDownload($request, $track);
+        }
 
         $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
         if ($directUrl !== null) {
