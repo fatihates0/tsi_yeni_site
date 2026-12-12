@@ -12,3 +12,8 @@ Artisan::command('inspire', function () {
 Schedule::command('queue:work --queue=analiz --stop-when-empty --max-time=1800 --timeout=1800')
     ->everyMinute()
     ->withoutOverlapping(35);
+
+// Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
+Schedule::command('uploads:clean-stale --hours=2')
+    ->hourly()
+    ->withoutOverlapping(10);

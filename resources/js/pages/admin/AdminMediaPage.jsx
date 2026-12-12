@@ -201,8 +201,9 @@ export default function AdminMediaPage() {
     }, [uploadingTracks, uploadMinimized, uploadTargetMedia, tracksModalItem, items]);
 
     const closeTracksModal = () => {
-        if (uploadingTracks) {
+        if (uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id) {
             setUploadMinimized(true);
+            setTracksModalItem(null);
             return;
         }
         setSelectedFiles([]);
@@ -682,19 +683,27 @@ export default function AdminMediaPage() {
             )}
 
             {/* Tracks / Episodes Modal */}
-            {tracksModalItem && !(uploadingTracks && uploadMinimized) && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (
+                <div
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) closeTracksModal();
+                    }}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+                >
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col gap-4">
                         <div className="flex items-center justify-between gap-2">
                             <h3 className="font-bold text-[18px] text-[#f9f8ff] truncate">
                                 {tracksModalItem.title} — Ses Sürümleri ({tracksModalItem.tracks?.length || 0})
                             </h3>
                             <div className="flex items-center gap-1.5 shrink-0">
-                                {uploadingTracks && (
+                                {uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id && (
                                     <button
                                         type="button"
                                         title="Alta Al ve Gezinmeye Devam Et"
-                                        onClick={() => setUploadMinimized(true)}
+                                        onClick={() => {
+                                            setUploadMinimized(true);
+                                            setTracksModalItem(null);
+                                        }}
                                         className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer"
                                     >
                                         <Minus className="size-3.5" />
