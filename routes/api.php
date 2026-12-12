@@ -54,6 +54,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard']);
     Route::get('/media', [AdminController::class, 'mediaIndex']);
     Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster']);
+    Route::post('/media/reorder', [AdminController::class, 'mediaReorder']);
     Route::post('/media', [AdminController::class, 'mediaStore']);
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);

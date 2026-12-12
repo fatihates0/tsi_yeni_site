@@ -3,6 +3,7 @@ import { Link, NavLink } from 'react-router-dom';
 import {
     LayoutDashboard,
     Film,
+    CalendarClock,
     Cpu,
     MessageSquare,
     Users,
@@ -19,6 +20,7 @@ import { useApp } from '../../context/AppContext';
 const ADMIN_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true },
     { to: '/admin/media', label: 'İçerikler', icon: Film },
+    { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags },
     { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
     { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },

@@ -111,7 +111,9 @@ class MediaController extends Controller
             $query->where('is_featured', true);
         }
 
-        if ($request->string('sort')->toString() === 'latest') {
+        if ($status === 'coming_soon') {
+            $query->orderBy('sort_order')->orderByDesc('id');
+        } elseif ($request->string('sort')->toString() === 'latest') {
             $query->orderByDesc('created_at')->orderByDesc('id');
         } elseif ($request->boolean('trending')) {
             $query->where('is_trending', true)->orderByDesc('download_count');

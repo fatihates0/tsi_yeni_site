@@ -83,7 +83,13 @@ class AdminController extends Controller
             'tracks.audioSourceRef:id,name,image_path',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
-        ])->latest();
+        ]);
+
+        if ($request->string('status')->toString() === 'coming_soon') {
+            $query->orderBy('sort_order')->orderByDesc('id');
+        } else {
+            $query->latest();
+        }
 
         if ($request->filled('search')) {
             $s = $request->string('search')->trim()->toString();
@@ -123,6 +129,22 @@ class AdminController extends Controller
             'url' => '/taxonomy-media/' . ltrim($path, '/'),
             'path' => $path,
         ]);
+    }
+
+    public function mediaReorder(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'exists:media_items,id'],
+        ]);
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+            foreach (array_values($validated['ids']) as $index => $id) {
+                MediaItem::where('id', $id)->update(['sort_order' => $index]);
+            }
+        });
+
+        return response()->json(['message' => 'Sıralama güncellendi.']);
     }
 
     public function mediaStore(Request $request): JsonResponse
@@ -209,7 +231,14 @@ class AdminController extends Controller
             $validated['imdb_rating'] = 0;
         }
 
-        $item->update($validated);
+        $publishingFromComingSoon = $item->status === 'coming_soon'
+            && ($validated['status'] ?? null) === 'published';
+
+        $item->fill($validated);
+        if ($publishingFromComingSoon) {
+            $item->created_at = now();
+        }
+        $item->save();
 
         return response()->json(['message' => 'Ses paketi güncellendi.', 'data' => $item->fresh('tracks')]);
     }
