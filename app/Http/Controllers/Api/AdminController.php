@@ -1023,6 +1023,48 @@ class AdminController extends Controller
         ]);
     }
 
+    public function jobStop(int $id): JsonResponse
+    {
+        $job = ConversionJob::findOrFail($id);
+
+        if (! in_array($job->status, ['queued', 'processing'], true)) {
+            return response()->json(['message' => 'Yalnızca kuyruktaki veya işlenen görevler durdurulabilir.'], 422);
+        }
+
+        // Signal running worker/FFmpeg process to abort cooperatively and skip upload.
+        \Illuminate\Support\Facades\Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+
+        $job->update([
+            'status' => 'failed',
+            'stage' => 'Durduruldu',
+            'error_message' => 'İşlem yönetici tarafından durduruldu.',
+        ]);
+
+        return response()->json([
+            'message' => 'Dönüştürme işlemi durduruldu.',
+            'data' => $job->fresh()->load('user:id,name'),
+        ]);
+    }
+
+    public function jobDestroy(int $id, ExternalStorageService $storage): JsonResponse
+    {
+        $job = ConversionJob::with('storageServer')->findOrFail($id);
+
+        if (in_array($job->status, ['queued', 'processing'], true)) {
+            \Illuminate\Support\Facades\Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+        }
+
+        if ($job->storageServer && ! empty($job->output_path)) {
+            $storage->delete($job->storageServer, $job->output_path);
+        }
+
+        $job->delete();
+
+        return response()->json([
+            'message' => 'Dönüştürme işi ve varsa çıktısı silindi.',
+        ]);
+    }
+
     public function fetchImdb(Request $request, ImdbScraperService $imdb): JsonResponse
     {
         $validated = $request->validate([

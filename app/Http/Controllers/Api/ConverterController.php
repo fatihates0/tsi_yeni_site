@@ -3,146 +3,306 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\ConvertAudioTrackJob;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
-use App\Models\User;
+use App\Services\AudioConversionRules;
+use App\Services\ExternalStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class ConverterController extends Controller
 {
-    private function currentUser(Request $request): ?User
-    {
-        return $request->user() ?? User::where('email', 'yuki@turkcesesindir.com')->first();
-    }
+    private const SESSION_CACHE_PREFIX = 'converter_session:';
+
+    private const SESSION_TTL_HOURS = 24;
 
     public function index(Request $request): JsonResponse
     {
-        $jobs = ConversionJob::latest()->limit(10)->get();
-        $sources = AudioTrack::with('mediaItem')
-            ->whereHas('mediaItem', fn ($q) => $q->where('status', 'published'))
-            ->limit(25)
-            ->get();
+        $user = $request->user();
+        $queueName = $this->resolveQueueName($request);
+
+        $query = ConversionJob::query()
+            ->where(function ($q) {
+                $q->whereNull('expires_at')
+                    ->orWhere('expires_at', '>', now());
+            })
+            ->latest();
+
+        if ($user) {
+            $query->where('user_id', $user->id);
+        } else {
+            // Guests only see jobs matching their own session if none logged in.
+            $query->whereNull('user_id')->whereRaw('1 = 0');
+        }
+
+        $jobs = $query->limit(15)->get()->map(fn (ConversionJob $j) => $this->serializeJob($j));
 
         return response()->json([
             'jobs' => $jobs,
-            'sources' => $sources,
+            'queue_name' => $queueName,
+            'active_queue_count' => $this->activeQueueCount($queueName),
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function createSession(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'audio_track_id' => ['nullable', 'integer', 'exists:audio_tracks,id'],
-            'source_title' => ['required', 'string', 'max:255'],
-            'source_file' => ['required', 'string', 'max:255'],
-            'target_codec' => ['required', 'in:EAC3,AC3,DTS,AAC,FLAC,MP3'],
-            'channels' => ['required', 'string', 'max:40'],
-            'bitrate' => ['required', 'string', 'max:30'],
-            'sample_rate' => ['required', 'string', 'max:30'],
-            'fps_sync' => ['required', 'string', 'max:40'],
-            'delay_ms' => ['required', 'integer', 'min:-10000', 'max:10000'],
-            'loudnorm' => ['required', 'boolean'],
-            'center_boost_db' => ['required', 'numeric', 'min:0', 'max:12'],
+            'audio_track_id' => ['required', 'integer', 'exists:audio_tracks,id'],
         ]);
 
-        $codecMap = [
-            'EAC3' => ['lib' => 'eac3', 'ext' => 'eac3', 'size' => '~485 MB'],
-            'AC3' => ['lib' => 'ac3', 'ext' => 'ac3', 'size' => '~340 MB'],
-            'DTS' => ['lib' => 'dca', 'ext' => 'dts', 'size' => '~680 MB'],
-            'AAC' => ['lib' => 'aac', 'ext' => 'aac', 'size' => '~190 MB'],
-            'FLAC' => ['lib' => 'flac', 'ext' => 'flac', 'size' => '~1.15 GB'],
-            'MP3' => ['lib' => 'libmp3lame', 'ext' => 'mp3', 'size' => '~165 MB'],
+        $uuid = (string) Str::uuid();
+        $sessionData = [
+            'audio_track_id' => (int) $validated['audio_track_id'],
+            'user_id' => $request->user()?->id,
+            'session_id' => $request->hasSession() ? $request->session()->getId() : null,
+            'created_at' => now()->toIso8601String(),
         ];
 
-        $chMap = [
-            '5.1 Surround' => '6',
-            '7.1' => '8',
-            '2.0 Stereo' => '2',
-            'Mono' => '1',
-        ];
-
-        $meta = $codecMap[$validated['target_codec']];
-        $ac = $chMap[$validated['channels']] ?? '6';
-        $br = preg_replace('/[^0-9]/', '', $validated['bitrate']) . 'k';
-        $ar = str_contains($validated['sample_rate'], '44.1') ? '44100' : '48000';
-
-        $filters = [];
-        if ($validated['fps_sync'] === '24.000 FPS') {
-            $filters[] = 'atempo=1.001';
-        } elseif ($validated['fps_sync'] === '25.000 PAL') {
-            $filters[] = 'atempo=1.042709';
-        }
-        if ((int) $validated['delay_ms'] !== 0) {
-            $delay = abs((int) $validated['delay_ms']);
-            $filters[] = "adelay={$delay}|{$delay}";
-        }
-        if ($validated['loudnorm']) {
-            $filters[] = 'loudnorm';
-        }
-        if ((float) $validated['center_boost_db'] > 0) {
-            $filters[] = 'pan=5.1|FC=c2*1.25';
-        }
-
-        $afPart = count($filters) > 0 ? ' -af "' . implode(',', $filters) . '"' : '';
-        $baseName = pathinfo($validated['source_file'], PATHINFO_FILENAME);
-        $outputFile = "{$baseName}_{$br}.{$meta['ext']}";
-
-        $command = "ffmpeg -i {$validated['source_file']} -c:a {$meta['lib']} -b:a {$br} -ac {$ac} -ar {$ar}{$afPart} {$outputFile}";
-
-        $job = ConversionJob::create([
-            'user_id' => $this->currentUser($request)?->id,
-            'audio_track_id' => $validated['audio_track_id'] ?? null,
-            'source_title' => $validated['source_title'],
-            'source_file' => $validated['source_file'],
-            'target_codec' => $validated['target_codec'],
-            'channels' => $validated['channels'],
-            'bitrate' => $validated['bitrate'],
-            'sample_rate' => $validated['sample_rate'],
-            'fps_sync' => $validated['fps_sync'],
-            'delay_ms' => $validated['delay_ms'],
-            'loudnorm' => $validated['loudnorm'],
-            'center_boost_db' => $validated['center_boost_db'],
-            'ffmpeg_command' => $command,
-            'estimated_size' => $meta['size'],
-            'progress' => 15,
-            'status' => 'processing',
-            'output_file' => $outputFile,
-        ]);
+        Cache::put(
+            self::SESSION_CACHE_PREFIX . $uuid,
+            $sessionData,
+            now()->addHours(self::SESSION_TTL_HOURS),
+        );
 
         return response()->json([
-            'message' => 'FFmpeg dönüştürme işlemi başlatıldı.',
-            'data' => $job,
+            'uuid' => $uuid,
         ], 201);
     }
 
-    public function show(int $id): JsonResponse
+    public function showSession(Request $request, string $uuid, AudioConversionRules $rules): JsonResponse
     {
-        $job = ConversionJob::findOrFail($id);
-
-        if ($job->status === 'processing' && $job->progress < 100) {
-            $nextProgress = min(100, $job->progress + 25);
-            $job->update([
-                'progress' => $nextProgress,
-                'status' => $nextProgress >= 100 ? 'completed' : 'processing',
-            ]);
+        $session = $this->getAuthorizedSession($uuid, $request);
+        if ($session instanceof JsonResponse) {
+            return $session;
         }
 
-        return response()->json(['data' => $job->fresh()]);
+        $track = AudioTrack::with([
+            'mediaItem:id,title,slug,poster_url,type,release_year',
+            'audioSourceRef:id,name,image_path',
+            'fpsProfileRef:id,name,image_path',
+        ])->findOrFail($session['audio_track_id']);
+
+        return response()->json([
+            'uuid' => $uuid,
+            'track' => $track,
+            'rules' => $rules->buildOptionsForTrack($track),
+        ]);
     }
 
-    public function download(int $id)
+    public function store(Request $request, AudioConversionRules $rules): JsonResponse
     {
-        $job = ConversionJob::findOrFail($id);
-        $content = "TSI FFmpeg Converted Output\n"
-            . "Source: {$job->source_file}\n"
-            . "Command: {$job->ffmpeg_command}\n"
-            . "Output: {$job->output_file}\n"
-            . "Status: {$job->status}\n";
-
-        return response($content, 200, [
-            'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => "attachment; filename=\"{$job->output_file}.txt\"",
+        $validated = $request->validate([
+            'session_uuid' => ['required', 'string', 'uuid'],
+            'target_codec' => ['required', 'string', 'in:' . implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
+            'channels' => ['required', 'string', 'max:30'],
+            'bitrate' => ['required', 'integer', 'min:32', 'max:10000'],
+            'fps_sync' => ['required', 'string', 'max:30'],
+            'delay_ms' => ['required', 'integer', 'min:-30000', 'max:30000'],
         ]);
+
+        $session = $this->getAuthorizedSession($validated['session_uuid'], $request);
+        if ($session instanceof JsonResponse) {
+            return $session;
+        }
+
+        $track = AudioTrack::with('mediaItem')->findOrFail($session['audio_track_id']);
+        $check = $rules->validateSelection(
+            $track,
+            $validated['target_codec'],
+            (int) $validated['bitrate'],
+            $validated['channels'],
+            $validated['fps_sync'],
+        );
+
+        if (isset($check['error'])) {
+            return response()->json(['message' => $check['error']], 422);
+        }
+
+        $cfg = $check['codec_config'];
+        $source = $check['source'];
+        $baseName = Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_');
+        $brLabel = "{$check['bitrate_kbps']} kbps";
+        $outputFile = "{$baseName}_{$check['channel_label']}_{$check['bitrate_kbps']}k.{$cfg['ext']}";
+
+        $queueName = $this->resolveQueueName($request);
+        $jobUuid = ConversionJob::where('uuid', $validated['session_uuid'])->exists()
+            ? (string) Str::uuid()
+            : $validated['session_uuid'];
+
+        // Store placeholder internal metadata; actual FFmpeg command is built & executed strictly server-side by the job.
+        $job = ConversionJob::create([
+            'uuid' => $jobUuid,
+            'user_id' => $request->user()?->id,
+            'audio_track_id' => $track->id,
+            'source_title' => trim(($track->mediaItem?->title ? $track->mediaItem->title . ' — ' : '') . $track->title),
+            'source_file' => $track->file_name ?: $track->title,
+            'target_codec' => $validated['target_codec'],
+            'channels' => $check['channel_label'],
+            'bitrate' => $brLabel,
+            'sample_rate' => $source['sample_rate_label'],
+            'source_fps' => $source['fps_label'],
+            'fps_sync' => $check['target_fps'],
+            'delay_ms' => (int) $validated['delay_ms'],
+            'loudnorm' => false,
+            'center_boost_db' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '—',
+            'progress' => 0,
+            'status' => 'queued',
+            'queue_name' => $queueName,
+            'stage' => $queueName === 'admin_convert'
+                ? 'Yönetici öncelikli kuyruğunda bekleniyor...'
+                : 'Kuyrukta bekleniyor...',
+            'output_file' => $outputFile,
+        ]);
+
+        ConvertAudioTrackJob::dispatch($job->id)->onQueue($queueName);
+
+        return response()->json([
+            'message' => $queueName === 'admin_convert'
+                ? 'Dönüştürme işlemi öncelikli yönetici kuyruğuna eklendi.'
+                : 'Dönüştürme işlemi kuyruğa eklendi.',
+            'data' => $this->serializeJob($job),
+            'queue_name' => $queueName,
+            'active_queue_count' => $this->activeQueueCount($queueName),
+        ], 201);
+    }
+
+    public function show(Request $request, string $uuidOrId): JsonResponse
+    {
+        $job = $this->findJob($uuidOrId);
+
+        if ($job->user_id !== null && $request->user()?->id !== $job->user_id && $request->user()?->role !== 'admin') {
+            return response()->json(['message' => 'Bu dönüştürme işlemine erişim yetkiniz yok.'], 403);
+        }
+
+        if ($job->expires_at && $job->expires_at->isPast()) {
+            return response()->json(['message' => 'Bu dosyanın 7 günlük indirme süresi dolmuştur.'], 410);
+        }
+
+        return response()->json([
+            'data' => $this->serializeJob($job),
+            'active_queue_count' => $this->activeQueueCount($job->queue_name ?: 'convert'),
+        ]);
+    }
+
+    public function download(Request $request, string $uuidOrId, ExternalStorageService $storage)
+    {
+        $job = $this->findJob($uuidOrId, withStorage: true);
+
+        if ($job->user_id !== null && $request->user()?->id !== $job->user_id && $request->user()?->role !== 'admin') {
+            abort(403, 'Bu dosyaya erişim yetkiniz yok.');
+        }
+
+        if ($job->expires_at && $job->expires_at->isPast()) {
+            abort(410, 'Bu dönüştürülmüş dosyanın 7 günlük indirme süresi dolmuştur.');
+        }
+
+        if ($job->status !== 'completed' || empty($job->output_path)) {
+            abort(404, 'Dönüştürülmüş dosya henüz hazır değil.');
+        }
+
+        $server = $job->storageServer;
+        if (! $server) {
+            abort(404, 'Dosyanın bulunduğu depolama sunucusu artık mevcut değil.');
+        }
+
+        if ($server->driver === 's3') {
+            $url = ! empty($server->public_url)
+                ? ($job->output_public_url ?: $storage->buildPublicUrl($server, $job->output_path))
+                : $storage->presignGetUrl($server, $job->output_path, 14400, $job->output_file);
+
+            if ($url) {
+                return redirect()->away($url);
+            }
+        }
+
+        $fileName = str_replace('"', '', $job->output_file ?: basename($job->output_path));
+
+        return response()->streamDownload(function () use ($storage, $server, $job) {
+            @set_time_limit(0);
+            $storage->streamToOutput($server, $job->output_path);
+        }, $fileName, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    private function resolveQueueName(Request $request): string
+    {
+        return $request->user()?->role === 'admin' ? 'admin_convert' : 'convert';
+    }
+
+    private function findJob(string $uuidOrId, bool $withStorage = false): ConversionJob
+    {
+        $query = $withStorage ? ConversionJob::with('storageServer') : ConversionJob::query();
+
+        if (Str::isUuid($uuidOrId)) {
+            return $query->where('uuid', $uuidOrId)->firstOrFail();
+        }
+
+        return $query->findOrFail((int) $uuidOrId);
+    }
+
+    private function getAuthorizedSession(string $uuid, Request $request): array|JsonResponse
+    {
+        if (! Str::isUuid($uuid)) {
+            return response()->json(['message' => 'Geçersiz dönüştürme bağlantısı.'], 404);
+        }
+
+        $session = Cache::get(self::SESSION_CACHE_PREFIX . $uuid);
+        if (! is_array($session) || empty($session['audio_track_id'])) {
+            return response()->json(['message' => 'Bu dönüştürme oturumu bulunamadı veya süresi doldu.'], 404);
+        }
+
+        $ownerUserId = $session['user_id'] ?? null;
+        $currentUserId = $request->user()?->id;
+
+        if ($ownerUserId !== null) {
+            if ($currentUserId !== $ownerUserId) {
+                return response()->json(['message' => 'Bu dönüştürme oturumu başka bir kullanıcıya aittir.'], 403);
+            }
+        } else {
+            $ownerSessionId = $session['session_id'] ?? null;
+            $currentSessionId = $request->hasSession() ? $request->session()->getId() : null;
+            if ($ownerSessionId !== null && $currentSessionId !== null && $ownerSessionId !== $currentSessionId) {
+                return response()->json(['message' => 'Bu dönüştürme oturumu size ait değil.'], 403);
+            }
+        }
+
+        return $session;
+    }
+
+    private function activeQueueCount(string $queueName): int
+    {
+        return ConversionJob::whereIn('status', ['queued', 'processing'])
+            ->where('queue_name', $queueName)
+            ->count();
+    }
+
+    private function serializeJob(ConversionJob $job): array
+    {
+        $queueName = $job->queue_name ?: 'convert';
+        $position = null;
+        if (in_array($job->status, ['queued', 'processing'], true)) {
+            $position = ConversionJob::whereIn('status', ['queued', 'processing'])
+                ->where('queue_name', $queueName)
+                ->where('id', '<=', $job->id)
+                ->count();
+        }
+
+        // Never expose ffmpeg_command to regular converter users.
+        $data = $job->makeHidden(['ffmpeg_command'])->toArray();
+        $data['queue_name'] = $queueName;
+        $data['queue_position'] = $position;
+        $downloadKey = $job->uuid ?: $job->id;
+        $data['download_url'] = $job->status === 'completed' && (! $job->expires_at || $job->expires_at->isFuture())
+            ? url("/api/converter/{$downloadKey}/download")
+            : null;
+
+        return $data;
     }
 }

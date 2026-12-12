@@ -14,6 +14,10 @@ class ConversionJob extends Model
         'loudnorm' => 'boolean',
         'center_boost_db' => 'float',
         'progress' => 'integer',
+        'output_size_bytes' => 'integer',
+        'started_at' => 'datetime',
+        'completed_at' => 'datetime',
+        'expires_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
@@ -24,5 +28,10 @@ class ConversionJob extends Model
     public function audioTrack(): BelongsTo
     {
         return $this->belongsTo(AudioTrack::class);
+    }
+
+    public function storageServer(): BelongsTo
+    {
+        return $this->belongsTo(StorageServer::class);
     }
 }

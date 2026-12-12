@@ -1,1 +1,1 @@
-php artisan queue:work --queue=analiz,puan_guncelle
+php artisan queue:work --queue=analiz,puan_guncelle,convert,admin_convert

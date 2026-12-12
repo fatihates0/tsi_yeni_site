@@ -23,9 +23,11 @@ Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
 
 Route::get('/converter', [ConverterController::class, 'index']);
+Route::post('/converter/session', [ConverterController::class, 'createSession']);
+Route::get('/converter/session/{uuid}', [ConverterController::class, 'showSession']);
 Route::post('/converter', [ConverterController::class, 'store']);
-Route::get('/converter/{id}', [ConverterController::class, 'show']);
-Route::get('/converter/{id}/download', [ConverterController::class, 'download']);
+Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
+Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
 
 Route::get('/support', [SupportController::class, 'index']);
 Route::post('/support', [SupportController::class, 'store']);
@@ -66,6 +68,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/requests/{id}', [AdminController::class, 'requestUpdate']);
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
+    Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop']);
+    Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy']);
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings']);
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus']);

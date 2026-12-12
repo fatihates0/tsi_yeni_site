@@ -88,15 +88,22 @@ export default function MediaDetailPage() {
         }
     };
 
-    const handleConvertTrack = (track) => {
-        navigate('/converter', {
-            state: {
-                sourceTrack: {
-                    ...track,
-                    media_item: media,
+    const handleConvertTrack = async (track) => {
+        try {
+            const res = await api.post('/converter/session', {
+                audio_track_id: track.id,
+            });
+            navigate(`/converter/${res.uuid}`, {
+                state: {
+                    sourceTrack: {
+                        ...track,
+                        media_item: media,
+                    },
                 },
-            },
-        });
+            });
+        } catch (err) {
+            notify(err.message || 'Dönüştürme oturumu oluşturulamadı.', 'error');
+        }
     };
 
     const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
@@ -348,7 +355,7 @@ export default function MediaDetailPage() {
                                 onClick={() => handleConvertTrack(track)}
                                 className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
                             >
-                                Dönüştür
+                                Format Dönüştür
                             </button>
                             <a
                                 href={`/api/tracks/${track.id}/stream`}

@@ -22,6 +22,7 @@ class CleanStaleUploadsCommand extends Command
             [storage_path('app/private/chunks'), '*.part'],
             [sys_get_temp_dir(), 'tsi_scan_*'],
             [sys_get_temp_dir(), 'tsi_probe_*'],
+            [sys_get_temp_dir(), 'tsi_conv_*'],
         ];
 
         foreach ($targets as [$dir, $pattern]) {
