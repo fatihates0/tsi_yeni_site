@@ -9,6 +9,7 @@ use App\Models\Favorite;
 use App\Models\MediaItem;
 use App\Models\User;
 use App\Services\ExternalStorageService;
+use App\Services\ImdbScraperService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -33,9 +34,11 @@ class MediaController extends Controller
             $query->where('type', $request->string('type')->toString());
         }
 
-        if ($request->filled('genre') && $request->string('genre')->toString() !== 'Popüler') {
+        if ($request->filled('genre')) {
             $genre = $request->string('genre')->toString();
-            $query->whereJsonContains('genres', $genre);
+            if (! in_array($genre, ['Popüler', 'Karışık'], true)) {
+                $query->whereJsonContains('genres', $genre);
+            }
         }
 
         if ($request->filled('search')) {
@@ -51,7 +54,9 @@ class MediaController extends Controller
             $query->where('is_featured', true);
         }
 
-        if ($request->boolean('trending')) {
+        if ($request->string('sort')->toString() === 'latest') {
+            $query->orderByDesc('created_at')->orderByDesc('id');
+        } elseif ($request->boolean('trending')) {
             $query->where('is_trending', true)->orderByDesc('download_count');
         } else {
             $query->orderByDesc('is_featured')->orderByDesc('download_count');
@@ -72,12 +77,45 @@ class MediaController extends Controller
         ]);
     }
 
-    public function show(Request $request, string $slugOrId): JsonResponse
+    public function genres(): JsonResponse
     {
-        $item = MediaItem::with('tracks')
+        $set = [];
+        MediaItem::where('status', 'published')
+            ->pluck('genres')
+            ->each(function ($list) use (&$set) {
+                if (! is_array($list)) {
+                    return;
+                }
+                foreach ($list as $g) {
+                    $trimmed = trim((string) $g);
+                    if ($trimmed !== '' && ! in_array($trimmed, ['Popüler', 'Karışık'], true)) {
+                        $set[$trimmed] = true;
+                    }
+                }
+            });
+
+        $genres = array_keys($set);
+        sort($genres, SORT_LOCALE_STRING);
+
+        return response()->json(['data' => $genres]);
+    }
+
+    public function show(Request $request, string $slugOrId, ImdbScraperService $imdb): JsonResponse
+    {
+        $item = MediaItem::with([
+            'tracks.audioSourceRef:id,name,image_path',
+            'tracks.fpsProfileRef:id,name,image_path',
+        ])
             ->where('slug', $slugOrId)
             ->orWhere('id', is_numeric($slugOrId) ? (int) $slugOrId : 0)
             ->firstOrFail();
+
+        if (empty($item->trailer_url) && ! empty($item->imdb_id)) {
+            $trailerUrl = $imdb->fetchTrailerUrl($item->imdb_id, $item->type);
+            if ($trailerUrl) {
+                $item->update(['trailer_url' => $trailerUrl]);
+            }
+        }
 
         $user = $this->currentUser($request);
         $isFav = $user

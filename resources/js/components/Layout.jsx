@@ -56,7 +56,7 @@ export default function Layout({ children }) {
         }
     };
 
-    const SidebarContent = () => (
+    const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 overflow-y-auto border-r border-[#2a343c]/40">
             <Link to="/" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
                 <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
@@ -183,7 +183,7 @@ export default function Layout({ children }) {
         <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex">
             {/* Desktop Sidebar */}
             <aside className="hidden lg:block sticky top-0 h-screen">
-                <SidebarContent />
+                {sidebarContent}
             </aside>
 
             {/* Mobile Drawer */}
@@ -191,7 +191,7 @@ export default function Layout({ children }) {
                 <div className="fixed inset-0 z-50 lg:hidden flex">
                     <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
                     <div className="relative z-10 h-full">
-                        <SidebarContent />
+                        {sidebarContent}
                     </div>
                     <button
                         onClick={() => setMobileOpen(false)}

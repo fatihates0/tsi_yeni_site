@@ -26,4 +26,14 @@ class AudioTrack extends Model
     {
         return $this->belongsTo(StorageServer::class);
     }
+
+    public function audioSourceRef(): BelongsTo
+    {
+        return $this->belongsTo(AudioSource::class, 'audio_source_id');
+    }
+
+    public function fpsProfileRef(): BelongsTo
+    {
+        return $this->belongsTo(FpsProfile::class, 'fps_profile_id');
+    }
 }

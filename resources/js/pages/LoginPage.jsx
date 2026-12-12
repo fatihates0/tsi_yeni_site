@@ -88,7 +88,7 @@ export default function LoginPage() {
                     <div className="flex flex-col gap-[6px]">
                         <h1 className="font-bold text-[#f9f8ff] text-[26px] leading-tight">Tekrar Hoş Geldiniz</h1>
                         <p className="text-[#959ca3] text-[13px]">
-                            TSI hesabınıza giriş yapın ve Türkçe ses paketlerini indirin.
+                            TSI hesabınıza giriş yapın ve Türkçe ses dosyalarını indirin.
                         </p>
                     </div>
 
@@ -142,9 +142,8 @@ export default function LoginPage() {
                             className="flex items-center gap-[10px] cursor-pointer text-[#959ca3]"
                         >
                             <span
-                                className={`size-[16px] rounded-[4px] flex items-center justify-center transition-colors ${
-                                    remember ? 'bg-[#f5c518]' : 'bg-[#1f2830] border border-[#2a343c]'
-                                }`}
+                                className={`size-[16px] rounded-[4px] flex items-center justify-center transition-colors ${remember ? 'bg-[#f5c518]' : 'bg-[#1f2830] border border-[#2a343c]'
+                                    }`}
                             >
                                 {remember && <Check className="size-3 text-[#0e1518] stroke-[3]" />}
                             </span>

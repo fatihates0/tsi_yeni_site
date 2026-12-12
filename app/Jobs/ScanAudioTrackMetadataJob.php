@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\AudioTrack;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
+use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -31,8 +32,11 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         return "audio-track-{$this->audioTrackId}";
     }
 
-    public function handle(AudioProbeService $probe, ExternalStorageService $storage): void
-    {
+    public function handle(
+        AudioProbeService $probe,
+        ExternalStorageService $storage,
+        TrackTaxonomyMatcher $matcher,
+    ): void {
         @set_time_limit(0);
 
         // Atomic claim guard prevents duplicate concurrent scans of the same track.
@@ -118,11 +122,26 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 ]);
             }
 
-            $track->update([
+            $matchText = trim("{$track->file_name} {$track->title} {$track->codec} {$track->source_release}");
+            $taxonomyUpdates = [];
+            if (empty($track->audio_source_id) && empty($track->audio_source)) {
+                if ($matchedSource = $matcher->matchAudioSource($matchText)) {
+                    $taxonomyUpdates['audio_source_id'] = $matchedSource->id;
+                    $taxonomyUpdates['audio_source'] = $matchedSource->name;
+                }
+            }
+            if (empty($track->fps_profile_id)) {
+                if ($matchedFps = $matcher->matchFpsProfile($matchText)) {
+                    $taxonomyUpdates['fps_profile_id'] = $matchedFps->id;
+                    $taxonomyUpdates['fps'] = $matchedFps->name;
+                }
+            }
+
+            $track->update(array_merge($taxonomyUpdates, [
                 'probe_status' => 'done',
                 'probe_progress' => 100,
                 'probe_stage' => 'Tamamlandı',
-            ]);
+            ]));
 
             if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
                 $track->mediaItem->update([

@@ -1,20 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
-
-const GENRES = ['Popüler', 'Macera', 'Aksiyon', 'Komedi', 'Suç', 'Drama', 'Fantastik', 'Korku'];
 
 export default function HomePage() {
     const { searchQuery, categoryFilter, notify, refreshRecentDownloads } = useApp();
     const [items, setItems] = useState([]);
+    const [genres, setGenres] = useState(['Karışık']);
     const [featuredList, setFeaturedList] = useState([]);
     const [heroIdx, setHeroIdx] = useState(0);
-    const [activeGenre, setActiveGenre] = useState('Aksiyon');
+    const [activeGenre, setActiveGenre] = useState('Karışık');
     const [loading, setLoading] = useState(true);
-    const [trailerOpen, setTrailerOpen] = useState(false);
+    const [trailerMedia, setTrailerMedia] = useState(null);
+
+    const openHeroTrailer = async (item) => {
+        if (!item) return;
+        setTrailerMedia(item);
+        if (!item.trailer_url && item.slug) {
+            try {
+                const res = await api.get(`/media/${item.slug}`);
+                if (res.data?.trailer_url) {
+                    setTrailerMedia(res.data);
+                    setFeaturedList((prev) => prev.map((m) => (m.id === item.id ? { ...m, trailer_url: res.data.trailer_url } : m)));
+                }
+            } catch {
+                // Keep fallback preview modal open
+            }
+        }
+    };
+
+    useEffect(() => {
+        api.get('/media/genres').then((res) => {
+            setGenres(['Karışık', ...(res.data || [])]);
+        });
+    }, []);
 
     useEffect(() => {
         let mounted = true;
@@ -22,7 +44,11 @@ export default function HomePage() {
         const params = new URLSearchParams({ status: 'published' });
         if (categoryFilter !== 'all') params.set('type', categoryFilter);
         if (searchQuery.trim()) params.set('search', searchQuery.trim());
-        if (activeGenre && activeGenre !== 'Popüler') params.set('genre', activeGenre);
+        if (activeGenre === 'Karışık') {
+            params.set('sort', 'latest');
+        } else if (activeGenre) {
+            params.set('genre', activeGenre);
+        }
 
         api.get(`/media?${params.toString()}`)
             .then((res) => {
@@ -105,7 +131,7 @@ export default function HomePage() {
                         {/* Bottom Bar: Trailer & Title + Hero Actions */}
                         <div className="absolute left-[24px] right-[24px] bottom-[24px] flex flex-wrap items-center justify-between gap-4">
                             <button
-                                onClick={() => setTrailerOpen(true)}
+                                onClick={() => openHeroTrailer(hero)}
                                 className="flex gap-[16px] items-center text-left group cursor-pointer"
                             >
                                 <div className="bg-[#ffffff47] group-hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[46px] shrink-0">
@@ -177,7 +203,7 @@ export default function HomePage() {
             {/* Genre Filter Bar */}
             <div className="flex gap-[10px] items-center w-full overflow-x-auto pb-1">
                 <div className="flex gap-[10px] items-center flex-1">
-                    {GENRES.map((genre) => {
+                    {genres.map((genre) => {
                         const active = activeGenre === genre;
                         return (
                             <button
@@ -221,7 +247,7 @@ export default function HomePage() {
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
                     <p className="text-[#f9f8ff] font-semibold text-[16px]">Aradığınız kriterlere uygun ses paketi bulunamadı.</p>
                     <button
-                        onClick={() => setActiveGenre('Popüler')}
+                        onClick={() => setActiveGenre('Karışık')}
                         className="mt-4 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer"
                     >
                         Tüm Paketleri Göster
@@ -236,35 +262,8 @@ export default function HomePage() {
             )}
 
             {/* Trailer Preview Modal */}
-            {trailerOpen && hero && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-2xl overflow-hidden">
-                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c]">
-                            <div>
-                                <h3 className="font-bold text-[16px] text-[#f9f8ff]">{hero.title} — Türkçe Dublaj Önizleme</h3>
-                                <p className="text-[12px] text-[#959ca3]">{hero.primary_format} • {hero.fps}</p>
-                            </div>
-                            <button
-                                onClick={() => setTrailerOpen(false)}
-                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
-                            >
-                                <X className="size-5" />
-                            </button>
-                        </div>
-                        <div className="relative h-72 bg-[#0e1518] flex items-center justify-center">
-                            <img src={hero.backdrop_url} alt={hero.title} className="size-full object-cover opacity-40" />
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
-                                <div className="size-16 rounded-full bg-[#f5c518] flex items-center justify-center shadow-lg">
-                                    <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-6 invert" />
-                                </div>
-                                <p className="text-[#f9f8ff] font-semibold text-[15px]">
-                                    Stüdyo Ses Önizlemesi Hazır ({hero.trailer_duration})
-                                </p>
-                                <p className="text-[#959ca3] text-[12px] max-w-md">{hero.description}</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+            {trailerMedia && (
+                <TrailerModal media={trailerMedia} onClose={() => setTrailerMedia(null)} />
             )}
         </div>
     );

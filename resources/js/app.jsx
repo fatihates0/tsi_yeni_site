@@ -18,6 +18,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminMediaPage from './pages/admin/AdminMediaPage';
+import AdminSourcesPage from './pages/admin/AdminSourcesPage';
 import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
@@ -38,6 +39,7 @@ function App() {
                     {/* Admin Routes */}
                     <Route path="/admin" element={<AdminDashboardPage />} />
                     <Route path="/admin/media" element={<AdminMediaPage />} />
+                    <Route path="/admin/sources" element={<AdminSourcesPage />} />
                     <Route path="/admin/jobs" element={<AdminJobsPage />} />
                     <Route path="/admin/requests" element={<AdminRequestsPage />} />
                     <Route path="/admin/users" element={<AdminUsersPage />} />

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
@@ -12,8 +13,9 @@ export default function MediaDetailPage() {
 
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
-    const [selectedSeason, setSelectedSeason] = useState(2);
+    const [selectedSeason, setSelectedSeason] = useState(1);
     const [loading, setLoading] = useState(true);
+    const [trailerOpen, setTrailerOpen] = useState(false);
     const castScrollRef = useRef(null);
 
     const scrollCast = (dir) => {
@@ -30,7 +32,7 @@ export default function MediaDetailPage() {
                 if (res.data?.type === 'series' && res.data?.tracks?.length) {
                     const seasons = [...new Set(res.data.tracks.map((t) => t.season_number).filter(Boolean))];
                     if (seasons.length > 0) {
-                        setSelectedSeason(Math.max(...seasons));
+                        setSelectedSeason(Math.min(...seasons));
                     }
                 }
             })
@@ -58,6 +60,23 @@ export default function MediaDetailPage() {
     const visibleTracks = isSeries
         ? tracks.filter((t) => t.season_number === selectedSeason)
         : tracks;
+
+    const totalBytes = tracks.reduce((sum, t) => {
+        const m = String(t.file_size_text || '').match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB|KB|B)/i);
+        if (!m) return sum;
+        const val = parseFloat(m[1].replace(',', '.'));
+        const unit = m[2].toUpperCase();
+        const mult = unit === 'TB' ? 1099511627776 : unit === 'GB' ? 1073741824 : unit === 'MB' ? 1048576 : unit === 'KB' ? 1024 : 1;
+        return sum + val * mult;
+    }, 0);
+    const totalSeriesSizeText =
+        totalBytes >= 1073741824
+            ? `${(totalBytes / 1073741824).toFixed(2)} GB`
+            : totalBytes >= 1048576
+                ? `${(totalBytes / 1048576).toFixed(1)} MB`
+                : totalBytes >= 1024
+                    ? `${Math.round(totalBytes / 1024)} KB`
+                    : media.file_size_text || '—';
 
     const handleSeasonZip = async () => {
         try {
@@ -148,22 +167,24 @@ export default function MediaDetailPage() {
                             </button>
                         )}
                         <button
-                            onClick={() => notify(`${media.title} fragmanı oynatılıyor (${media.trailer_duration}).`)}
+                            onClick={() => setTrailerOpen(true)}
                             className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
                         >
                             Fragmanı İzle ({media.trailer_duration})
                         </button>
-                        <button
-                            onClick={() => visibleTracks[0] && handleConvertTrack(visibleTracks[0])}
-                            className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                        >
-                            {isSeries ? 'Toplu Format Dönüştür' : 'Format Dönüştür (FFmpeg)'}
-                        </button>
+                        {!isSeries && (
+                            <button
+                                onClick={() => visibleTracks[0] && handleConvertTrack(visibleTracks[0])}
+                                className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
+                            >
+                                Format Dönüştür (FFmpeg)
+                            </button>
+                        )}
                         <button
                             onClick={handleToggleFav}
                             className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
-                                    ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
-                                    : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
                                 }`}
                         >
                             {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
@@ -177,7 +198,7 @@ export default function MediaDetailPage() {
                 <div className="flex flex-col gap-[12px] w-full">
                     <div className="flex items-center justify-between gap-2">
                         <h2 className="font-semibold text-[#f9f8ff] text-[16px]">
-                            {isSeries ? 'Seslendirme & Oyuncu Kadrosu (IMDb)' : 'Oyuncu Kadrosu (IMDb)'}
+                            {isSeries ? 'Seslendirme & Oyuncu Kadrosu' : 'Oyuncu Kadrosu'}
                         </h2>
                         <div className="flex items-center gap-2">
                             <span className="text-[12px] text-[#959ca3] mr-1">{castList.length} oyuncu</span>
@@ -252,19 +273,14 @@ export default function MediaDetailPage() {
                                     key={s}
                                     onClick={() => setSelectedSeason(s)}
                                     className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${active
-                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                        ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
+                                        : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                         }`}
                                 >
                                     Sezon {s} ({count} Bölüm)
                                 </button>
                             );
                         })}
-                    </div>
-                    <div className="bg-[#1f2830] px-[16px] py-[8px] rounded-[14px]">
-                        <span className="font-medium text-[#f5c518] text-[12px]">
-                            Seçili Format: {media.primary_format} (640 kbps) • {media.fps}
-                        </span>
                     </div>
                 </div>
             )}
@@ -287,8 +303,20 @@ export default function MediaDetailPage() {
                                 </div>
                             )}
                             <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
-                                <p className="font-semibold text-[#f9f8ff] text-[13px] truncate">
-                                    {track.title}
+                                <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
+                                    {track.audio_source_ref?.image_url && (
+                                        <img
+                                            src={track.audio_source_ref.image_url}
+                                            alt={track.audio_source || ''}
+                                            className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                                        />
+                                    )}
+                                    <span className="truncate">
+                                        {track.audio_source ? `${track.audio_source} - ` : ''}
+                                        {track.codec
+                                            ? `${track.codec}${track.bitrate ? ` (${track.bitrate})` : ''}`
+                                            : track.title}
+                                    </span>
                                 </p>
                                 <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
                                     {track.source_release && (
@@ -298,14 +326,22 @@ export default function MediaDetailPage() {
                                     )}
                                     {[
                                         track.codec,
-                                        track.channels,
                                         track.bitrate,
-                                        track.sample_rate,
-                                        track.fps,
+                                        track.fps ? (
+                                            <span className="inline-flex items-center gap-1">
+                                                {track.fps_profile_ref?.image_url && (
+                                                    <img
+                                                        src={track.fps_profile_ref.image_url}
+                                                        alt={track.fps}
+                                                        className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
+                                                    />
+                                                )}
+                                                <span>{track.fps}</span>
+                                            </span>
+                                        ) : null,
+                                        track.channels,
                                         track.duration_text || (track.duration_minutes ? `${track.duration_minutes} dk` : null),
                                         track.file_size_text,
-                                        track.file_name?.includes('.') ? track.file_name.split('.').pop().toUpperCase() : null,
-                                        track.download_count > 0 ? `${track.download_count} indirme` : null,
                                     ]
                                         .filter(Boolean)
                                         .map((item, idx) => (
@@ -354,10 +390,10 @@ export default function MediaDetailPage() {
                     </h3>
                     {(isSeries
                         ? [
-                            ['Yaratıcılar (IMDb)', media.director_or_creators || 'Christian Linke, Alex Yee'],
+                            ['Yaratıcılar (IMDb)', media.director_or_creators || '—'],
                             ['Başrol Seslendirme', leadVoiceCast],
                             ['IMDb Dizi Puanı', `★ ${Number(media.imdb_rating).toFixed(1)} / 10 (${media.release_year})`],
-                            ['Toplam Boyut', `${media.file_size_text} (${visibleTracks.length} Bölüm ZIP)`],
+                            ['Toplam Boyut', `${totalSeriesSizeText} (${tracks.length} Bölüm)`],
                             ['Uyumlu Sürümler', media.compatible_releases],
                         ]
                         : [
@@ -382,15 +418,18 @@ export default function MediaDetailPage() {
             </div>
 
             {/* Similar Audio Packs */}
-            {!isSeries && similar.length > 0 && (
+            {similar.length > 0 && (
                 <div className="flex flex-col gap-[16px] pt-2">
-                    <h3 className="font-semibold text-[#f9f8ff] text-[16px]">Benzer Türkçe Ses Paketleri</h3>
+                    <h3 className="font-semibold text-[#f9f8ff] text-[16px]">Benzer Türkçe Ses Dosyaları</h3>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
                         {similar.map((item) => (
                             <AudioPackCard key={item.id} item={item} />
                         ))}
                     </div>
                 </div>
+            )}
+            {trailerOpen && (
+                <TrailerModal media={media} onClose={() => setTrailerOpen(false)} />
             )}
         </div>
     );

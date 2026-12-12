@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public & User SPA Endpoints
 Route::get('/media', [MediaController::class, 'index']);
+Route::get('/media/genres', [MediaController::class, 'genres']);
 Route::get('/media/{slugOrId}', [MediaController::class, 'show']);
 Route::get('/actors/{name}', [MediaController::class, 'actorProfile']);
 Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
@@ -76,4 +77,16 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/system/status', [AdminController::class, 'systemStatus']);
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe']);
+    Route::get('/system/export', [AdminController::class, 'systemExport']);
+    Route::post('/system/import', [AdminController::class, 'systemImport']);
+
+    Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex']);
+    Route::post('/audio-sources', [AdminController::class, 'audioSourceStore']);
+    Route::put('/audio-sources/{id}', [AdminController::class, 'audioSourceUpdate']);
+    Route::delete('/audio-sources/{id}', [AdminController::class, 'audioSourceDestroy']);
+
+    Route::get('/fps-profiles', [AdminController::class, 'fpsProfilesIndex']);
+    Route::post('/fps-profiles', [AdminController::class, 'fpsProfileStore']);
+    Route::put('/fps-profiles/{id}', [AdminController::class, 'fpsProfileUpdate']);
+    Route::delete('/fps-profiles/{id}', [AdminController::class, 'fpsProfileDestroy']);
 });

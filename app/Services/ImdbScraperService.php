@@ -191,6 +191,17 @@ class ImdbScraperService
         ];
     }
 
+    public function fetchTrailerUrl(string $imdbId, string $type = 'movie'): ?string
+    {
+        if (! preg_match('/^(tt\d{6,10})$/i', trim($imdbId), $m)) {
+            return null;
+        }
+
+        $data = $this->enrichFromCinemeta(strtolower($m[1]), ['type' => $type === 'series' ? 'series' : 'movie']);
+
+        return $data['trailer_url'] ?? null;
+    }
+
     private function enrichFromCinemeta(string $imdbId, array $base): array
     {
         $type = ($base['type'] ?? 'movie') === 'series' ? 'series' : 'movie';
@@ -247,6 +258,12 @@ class ImdbScraperService
             }
             if (! empty($meta['background'])) {
                 $base['backdrop_url'] = $meta['background'];
+            }
+            if (empty($base['trailer_url'])) {
+                $ytId = $meta['trailers'][0]['source'] ?? $meta['trailerStreams'][0]['ytId'] ?? null;
+                if (is_string($ytId) && preg_match('/^[A-Za-z0-9_-]{6,20}$/', $ytId)) {
+                    $base['trailer_url'] = "https://www.youtube.com/watch?v={$ytId}";
+                }
             }
             if (empty($base['cast_list']) && ! empty($meta['cast']) && is_array($meta['cast'])) {
                 $base['cast_list'] = array_map(fn ($name) => [
@@ -390,7 +407,7 @@ SPARQL;
     private function enrichSeriesFromTvMaze(string $imdbId, array $base): array
     {
         try {
-            $res = Http::timeout(10)->get("https://api.tvmaze.com/lookup/shows?imdb={$imdbId}&embed=cast");
+            $res = Http::timeout(10)->get("https://api.tvmaze.com/lookup/shows?imdb={$imdbId}");
             if (! $res->successful()) {
                 return $base;
             }
@@ -416,7 +433,13 @@ SPARQL;
                 $base['description'] = trim(strip_tags((string) $show['summary']));
             }
 
-            $cast = $show['_embedded']['cast'] ?? [];
+            $cast = [];
+            if (! empty($show['id'])) {
+                $castRes = Http::timeout(10)->get("https://api.tvmaze.com/shows/{$show['id']}/cast");
+                if ($castRes->successful() && is_array($castRes->json())) {
+                    $cast = $castRes->json();
+                }
+            }
             if (! empty($cast)) {
                 $richCast = [];
                 foreach (array_slice($cast, 0, 24) as $entry) {

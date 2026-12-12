@@ -5,6 +5,31 @@ import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
 
+const SOURCE_RELEASE_OPTIONS = [
+    'BluRay',
+    'BluRay Remux',
+    'WEB-DL',
+    'WEBRip',
+    'HDTV',
+    'BDRip',
+    'BRRip',
+    'DVDRip',
+    'DVD',
+    'TVRip',
+    'CAM',
+    'TS',
+    'HDCAM',
+    'Line',
+    'Diğer',
+];
+
+const EMPTY_TRACK_OPTIONS = {
+    fps: '23.976 FPS',
+    source_release: '',
+    season_number: '',
+    episode_number: '',
+};
+
 const EMPTY_FORM = {
     title: '',
     type: 'movie',
@@ -41,6 +66,8 @@ export default function AdminMediaPage() {
         cancelUpload: handleCancelUpload,
     } = useTrackUpload();
     const [items, setItems] = useState([]);
+    const [audioSources, setAudioSources] = useState([]);
+    const [fpsProfiles, setFpsProfiles] = useState([]);
     const [search, setSearch] = useState('');
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -55,12 +82,7 @@ export default function AdminMediaPage() {
     const [editingTrackId, setEditingTrackId] = useState(null);
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
-    const [trackOptions, setTrackOptions] = useState({
-        fps: '',
-        source_release: '',
-        season_number: '',
-        episode_number: '',
-    });
+    const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
 
     const loadMedia = () => {
         const params = search ? `?search=${encodeURIComponent(search)}` : '';
@@ -70,6 +92,11 @@ export default function AdminMediaPage() {
     useEffect(() => {
         loadMedia();
     }, [search]);
+
+    useEffect(() => {
+        api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => {});
+        api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => {});
+    }, []);
 
     // Auto-refresh tracks modal while a background full-file scan is running
     useEffect(() => {
@@ -210,7 +237,7 @@ export default function AdminMediaPage() {
         setIsDraggingFiles(false);
         setEditingTrackId(null);
         setTrackEditForm({});
-        setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+        setTrackOptions(EMPTY_TRACK_OPTIONS);
         setTracksModalItem(null);
     };
 
@@ -228,7 +255,7 @@ export default function AdminMediaPage() {
         });
         if (ok) {
             setSelectedFiles([]);
-            setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+            setTrackOptions(EMPTY_TRACK_OPTIONS);
         }
     };
 
@@ -241,7 +268,10 @@ export default function AdminMediaPage() {
             bitrate: t.bitrate || '',
             sample_rate: t.sample_rate || '',
             fps: t.fps || '',
+            fps_profile_id: t.fps_profile_id ?? '',
             source_release: t.source_release || '',
+            audio_source: t.audio_source || '',
+            audio_source_id: t.audio_source_id ?? '',
             duration_text: t.duration_text || '',
             duration_minutes: t.duration_minutes ?? '',
             file_size_text: t.file_size_text || '',
@@ -260,6 +290,8 @@ export default function AdminMediaPage() {
         try {
             const payload = {
                 ...trackEditForm,
+                audio_source_id: trackEditForm.audio_source_id === '' ? null : Number(trackEditForm.audio_source_id),
+                fps_profile_id: trackEditForm.fps_profile_id === '' ? null : Number(trackEditForm.fps_profile_id),
                 duration_minutes: trackEditForm.duration_minutes === '' ? null : Number(trackEditForm.duration_minutes),
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
@@ -309,8 +341,8 @@ export default function AdminMediaPage() {
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="İçerik ara..."
-                    className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-80"
+                    placeholder="İçerik, IMDb ID veya ses dosyası ara..."
+                    className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
                 />
                 <button
                     onClick={openCreate}
@@ -733,7 +765,7 @@ export default function AdminMediaPage() {
                                         onSubmit={handleSaveTrackEdit}
                                         className="bg-[#1a232b] border border-[#f5c518]/40 px-4 py-3 rounded-[12px] flex flex-col gap-2.5 text-[11px]"
                                     >
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                                             <label className="flex flex-col gap-1">
                                                 <span className="text-[10px] text-[#959ca3]">Başlık *</span>
                                                 <input
@@ -744,13 +776,41 @@ export default function AdminMediaPage() {
                                                 />
                                             </label>
                                             <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
-                                                <input
-                                                    value={trackEditForm.source_release}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, source_release: e.target.value })}
-                                                    placeholder="WEB-DL / BluRay"
+                                                <span className="text-[10px] text-[#959ca3]">Ses Kaynağı</span>
+                                                <select
+                                                    value={trackEditForm.audio_source_id ?? ''}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        const found = audioSources.find((s) => String(s.id) === val);
+                                                        setTrackEditForm({
+                                                            ...trackEditForm,
+                                                            audio_source_id: val,
+                                                            audio_source: found ? found.name : '',
+                                                        });
+                                                    }}
                                                     className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
+                                                >
+                                                    <option value="">Belirtilmedi</option>
+                                                    {audioSources.map((s) => (
+                                                        <option key={s.id} value={s.id}>{s.name}</option>
+                                                    ))}
+                                                </select>
+                                            </label>
+                                            <label className="flex flex-col gap-1">
+                                                <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
+                                                <select
+                                                    value={trackEditForm.source_release || ''}
+                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, source_release: e.target.value })}
+                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                >
+                                                    <option value="">Belirtilmedi</option>
+                                                    {trackEditForm.source_release && !SOURCE_RELEASE_OPTIONS.includes(trackEditForm.source_release) && (
+                                                        <option value={trackEditForm.source_release}>{trackEditForm.source_release}</option>
+                                                    )}
+                                                    {SOURCE_RELEASE_OPTIONS.map((opt) => (
+                                                        <option key={opt} value={opt}>{opt}</option>
+                                                    ))}
+                                                </select>
                                             </label>
                                         </div>
                                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -790,11 +850,26 @@ export default function AdminMediaPage() {
                                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                             <label className="flex flex-col gap-1">
                                                 <span className="text-[10px] text-[#959ca3]">FPS</span>
-                                                <input
-                                                    value={trackEditForm.fps}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, fps: e.target.value })}
+                                                <select
+                                                    value={trackEditForm.fps_profile_id ?? ''}
+                                                    onChange={(e) => {
+                                                        const val = e.target.value;
+                                                        const found = fpsProfiles.find((f) => String(f.id) === val);
+                                                        setTrackEditForm({
+                                                            ...trackEditForm,
+                                                            fps_profile_id: val,
+                                                            fps: found ? found.name : trackEditForm.fps,
+                                                        });
+                                                    }}
                                                     className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
+                                                >
+                                                    <option value="">
+                                                        {trackEditForm.fps ? `Otomatik (${trackEditForm.fps})` : 'Seçiniz'}
+                                                    </option>
+                                                    {fpsProfiles.map((f) => (
+                                                        <option key={f.id} value={f.id}>{f.name}</option>
+                                                    ))}
+                                                </select>
                                             </label>
                                             <label className="flex flex-col gap-1">
                                                 <span className="text-[10px] text-[#959ca3]">Süre (Metin)</span>
@@ -905,8 +980,19 @@ export default function AdminMediaPage() {
                                     }`}
                                 >
                                     <div className="min-w-0">
-                                        <p className="font-semibold text-[#f9f8ff] truncate">
-                                            {t.episode_code ? `${t.episode_code} • ` : ''}{t.title}
+                                        <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
+                                            {t.audio_source_ref?.image_url && (
+                                                <img
+                                                    src={t.audio_source_ref.image_url}
+                                                    alt={t.audio_source || ''}
+                                                    className="h-4 w-auto max-w-[44px] object-contain shrink-0"
+                                                />
+                                            )}
+                                            <span className="truncate">
+                                                {t.episode_code ? `${t.episode_code} • ` : ''}
+                                                {t.audio_source ? `${t.audio_source} - ` : ''}
+                                                {t.title}
+                                            </span>
                                         </p>
                                         <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
                                             {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
@@ -1057,53 +1143,6 @@ export default function AdminMediaPage() {
                                     ))}
                                 </div>
                             )}
-
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[12px]">
-                                <label className="flex flex-col gap-1">
-                                    <span className="text-[10px] text-[#959ca3]">FPS (Opsiyonel)</span>
-                                    <input
-                                        value={trackOptions.fps}
-                                        onChange={(e) => setTrackOptions({ ...trackOptions, fps: e.target.value })}
-                                        placeholder="Oto (23.976 FPS)"
-                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                    />
-                                </label>
-                                <label className="flex flex-col gap-1">
-                                    <span className="text-[10px] text-[#959ca3]">Kaynak (Opsiyonel)</span>
-                                    <input
-                                        value={trackOptions.source_release}
-                                        onChange={(e) => setTrackOptions({ ...trackOptions, source_release: e.target.value })}
-                                        placeholder="Oto (BluRay / WEB-DL)"
-                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                    />
-                                </label>
-                                {tracksModalItem.type === 'series' && (
-                                    <>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[10px] text-[#959ca3]">Sezon (Opsiyonel)</span>
-                                            <input
-                                                type="number"
-                                                min="1"
-                                                value={trackOptions.season_number}
-                                                onChange={(e) => setTrackOptions({ ...trackOptions, season_number: e.target.value })}
-                                                placeholder="Oto (S01)"
-                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            />
-                                        </label>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[10px] text-[#959ca3]">Bölüm (Opsiyonel)</span>
-                                            <input
-                                                type="number"
-                                                min="1"
-                                                value={trackOptions.episode_number}
-                                                onChange={(e) => setTrackOptions({ ...trackOptions, episode_number: e.target.value })}
-                                                placeholder="Oto (E01)"
-                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            />
-                                        </label>
-                                    </>
-                                )}
-                            </div>
 
                             {uploadingTracks && (
                                 <div className="flex flex-col gap-1.5">

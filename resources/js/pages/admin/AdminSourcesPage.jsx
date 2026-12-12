@@ -1,0 +1,395 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge } from 'lucide-react';
+import AdminLayout from './AdminLayout';
+import { api } from '../../lib/api';
+import { useApp } from '../../context/AppContext';
+
+const EMPTY_FORM = {
+    name: '',
+    matching_keys: '',
+    sort_order: 0,
+    is_active: true,
+    image: null,
+    image_preview: '',
+    remove_image: false,
+};
+
+export default function AdminSourcesPage() {
+    const { notify } = useApp();
+    const [tab, setTab] = useState('audio_sources'); // 'audio_sources' | 'fps_profiles'
+    const [sources, setSources] = useState([]);
+    const [fpsList, setFpsList] = useState([]);
+    const [loading, setLoading] = useState(true);
+
+    const [modalOpen, setModalOpen] = useState(false);
+    const [editingItem, setEditingItem] = useState(null);
+    const [form, setForm] = useState(EMPTY_FORM);
+    const [saving, setSaving] = useState(false);
+
+    const isSources = tab === 'audio_sources';
+    const endpoint = isSources ? '/admin/audio-sources' : '/admin/fps-profiles';
+    const rows = isSources ? sources : fpsList;
+
+    const loadAll = async () => {
+        setLoading(true);
+        try {
+            const [sRes, fRes] = await Promise.all([
+                api.get('/admin/audio-sources'),
+                api.get('/admin/fps-profiles'),
+            ]);
+            setSources(sRes.data || []);
+            setFpsList(fRes.data || []);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        loadAll();
+    }, []);
+
+    const openCreate = () => {
+        setEditingItem(null);
+        setForm({ ...EMPTY_FORM, sort_order: (rows.length + 1) * 10 });
+        setModalOpen(true);
+    };
+
+    const openEdit = (item) => {
+        setEditingItem(item);
+        setForm({
+            name: item.name || '',
+            matching_keys: Array.isArray(item.matching_keys) ? item.matching_keys.join(', ') : '',
+            sort_order: item.sort_order ?? 0,
+            is_active: item.is_active !== false,
+            image: null,
+            image_preview: item.image_url || '',
+            remove_image: false,
+        });
+        setModalOpen(true);
+    };
+
+    const handleImageChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setForm((prev) => ({
+            ...prev,
+            image: file,
+            image_preview: URL.createObjectURL(file),
+            remove_image: false,
+        }));
+    };
+
+    const handleSave = async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        try {
+            const fd = new FormData();
+            fd.append('name', form.name.trim());
+            fd.append('matching_keys', form.matching_keys);
+            fd.append('sort_order', String(Number(form.sort_order) || 0));
+            fd.append('is_active', form.is_active ? '1' : '0');
+            if (form.remove_image) fd.append('remove_image', '1');
+            if (form.image) fd.append('image', form.image);
+            if (editingItem) fd.append('_method', 'PUT');
+
+            const url = editingItem ? `${endpoint}/${editingItem.id}` : endpoint;
+            const res = await api.upload(url, fd);
+            notify(res.message || 'Kaydedildi.');
+            setModalOpen(false);
+            loadAll();
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDelete = async (item) => {
+        if (!confirm(`"${item.name}" kaydını silmek istediğinize emin misiniz?`)) return;
+        try {
+            const res = await api.delete(`${endpoint}/${item.id}`);
+            notify(res.message || 'Silindi.');
+            loadAll();
+        } catch (err) {
+            notify(err.message, 'error');
+        }
+    };
+
+    return (
+        <AdminLayout
+            title="Ses Kaynakları Yönetimi"
+            subtitle="Ses kaynaklarını ve FPS değerlerini özel görselleri ve otomatik eşleşme anahtar kelimeleriyle yönetin"
+        >
+            {/* Tabs + Create Button */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-2 bg-[#161e24] border border-[#2a343c] p-1 rounded-[14px]">
+                    <button
+                        type="button"
+                        onClick={() => setTab('audio_sources')}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-semibold cursor-pointer transition-colors ${
+                            isSources ? 'bg-[#f5c518] text-[#0e1518]' : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        <Tags className="size-4" />
+                        Ses Kaynakları ({sources.length})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setTab('fps_profiles')}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-semibold cursor-pointer transition-colors ${
+                            !isSources ? 'bg-[#f5c518] text-[#0e1518]' : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        <Gauge className="size-4" />
+                        FPS Değerleri ({fpsList.length})
+                    </button>
+                </div>
+
+                <button
+                    type="button"
+                    onClick={openCreate}
+                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                >
+                    <Plus className="size-4" />
+                    {isSources ? 'Yeni Ses Kaynağı' : 'Yeni FPS Değeri'}
+                </button>
+            </div>
+
+            {/* Table */}
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                    <thead>
+                        <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
+                            <th className="py-3.5 px-4 font-semibold">Görsel</th>
+                            <th className="py-3.5 px-4 font-semibold">Adı</th>
+                            <th className="py-3.5 px-4 font-semibold">Eşleşme Anahtar Kelimeleri</th>
+                            <th className="py-3.5 px-4 font-semibold">Kayıt Sayısı</th>
+                            <th className="py-3.5 px-4 font-semibold">Durum</th>
+                            <th className="py-3.5 px-4 font-semibold">Sıra</th>
+                            <th className="py-3.5 px-4 font-semibold text-right">İşlemler</th>
+                        </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
+                        {loading ? (
+                            <tr>
+                                <td colSpan={7} className="py-8 text-center text-[#959ca3]">
+                                    Yükleniyor...
+                                </td>
+                            </tr>
+                        ) : rows.length === 0 ? (
+                            <tr>
+                                <td colSpan={7} className="py-8 text-center text-[#959ca3]">
+                                    Henüz kayıt eklenmemiş.
+                                </td>
+                            </tr>
+                        ) : (
+                            rows.map((item) => (
+                                <tr key={item.id} className="hover:bg-[#1f2830]/50 transition-colors">
+                                    <td className="py-3 px-4">
+                                        {item.image_url ? (
+                                            <img
+                                                src={item.image_url}
+                                                alt={item.name}
+                                                className="h-7 w-auto max-w-[72px] object-contain rounded-[6px] bg-[#0e1518] p-1 border border-[#2a343c]"
+                                            />
+                                        ) : (
+                                            <div className="h-7 w-10 rounded-[6px] bg-[#1f2830] border border-[#2a343c] flex items-center justify-center text-[#6b7280]">
+                                                <ImageIcon className="size-3.5" />
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td className="py-3 px-4 font-semibold text-[#f9f8ff]">{item.name}</td>
+                                    <td className="py-3 px-4">
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {(item.matching_keys || []).length > 0 ? (
+                                                item.matching_keys.map((k, idx) => (
+                                                    <span
+                                                        key={idx}
+                                                        className="px-2 py-0.5 rounded-[6px] bg-[#1f2830] border border-[#2a343c] text-[#d1d5db] text-[11px] font-mono"
+                                                    >
+                                                        {k}
+                                                    </span>
+                                                ))
+                                            ) : (
+                                                <span className="text-[11px] text-[#6b7280]">Tanımlanmadı</span>
+                                            )}
+                                        </div>
+                                    </td>
+                                    <td className="py-3 px-4 text-[#959ca3]">{item.audio_tracks_count ?? 0} ses</td>
+                                    <td className="py-3 px-4">
+                                        <span
+                                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold ${
+                                                item.is_active
+                                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                                    : 'bg-[#263038] text-[#959ca3]'
+                                            }`}
+                                        >
+                                            {item.is_active ? 'Aktif' : 'Pasif'}
+                                        </span>
+                                    </td>
+                                    <td className="py-3 px-4 text-[#959ca3]">{item.sort_order}</td>
+                                    <td className="py-3 px-4">
+                                        <div className="flex items-center justify-end gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => openEdit(item)}
+                                                title="Düzenle"
+                                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                                            >
+                                                <Pencil className="size-4" />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleDelete(item)}
+                                                title="Sil"
+                                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                                            >
+                                                <Trash2 className="size-4" />
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))
+                        )}
+                    </tbody>
+                </table>
+            </div>
+
+            {/* Create / Edit Modal */}
+            {modalOpen && (
+                <div
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setModalOpen(false);
+                    }}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+                >
+                    <form
+                        onSubmit={handleSave}
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-lg flex flex-col gap-4"
+                    >
+                        <div className="flex items-center justify-between">
+                            <h3 className="font-bold text-[18px] text-[#f9f8ff]">
+                                {editingItem
+                                    ? (isSources ? 'Ses Kaynağını Düzenle' : 'FPS Değerini Düzenle')
+                                    : (isSources ? 'Yeni Ses Kaynağı Ekle' : 'Yeni FPS Değeri Ekle')}
+                            </h3>
+                            <button
+                                type="button"
+                                onClick={() => setModalOpen(false)}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        <label className="flex flex-col gap-1 text-[13px]">
+                            <span className="text-[11px] font-medium text-[#959ca3]">
+                                {isSources ? 'Kaynak Adı * (Örn: TIVIBU, Netflix)' : 'FPS Adı * (Örn: 23.976 FPS)'}
+                            </span>
+                            <input
+                                required
+                                value={form.name}
+                                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                placeholder={isSources ? 'TIVIBU' : '23.976 FPS'}
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                            />
+                        </label>
+
+                        <label className="flex flex-col gap-1 text-[13px]">
+                            <span className="text-[11px] font-medium text-[#959ca3]">
+                                Eşleşme Anahtar Kelimeleri (virgülle ayırın)
+                            </span>
+                            <textarea
+                                rows={2}
+                                value={form.matching_keys}
+                                onChange={(e) => setForm({ ...form, matching_keys: e.target.value })}
+                                placeholder={isSources ? 'tivibu, tivibugo' : '23.976, 23976, 23.98, 23fps'}
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[13px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                            />
+                            <span className="text-[10px] text-[#6b7280]">
+                                Dosya adı veya analiz bilgisinde bu anahtarlardan biri geçerse otomatik eşleşir.
+                                3 karakter ve altı anahtarlar (nf, tv vb.) sadece tam kelime olarak eşleşir.
+                            </span>
+                        </label>
+
+                        <div className="flex flex-col gap-1.5">
+                            <span className="text-[11px] font-medium text-[#959ca3]">Özel Görsel / Logo (PNG, JPG, WebP, SVG)</span>
+                            <div className="flex items-center gap-3">
+                                {form.image_preview ? (
+                                    <img
+                                        src={form.image_preview}
+                                        alt="Önizleme"
+                                        className="h-12 w-auto max-w-[120px] object-contain rounded-[10px] bg-[#0e1518] p-1.5 border border-[#2a343c]"
+                                    />
+                                ) : (
+                                    <div className="h-12 w-16 rounded-[10px] bg-[#1f2830] border border-dashed border-[#2a343c] flex items-center justify-center text-[#6b7280]">
+                                        <ImageIcon className="size-5" />
+                                    </div>
+                                )}
+                                <label className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] rounded-[10px] px-3.5 py-2 text-[12px] font-medium text-[#f9f8ff] flex items-center gap-2 cursor-pointer">
+                                    <Upload className="size-3.5 text-[#f5c518]" />
+                                    Görsel Seç
+                                    <input
+                                        type="file"
+                                        accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                                        onChange={handleImageChange}
+                                        className="hidden"
+                                    />
+                                </label>
+                                {form.image_preview && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setForm((prev) => ({
+                                                ...prev,
+                                                image: null,
+                                                image_preview: '',
+                                                remove_image: true,
+                                            }))
+                                        }
+                                        className="text-[11px] text-[#ef4444] hover:underline cursor-pointer"
+                                    >
+                                        Kaldır
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 text-[13px] items-center">
+                            <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Sıralama</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={form.sort_order}
+                                    onChange={(e) => setForm({ ...form, sort_order: e.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                            </label>
+                            <label className="flex items-center gap-2 cursor-pointer pt-4">
+                                <input
+                                    type="checkbox"
+                                    checked={form.is_active}
+                                    onChange={(e) => setForm({ ...form, is_active: e.target.checked })}
+                                    className="accent-[#f5c518]"
+                                />
+                                <span>Aktif (Otomatik eşleşmeye dahil)</span>
+                            </label>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={saving}
+                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[14px] py-3 rounded-[14px] flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                            {saving && <Loader2 className="size-4 animate-spin" />}
+                            {saving ? 'Kaydediliyor...' : (editingItem ? 'Güncelle' : 'Ekle')}
+                        </button>
+                    </form>
+                </div>
+            )}
+        </AdminLayout>
+    );
+}

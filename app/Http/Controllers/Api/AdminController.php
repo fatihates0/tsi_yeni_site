@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\ScanAudioTrackMetadataJob;
+use App\Models\AudioSource;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
+use App\Models\FpsProfile;
 use App\Models\MediaItem;
 use App\Models\StorageServer;
 use App\Models\SupportRequest;
@@ -14,7 +16,9 @@ use App\Models\User;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
+use App\Services\SettingsBackupService;
 use App\Services\SystemDiagnosticsService;
+use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -70,11 +74,26 @@ class AdminController extends Controller
 
     public function mediaIndex(Request $request): JsonResponse
     {
-        $query = MediaItem::with('tracks.storageServer:id,name,driver')->latest();
+        $query = MediaItem::with([
+            'tracks.storageServer:id,name,driver',
+            'tracks.audioSourceRef:id,name,image_path',
+            'tracks.fpsProfileRef:id,name,image_path',
+        ])->latest();
 
         if ($request->filled('search')) {
-            $s = $request->string('search')->toString();
-            $query->where('title', 'like', "%{$s}%");
+            $s = $request->string('search')->trim()->toString();
+            $query->where(function ($q) use ($s) {
+                $q->where('title', 'like', "%{$s}%")
+                    ->orWhere('imdb_id', 'like', "%{$s}%")
+                    ->orWhereHas('tracks', function ($tq) use ($s) {
+                        $tq->where('file_name', 'like', "%{$s}%")
+                            ->orWhere('title', 'like', "%{$s}%")
+                            ->orWhere('codec', 'like', "%{$s}%")
+                            ->orWhere('audio_source', 'like', "%{$s}%")
+                            ->orWhere('source_release', 'like', "%{$s}%")
+                            ->orWhere('episode_code', 'like', "%{$s}%");
+                    });
+            });
         }
         if ($request->filled('type') && $request->string('type')->toString() !== 'all') {
             $query->where('type', $request->string('type')->toString());
@@ -160,6 +179,15 @@ class AdminController extends Controller
             'is_trending' => ['boolean'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
+
+        foreach (['fps', 'primary_format', 'file_size_text', 'dubbing_studio', 'compatible_releases'] as $col) {
+            if (array_key_exists($col, $validated) && $validated[$col] === null) {
+                $validated[$col] = '';
+            }
+        }
+        if (array_key_exists('imdb_rating', $validated) && $validated['imdb_rating'] === null) {
+            $validated['imdb_rating'] = 0;
+        }
 
         $item->update($validated);
 
@@ -290,6 +318,9 @@ class AdminController extends Controller
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
 
         $shouldScanFull = $forceBackgroundScan || $this->needsFullScan($meta, $validated['file_name']);
+        $matcher = app(TrackTaxonomyMatcher::class);
+        $matchedSource = $matcher->matchAudioSource($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
+        $matchedFps = $matcher->matchFpsProfile($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -298,8 +329,11 @@ class AdminController extends Controller
             'channels' => $meta['channels'],
             'bitrate' => $meta['bitrate'],
             'sample_rate' => $meta['sample_rate'],
-            'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
-            'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+            'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
+            'fps_profile_id' => $matchedFps?->id,
+            'source_release' => $overrideSource,
+            'audio_source' => $matchedSource?->name,
+            'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => $meta['duration_minutes'],
             'duration_text' => $meta['duration_text'] ?? null,
             'file_size_text' => $meta['file_size_text'],
@@ -320,7 +354,11 @@ class AdminController extends Controller
             ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
         }
 
-        $track->load('storageServer:id,name,driver');
+        $track->load([
+            'storageServer:id,name,driver',
+            'audioSourceRef:id,name,image_path',
+            'fpsProfileRef:id,name,image_path',
+        ]);
 
         if (empty($media->primary_format) && ! $forceBackgroundScan) {
             $media->update([
@@ -459,6 +497,9 @@ class AdminController extends Controller
 
         $overrideFps = trim((string) ($validated['fps'] ?? ''));
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
+        $matcher = app(TrackTaxonomyMatcher::class);
+        $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
+        $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -467,8 +508,11 @@ class AdminController extends Controller
             'channels' => $meta['channels'],
             'bitrate' => $meta['bitrate'],
             'sample_rate' => $meta['sample_rate'],
-            'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
-            'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+            'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
+            'fps_profile_id' => $matchedFps?->id,
+            'source_release' => $overrideSource,
+            'audio_source' => $matchedSource?->name,
+            'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => $meta['duration_minutes'],
             'duration_text' => $meta['duration_text'] ?? null,
             'file_size_text' => $meta['file_size_text'],
@@ -646,6 +690,9 @@ class AdminController extends Controller
                     : $meta['episode_code'];
 
                 $shouldScanFull = $this->needsFullScan($meta, $originalName);
+                $matcher = app(TrackTaxonomyMatcher::class);
+                $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
+                $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
 
                 $track = AudioTrack::create([
                     'media_item_id' => $mediaId,
@@ -654,8 +701,11 @@ class AdminController extends Controller
                     'channels' => $meta['channels'],
                     'bitrate' => $meta['bitrate'],
                     'sample_rate' => $meta['sample_rate'],
-                    'fps' => $overrideFps !== '' ? $overrideFps : $meta['fps'],
-                    'source_release' => $overrideSource !== '' ? $overrideSource : $meta['source_release'],
+                    'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
+                    'fps_profile_id' => $matchedFps?->id,
+                    'source_release' => $overrideSource,
+                    'audio_source' => $matchedSource?->name,
+                    'audio_source_id' => $matchedSource?->id,
                     'duration_minutes' => $meta['duration_minutes'],
                     'duration_text' => $meta['duration_text'] ?? null,
                     'file_size_text' => $meta['file_size_text'],
@@ -700,7 +750,7 @@ class AdminController extends Controller
             'bitrate' => ['required', 'string', 'max:30'],
             'sample_rate' => ['required', 'string', 'max:30'],
             'fps' => ['required', 'string', 'max:30'],
-            'source_release' => ['required', 'string', 'max:80'],
+            'source_release' => ['nullable', 'string', 'max:80'],
             'file_size_text' => ['required', 'string', 'max:30'],
             'file_name' => ['required', 'string', 'max:120'],
             'season_number' => ['nullable', 'integer'],
@@ -709,6 +759,7 @@ class AdminController extends Controller
             'duration_minutes' => ['nullable', 'integer'],
         ]);
 
+        $validated['source_release'] = (string) ($validated['source_release'] ?? '');
         $track = AudioTrack::create(array_merge($validated, ['media_item_id' => $mediaId]));
 
         if (empty($media->primary_format)) {
@@ -733,7 +784,10 @@ class AdminController extends Controller
             'bitrate' => ['nullable', 'string', 'max:30'],
             'sample_rate' => ['nullable', 'string', 'max:30'],
             'fps' => ['nullable', 'string', 'max:30'],
+            'fps_profile_id' => ['nullable', 'integer', 'exists:fps_profiles,id'],
             'source_release' => ['nullable', 'string', 'max:80'],
+            'audio_source' => ['nullable', 'string', 'max:60'],
+            'audio_source_id' => ['nullable', 'integer', 'exists:audio_sources,id'],
             'duration_text' => ['nullable', 'string', 'max:40'],
             'duration_minutes' => ['nullable', 'integer', 'min:0'],
             'file_size_text' => ['nullable', 'string', 'max:30'],
@@ -744,6 +798,24 @@ class AdminController extends Controller
             'episode_code' => ['nullable', 'string', 'max:20'],
         ]);
 
+        if (array_key_exists('audio_source_id', $validated)) {
+            $validated['audio_source'] = $validated['audio_source_id']
+                ? AudioSource::find($validated['audio_source_id'])?->name
+                : null;
+        }
+        if (array_key_exists('fps_profile_id', $validated)) {
+            $fpsName = $validated['fps_profile_id']
+                ? FpsProfile::find($validated['fps_profile_id'])?->name
+                : null;
+            if ($fpsName) {
+                $validated['fps'] = $fpsName;
+            }
+        }
+
+        if (array_key_exists('source_release', $validated) && $validated['source_release'] === null) {
+            $validated['source_release'] = '';
+        }
+
         if (empty($validated['episode_code']) && ! empty($validated['season_number']) && ! empty($validated['episode_number'])) {
             $validated['episode_code'] = sprintf('S%02dE%02d', $validated['season_number'], $validated['episode_number']);
         }
@@ -752,7 +824,11 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => 'Ses sürümü güncellendi.',
-            'data' => $track->fresh()->load('storageServer:id,name,driver'),
+            'data' => $track->fresh()->load([
+                'storageServer:id,name,driver',
+                'audioSourceRef:id,name,image_path',
+                'fpsProfileRef:id,name,image_path',
+            ]),
         ]);
     }
 
@@ -1003,5 +1079,154 @@ class AdminController extends Controller
                 'status' => $diagnostics->status(),
             ], 422);
         }
+    }
+
+    public function systemExport(SettingsBackupService $backup)
+    {
+        try {
+            $zipPath = $backup->createExportZip();
+            $fileName = 'tsi-settings-' . now()->format('Y-m-d-His') . '.zip';
+
+            return response()->download($zipPath, $fileName, [
+                'Content-Type' => 'application/zip',
+            ])->deleteFileAfterSend(true);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function systemImport(Request $request, SettingsBackupService $backup): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:zip', 'max:51200'],
+        ]);
+
+        try {
+            $counts = $backup->importFromZip($request->file('file')->getRealPath());
+
+            return response()->json([
+                'message' => sprintf(
+                    'Ayarlar içe aktarıldı: %d ses kaynağı, %d FPS, %d depolama sunucusu, %d VIP plan, %d görsel.',
+                    $counts['audio_sources'],
+                    $counts['fps_profiles'],
+                    $counts['storage_servers'],
+                    $counts['vip_plans'],
+                    $counts['images']
+                ),
+                'data' => $counts,
+            ]);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+    }
+
+    public function audioSourcesIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => AudioSource::withCount('audioTracks')->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function audioSourceStore(Request $request): JsonResponse
+    {
+        return $this->saveTaxonomy($request, AudioSource::class, 'audio_sources', 'Ses kaynağı eklendi.');
+    }
+
+    public function audioSourceUpdate(Request $request, int $id): JsonResponse
+    {
+        $item = AudioSource::findOrFail($id);
+        return $this->saveTaxonomy($request, AudioSource::class, 'audio_sources', 'Ses kaynağı güncellendi.', $item);
+    }
+
+    public function audioSourceDestroy(int $id): JsonResponse
+    {
+        $item = AudioSource::findOrFail($id);
+        if ($item->image_path) {
+            Storage::disk('public')->delete($item->image_path);
+        }
+        $item->delete();
+        return response()->json(['message' => 'Ses kaynağı silindi.']);
+    }
+
+    public function fpsProfilesIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => FpsProfile::withCount('audioTracks')->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function fpsProfileStore(Request $request): JsonResponse
+    {
+        return $this->saveTaxonomy($request, FpsProfile::class, 'fps_profiles', 'FPS değeri eklendi.');
+    }
+
+    public function fpsProfileUpdate(Request $request, int $id): JsonResponse
+    {
+        $item = FpsProfile::findOrFail($id);
+        return $this->saveTaxonomy($request, FpsProfile::class, 'fps_profiles', 'FPS değeri güncellendi.', $item);
+    }
+
+    public function fpsProfileDestroy(int $id): JsonResponse
+    {
+        $item = FpsProfile::findOrFail($id);
+        if ($item->image_path) {
+            Storage::disk('public')->delete($item->image_path);
+        }
+        $item->delete();
+        return response()->json(['message' => 'FPS değeri silindi.']);
+    }
+
+    /**
+     * @param  class-string<AudioSource|FpsProfile>  $modelClass
+     */
+    private function saveTaxonomy(
+        Request $request,
+        string $modelClass,
+        string $table,
+        string $message,
+        AudioSource|FpsProfile|null $existing = null,
+    ): JsonResponse {
+        $uniqueRule = $existing
+            ? "unique:{$table},name,{$existing->id}"
+            : "unique:{$table},name";
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:' . ($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
+            'matching_keys' => ['nullable'],
+            'is_active' => ['nullable'],
+            'sort_order' => ['nullable', 'integer', 'min:0'],
+            'image' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp,svg,gif', 'max:2048'],
+            'remove_image' => ['nullable'],
+        ]);
+
+        $data = [
+            'name' => trim($validated['name']),
+            'matching_keys' => TrackTaxonomyMatcher::parseKeys($validated['matching_keys'] ?? []),
+            'is_active' => filter_var($validated['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
+            'sort_order' => (int) ($validated['sort_order'] ?? 0),
+        ];
+
+        if ($request->boolean('remove_image') && $existing?->image_path) {
+            Storage::disk('public')->delete($existing->image_path);
+            $data['image_path'] = null;
+        }
+
+        if ($request->hasFile('image')) {
+            if ($existing?->image_path) {
+                Storage::disk('public')->delete($existing->image_path);
+            }
+            $data['image_path'] = $request->file('image')->store($table, 'public');
+        }
+
+        if ($existing) {
+            $existing->update($data);
+            $item = $existing->fresh()->loadCount('audioTracks');
+            $status = 200;
+        } else {
+            $item = $modelClass::create($data)->loadCount('audioTracks');
+            $status = 201;
+        }
+
+        return response()->json(['message' => $message, 'data' => $item], $status);
     }
 }
