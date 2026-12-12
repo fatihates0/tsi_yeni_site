@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -90,6 +90,8 @@ export default function AdminMediaPage() {
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
+    const [trackSearch, setTrackSearch] = useState('');
+    const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
 
     const sanitizeDotToken = (val) =>
         String(val || '')
@@ -176,10 +178,10 @@ export default function AdminMediaPage() {
     }, [search]);
 
     useEffect(() => {
-        api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => {});
-        api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => {});
-        api.get('/admin/audio-editions').then((res) => setAudioEditions(res.data || [])).catch(() => {});
-        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => {});
+        api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => { });
+        api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => { });
+        api.get('/admin/audio-editions').then((res) => setAudioEditions(res.data || [])).catch(() => { });
+        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => { });
     }, []);
 
     // Auto-refresh tracks modal while a background full-file scan is running
@@ -336,6 +338,8 @@ export default function AdminMediaPage() {
         setSelectedTrackIds([]);
         setTrackEditForm({});
         setTrackOptions(EMPTY_TRACK_OPTIONS);
+        setTrackSearch('');
+        setTrackSeasonFilter('all');
         setTracksModalItem(null);
     };
 
@@ -363,7 +367,7 @@ export default function AdminMediaPage() {
             return;
         }
         setEditingTrackId(t.id);
-        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => {});
+        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => { });
         const matchedCodec = audioCodecs.find((c) => String(c.id) === String(t.audio_codec_id))
             || audioCodecs.find((c) => c.name.toLowerCase() === String(t.codec || '').trim().toLowerCase());
         setTrackEditForm({
@@ -400,9 +404,9 @@ export default function AdminMediaPage() {
                 setTracksModalItem((prev) =>
                     prev
                         ? {
-                              ...prev,
-                              tracks: (prev.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
-                          }
+                            ...prev,
+                            tracks: (prev.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
+                        }
                         : prev,
                 );
             }
@@ -486,9 +490,9 @@ export default function AdminMediaPage() {
             setTracksModalItem((prev) =>
                 prev
                     ? {
-                          ...prev,
-                          tracks: (prev.tracks || []).filter((t) => !deletedIds.includes(t.id)),
-                      }
+                        ...prev,
+                        tracks: (prev.tracks || []).filter((t) => !deletedIds.includes(t.id)),
+                    }
                     : prev,
             );
             setSelectedTrackIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
@@ -839,9 +843,8 @@ export default function AdminMediaPage() {
                                         className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                     />
                                     <label
-                                        className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f5c518] font-semibold text-[12px] px-3 py-2 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0 ${
-                                            uploadingPoster ? 'opacity-60 pointer-events-none' : ''
-                                        }`}
+                                        className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f5c518] font-semibold text-[12px] px-3 py-2 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0 ${uploadingPoster ? 'opacity-60 pointer-events-none' : ''
+                                            }`}
                                     >
                                         {uploadingPoster ? (
                                             <Loader2 className="size-3.5 animate-spin" />
@@ -937,603 +940,747 @@ export default function AdminMediaPage() {
             )}
 
             {/* Tracks / Episodes Modal */}
-            {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (
-                <div
-                    onClick={(e) => {
-                        if (e.target === e.currentTarget) closeTracksModal();
-                    }}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-                >
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col gap-4">
-                        <div className="flex items-center justify-between gap-2">
-                            <h3 className="font-bold text-[18px] text-[#f9f8ff] truncate">
-                                {tracksModalItem.title} — Ses Sürümleri ({tracksModalItem.tracks?.length || 0})
-                            </h3>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                                {uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id && (
-                                    <button
-                                        type="button"
-                                        title="Alta Al ve Gezinmeye Devam Et"
-                                        onClick={() => {
-                                            setUploadMinimized(true);
-                                            setTracksModalItem(null);
-                                        }}
-                                        className="flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer"
-                                    >
-                                        <Minus className="size-3.5" />
-                                        Alta Al
-                                    </button>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={closeTracksModal}
-                                    className="text-[#959ca3] hover:text-[#f9f8ff] p-1 cursor-pointer"
-                                >
-                                    <X className="size-5" />
-                                </button>
-                            </div>
-                        </div>
+            {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
+                const allTracks = tracksModalItem.tracks || [];
+                const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
+                const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
+                const q = trackSearch.trim().toLowerCase();
+                const filteredTracks = allTracks.filter((t) => {
+                    if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
+                        return false;
+                    }
+                    if (!q) return true;
+                    return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
+                        .toLowerCase()
+                        .includes(q);
+                });
+                const queuedBytes = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
 
-                        {(tracksModalItem.tracks || []).length > 0 && (
-                            <div className="flex items-center justify-between gap-2 px-1">
-                                <label className="flex items-center gap-2 text-[12px] text-[#d1d5db] cursor-pointer select-none">
-                                    <input
-                                        type="checkbox"
-                                        checked={
-                                            selectedTrackIds.length > 0 &&
-                                            selectedTrackIds.length === (tracksModalItem.tracks || []).length
-                                        }
-                                        onChange={toggleAllTracksSelection}
-                                        disabled={bulkDeletingTracks}
-                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
-                                    />
-                                    <span>Tümünü Seç ({(tracksModalItem.tracks || []).length})</span>
-                                </label>
-                                {selectedTrackIds.length > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={handleBulkDeleteTracks}
-                                        disabled={bulkDeletingTracks}
-                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-1 rounded-[8px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                                    >
-                                        {bulkDeletingTracks ? (
-                                            <Loader2 className="size-3.5 animate-spin" />
-                                        ) : (
-                                            <Trash2 className="size-3.5" />
-                                        )}
-                                        {bulkDeletingTracks
-                                            ? 'Siliniyor...'
-                                            : `Seçilenleri Sil (${selectedTrackIds.length})`}
-                                    </button>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="flex flex-col gap-2 max-h-80 overflow-y-auto">
-                            {(tracksModalItem.tracks || []).length === 0 && (
-                                <p className="text-[12px] text-[#959ca3] text-center py-4 bg-[#1f2830]/50 rounded-[12px]">
-                                    Henüz ses sürümü eklenmemiş. Aşağıdan bir veya birden fazla ses dosyası yükleyin.
-                                </p>
-                            )}
-                            {(tracksModalItem.tracks || []).map((t) => (
-                                editingTrackId === t.id ? (
-                                    <form
-                                        key={t.id}
-                                        onSubmit={handleSaveTrackEdit}
-                                        className="bg-[#1a232b] border border-[#f5c518]/40 px-4 py-3 rounded-[12px] flex flex-col gap-2.5 text-[11px]"
-                                    >
-                                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Başlık *</span>
-                                                <input
-                                                    required
-                                                    value={trackEditForm.title}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, title: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Ses Kaynağı</span>
-                                                <select
-                                                    value={trackEditForm.audio_source_id ?? ''}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value;
-                                                        const found = audioSources.find((s) => String(s.id) === val);
-                                                        setTrackEditForm({
-                                                            ...trackEditForm,
-                                                            audio_source_id: val,
-                                                            audio_source: found ? found.name : '',
-                                                        });
-                                                    }}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                >
-                                                    <option value="">Belirtilmedi</option>
-                                                    {audioSources.map((s) => (
-                                                        <option key={s.id} value={s.id}>{s.name}</option>
-                                                    ))}
-                                                </select>
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
-                                                <select
-                                                    value={trackEditForm.source_release || ''}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, source_release: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                >
-                                                    <option value="">Belirtilmedi</option>
-                                                    {trackEditForm.source_release && !SOURCE_RELEASE_OPTIONS.includes(trackEditForm.source_release) && (
-                                                        <option value={trackEditForm.source_release}>{trackEditForm.source_release}</option>
-                                                    )}
-                                                    {SOURCE_RELEASE_OPTIONS.map((opt) => (
-                                                        <option key={opt} value={opt}>{opt}</option>
-                                                    ))}
-                                                </select>
-                                            </label>
+                return (
+                    <div
+                        onClick={(e) => {
+                            if (e.target === e.currentTarget) closeTracksModal();
+                        }}
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+                    >
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-5 sm:p-6 w-full max-w-6xl h-[88vh] max-h-[820px] flex flex-col gap-4 overflow-hidden shadow-2xl">
+                            {/* Header */}
+                            <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#2a343c] shrink-0">
+                                <div className="flex items-center gap-3 min-w-0">
+                                    {tracksModalItem.poster_url ? (
+                                        <img
+                                            src={tracksModalItem.poster_url}
+                                            alt=""
+                                            className="w-9 h-12 rounded-[8px] object-cover bg-[#0e1518] shrink-0 border border-[#2a343c]"
+                                        />
+                                    ) : (
+                                        <div className="w-9 h-12 rounded-[8px] bg-[#1f2830] flex items-center justify-center shrink-0 border border-[#2a343c]">
+                                            <Layers className="size-4 text-[#f5c518]" />
                                         </div>
-                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Codec</span>
-                                                <select
-                                                    value={trackEditForm.audio_codec_id || ''}
-                                                    onChange={(e) => {
-                                                        const found = audioCodecs.find((c) => String(c.id) === e.target.value);
-                                                        setTrackEditForm({
-                                                            ...trackEditForm,
-                                                            audio_codec_id: e.target.value ? Number(e.target.value) : '',
-                                                            codec: found ? found.name : '',
-                                                        });
-                                                    }}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] cursor-pointer"
-                                                >
-                                                    <option value="">Seçiniz</option>
-                                                    {audioCodecs.map((c) => (
-                                                        <option key={c.id} value={c.id}>{c.name}</option>
-                                                    ))}
-                                                </select>
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Kanal</span>
-                                                <input
-                                                    value={trackEditForm.channels}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, channels: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Bitrate</span>
-                                                <input
-                                                    value={trackEditForm.bitrate}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, bitrate: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Örnekleme</span>
-                                                <input
-                                                    value={trackEditForm.sample_rate}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, sample_rate: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                        </div>
-                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">FPS</span>
-                                                <select
-                                                    value={trackEditForm.fps_profile_id ?? ''}
-                                                    onChange={(e) => {
-                                                        const val = e.target.value;
-                                                        const found = fpsProfiles.find((f) => String(f.id) === val);
-                                                        setTrackEditForm({
-                                                            ...trackEditForm,
-                                                            fps_profile_id: val,
-                                                            fps: found ? found.name : trackEditForm.fps,
-                                                        });
-                                                    }}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                >
-                                                    <option value="">
-                                                        {trackEditForm.fps ? `Otomatik (${trackEditForm.fps})` : 'Seçiniz'}
-                                                    </option>
-                                                    {fpsProfiles.map((f) => (
-                                                        <option key={f.id} value={f.id}>{f.name}</option>
-                                                    ))}
-                                                </select>
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Süre (Metin)</span>
-                                                <input
-                                                    value={trackEditForm.duration_text}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_text: e.target.value })}
-                                                    placeholder="1s 56dk 3sn"
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Süre (dk)</span>
-                                                <input
-                                                    type="number"
-                                                    min="0"
-                                                    value={trackEditForm.duration_minutes}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_minutes: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                            <label className="flex flex-col gap-1">
-                                                <span className="text-[10px] text-[#959ca3]">Boyut</span>
-                                                <input
-                                                    value={trackEditForm.file_size_text}
-                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, file_size_text: e.target.value })}
-                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                            </label>
-                                        </div>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[10px] text-[#959ca3]">Sürüm / Kurgu</span>
-                                            <select
-                                                value={trackEditForm.audio_edition_id ?? ''}
-                                                onChange={(e) => {
-                                                    const val = e.target.value;
-                                                    const found = audioEditions.find((ed) => String(ed.id) === val);
-                                                    setTrackEditForm({
-                                                        ...trackEditForm,
-                                                        audio_edition_id: val,
-                                                        edition: found ? found.name : '',
-                                                    });
-                                                }}
-                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            >
-                                                <option value="">Belirtilmedi</option>
-                                                {audioEditions.map((ed) => (
-                                                    <option key={ed.id} value={ed.id}>{ed.name}</option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
-                                            <input
-                                                readOnly
-                                                value={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
-                                                title={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
-                                                className="bg-[#0e1518]/70 border border-[#2a343c]/70 rounded-[8px] px-2.5 py-1.5 text-[#f5c518] cursor-default outline-none select-all"
-                                            />
-                                        </label>
-                                        {(tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary') && (
-                                            <div className="grid grid-cols-3 gap-2">
-                                                <label className="flex flex-col gap-1">
-                                                    <span className="text-[10px] text-[#959ca3]">Sezon</span>
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        value={trackEditForm.season_number}
-                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, season_number: e.target.value })}
-                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                    />
-                                                </label>
-                                                <label className="flex flex-col gap-1">
-                                                    <span className="text-[10px] text-[#959ca3]">Bölüm</span>
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        value={trackEditForm.episode_number}
-                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_number: e.target.value })}
-                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                    />
-                                                </label>
-                                                <label className="flex flex-col gap-1">
-                                                    <span className="text-[10px] text-[#959ca3]">Bölüm Kodu</span>
-                                                    <input
-                                                        value={trackEditForm.episode_code}
-                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_code: e.target.value })}
-                                                        placeholder="Oto (S01E01)"
-                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                    />
-                                                </label>
-                                            </div>
-                                        )}
-                                        <div className="flex items-center justify-end gap-2 pt-1">
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    setEditingTrackId(null);
-                                                    setTrackEditForm({});
-                                                }}
-                                                className="px-3 py-1.5 rounded-[8px] bg-[#263038] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
-                                            >
-                                                Vazgeç
-                                            </button>
-                                            <button
-                                                type="submit"
-                                                disabled={savingTrack}
-                                                className="px-3.5 py-1.5 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold hover:brightness-105 disabled:opacity-60 flex items-center gap-1 cursor-pointer"
-                                            >
-                                                {savingTrack && <Loader2 className="size-3 animate-spin" />}
-                                                {savingTrack ? 'Kaydediliyor...' : 'Kaydet'}
-                                            </button>
-                                        </div>
-                                    </form>
-                                ) : (
-                                <div
-                                    key={t.id}
-                                    className={`bg-[#1f2830] px-4 py-3 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-opacity ${
-                                        deletingTrackId === t.id || (bulkDeletingTracks && selectedTrackIds.includes(t.id))
-                                            ? 'opacity-50 pointer-events-none'
-                                            : ''
-                                    }`}
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={selectedTrackIds.includes(t.id)}
-                                        onChange={() => toggleTrackSelection(t.id)}
-                                        disabled={bulkDeletingTracks || deletingTrackId === t.id}
-                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer"
-                                    />
-                                    <div className="min-w-0 flex-1">
-                                        <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
-                                            {t.audio_source_ref?.image_url && (
-                                                <img
-                                                    src={t.audio_source_ref.image_url}
-                                                    alt={t.audio_source || ''}
-                                                    className="h-4 w-auto max-w-[44px] object-contain shrink-0"
-                                                />
-                                            )}
-                                            <span className="truncate">
-                                                {t.episode_code ? `${t.episode_code} • ` : ''}
-                                                {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
-                                                {t.title}
+                                    )}
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <h3 className="font-bold text-[17px] sm:text-[18px] text-[#f9f8ff] truncate">
+                                                {tracksModalItem.title}
+                                            </h3>
+                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#1f2830] border border-[#2a343c] text-[10px] font-semibold text-[#d1d5db] shrink-0">
+                                                {tracksModalItem.type === 'series' ? 'Dizi' : tracksModalItem.type === 'documentary' ? 'Belgesel' : 'Film'}
                                             </span>
-                                        </p>
-                                        <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
-                                            {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
-                                            {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
-                                        </p>
-                                        <p className="text-[#6b7280] text-[11px] truncate flex items-center gap-2">
-                                            <span className="truncate">{t.file_name}</span>
-                                            {t.audio_edition_ref?.image_url ? (
-                                                <img
-                                                    src={t.audio_edition_ref.image_url}
-                                                    alt={t.edition || ''}
-                                                    className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                                />
-                                            ) : t.edition ? (
-                                                <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
-                                                    {t.edition}
-                                                </span>
-                                            ) : null}
-                                            {t.storage_server && (
-                                                <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
-                                                    {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})
-                                                </span>
-                                            )}
-                                            {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
-                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
+                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold shrink-0">
+                                                {allTracks.length} Sürüm
+                                            </span>
+                                            {activeProbeCount > 0 && (
+                                                <span className="px-2 py-0.5 rounded-[6px] bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
                                                     <Loader2 className="size-2.5 animate-spin" />
-                                                    {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
+                                                    {activeProbeCount} analizde
                                                 </span>
                                             )}
-                                            {t.probe_status === 'failed' && (
-                                                <span className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0">
-                                                    Tarama hatası
-                                                </span>
-                                            )}
-                                            {t.probe_status === 'cancelled' && (
-                                                <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
-                                                    İptal edildi
-                                                </span>
-                                            )}
+                                        </div>
+                                        <p className="text-[11px] text-[#959ca3] truncate mt-0.5">
+                                            {[tracksModalItem.release_year, tracksModalItem.imdb_id].filter(Boolean).join(' • ') || 'Ses sürümlerini görüntüleyin, düzenleyin ve yeni dosyalar yükleyin'}
                                         </p>
-                                        {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
-                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden mt-1.5">
-                                                <div
-                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
-                                                    style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
-                                                />
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="flex items-center gap-3 shrink-0">
-                                        {t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleCancelAnalysis(t.id)}
-                                                disabled={cancellingTrackId === t.id || deletingTrackId === t.id}
-                                                className="text-[#f59e0b] hover:underline cursor-pointer flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
-                                            >
-                                                {cancellingTrackId === t.id ? (
-                                                    <>
-                                                        <Loader2 className="size-3 animate-spin" />
-                                                        İptal ediliyor...
-                                                    </>
-                                                ) : (
-                                                    'İptal Et'
-                                                )}
-                                            </button>
-                                        ) : (
-                                            <button
-                                                type="button"
-                                                onClick={() => openTrackEdit(t)}
-                                                disabled={deletingTrackId === t.id}
-                                                className="text-[#f5c518] hover:underline cursor-pointer"
-                                            >
-                                                Düzenle
-                                            </button>
-                                        )}
-                                        <button
-                                            onClick={() => handleDeleteTrack(t.id)}
-                                            disabled={deletingTrackId === t.id}
-                                            className="text-[#ef4444] hover:underline cursor-pointer flex items-center gap-1 disabled:cursor-wait"
-                                        >
-                                            {deletingTrackId === t.id ? (
-                                                <>
-                                                    <Loader2 className="size-3 animate-spin" />
-                                                    Siliniyor...
-                                                </>
-                                            ) : (
-                                                'Sil'
-                                            )}
-                                        </button>
                                     </div>
                                 </div>
-                                )
-                            ))}
-                        </div>
-
-                        <form onSubmit={handleAddTrack} className="border-t border-[#2a343c] pt-4 flex flex-col gap-3">
-                            <div>
-                                <p className="font-semibold text-[13px] text-[#f5c518]">Ses Dosyası Yükle (Çoklu Sürüm Destekli)</p>
-                                <p className="text-[11px] text-[#959ca3] mt-0.5">
-                                    2.0 AC3, 5.1 AC3, 5.1 E-AC3, DTS, DTS-HD, Atmos, TrueHD vb. dosyalar yükleyin; codec, kanal, bitrate, örnekleme, süre ve boyut otomatik okunur.
-                                </p>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                    {uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id && (
+                                        <button
+                                            type="button"
+                                            title="Alta Al ve Gezinmeye Devam Et"
+                                            onClick={() => {
+                                                setUploadMinimized(true);
+                                                setTracksModalItem(null);
+                                            }}
+                                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer"
+                                        >
+                                            <Minus className="size-3.5" />
+                                            Alta Al
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={closeTracksModal}
+                                        className="text-[#959ca3] hover:text-[#f9f8ff] p-1.5 rounded-[8px] hover:bg-[#1f2830] cursor-pointer"
+                                    >
+                                        <X className="size-5" />
+                                    </button>
+                                </div>
                             </div>
 
-                            <label
-                                onDragEnter={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setIsDraggingFiles(true);
-                                }}
-                                onDragOver={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    if (!isDraggingFiles) setIsDraggingFiles(true);
-                                }}
-                                onDragLeave={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    if (!e.currentTarget.contains(e.relatedTarget)) {
-                                        setIsDraggingFiles(false);
-                                    }
-                                }}
-                                onDrop={(e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    setIsDraggingFiles(false);
-                                    const dropped = Array.from(e.dataTransfer?.files || []);
-                                    if (dropped.length > 0) {
-                                        setSelectedFiles((prev) => [...prev, ...dropped]);
-                                    }
-                                }}
-                                className={`border-2 border-dashed transition-colors rounded-[14px] p-4 flex flex-col items-center justify-center gap-1.5 cursor-pointer text-center ${
-                                    isDraggingFiles
-                                        ? 'border-[#f5c518] bg-[#f5c518]/10'
-                                        : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/60'
-                                }`}
-                            >
-                                <Upload className="size-5 text-[#f5c518]" />
-                                <span className="text-[13px] font-medium text-[#f9f8ff]">
-                                    {isDraggingFiles
-                                        ? 'Dosyaları buraya bırakın'
-                                        : selectedFiles.length > 0
-                                            ? `${selectedFiles.length} dosya seçildi (eklemek için sürükleyin veya tıklayın)`
-                                            : 'Ses dosyalarını buraya sürükleyip bırakın veya tıklayın'}
-                                </span>
-                                <span className="text-[11px] text-[#959ca3]">
-                                    .ac3, .eac3, .ec3, .dts, .dtshd, .thd, .truehd, .mka, .aac, .flac, .mp3, .wav, .opus
-                                </span>
-                                <input
-                                    type="file"
-                                    multiple
-                                    accept=".ac3,.eac3,.ec3,.dts,.dtshd,.thd,.truehd,.mka,.mkv,.mp4,.m4a,.aac,.flac,.mp3,.wav,.ogg,.opus,.mlp"
-                                    onChange={(e) => {
-                                        const picked = Array.from(e.target.files || []);
-                                        if (picked.length > 0) {
-                                            setSelectedFiles((prev) => [...prev, ...picked]);
-                                        }
-                                        e.target.value = '';
-                                    }}
-                                    className="hidden"
-                                />
-                            </label>
+                            {/* Split Body */}
+                            <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5">
+                                {/* Left: Searchable & Filterable Track List */}
+                                <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+                                    {allTracks.length > 0 && (
+                                        <div className="flex flex-col gap-2 shrink-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <div className="relative flex-1 min-w-[180px]">
+                                                    <Search className="size-3.5 text-[#6c757d] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                                    <input
+                                                        type="text"
+                                                        value={trackSearch}
+                                                        onChange={(e) => setTrackSearch(e.target.value)}
+                                                        placeholder="Bölüm, codec, kaynak veya dosya adı ara..."
+                                                        className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[10px] pl-8 pr-8 py-2 text-[12px] text-[#f9f8ff] placeholder-[#6c757d] outline-none"
+                                                    />
+                                                    {trackSearch && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTrackSearch('')}
+                                                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6c757d] hover:text-[#f9f8ff] cursor-pointer"
+                                                        >
+                                                            <X className="size-3.5" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                                <label className="flex items-center gap-2 text-[12px] text-[#d1d5db] cursor-pointer select-none bg-[#1f2830]/70 border border-[#2a343c] px-3 py-2 rounded-[10px] shrink-0">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={
+                                                            selectedTrackIds.length > 0 &&
+                                                            selectedTrackIds.length === allTracks.length
+                                                        }
+                                                        onChange={toggleAllTracksSelection}
+                                                        disabled={bulkDeletingTracks}
+                                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                                    />
+                                                    <span>Tümünü Seç ({allTracks.length})</span>
+                                                </label>
+                                                {selectedTrackIds.length > 0 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleBulkDeleteTracks}
+                                                        disabled={bulkDeletingTracks}
+                                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                                    >
+                                                        {bulkDeletingTracks ? (
+                                                            <Loader2 className="size-3.5 animate-spin" />
+                                                        ) : (
+                                                            <Trash2 className="size-3.5" />
+                                                        )}
+                                                        {bulkDeletingTracks
+                                                            ? 'Siliniyor...'
+                                                            : `Seçilenleri Sil (${selectedTrackIds.length})`}
+                                                    </button>
+                                                )}
+                                            </div>
 
-                            {selectedFiles.length > 0 && (
-                                <div className="flex flex-col gap-1 max-h-28 overflow-y-auto">
-                                    {selectedFiles.map((f, idx) => (
-                                        <div key={`${f.name}-${idx}`} className="flex items-center justify-between bg-[#1f2830] px-3 py-1.5 rounded-[8px] text-[11px] gap-2">
-                                            <span className="text-[#f9f8ff] truncate flex-1">{f.name}</span>
-                                            <span className="text-[#959ca3] shrink-0">
-                                                {(f.size / (1024 * 1024)).toFixed(1)} MB
-                                            </span>
-                                            {!uploadingTracks && (
+                                            {seasonNumbers.length > 1 && (
+                                                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTrackSeasonFilter('all')}
+                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${trackSeasonFilter === 'all'
+                                                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                            }`}
+                                                    >
+                                                        Tüm Sezonlar ({allTracks.length})
+                                                    </button>
+                                                    {seasonNumbers.map((sn) => {
+                                                        const cnt = allTracks.filter((t) => Number(t.season_number) === sn).length;
+                                                        return (
+                                                            <button
+                                                                key={sn}
+                                                                type="button"
+                                                                onClick={() => setTrackSeasonFilter(sn)}
+                                                                className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${Number(trackSeasonFilter) === sn
+                                                                        ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                        : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                                    }`}
+                                                            >
+                                                                Sezon {sn} ({cnt})
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pr-1">
+                                        {allTracks.length === 0 ? (
+                                            <div className="text-[12px] text-[#959ca3] text-center py-12 bg-[#1f2830]/40 border border-dashed border-[#2a343c] rounded-[14px] flex flex-col items-center gap-2">
+                                                <p className="font-semibold text-[#d1d5db]">Henüz ses sürümü eklenmemiş.</p>
+                                                <p className="text-[11px]">Sağdaki panelden bir veya birden fazla ses dosyası sürükleyip bırakın.</p>
+                                            </div>
+                                        ) : filteredTracks.length === 0 ? (
+                                            <div className="text-[12px] text-[#959ca3] text-center py-10 bg-[#1f2830]/40 rounded-[14px] flex flex-col items-center gap-2">
+                                                <p>Arama veya sezon filtresiyle eşleşen sürüm bulunamadı.</p>
                                                 <button
                                                     type="button"
-                                                    onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                                    className="text-[#ef4444] hover:underline shrink-0 cursor-pointer"
+                                                    onClick={() => { setTrackSearch(''); setTrackSeasonFilter('all'); }}
+                                                    className="text-[#f5c518] hover:underline font-semibold text-[11px] cursor-pointer"
                                                 >
-                                                    Kaldır
+                                                    Filtreleri Temizle
                                                 </button>
-                                            )}
-                                        </div>
-                                    ))}
+                                            </div>
+                                        ) : null}
+                                        {filteredTracks.map((t) => (
+                                            editingTrackId === t.id ? (
+                                                <form
+                                                    key={t.id}
+                                                    onSubmit={handleSaveTrackEdit}
+                                                    className="bg-[#1a232b] border border-[#f5c518]/40 px-4 py-3 rounded-[12px] flex flex-col gap-2.5 text-[11px]"
+                                                >
+                                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Başlık *</span>
+                                                            <input
+                                                                required
+                                                                value={trackEditForm.title}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, title: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Ses Kaynağı</span>
+                                                            <select
+                                                                value={trackEditForm.audio_source_id ?? ''}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value;
+                                                                    const found = audioSources.find((s) => String(s.id) === val);
+                                                                    setTrackEditForm({
+                                                                        ...trackEditForm,
+                                                                        audio_source_id: val,
+                                                                        audio_source: found ? found.name : '',
+                                                                    });
+                                                                }}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            >
+                                                                <option value="">Belirtilmedi</option>
+                                                                {audioSources.map((s) => (
+                                                                    <option key={s.id} value={s.id}>{s.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
+                                                            <select
+                                                                value={trackEditForm.source_release || ''}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, source_release: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            >
+                                                                <option value="">Belirtilmedi</option>
+                                                                {trackEditForm.source_release && !SOURCE_RELEASE_OPTIONS.includes(trackEditForm.source_release) && (
+                                                                    <option value={trackEditForm.source_release}>{trackEditForm.source_release}</option>
+                                                                )}
+                                                                {SOURCE_RELEASE_OPTIONS.map((opt) => (
+                                                                    <option key={opt} value={opt}>{opt}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                    </div>
+                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Codec</span>
+                                                            <select
+                                                                value={trackEditForm.audio_codec_id || ''}
+                                                                onChange={(e) => {
+                                                                    const found = audioCodecs.find((c) => String(c.id) === e.target.value);
+                                                                    setTrackEditForm({
+                                                                        ...trackEditForm,
+                                                                        audio_codec_id: e.target.value ? Number(e.target.value) : '',
+                                                                        codec: found ? found.name : '',
+                                                                    });
+                                                                }}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] cursor-pointer"
+                                                            >
+                                                                <option value="">Seçiniz</option>
+                                                                {audioCodecs.map((c) => (
+                                                                    <option key={c.id} value={c.id}>{c.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Kanal</span>
+                                                            <input
+                                                                value={trackEditForm.channels}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, channels: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Bitrate</span>
+                                                            <input
+                                                                value={trackEditForm.bitrate}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, bitrate: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Örnekleme</span>
+                                                            <input
+                                                                value={trackEditForm.sample_rate}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, sample_rate: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                    </div>
+                                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">FPS</span>
+                                                            <select
+                                                                value={trackEditForm.fps_profile_id ?? ''}
+                                                                onChange={(e) => {
+                                                                    const val = e.target.value;
+                                                                    const found = fpsProfiles.find((f) => String(f.id) === val);
+                                                                    setTrackEditForm({
+                                                                        ...trackEditForm,
+                                                                        fps_profile_id: val,
+                                                                        fps: found ? found.name : trackEditForm.fps,
+                                                                    });
+                                                                }}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            >
+                                                                <option value="">
+                                                                    {trackEditForm.fps ? `Otomatik (${trackEditForm.fps})` : 'Seçiniz'}
+                                                                </option>
+                                                                {fpsProfiles.map((f) => (
+                                                                    <option key={f.id} value={f.id}>{f.name}</option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Süre (Metin)</span>
+                                                            <input
+                                                                value={trackEditForm.duration_text}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_text: e.target.value })}
+                                                                placeholder="1s 56dk 3sn"
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Süre (dk)</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                value={trackEditForm.duration_minutes}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, duration_minutes: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Boyut</span>
+                                                            <input
+                                                                value={trackEditForm.file_size_text}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, file_size_text: e.target.value })}
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                            />
+                                                        </label>
+                                                    </div>
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[10px] text-[#959ca3]">Sürüm / Kurgu</span>
+                                                        <select
+                                                            value={trackEditForm.audio_edition_id ?? ''}
+                                                            onChange={(e) => {
+                                                                const val = e.target.value;
+                                                                const found = audioEditions.find((ed) => String(ed.id) === val);
+                                                                setTrackEditForm({
+                                                                    ...trackEditForm,
+                                                                    audio_edition_id: val,
+                                                                    edition: found ? found.name : '',
+                                                                });
+                                                            }}
+                                                            className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                        >
+                                                            <option value="">Belirtilmedi</option>
+                                                            {audioEditions.map((ed) => (
+                                                                <option key={ed.id} value={ed.id}>{ed.name}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
+                                                        <input
+                                                            readOnly
+                                                            value={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
+                                                            title={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
+                                                            className="bg-[#0e1518]/70 border border-[#2a343c]/70 rounded-[8px] px-2.5 py-1.5 text-[#f5c518] cursor-default outline-none select-all"
+                                                        />
+                                                    </label>
+                                                    {(tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary') && (
+                                                        <div className="grid grid-cols-3 gap-2">
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[10px] text-[#959ca3]">Sezon</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={trackEditForm.season_number}
+                                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, season_number: e.target.value })}
+                                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                                />
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[10px] text-[#959ca3]">Bölüm</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    value={trackEditForm.episode_number}
+                                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_number: e.target.value })}
+                                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                                />
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[10px] text-[#959ca3]">Bölüm Kodu</span>
+                                                                <input
+                                                                    value={trackEditForm.episode_code}
+                                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, episode_code: e.target.value })}
+                                                                    placeholder="Oto (S01E01)"
+                                                                    className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    )}
+                                                    <div className="flex items-center justify-end gap-2 pt-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setEditingTrackId(null);
+                                                                setTrackEditForm({});
+                                                            }}
+                                                            className="px-3 py-1.5 rounded-[8px] bg-[#263038] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
+                                                        >
+                                                            Vazgeç
+                                                        </button>
+                                                        <button
+                                                            type="submit"
+                                                            disabled={savingTrack}
+                                                            className="px-3.5 py-1.5 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold hover:brightness-105 disabled:opacity-60 flex items-center gap-1 cursor-pointer"
+                                                        >
+                                                            {savingTrack && <Loader2 className="size-3 animate-spin" />}
+                                                            {savingTrack ? 'Kaydediliyor...' : 'Kaydet'}
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            ) : (
+                                                <div
+                                                    key={t.id}
+                                                    className={`bg-[#1f2830]/85 hover:bg-[#1f2830] border px-3.5 py-2.5 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-all ${selectedTrackIds.includes(t.id)
+                                                            ? 'border-[#f5c518]/60 bg-[#f5c518]/[0.04]'
+                                                            : 'border-[#2a343c]/70'
+                                                        } ${deletingTrackId === t.id || (bulkDeletingTracks && selectedTrackIds.includes(t.id))
+                                                            ? 'opacity-50 pointer-events-none'
+                                                            : ''
+                                                        }`}
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={selectedTrackIds.includes(t.id)}
+                                                        onChange={() => toggleTrackSelection(t.id)}
+                                                        disabled={bulkDeletingTracks || deletingTrackId === t.id}
+                                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer"
+                                                    />
+                                                    <div className="min-w-0 flex-1">
+                                                        <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
+                                                            {t.episode_code && (
+                                                                <span className="px-1.5 py-0.5 rounded-[5px] bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold shrink-0">
+                                                                    {t.episode_code}
+                                                                </span>
+                                                            )}
+                                                            {t.audio_source_ref?.image_url && (
+                                                                <img
+                                                                    src={t.audio_source_ref.image_url}
+                                                                    alt={t.audio_source || ''}
+                                                                    className="h-4 w-auto max-w-[44px] object-contain shrink-0"
+                                                                />
+                                                            )}
+                                                            <span className="truncate">
+                                                                {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
+                                                                {t.title}
+                                                            </span>
+                                                        </p>
+                                                        <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
+                                                            {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
+                                                            {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
+                                                        </p>
+                                                        <p className="text-[#6b7280] text-[10.5px] font-mono truncate flex items-center gap-2 mt-0.5">
+                                                            <span className="truncate" title={t.file_name}>{t.file_name}</span>
+                                                            {t.audio_edition_ref?.image_url ? (
+                                                                <img
+                                                                    src={t.audio_edition_ref.image_url}
+                                                                    alt={t.edition || ''}
+                                                                    className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                                                />
+                                                            ) : t.edition ? (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-sans font-semibold shrink-0">
+                                                                    {t.edition}
+                                                                </span>
+                                                            ) : null}
+                                                            {t.storage_server && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-sans font-semibold shrink-0">
+                                                                    {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})
+                                                                </span>
+                                                            )}
+                                                            {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
+                                                                    <Loader2 className="size-2.5 animate-spin" />
+                                                                    {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
+                                                                </span>
+                                                            )}
+                                                            {t.probe_status === 'failed' && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0">
+                                                                    Tarama hatası
+                                                                </span>
+                                                            )}
+                                                            {t.probe_status === 'cancelled' && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
+                                                                    İptal edildi
+                                                                </span>
+                                                            )}
+                                                        </p>
+                                                        {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden mt-1.5">
+                                                                <div
+                                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
+                                                                    style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
+                                                                />
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                        {t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleCancelAnalysis(t.id)}
+                                                                disabled={cancellingTrackId === t.id || deletingTrackId === t.id}
+                                                                className="px-2.5 py-1.5 rounded-[8px] bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 text-[#f59e0b] text-[11px] font-semibold cursor-pointer flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
+                                                            >
+                                                                {cancellingTrackId === t.id ? (
+                                                                    <>
+                                                                        <Loader2 className="size-3 animate-spin" />
+                                                                        İptal...
+                                                                    </>
+                                                                ) : (
+                                                                    'İptal Et'
+                                                                )}
+                                                            </button>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openTrackEdit(t)}
+                                                                disabled={deletingTrackId === t.id}
+                                                                className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer"
+                                                                title="Düzenle"
+                                                            >
+                                                                <Pencil className="size-3.5" />
+                                                            </button>
+                                                        )}
+                                                        <button
+                                                            onClick={() => handleDeleteTrack(t.id)}
+                                                            disabled={deletingTrackId === t.id}
+                                                            className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:cursor-wait"
+                                                            title="Sil"
+                                                        >
+                                                            {deletingTrackId === t.id ? (
+                                                                <Loader2 className="size-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Trash2 className="size-3.5" />
+                                                            )}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            )
+                                        ))}
+                                    </div>
                                 </div>
-                            )}
 
-                            {uploadingTracks && (
-                                <div className="flex flex-col gap-1.5">
-                                    <div className="flex items-center justify-between text-[12px] gap-2">
-                                        <span className="text-[#d1d5db] truncate">
-                                            {uploadStatusText || (uploadProgress < 100
-                                                ? 'Dosyalar yükleniyor...'
-                                                : 'Yüklendi — ses özellikleri analiz ediliyor...')}
-                                        </span>
-                                        <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
+                                {/* Right: Always-Visible Upload Panel */}
+                                <form onSubmit={handleAddTrack} className="lg:w-[330px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#2a343c] pt-4 lg:pt-0 lg:pl-5 flex flex-col gap-3 min-h-0">
+                                    <div className="shrink-0">
+                                        <p className="font-semibold text-[13px] text-[#f5c518]">Ses Dosyası Yükle</p>
+                                        <p className="text-[11px] text-[#959ca3] mt-0.5 leading-relaxed">
+                                            Çoklu sürüm destekli; codec, kanal, bitrate, örnekleme, süre ve boyut otomatik algılanır.
+                                        </p>
                                     </div>
-                                    <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
-                                        <div
-                                            className="h-full bg-[#f5c518] transition-all duration-150"
-                                            style={{ width: `${Math.min(100, uploadProgress)}%` }}
-                                        />
-                                    </div>
-                                    <div className="flex items-center justify-between text-[11px] text-[#959ca3]">
-                                        <span>
-                                            {uploadStats.totalMB > 0
-                                                ? `${uploadStats.loadedMB.toFixed(1)} MB / ${uploadStats.totalMB.toFixed(1)} MB`
-                                                : ''}
-                                        </span>
-                                        <span className="flex items-center gap-2">
-                                            {uploadStats.speedText && (
-                                                <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>
-                                            )}
-                                            {uploadStats.etaText && <span>Kalan: ~{uploadStats.etaText}</span>}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
 
-                            <div className="flex items-center gap-2">
-                                <button
-                                    type="submit"
-                                    disabled={uploadingTracks || selectedFiles.length === 0}
-                                    className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
-                                >
-                                    {uploadingTracks ? (
-                                        <>
-                                            <Loader2 className="size-4 animate-spin" />
-                                            {uploadProgress < 100
-                                                ? `Yükleniyor (%${uploadStats.percentLabel}${uploadStats.speedText ? ` • ${uploadStats.speedText}` : ''})...`
-                                                : 'Analiz Ediliyor...'}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Upload className="size-4" />
-                                            Yükle ve Özellikleri Otomatik Algıla
-                                        </>
-                                    )}
-                                </button>
-                                {uploadingTracks && (
-                                    <button
-                                        type="button"
-                                        onClick={handleCancelUpload}
-                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0"
+                                    <label
+                                        onDragEnter={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setIsDraggingFiles(true);
+                                        }}
+                                        onDragOver={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            if (!isDraggingFiles) setIsDraggingFiles(true);
+                                        }}
+                                        onDragLeave={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            if (!e.currentTarget.contains(e.relatedTarget)) {
+                                                setIsDraggingFiles(false);
+                                            }
+                                        }}
+                                        onDrop={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setIsDraggingFiles(false);
+                                            const dropped = Array.from(e.dataTransfer?.files || []);
+                                            if (dropped.length > 0) {
+                                                setSelectedFiles((prev) => [...prev, ...dropped]);
+                                            }
+                                        }}
+                                        className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${isDraggingFiles
+                                                ? 'border-[#f5c518] bg-[#f5c518]/10'
+                                                : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/50'
+                                            }`}
                                     >
-                                        <X className="size-4" />
-                                        İptal Et
-                                    </button>
-                                )}
+                                        <div className="size-10 rounded-full bg-[#f5c518]/15 flex items-center justify-center">
+                                            <Upload className="size-5 text-[#f5c518]" />
+                                        </div>
+                                        <span className="text-[12.5px] font-semibold text-[#f9f8ff]">
+                                            {isDraggingFiles
+                                                ? 'Dosyaları buraya bırakın'
+                                                : selectedFiles.length > 0
+                                                    ? `${selectedFiles.length} dosya seçildi`
+                                                    : 'Dosyaları sürükleyin veya tıklayın'}
+                                        </span>
+                                        <span className="text-[10.5px] text-[#959ca3] leading-snug">
+                                            .ac3, .eac3, .ec3, .dts, .dtshd, .thd, .truehd, .mka, .aac, .flac, .mp3, .wav, .opus
+                                        </span>
+                                        <input
+                                            type="file"
+                                            multiple
+                                            accept=".ac3,.eac3,.ec3,.dts,.dtshd,.thd,.truehd,.mka,.mkv,.mp4,.m4a,.aac,.flac,.mp3,.wav,.ogg,.opus,.mlp"
+                                            onChange={(e) => {
+                                                const picked = Array.from(e.target.files || []);
+                                                if (picked.length > 0) {
+                                                    setSelectedFiles((prev) => [...prev, ...picked]);
+                                                }
+                                                e.target.value = '';
+                                            }}
+                                            className="hidden"
+                                        />
+                                    </label>
+
+                                    {selectedFiles.length > 0 && (
+                                        <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                                            <div className="flex items-center justify-between text-[11px] shrink-0">
+                                                <span className="text-[#d1d5db] font-semibold">
+                                                    Kuyruk ({selectedFiles.length}) • {(queuedBytes / (1024 * 1024)).toFixed(1)} MB
+                                                </span>
+                                                {!uploadingTracks && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setSelectedFiles([])}
+                                                        className="text-[#ef4444] hover:underline cursor-pointer"
+                                                    >
+                                                        Temizle
+                                                    </button>
+                                                )}
+                                            </div>
+                                            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 pr-0.5">
+                                                {selectedFiles.map((f, idx) => (
+                                                    <div key={`${f.name}-${idx}`} className="flex items-center justify-between bg-[#1f2830] border border-[#2a343c]/60 px-2.5 py-1.5 rounded-[8px] text-[11px] gap-2">
+                                                        <span className="text-[#f9f8ff] truncate flex-1" title={f.name}>{f.name}</span>
+                                                        <span className="text-[#959ca3] shrink-0 text-[10px]">
+                                                            {(f.size / (1024 * 1024)).toFixed(1)} MB
+                                                        </span>
+                                                        {!uploadingTracks && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                                className="text-[#959ca3] hover:text-[#ef4444] shrink-0 cursor-pointer"
+                                                                title="Kaldır"
+                                                            >
+                                                                <X className="size-3.5" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {uploadingTracks && (
+                                        <div className="flex flex-col gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 shrink-0">
+                                            <div className="flex items-center justify-between text-[11.5px] gap-2">
+                                                <span className="text-[#d1d5db] truncate">
+                                                    {uploadStatusText || (uploadProgress < 100
+                                                        ? 'Dosyalar yükleniyor...'
+                                                        : 'Yüklendi — analiz ediliyor...')}
+                                                </span>
+                                                <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
+                                            </div>
+                                            <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
+                                                <div
+                                                    className="h-full bg-[#f5c518] transition-all duration-150"
+                                                    style={{ width: `${Math.min(100, uploadProgress)}%` }}
+                                                />
+                                            </div>
+                                            <div className="flex items-center justify-between text-[10.5px] text-[#959ca3]">
+                                                <span>
+                                                    {uploadStats.totalMB > 0
+                                                        ? `${uploadStats.loadedMB.toFixed(1)} / ${uploadStats.totalMB.toFixed(1)} MB`
+                                                        : ''}
+                                                </span>
+                                                <span className="flex items-center gap-2">
+                                                    {uploadStats.speedText && (
+                                                        <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>
+                                                    )}
+                                                    {uploadStats.etaText && <span>~{uploadStats.etaText}</span>}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-center gap-2 mt-auto pt-1 shrink-0">
+                                        <button
+                                            type="submit"
+                                            disabled={uploadingTracks || selectedFiles.length === 0}
+                                            className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                                        >
+                                            {uploadingTracks ? (
+                                                <>
+                                                    <Loader2 className="size-4 animate-spin" />
+                                                    {uploadProgress < 100
+                                                        ? `Yükleniyor (%${uploadStats.percentLabel})...`
+                                                        : 'Analiz Ediliyor...'}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Upload className="size-4" />
+                                                    {selectedFiles.length > 0 ? `Yükle (${selectedFiles.length} Dosya)` : 'Yükle ve Algıla'}
+                                                </>
+                                            )}
+                                        </button>
+                                        {uploadingTracks && (
+                                            <button
+                                                type="button"
+                                                onClick={handleCancelUpload}
+                                                className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[12px] px-3 py-2.5 rounded-[12px] flex items-center gap-1 cursor-pointer shrink-0"
+                                            >
+                                                <X className="size-4" />
+                                                İptal
+                                            </button>
+                                        )}
+                                    </div>
+                                </form>
                             </div>
-                        </form>
+                        </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </AdminLayout>
     );
 }

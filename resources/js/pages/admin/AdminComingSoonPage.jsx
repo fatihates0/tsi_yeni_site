@@ -15,8 +15,14 @@ const EMPTY_FORM = {
     title: '',
     type: 'movie',
     release_year: '',
+    duration_text: '',
+    runtime_minutes: '',
+    genres: [],
     imdb_rating: '',
     imdb_id: '',
+    director_or_creators: '',
+    writers: '',
+    cast_list: [],
     release_badge: 'Sıraya Alındı',
     poster_url: '',
     backdrop_url: '',
@@ -108,8 +114,14 @@ export default function AdminComingSoonPage() {
             title: item.title || '',
             type: item.type || 'movie',
             release_year: item.release_year || '',
+            duration_text: item.duration_text || '',
+            runtime_minutes: item.runtime_minutes ?? '',
+            genres: Array.isArray(item.genres) ? item.genres : [],
             imdb_rating: item.imdb_rating ?? '',
             imdb_id: item.imdb_id || '',
+            director_or_creators: item.director_or_creators || '',
+            writers: item.writers || '',
+            cast_list: Array.isArray(item.cast_list) ? item.cast_list : [],
             release_badge: stage,
             poster_url: item.poster_url || '',
             backdrop_url: item.backdrop_url || '',
@@ -132,8 +144,14 @@ export default function AdminComingSoonPage() {
                 title: d.title || f.title,
                 type: d.type || f.type,
                 release_year: d.release_year || f.release_year,
+                duration_text: d.duration_text || f.duration_text,
+                runtime_minutes: d.runtime_minutes ?? f.runtime_minutes,
+                genres: Array.isArray(d.genres) && d.genres.length > 0 ? d.genres : f.genres,
                 imdb_rating: d.imdb_rating ?? f.imdb_rating,
                 imdb_id: d.imdb_id || imdbInput.trim(),
+                director_or_creators: d.director_or_creators || f.director_or_creators,
+                writers: d.writers || f.writers,
+                cast_list: Array.isArray(d.cast_list) && d.cast_list.length > 0 ? d.cast_list : f.cast_list,
                 poster_url: d.poster_url || f.poster_url,
                 backdrop_url: d.backdrop_url || d.poster_url || f.backdrop_url,
                 description: d.description || f.description,
@@ -172,6 +190,7 @@ export default function AdminComingSoonPage() {
                 ...form,
                 status: 'coming_soon',
                 imdb_rating: form.imdb_rating === '' ? null : Number(form.imdb_rating),
+                runtime_minutes: form.runtime_minutes === '' || form.runtime_minutes === null ? null : Number(form.runtime_minutes),
             };
             if (editingId) {
                 const res = await api.put(`/admin/media/${editingId}`, payload);
@@ -192,7 +211,29 @@ export default function AdminComingSoonPage() {
     const handlePublish = async (item) => {
         if (!window.confirm(`"${item.title}" içeriğini yayına almak istiyor musunuz?`)) return;
         try {
-            await api.put(`/admin/media/${item.id}`, { status: 'published' });
+            const payload = { status: 'published' };
+            const needsImdbFill = item.imdb_id && (
+                !Array.isArray(item.cast_list) || item.cast_list.length === 0 ||
+                !Array.isArray(item.genres) || item.genres.length === 0 ||
+                !item.duration_text
+            );
+            if (needsImdbFill) {
+                try {
+                    const imdbRes = await api.post('/admin/imdb/fetch', { imdb_id: item.imdb_id });
+                    const d = imdbRes.data || {};
+                    if (!item.duration_text && d.duration_text) payload.duration_text = d.duration_text;
+                    if (!item.runtime_minutes && d.runtime_minutes) payload.runtime_minutes = Number(d.runtime_minutes);
+                    if ((!Array.isArray(item.genres) || item.genres.length === 0) && Array.isArray(d.genres) && d.genres.length > 0) payload.genres = d.genres;
+                    if (!item.director_or_creators && d.director_or_creators) payload.director_or_creators = d.director_or_creators;
+                    if (!item.writers && d.writers) payload.writers = d.writers;
+                    if ((!Array.isArray(item.cast_list) || item.cast_list.length === 0) && Array.isArray(d.cast_list) && d.cast_list.length > 0) payload.cast_list = d.cast_list;
+                    if (!item.description && d.description) payload.description = d.description;
+                    if (!item.imdb_rating && d.imdb_rating != null) payload.imdb_rating = Number(d.imdb_rating);
+                } catch {
+                    // Fallback: still publish even if IMDb enrichment fails
+                }
+            }
+            await api.put(`/admin/media/${item.id}`, payload);
             notify(`"${item.title}" yayına alındı.`);
             setItems((prev) => prev.filter((i) => i.id !== item.id));
         } catch (err) {

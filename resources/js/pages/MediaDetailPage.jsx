@@ -138,7 +138,7 @@ export default function MediaDetailPage() {
                         <p className="font-medium text-[#f5c518] text-[13px]">
                             {isSeries
                                 ? `${media.release_year}  •  ${seasons.length || 2} Sezon  •  ${tracks.length || 18} Bölüm  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
-                                : `${media.release_year}  •  ${media.duration_text || '2s 05dk'}${media.runtime_minutes ? ` (${media.runtime_minutes} dk)` : ''}  •  ${genresText}  •  ${media.fps}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`}
+                                : `${media.release_year}  •  ${media.duration_text || '2s 05dk'}${media.runtime_minutes ? ` (${media.runtime_minutes} dk)` : ''}  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`}
                         </p>
                         {media.imdb_id && (
                             <a

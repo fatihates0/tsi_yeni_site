@@ -605,7 +605,7 @@ SPARQL;
             return true;
         }
 
-        return (bool) preg_match('/\b(bir|veya|için|olarak|tarafından|ancak|fakat|hikayesi|film|dizi)\b/iu', $text);
+        return (bool) preg_match('/\b(bir|veya|için|olarak|tarafından|ancak|fakat|hikayesi|dizi)\b/iu', $text);
     }
 
     private function translateToTurkish(string $text): string

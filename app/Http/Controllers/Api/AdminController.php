@@ -175,6 +175,22 @@ class AdminController extends Controller
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
 
+        if (! empty($validated['imdb_id'])) {
+            $imdbId = strtolower(trim($validated['imdb_id']));
+            $validated['imdb_id'] = $imdbId;
+            $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
+            if ($existing) {
+                $statusLabel = match ($existing->status) {
+                    'published' => 'Yayında',
+                    'coming_soon' => 'Yakında',
+                    default => 'Taslak',
+                };
+                return response()->json([
+                    'message' => "Bu IMDb ID ile kayıtlı bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
+                ], 422);
+            }
+        }
+
         $slug = Str::slug($validated['title']) . '-' . Str::random(4);
 
         $item = MediaItem::create(array_merge($validated, [
@@ -229,6 +245,24 @@ class AdminController extends Controller
         }
         if (array_key_exists('imdb_rating', $validated) && $validated['imdb_rating'] === null) {
             $validated['imdb_rating'] = 0;
+        }
+
+        if (array_key_exists('imdb_id', $validated) && trim((string) $validated['imdb_id']) !== '') {
+            $imdbId = strtolower(trim((string) $validated['imdb_id']));
+            $validated['imdb_id'] = $imdbId;
+            $existing = MediaItem::where('id', '!=', $item->id)
+                ->whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])
+                ->first();
+            if ($existing) {
+                $statusLabel = match ($existing->status) {
+                    'published' => 'Yayında',
+                    'coming_soon' => 'Yakında',
+                    default => 'Taslak',
+                };
+                return response()->json([
+                    'message' => "Bu IMDb ID ile kayıtlı başka bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
+                ], 422);
+            }
         }
 
         $publishingFromComingSoon = $item->status === 'coming_soon'
@@ -403,12 +437,14 @@ class AdminController extends Controller
         ]);
 
         if (empty($media->primary_format) && ! $forceBackgroundScan) {
-            $media->update([
+            $media->fill([
                 'primary_format' => trim("{$track->channels} {$track->codec}"),
                 'fps' => $track->fps,
                 'file_size_text' => $track->file_size_text,
             ]);
         }
+        $media->created_at = now();
+        $media->save();
 
         return response()->json([
             'message' => $shouldScanFull
@@ -581,6 +617,9 @@ class AdminController extends Controller
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
         ]);
+
+        $media->created_at = now();
+        $media->save();
 
         if ($server) {
             $trackId = $track->id;
@@ -859,6 +898,10 @@ class AdminController extends Controller
             }
 
             $count = count($created);
+            if ($count > 0) {
+                $media->created_at = now();
+                $media->save();
+            }
 
             return response()->json([
                 'message' => $count > 1 ? "{$count} ses sürümü analiz edilip eklendi." : 'Ses sürümü analiz edilip eklendi.',
@@ -886,12 +929,14 @@ class AdminController extends Controller
         $track = AudioTrack::create(array_merge($validated, ['media_item_id' => $mediaId]));
 
         if (empty($media->primary_format)) {
-            $media->update([
+            $media->fill([
                 'primary_format' => trim("{$track->channels} {$track->codec}"),
                 'fps' => $track->fps,
                 'file_size_text' => $track->file_size_text,
             ]);
         }
+        $media->created_at = now();
+        $media->save();
 
         return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
     }
