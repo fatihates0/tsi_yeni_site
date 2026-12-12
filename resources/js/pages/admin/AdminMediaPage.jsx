@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, Layers, X, DownloadCloud, Loader2, Upload } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
@@ -44,6 +44,8 @@ export default function AdminMediaPage() {
     const [uploadProgress, setUploadProgress] = useState(0);
     const [uploadStats, setUploadStats] = useState({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
     const [uploadStatusText, setUploadStatusText] = useState('');
+    const uploadAbortRef = useRef(null);
+    const activeUploadIdRef = useRef(null);
     const [trackOptions, setTrackOptions] = useState({
         fps: '',
         source_release: '',
@@ -195,6 +197,10 @@ export default function AdminMediaPage() {
             });
         };
 
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        activeUploadIdRef.current = null;
+
         setUploadingTracks(true);
         setUploadProgress(0);
         setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
@@ -202,6 +208,7 @@ export default function AdminMediaPage() {
         try {
             const addedAll = [];
             for (let i = 0; i < selectedFiles.length; i++) {
+                if (controller.signal.aborted) break;
                 const file = selectedFiles[i];
                 const prefix = selectedFiles.length > 1 ? `[${i + 1}/${selectedFiles.length}] ` : '';
 
@@ -213,7 +220,7 @@ export default function AdminMediaPage() {
                     setUploadProgress(0);
                     setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setUploadStatusText(`${prefix}${file.name} → doğrudan ${presign.server_name} sunucusuna yükleniyor...`);
-                    await api.putToUrl(presign.upload_url, file, applyProgress);
+                    await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
 
                     setUploadStatusText(`${prefix}${file.name} → ses özellikleri analiz ediliyor...`);
                     const completePayload = {
@@ -231,6 +238,7 @@ export default function AdminMediaPage() {
                     addedAll.push(res.data);
                 } else {
                     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
+                    activeUploadIdRef.current = uploadId;
                     const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
                     const targetLabel = presign.server_name ? `${presign.server_name} sunucusuna` : 'sunucuya';
 
@@ -239,6 +247,7 @@ export default function AdminMediaPage() {
 
                     let completedBytes = 0;
                     for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+                        if (controller.signal.aborted) break;
                         const start = chunkIndex * CHUNK_SIZE;
                         const end = Math.min(file.size, start + CHUNK_SIZE);
                         const blob = file.slice(start, end);
@@ -277,10 +286,13 @@ export default function AdminMediaPage() {
                                         : '',
                                 });
                             },
-                            chunkSize
+                            chunkSize,
+                            controller.signal
                         );
                         completedBytes += chunkSize;
                     }
+
+                    if (controller.signal.aborted) break;
 
                     setUploadStatusText(`${prefix}${file.name} → parçalar birleştiriliyor ve analiz başlatılıyor...`);
                     const finishPayload = {
@@ -295,26 +307,43 @@ export default function AdminMediaPage() {
                     if (trackOptions.episode_number) finishPayload.episode_number = Number(trackOptions.episode_number);
 
                     const res = await api.post(`/admin/media/${tracksModalItem.id}/tracks/chunk/finish`, finishPayload);
+                    activeUploadIdRef.current = null;
                     addedAll.push(res.data);
                 }
             }
 
-            setTracksModalItem((prev) => ({ ...prev, tracks: [...(prev.tracks || []), ...addedAll] }));
-            setSelectedFiles([]);
-            setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
-            notify(
-                addedAll.length > 1
-                    ? `${addedAll.length} ses sürümü eklendi.`
-                    : 'Ses sürümü eklendi.'
-            );
-            loadMedia();
+            if (addedAll.length > 0) {
+                setTracksModalItem((prev) => ({ ...prev, tracks: [...(prev.tracks || []), ...addedAll] }));
+                setSelectedFiles([]);
+                setTrackOptions({ fps: '', source_release: '', season_number: '', episode_number: '' });
+                notify(
+                    addedAll.length > 1
+                        ? `${addedAll.length} ses sürümü eklendi.`
+                        : 'Ses sürümü eklendi.'
+                );
+                loadMedia();
+            }
         } catch (err) {
-            notify(err.message, 'error');
+            if (err?.name === 'AbortError') {
+                notify('Yükleme iptal edildi.');
+            } else {
+                notify(err.message, 'error');
+            }
         } finally {
+            uploadAbortRef.current = null;
+            activeUploadIdRef.current = null;
             setUploadingTracks(false);
             setUploadProgress(0);
             setUploadStats({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
             setUploadStatusText('');
+        }
+    };
+
+    const handleCancelUpload = () => {
+        const uploadId = activeUploadIdRef.current;
+        uploadAbortRef.current?.abort();
+        if (uploadId && tracksModalItem) {
+            api.delete(`/admin/media/${tracksModalItem.id}/tracks/chunk/${uploadId}`).catch(() => {});
         }
     };
 
@@ -940,25 +969,37 @@ export default function AdminMediaPage() {
                                 </div>
                             )}
 
-                            <button
-                                type="submit"
-                                disabled={uploadingTracks || selectedFiles.length === 0}
-                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
-                            >
-                                {uploadingTracks ? (
-                                    <>
-                                        <Loader2 className="size-4 animate-spin" />
-                                        {uploadProgress < 100
-                                            ? `Yükleniyor (%${uploadStats.percentLabel}${uploadStats.speedText ? ` • ${uploadStats.speedText}` : ''})...`
-                                            : 'Analiz Ediliyor...'}
-                                    </>
-                                ) : (
-                                    <>
-                                        <Upload className="size-4" />
-                                        Yükle ve Özellikleri Otomatik Algıla
-                                    </>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="submit"
+                                    disabled={uploadingTracks || selectedFiles.length === 0}
+                                    className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                    {uploadingTracks ? (
+                                        <>
+                                            <Loader2 className="size-4 animate-spin" />
+                                            {uploadProgress < 100
+                                                ? `Yükleniyor (%${uploadStats.percentLabel}${uploadStats.speedText ? ` • ${uploadStats.speedText}` : ''})...`
+                                                : 'Analiz Ediliyor...'}
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Upload className="size-4" />
+                                            Yükle ve Özellikleri Otomatik Algıla
+                                        </>
+                                    )}
+                                </button>
+                                {uploadingTracks && (
+                                    <button
+                                        type="button"
+                                        onClick={handleCancelUpload}
+                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0"
+                                    >
+                                        <X className="size-4" />
+                                        İptal Et
+                                    </button>
                                 )}
-                            </button>
+                            </div>
                         </form>
                     </div>
                 </div>

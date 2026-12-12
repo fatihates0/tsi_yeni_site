@@ -87,7 +87,7 @@ const attachProgressTracker = (xhr, onProgress, fallbackTotal = 0) => {
     };
 };
 
-export function apiUpload(url, formData, onProgress, fallbackTotal = 0) {
+export function apiUpload(url, formData, onProgress, fallbackTotal = 0, signal = null) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `/api${url}`);
@@ -97,7 +97,21 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0) {
 
         attachProgressTracker(xhr, onProgress, fallbackTotal);
 
+        const onAbort = () => xhr.abort();
+        if (signal) {
+            if (signal.aborted) {
+                const err = new Error('Yükleme iptal edildi.');
+                err.name = 'AbortError';
+                reject(err);
+                return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        const cleanup = () => signal?.removeEventListener('abort', onAbort);
+
         xhr.onload = () => {
+            cleanup();
             let data = {};
             try {
                 data = JSON.parse(xhr.responseText || '{}');
@@ -112,19 +126,42 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0) {
             }
         };
 
-        xhr.onerror = () => reject(new Error('Ağ hatası nedeniyle yükleme tamamlanamadı.'));
+        xhr.onabort = () => {
+            cleanup();
+            const err = new Error('Yükleme iptal edildi.');
+            err.name = 'AbortError';
+            reject(err);
+        };
+        xhr.onerror = () => {
+            cleanup();
+            reject(new Error('Ağ hatası nedeniyle yükleme tamamlanamadı.'));
+        };
         xhr.send(formData);
     });
 }
 
-export function apiPutToUrl(url, file, onProgress) {
+export function apiPutToUrl(url, file, onProgress, signal = null) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', url);
 
         attachProgressTracker(xhr, onProgress, file?.size || 0);
 
+        const onAbort = () => xhr.abort();
+        if (signal) {
+            if (signal.aborted) {
+                const err = new Error('Yükleme iptal edildi.');
+                err.name = 'AbortError';
+                reject(err);
+                return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+        }
+
+        const cleanup = () => signal?.removeEventListener('abort', onAbort);
+
         xhr.onload = () => {
+            cleanup();
             if (xhr.status >= 200 && xhr.status < 300) {
                 resolve();
             } else {
@@ -132,7 +169,16 @@ export function apiPutToUrl(url, file, onProgress) {
             }
         };
 
-        xhr.onerror = () => reject(new Error('S3/RustFS doğrudan yükleme başarısız (CORS ayarını kontrol edin).'));
+        xhr.onabort = () => {
+            cleanup();
+            const err = new Error('Yükleme iptal edildi.');
+            err.name = 'AbortError';
+            reject(err);
+        };
+        xhr.onerror = () => {
+            cleanup();
+            reject(new Error('S3/RustFS doğrudan yükleme başarısız (CORS ayarını kontrol edin).'));
+        };
         xhr.send(file);
     });
 }
@@ -140,8 +186,8 @@ export function apiPutToUrl(url, file, onProgress) {
 export const api = {
     get: (url) => apiRequest(url),
     post: (url, body) => apiRequest(url, { method: 'POST', body: JSON.stringify(body ?? {}) }),
-    upload: (url, formData, onProgress, fallbackTotal) => apiUpload(url, formData, onProgress, fallbackTotal),
-    putToUrl: (url, file, onProgress) => apiPutToUrl(url, file, onProgress),
+    upload: (url, formData, onProgress, fallbackTotal, signal) => apiUpload(url, formData, onProgress, fallbackTotal, signal),
+    putToUrl: (url, file, onProgress, signal) => apiPutToUrl(url, file, onProgress, signal),
     put: (url, body) => apiRequest(url, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
     delete: (url) => apiRequest(url, { method: 'DELETE' }),
 };

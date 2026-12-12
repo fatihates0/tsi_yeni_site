@@ -532,6 +532,20 @@ class AdminController extends Controller
         ], 201);
     }
 
+    public function trackChunkCancel(int $mediaId, string $uploadId): JsonResponse
+    {
+        if (! preg_match('/^[a-zA-Z0-9_-]{8,80}$/', $uploadId)) {
+            return response()->json(['message' => 'Geçersiz upload_id.'], 422);
+        }
+
+        $partPath = storage_path("app/private/chunks/{$uploadId}.part");
+        if (is_file($partPath)) {
+            @unlink($partPath);
+        }
+
+        return response()->json(['ok' => true, 'message' => 'Yükleme iptal edildi ve geçici parça silindi.']);
+    }
+
     public function trackStore(
         Request $request,
         int $mediaId,
