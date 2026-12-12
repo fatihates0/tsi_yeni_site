@@ -316,8 +316,8 @@ class AdminController extends Controller
         ]);
 
         if ($shouldScanFull) {
-            // Runs right after flushing the HTTP response so zero-config servers need no separate queue worker
-            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id, $validated['file_size_bytes'] ?? null);
+            // Queued to database so the HTTP response returns immediately without blocking PHP-FPM
+            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null);
         }
 
         $track->load('storageServer:id,name,driver');
@@ -550,9 +550,9 @@ class AdminController extends Controller
                 } finally {
                     @unlink($partPath);
                 }
-            })->afterResponse();
+            });
         } elseif ($this->needsFullScan($meta, $originalName)) {
-            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id, $fileSize);
+            ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize);
         }
 
         $track->load('storageServer:id,name,driver');
@@ -670,7 +670,7 @@ class AdminController extends Controller
                 ]);
 
                 if ($shouldScanFull) {
-                    ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+                    ScanAudioTrackMetadataJob::dispatch($track->id);
                 }
 
                 $track->load('storageServer:id,name,driver');
