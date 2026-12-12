@@ -172,18 +172,19 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             }
 
             $track->update(array_merge($taxonomyUpdates, [
-                'probe_status' => 'done',
-                'probe_progress' => 100,
-                'probe_stage' => 'Tamamlandı',
+                'probe_stage' => 'Dosya ismi güncelleniyor...',
+                'probe_progress' => 98,
             ]));
 
-            // Rename stored file to the canonical TSI naming standard under files/
+            // Rename stored file to the canonical TSI naming standard under files/ BEFORE marking done.
             $track->refresh();
+            $finalStage = 'Tamamlandı';
             if ($track->mediaItem && ! empty($track->file_path)) {
+                $extOverride = strtolower(pathinfo((string) $track->file_path, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
                 $namer = app(\App\Services\AudioFileNamer::class);
                 $canonical = $namer->makeUniqueFileName(
                     'files',
-                    $namer->buildForTrack($track, $track->mediaItem),
+                    $namer->buildForTrack($track, $track->mediaItem, $extOverride),
                     $track->id,
                 );
                 $newRelKey = 'files/' . $canonical;
@@ -204,9 +205,16 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                         ]);
                     }
                 } catch (Throwable $renameError) {
+                    $finalStage = 'İsim güncellenemedi: ' . mb_substr($renameError->getMessage(), 0, 80);
                     report($renameError);
                 }
             }
+
+            $track->update([
+                'probe_status' => 'done',
+                'probe_progress' => 100,
+                'probe_stage' => $finalStage,
+            ]);
 
             if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
                 $track->mediaItem->update([

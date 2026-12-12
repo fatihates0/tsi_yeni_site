@@ -280,37 +280,25 @@ class AdminController extends Controller
             return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
         }
 
-        $forceBackgroundScan = false;
-        if (! empty($validated['probed_meta'])) {
-            $meta = array_merge([
-                'fps' => '23.976 FPS',
-                'source_release' => 'WEB-DL',
-                'duration_minutes' => null,
-                'season_number' => null,
-                'episode_number' => null,
-                'episode_code' => null,
-            ], $validated['probed_meta']);
-        } else {
-            // Return immediately after S3 upload; header + full-file probing run asynchronously in the background.
-            $hints = $probe->parseFileNameHints($validated['file_name']);
-            $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
-            $meta = [
-                'title' => $validated['file_name'],
-                'codec' => $ext,
-                'channels' => '-',
-                'bitrate' => 'Analiz bekleniyor',
-                'sample_rate' => '-',
-                'duration_minutes' => null,
-                'duration_text' => null,
-                'file_size_text' => $probe->formatBytes((int) ($validated['file_size_bytes'] ?? 0)),
-                'fps' => $hints['fps'],
-                'source_release' => $hints['source_release'],
-                'season_number' => $hints['season_number'],
-                'episode_number' => $hints['episode_number'],
-                'episode_code' => $hints['episode_code'],
-            ];
-            $forceBackgroundScan = true;
-        }
+        // Always defer all audio analysis to the background `analiz` queue.
+        $hints = $probe->parseFileNameHints($validated['file_name']);
+        $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
+        $meta = [
+            'title' => $validated['file_name'],
+            'codec' => $ext,
+            'channels' => '-',
+            'bitrate' => 'Analiz bekleniyor',
+            'sample_rate' => '-',
+            'duration_minutes' => null,
+            'duration_text' => null,
+            'file_size_text' => $probe->formatBytes((int) ($validated['file_size_bytes'] ?? 0)),
+            'fps' => $hints['fps'],
+            'source_release' => $hints['source_release'],
+            'season_number' => $hints['season_number'],
+            'episode_number' => $hints['episode_number'],
+            'episode_code' => $hints['episode_code'],
+        ];
+        $forceBackgroundScan = true;
 
         $season = $validated['season_number'] ?? $meta['season_number'];
         $episode = $validated['episode_number'] ?? $meta['episode_number'];
@@ -468,20 +456,29 @@ class AdminController extends Controller
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         $fileSize = (int) (filesize($partPath) ?: ($validated['file_size_bytes'] ?? 0));
 
-        try {
-            $meta = $probe->probe($partPath, $originalName, $fileSize);
-        } catch (\RuntimeException $e) {
-            @unlink($partPath);
-
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        // Do not probe during upload; build placeholder metadata and run full analysis in background.
+        $hints = $probe->parseFileNameHints($originalName);
+        $meta = [
+            'title' => $originalName,
+            'codec' => strtoupper($ext ?: 'AUDIO'),
+            'channels' => '-',
+            'bitrate' => 'Analiz bekleniyor',
+            'sample_rate' => '-',
+            'duration_minutes' => null,
+            'duration_text' => null,
+            'file_size_text' => $probe->formatBytes($fileSize),
+            'fps' => $hints['fps'],
+            'source_release' => $hints['source_release'],
+            'season_number' => $hints['season_number'],
+            'episode_number' => $hints['episode_number'],
+            'episode_code' => $hints['episode_code'],
+        ];
 
         $server = ! empty($validated['storage_server_id'])
             ? StorageServer::find($validated['storage_server_id'])
             : $storage->pickRandomActive();
 
         $media = MediaItem::findOrFail($mediaId);
-        $namer = app(\App\Services\AudioFileNamer::class);
         $season = $validated['season_number'] ?? $meta['season_number'];
         $episode = $validated['episode_number'] ?? $meta['episode_number'];
         $episodeCode = ($season && $episode)
@@ -491,39 +488,22 @@ class AdminController extends Controller
         $overrideFps = trim((string) ($validated['fps'] ?? ''));
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
         $matcher = app(TrackTaxonomyMatcher::class);
-        $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
-        $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
-        $matchedEdition = $matcher->matchAudioEdition($originalName . ' ' . ($meta['title'] ?? ''));
+        $matchedSource = $matcher->matchAudioSource($originalName);
+        $matchedFps = $matcher->matchFpsProfile($originalName);
+        $matchedEdition = $matcher->matchAudioEdition($originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
-        $canonicalName = $namer->makeUniqueFileName(
-            'files',
-            $namer->build(
-                $media,
-                $episodeCode,
-                $meta['bitrate'] ?? null,
-                $resolvedFps,
-                $meta['channels'] ?? null,
-                $meta['codec'] ?? null,
-                $matchedSource?->name ?: $overrideSource,
-                $ext,
-                $matchedEdition?->name,
-            ),
-        );
-        $remoteKey = 'files/' . $canonicalName;
+        $tempKey = 'files/' . Str::uuid() . '.' . ($ext ?: 'bin');
         $publicUrl = null;
-        $storedPath = $remoteKey;
+        $storedPath = $tempKey;
+        $probeStatus = 'pending';
 
-        if ($server) {
-            // Stream assembled file to external server after returning HTTP 201 so Cloudflare never hits 524 timeout
-            $probeStatus = 'pending';
-        } else {
+        if (! $server) {
             $localDir = storage_path('app/private/files');
             if (! is_dir($localDir)) {
                 mkdir($localDir, 0755, true);
             }
-            $localDest = "{$localDir}/" . basename($remoteKey);
+            $localDest = "{$localDir}/" . basename($tempKey);
             rename($partPath, $localDest);
-            $probeStatus = $this->needsFullScan($meta, $originalName) ? 'pending' : 'done';
         }
 
         $track = AudioTrack::create([
@@ -540,63 +520,105 @@ class AdminController extends Controller
             'audio_edition_id' => $matchedEdition?->id,
             'audio_source' => $matchedSource?->name,
             'audio_source_id' => $matchedSource?->id,
-            'duration_minutes' => $meta['duration_minutes'],
-            'duration_text' => $meta['duration_text'] ?? null,
+            'duration_minutes' => null,
+            'duration_text' => null,
             'file_size_text' => $meta['file_size_text'],
-            'file_name' => $canonicalName,
+            'file_name' => $originalName,
             'file_path' => $storedPath,
             'storage_server_id' => $server?->id,
             'public_url' => $publicUrl,
             'probe_status' => $probeStatus,
-            'probe_progress' => $probeStatus === 'done' ? 100 : 0,
-            'probe_stage' => $probeStatus === 'done' ? 'Tamamlandı' : 'Analiz hazırlanıyor...',
+            'probe_progress' => 0,
+            'probe_stage' => 'Analiz kuyruğunda',
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
         ]);
 
-        if (empty($media->primary_format)) {
-            $media->update([
-                'primary_format' => trim("{$track->channels} {$track->codec}"),
-                'fps' => $track->fps,
-                'file_size_text' => $track->file_size_text,
-            ]);
-        }
-
         if ($server) {
             $trackId = $track->id;
-            $shouldScanFull = $this->needsFullScan($meta, $originalName);
-            dispatch(function () use ($trackId, $server, $partPath, $remoteKey, $shouldScanFull, $fileSize) {
+            dispatch(function () use ($trackId, $server, $partPath, $originalName, $ext, $fileSize) {
                 @set_time_limit(0);
-                $t = AudioTrack::find($trackId);
+                $cancelKey = "track_probe_cancel:{$trackId}";
+                if (\Illuminate\Support\Facades\Cache::pull($cancelKey)) {
+                    @unlink($partPath);
+                    return;
+                }
+                $t = AudioTrack::with('mediaItem')->find($trackId);
                 if (! $t || ! is_file($partPath)) {
                     return;
                 }
                 $storage = app(ExternalStorageService::class);
                 $probe = app(AudioProbeService::class);
+                $namer = app(\App\Services\AudioFileNamer::class);
                 try {
-                    if ($shouldScanFull) {
-                        $t->update([
-                            'probe_status' => 'scanning',
-                            'probe_progress' => 1,
-                            'probe_stage' => 'Tam paket analizi',
-                        ]);
-                        try {
-                            $exact = $probe->probeFullExact($partPath, $fileSize, function (int $pct) use ($t) {
-                                // Reserve 80%–100% for the external storage transfer.
-                                $scaled = (int) round($pct * 0.8);
-                                $t->update(['probe_progress' => max(1, $scaled)]);
-                            });
-                            $t->update([
-                                'bitrate' => $exact['bitrate'],
-                                'duration_minutes' => $exact['duration_minutes'],
-                                'duration_text' => $exact['duration_text'],
-                                'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
-                            ]);
-                        } catch (\Throwable) {
-                            // Keep initial probe values if full scan fails
-                        }
+                    $t->update([
+                        'probe_status' => 'scanning',
+                        'probe_progress' => 2,
+                        'probe_stage' => 'Başlık okunuyor...',
+                    ]);
+
+                    $header = $probe->probe($partPath, $originalName, $fileSize);
+                    if (\Illuminate\Support\Facades\Cache::get($cancelKey)) {
+                        throw new \RuntimeException('__PROBE_CANCELLED__');
                     }
+
+                    $t->update([
+                        'title' => $header['title'],
+                        'codec' => $header['codec'],
+                        'channels' => $header['channels'],
+                        'bitrate' => $header['bitrate'],
+                        'sample_rate' => $header['sample_rate'],
+                        'duration_minutes' => $header['duration_minutes'],
+                        'duration_text' => $header['duration_text'] ?? null,
+                        'file_size_text' => $header['file_size_text'],
+                        'probe_progress' => 10,
+                    ]);
+                    $t->refresh();
+
+                    $isVbrOrMissing = in_array($ext, ['mlp', 'thd', 'truehd', 'dtshd'], true)
+                        || str_contains(strtoupper((string) $t->codec), 'TRUEHD')
+                        || str_contains(strtoupper((string) $t->codec), 'DTS-HD')
+                        || str_starts_with((string) $t->bitrate, '~')
+                        || strtoupper((string) $t->bitrate) === 'VBR'
+                        || $t->duration_minutes === null;
+
+                    if ($isVbrOrMissing) {
+                        $t->update(['probe_stage' => 'Tam paket analizi']);
+                        $exact = $probe->probeFullExact(
+                            $partPath,
+                            $fileSize,
+                            function (int $pct) use ($t, $cancelKey) {
+                                if (! \Illuminate\Support\Facades\Cache::get($cancelKey)) {
+                                    // Reserve 80%–100% for the external storage transfer.
+                                    $scaled = (int) round($pct * 0.8);
+                                    $t->update(['probe_progress' => max(10, $scaled)]);
+                                }
+                            },
+                            fn () => (bool) \Illuminate\Support\Facades\Cache::get($cancelKey),
+                        );
+                        $t->update([
+                            'bitrate' => $exact['bitrate'],
+                            'duration_minutes' => $exact['duration_minutes'],
+                            'duration_text' => $exact['duration_text'],
+                            'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
+                        ]);
+                        $t->refresh();
+                    }
+
+                    if (\Illuminate\Support\Facades\Cache::pull($cancelKey) || $t->probe_status === 'cancelled') {
+                        throw new \RuntimeException('__PROBE_CANCELLED__');
+                    }
+
+                    // Build canonical filename ONLY from the final analyzed values.
+                    $finalCanonical = $t->mediaItem
+                        ? $namer->makeUniqueFileName(
+                            'files',
+                            $namer->buildForTrack($t, $t->mediaItem, $ext),
+                            $t->id,
+                        )
+                        : $originalName;
+                    $finalKey = 'files/' . $finalCanonical;
 
                     $t->update([
                         'probe_status' => 'scanning',
@@ -604,15 +626,32 @@ class AdminController extends Controller
                         'probe_stage' => "Sunucuya aktarılıyor ({$server->name})",
                     ]);
 
-                    $uploaded = $storage->upload($server, $partPath, $remoteKey);
+                    $uploaded = $storage->upload($server, $partPath, $finalKey);
                     $t->update([
+                        'file_name' => $finalCanonical,
                         'file_path' => $uploaded['path'],
                         'public_url' => $uploaded['public_url'],
                         'probe_status' => 'done',
                         'probe_progress' => 100,
                         'probe_stage' => 'Tamamlandı',
                     ]);
+
+                    if ($t->mediaItem && empty($t->mediaItem->primary_format)) {
+                        $t->mediaItem->update([
+                            'primary_format' => trim("{$t->channels} {$t->codec}"),
+                            'fps' => $t->fps,
+                            'file_size_text' => $t->file_size_text,
+                        ]);
+                    }
                 } catch (\Throwable $e) {
+                    if ($e->getMessage() === '__PROBE_CANCELLED__' || \Illuminate\Support\Facades\Cache::pull($cancelKey)) {
+                        $t->update([
+                            'probe_status' => 'cancelled',
+                            'probe_progress' => 0,
+                            'probe_stage' => 'İptal edildi',
+                        ]);
+                        return;
+                    }
                     $t->update([
                         'probe_status' => 'failed',
                         'probe_stage' => 'Analiz / aktarım hatası',
@@ -622,16 +661,16 @@ class AdminController extends Controller
                     @unlink($partPath);
                 }
             })->onQueue('analiz');
-        } elseif ($this->needsFullScan($meta, $originalName)) {
+        } else {
             ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
         }
 
-        $track->load('storageServer:id,name,driver');
+        $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
 
         return response()->json([
             'message' => $server
-                ? "Parçalar birleştirildi; '{$server->name}' sunucusuna aktarım ve tam analiz arka planda başlatıldı."
-                : 'Ses sürümü analiz edilip eklendi.',
+                ? "Parçalar birleştirildi; tam analiz ve '{$server->name}' aktarımı arka planda başlatıldı."
+                : 'Dosya yüklendi; analiz arka planda başlatıldı.',
             'data' => $track,
         ], 201);
     }
@@ -687,11 +726,23 @@ class AdminController extends Controller
                 }
 
                 $tempPath = $file->getRealPath();
-                try {
-                    $meta = $probe->probe($tempPath, $originalName);
-                } catch (\RuntimeException $e) {
-                    return response()->json(['message' => $e->getMessage()], 422);
-                }
+                $fileSize = (int) ($file->getSize() ?: 0);
+                $hints = $probe->parseFileNameHints($originalName);
+                $meta = [
+                    'title' => $originalName,
+                    'codec' => strtoupper($ext ?: 'AUDIO'),
+                    'channels' => '-',
+                    'bitrate' => 'Analiz bekleniyor',
+                    'sample_rate' => '-',
+                    'duration_minutes' => null,
+                    'duration_text' => null,
+                    'file_size_text' => $probe->formatBytes($fileSize),
+                    'fps' => $hints['fps'],
+                    'source_release' => $hints['source_release'],
+                    'season_number' => $hints['season_number'],
+                    'episode_number' => $hints['episode_number'],
+                    'episode_code' => $hints['episode_code'],
+                ];
 
                 $season = $overrideSeason ?? $meta['season_number'];
                 $episode = $overrideEpisode ?? $meta['episode_number'];
@@ -699,28 +750,14 @@ class AdminController extends Controller
                     ? sprintf('S%02dE%02d', $season, $episode)
                     : $meta['episode_code'];
 
-                $shouldScanFull = $this->needsFullScan($meta, $originalName);
+                $shouldScanFull = true;
                 $matcher = app(TrackTaxonomyMatcher::class);
-                $matchedSource = $matcher->matchAudioSource($originalName . ' ' . ($meta['title'] ?? ''));
-                $matchedFps = $matcher->matchFpsProfile($originalName . ' ' . ($meta['title'] ?? ''));
-                $matchedEdition = $matcher->matchAudioEdition($originalName . ' ' . ($meta['title'] ?? ''));
+                $matchedSource = $matcher->matchAudioSource($originalName);
+                $matchedFps = $matcher->matchFpsProfile($originalName);
+                $matchedEdition = $matcher->matchAudioEdition($originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
-                $namer = app(\App\Services\AudioFileNamer::class);
-                $canonicalName = $namer->makeUniqueFileName(
-                    'files',
-                    $namer->build(
-                        $media,
-                        $episodeCode,
-                        $meta['bitrate'] ?? null,
-                        $resolvedFps,
-                        $meta['channels'] ?? null,
-                        $meta['codec'] ?? null,
-                        $matchedSource?->name ?: $overrideSource,
-                        $ext,
-                        $matchedEdition?->name,
-                    ),
-                );
-                $remoteKey = 'files/' . $canonicalName;
+                $canonicalName = $originalName;
+                $remoteKey = 'files/' . Str::uuid() . '.' . ($ext ?: 'bin');
                 $server = $storage->pickRandomActive();
                 $publicUrl = null;
                 $storedPath = $remoteKey;
@@ -758,26 +795,18 @@ class AdminController extends Controller
                     'file_path' => $storedPath,
                     'storage_server_id' => $server?->id,
                     'public_url' => $publicUrl,
-                    'probe_status' => $shouldScanFull ? 'pending' : 'done',
+                    'probe_status' => 'pending',
+                    'probe_progress' => 0,
+                    'probe_stage' => 'Analiz kuyruğunda',
                     'season_number' => $season,
                     'episode_number' => $episode,
                     'episode_code' => $episodeCode,
                 ]);
 
-                if ($shouldScanFull) {
-                    ScanAudioTrackMetadataJob::dispatch($track->id)->onQueue('analiz');
-                }
+                ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
 
-                $track->load('storageServer:id,name,driver');
+                $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
                 $created[] = $track;
-
-                if (empty($media->primary_format)) {
-                    $media->update([
-                        'primary_format' => trim("{$track->channels} {$track->codec}"),
-                        'fps' => $track->fps,
-                        'file_size_text' => $track->file_size_text,
-                    ]);
-                }
             }
 
             $count = count($created);
