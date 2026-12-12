@@ -203,12 +203,12 @@ export default function Layout({ children }) {
             )}
 
             {/* Main Content */}
-            <main className="flex-1 min-w-0 w-full flex flex-col gap-[24px] px-[16px] lg:pl-[20px] lg:pr-[32px] py-[24px]">
+            <main className="flex-1 min-w-0 w-full overflow-x-clip flex flex-col gap-[24px] px-[16px] lg:pl-[20px] lg:pr-[32px] py-[24px]">
                 {/* TopBar */}
-                <header className="flex gap-[12px] md:gap-[16px] h-[48px] items-center w-full relative z-30">
+                <header className="flex flex-wrap md:flex-nowrap gap-2 md:gap-[16px] min-h-[46px] items-center w-full relative z-30">
                     <button
                         onClick={() => setMobileOpen(true)}
-                        className="lg:hidden bg-[#1f2830] size-[46px] rounded-[14px] flex items-center justify-center shrink-0"
+                        className="lg:hidden bg-[#1f2830] size-[42px] md:size-[46px] rounded-[14px] flex items-center justify-center shrink-0"
                     >
                         <Menu className="size-5 text-[#f9f8ff]" />
                     </button>
@@ -217,12 +217,12 @@ export default function Layout({ children }) {
                     <div className="relative shrink-0">
                         <button
                             onClick={() => setCatMenuOpen((v) => !v)}
-                            className="bg-[#1f2830] flex gap-[12px] md:gap-[16px] items-center px-[16px] md:px-[18px] py-[12px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
+                            className="bg-[#1f2830] flex gap-2 md:gap-[16px] items-center px-3 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
                         >
-                            <span className="font-medium text-[#f9f8ff] text-[14px] whitespace-nowrap">
+                            <span className="font-medium text-[#f9f8ff] text-[13px] md:text-[14px] whitespace-nowrap">
                                 {categoryLabel}
                             </span>
-                            <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
+                            <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[13px] md:size-[14px]" />
                         </button>
                         {catMenuOpen && (
                             <div className="absolute left-0 mt-2 w-40 bg-[#1f2830] border border-[#2a343c] rounded-[14px] py-1.5 shadow-xl z-40">
@@ -254,7 +254,7 @@ export default function Layout({ children }) {
                     </div>
 
                     {/* Search Input */}
-                    <div className="bg-[#1f2830] flex flex-1 gap-[12px] items-center min-w-0 px-[16px] md:px-[18px] py-[12px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
+                    <div className="order-last md:order-none w-full md:w-auto md:flex-1 bg-[#1f2830] flex gap-[12px] items-center min-w-0 px-3.5 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
                         <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
                         <input
                             type="text"
@@ -275,10 +275,10 @@ export default function Layout({ children }) {
                     </div>
 
                     {/* Notification Button */}
-                    <div className="relative shrink-0">
+                    <div className="relative shrink-0 ml-auto md:ml-0">
                         <button
                             onClick={() => setNotifOpen((v) => !v)}
-                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[46px] transition-colors cursor-pointer relative"
+                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] transition-colors cursor-pointer relative"
                         >
                             <img src="/assets/figma/e94229b96cb30cd3.svg" alt="Bildirimler" className="size-[18px]" />
                             <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />
@@ -359,17 +359,17 @@ export default function Layout({ children }) {
                             )}
                         </div>
                     ) : (
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                             <Link
                                 to="/login"
-                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] px-3 md:px-4 h-[42px] md:h-[46px] rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                             >
                                 <LogIn className="size-4 text-[#f5c518]" />
                                 <span className="hidden sm:inline">Giriş Yap</span>
                             </Link>
                             <Link
                                 to="/register"
-                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[14px] transition-all whitespace-nowrap"
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[12px] md:text-[13px] px-3 md:px-4 h-[42px] md:h-[46px] rounded-[14px] flex items-center transition-all whitespace-nowrap"
                             >
                                 Kayıt Ol
                             </Link>

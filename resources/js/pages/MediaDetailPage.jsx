@@ -78,16 +78,6 @@ export default function MediaDetailPage() {
                     ? `${Math.round(totalBytes / 1024)} KB`
                     : media.file_size_text || '—';
 
-    const handleSeasonZip = async () => {
-        try {
-            const res = await api.post(`/media/${media.id}/seasons/${selectedSeason}/zip`);
-            notify(res.message);
-            refreshRecentDownloads();
-        } catch (err) {
-            notify(err.message, 'error');
-        }
-    };
-
     const handleToggleFav = async () => {
         try {
             const res = await api.post(`/favorites/${media.id}/toggle`);
@@ -158,14 +148,6 @@ export default function MediaDetailPage() {
                         {media.description}
                     </p>
                     <div className="flex flex-wrap gap-[12px] items-center pt-1">
-                        {isSeries && (
-                            <button
-                                onClick={handleSeasonZip}
-                                className="bg-[#f5c518] hover:brightness-105 px-[20px] py-[11px] rounded-[14px] font-bold text-[#0e1518] text-[13px] cursor-pointer transition-all"
-                            >
-                                {selectedSeason}. Sezonu Toplu İndir (ZIP • {media.file_size_text})
-                            </button>
-                        )}
                         <button
                             onClick={() => setTrailerOpen(true)}
                             className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
