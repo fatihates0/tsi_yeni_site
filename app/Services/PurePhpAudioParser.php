@@ -164,8 +164,12 @@ class PurePhpAudioParser
             $bitrateBps = $frameDuration > 0 ? (int) round(($frameBytes * 8) / $frameDuration) : 0;
             $durationSec = $bitrateBps > 0 ? ($fileSize * 8) / $bitrateBps : 0.0;
 
+            fseek($fh, $startOffset);
+            $sampleData = fread($fh, min(max($frameBytes, 16384), max(0, $fileSize - $startOffset)));
+            $isAtmos = $sampleData !== false && $this->hasEac3Joc($sampleData);
+
             return [
-                'codec' => 'E-AC3',
+                'codec' => $isAtmos ? 'E-AC3 Atmos' : 'E-AC3',
                 'channels' => $channels,
                 'bitrate_bps' => $bitrateBps,
                 'sample_rate' => $sampleRate,
@@ -199,6 +203,44 @@ class PurePhpAudioParser
         $bits16 = ($b6 << 8) | ord($hdr[7]);
         $lfeon = ($bits16 >> (15 - $bitPos)) & 0x01;
         $channels = $this->formatAcmodChannels($acmod, $lfeon);
+        $ac3FrameBytes = self::AC3_FRAME_SIZES_WORDS[$frmsizecod][$fscod] * 2;
+        $ac3FrameDuration = (6 * 256) / $sampleRate;
+
+        // Blu-ray Disc E-AC-3 / Atmos interleaves an AC3 core frame (bsid<=8) with a dependent E-AC-3 frame (bsid 11..16).
+        $nextOffset = $startOffset + $ac3FrameBytes;
+        if ($nextOffset + 8 <= $fileSize) {
+            fseek($fh, $nextOffset);
+            $nextHdr = fread($fh, 16);
+            if ($nextHdr !== false && strlen($nextHdr) >= 8 && $nextHdr[0] === "\x0B" && $nextHdr[1] === "\x77") {
+                $nb2 = ord($nextHdr[2]);
+                $nb3 = ord($nextHdr[3]);
+                $nb5 = ord($nextHdr[5]);
+                $nbsid = ($nb5 >> 3) & 0x1F;
+                $nstrmtyp = ($nb2 >> 6) & 0x03;
+
+                if ($nbsid > 10 && $nbsid <= 16 && $nstrmtyp === 1) {
+                    $depFrameBytes = (((($nb2 & 0x07) << 8) | $nb3) + 1) * 2;
+                    $combinedBps = $ac3FrameDuration > 0
+                        ? (int) round((($ac3FrameBytes + $depFrameBytes) * 8) / $ac3FrameDuration)
+                        : $bitrateBps;
+                    $combinedDuration = $combinedBps > 0 ? ($fileSize * 8) / $combinedBps : 0.0;
+
+                    fseek($fh, $nextOffset);
+                    $depData = fread($fh, min(max($depFrameBytes, 16384), max(0, $fileSize - $nextOffset)));
+                    $isAtmos = $depData !== false && $this->hasEac3Joc($depData);
+
+                    return [
+                        'codec' => $isAtmos ? 'E-AC3 Atmos' : 'E-AC3',
+                        'channels' => $channels === '5.1' ? '7.1' : $channels,
+                        'bitrate_bps' => $combinedBps,
+                        'sample_rate' => $sampleRate,
+                        'duration_sec' => $combinedDuration,
+                        'size_bytes' => $fileSize,
+                    ];
+                }
+            }
+        }
+
         $durationSec = $bitrateBps > 0 ? ($fileSize * 8) / $bitrateBps : 0.0;
 
         return [
@@ -339,6 +381,48 @@ class PurePhpAudioParser
             'duration_sec' => $durationSec,
             'size_bytes' => $fileSize,
         ];
+    }
+
+    /**
+     * Detects Dolby Digital Plus with Dolby Atmos (E-AC-3 JOC) via bit-aligned EMDF container
+     * (ETSI TS 102 366 Annex H / TS 103 420): 16-bit sync 0x5838, 16-bit container_length,
+     * 2-bit emdf_version (0), 3-bit key_id, 5-bit emdf_payload_id (14 = JOC).
+     */
+    private function hasEac3Joc(string $data): bool
+    {
+        $len = strlen($data);
+        if ($len < 7) {
+            return false;
+        }
+
+        for ($i = 0; $i <= $len - 7; $i++) {
+            $w = (ord($data[$i]) << 48)
+                | (ord($data[$i + 1]) << 40)
+                | (ord($data[$i + 2]) << 32)
+                | (ord($data[$i + 3]) << 24)
+                | (ord($data[$i + 4]) << 16)
+                | (ord($data[$i + 5]) << 8)
+                | ord($data[$i + 6]);
+
+            for ($shift = 0; $shift < 8; $shift++) {
+                $v = ($w >> (14 - $shift)) & 0x3FFFFFFFFFF;
+                if ((($v >> 26) & 0xFFFF) !== 0x5838) {
+                    continue;
+                }
+                $containerLen = ($v >> 10) & 0xFFFF;
+                if ($containerLen < 4 || $containerLen > 4096) {
+                    continue;
+                }
+                $version = ($v >> 8) & 0x03;
+                $payloadId = $v & 0x1F;
+                // 11 = OAMD (Object Audio Metadata), 14 = JOC (Joint Object Coding) — both carry Dolby Atmos in EMDF
+                if ($version === 0 && ($payloadId === 11 || $payloadId === 14)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private function formatAcmodChannels(int $acmod, int $lfeon): string

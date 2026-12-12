@@ -152,6 +152,17 @@ class AudioProbeService
         $channels = $this->detectChannels($audioStream);
         $probeDurationSec = (float) ($audioStream['duration'] ?? $format['duration'] ?? 0);
 
+        // Blu-ray Disc E-AC-3 JOC/Atmos streams pair a 640k AC3 core with a dependent E-AC-3 substream;
+        // ffprobe often inspects only the AC3 core frame and underreports codec/bitrate/channels/duration.
+        if (($codec === 'AC3' || $codec === 'E-AC3') && ! $isRemote) {
+            $parsed = $this->pureParser->parse($absolutePathOrUrl, false);
+            if ($parsed !== null && str_starts_with($parsed['codec'], 'E-AC3')) {
+                if ($codec === 'AC3' || $parsed['codec'] === 'E-AC3 Atmos') {
+                    return $this->buildResultFromPureParser($parsed, $originalFileName, $knownFileSizeBytes);
+                }
+            }
+        }
+
         $bitrateBps = (int) ($audioStream['bit_rate'] ?? $format['bit_rate'] ?? 0);
         $measuredVbr = false;
         if ($bitrateBps <= 0 && $probeDurationSec > 0 && $probeSizeBytes > 0) {

@@ -55,6 +55,12 @@ class MediaController extends Controller
 
             if ($best && ! empty($best->codec)) {
                 $item->setAttribute('primary_format', trim($best->codec));
+                $item->setAttribute('best_track_badge', [
+                    'audio_source' => $best->audio_source,
+                    'audio_source_image_url' => $best->audioSourceRef?->image_url,
+                    'codec' => trim((string) $best->codec),
+                    'channels' => trim((string) $best->channels),
+                ]);
             }
         }
     }
@@ -68,7 +74,10 @@ class MediaController extends Controller
     {
         $query = MediaItem::query()
             ->withCount('tracks')
-            ->with('tracks:id,media_item_id,codec,channels,bitrate');
+            ->with([
+                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks.audioSourceRef:id,name,image_path',
+            ]);
 
         $status = $request->string('status', 'published')->toString();
         if ($status !== 'all') {
@@ -171,7 +180,10 @@ class MediaController extends Controller
             : false;
         $item->setAttribute('is_favorited', $isFav);
 
-        $similar = MediaItem::with('tracks:id,media_item_id,codec,channels,bitrate')
+        $similar = MediaItem::with([
+                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks.audioSourceRef:id,name,image_path',
+            ])
             ->where('id', '!=', $item->id)
             ->where('status', 'published')
             ->orderByDesc('download_count')
@@ -331,7 +343,10 @@ class MediaController extends Controller
         $decodedName = trim(urldecode($name));
         $needle = mb_strtolower($decodedName);
 
-        $allPublished = MediaItem::with('tracks:id,media_item_id,codec,channels,bitrate')
+        $allPublished = MediaItem::with([
+                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks.audioSourceRef:id,name,image_path',
+            ])
             ->where('status', 'published')
             ->orderByDesc('download_count')
             ->get();
