@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, ChevronDown, ChevronUp, Activity, Upload, Maximize2, X } from 'lucide-react';
+import { Loader2, ChevronDown, ChevronUp, Activity, Upload, Maximize2, X, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useTrackUpload } from '../context/TrackUploadContext';
 import { api } from '../lib/api';
@@ -22,6 +22,8 @@ export default function ActiveProbeWidget() {
     const [probes, setProbes] = useState([]);
     const [collapsed, setCollapsed] = useState(false);
     const prevIdsRef = useRef(new Set());
+    const [ratingJob, setRatingJob] = useState(null);
+    const prevRatingStatusRef = useRef(null);
 
     useEffect(() => {
         if (!user || user.role !== 'admin') {
@@ -69,10 +71,62 @@ export default function ActiveProbeWidget() {
         };
     }, [user, notify]);
 
+    useEffect(() => {
+        if (!user || user.role !== 'admin') {
+            setRatingJob(null);
+            prevRatingStatusRef.current = null;
+            return;
+        }
+
+        let cancelled = false;
+        let timer;
+
+        const pollRating = async () => {
+            if (timer) clearTimeout(timer);
+            try {
+                const res = await api.get('/admin/imdb/refresh-status');
+                if (cancelled) return;
+                const d = res.data || null;
+                const active = d && (d.status === 'queued' || d.status === 'running');
+
+                if (
+                    (prevRatingStatusRef.current === 'queued' || prevRatingStatusRef.current === 'running')
+                    && d?.status === 'done'
+                ) {
+                    notify(`IMDb puan güncellemesi tamamlandı: ${d.updated}/${d.total} içerik.`);
+                } else if (
+                    (prevRatingStatusRef.current === 'queued' || prevRatingStatusRef.current === 'running')
+                    && d?.status === 'failed'
+                ) {
+                    notify('IMDb puan güncellemesi hata ile sonlandı.', 'error');
+                }
+
+                prevRatingStatusRef.current = d?.status || null;
+                setRatingJob(active ? d : null);
+                timer = setTimeout(pollRating, active ? 2000 : 10000);
+            } catch {
+                if (!cancelled) {
+                    timer = setTimeout(pollRating, 12000);
+                }
+            }
+        };
+
+        const handleRatingTrigger = () => pollRating();
+        window.addEventListener('tsi:rating-refresh-updated', handleRatingTrigger);
+        pollRating();
+
+        return () => {
+            cancelled = true;
+            window.removeEventListener('tsi:rating-refresh-updated', handleRatingTrigger);
+            if (timer) clearTimeout(timer);
+        };
+    }, [user, notify]);
+
     const showUpload = Boolean(user?.role === 'admin' && uploading && minimized);
     const showProbes = Boolean(user?.role === 'admin' && probes.length > 0);
+    const showRatingJob = Boolean(user?.role === 'admin' && ratingJob);
 
-    if (!showUpload && !showProbes) {
+    if (!showUpload && !showProbes && !showRatingJob) {
         return null;
     }
 
@@ -125,6 +179,37 @@ export default function ActiveProbeWidget() {
                             <span className="flex items-center gap-2">
                                 {stats.speedText && <span className="text-[#f5c518] font-medium">{stats.speedText}</span>}
                                 {stats.etaText && <span>~{stats.etaText}</span>}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showRatingJob && (
+                <div className="bg-[#161e24] border border-[#f5c518]/35 rounded-[16px] shadow-2xl overflow-hidden">
+                    <div className="px-3.5 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold">
+                        <span className="flex items-center gap-2 text-[#f5c518] truncate">
+                            <Star className="size-3.5 shrink-0" />
+                            <span>IMDb Puan Güncelleme</span>
+                        </span>
+                        <span className="text-[#f5c518] font-bold shrink-0">
+                            %{Math.max(0, Math.min(100, Number(ratingJob.percent ?? 0)))}
+                        </span>
+                    </div>
+                    <div className="p-3 flex flex-col gap-1.5 text-[11px]">
+                        <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
+                            <div
+                                className="h-full bg-[#f5c518] transition-all duration-300"
+                                style={{ width: `${Math.max(2, Math.min(100, Number(ratingJob.percent ?? 0)))}%` }}
+                            />
+                        </div>
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#959ca3]">
+                            <span className="flex items-center gap-1 truncate">
+                                <Loader2 className="size-2.5 animate-spin text-[#f5c518] shrink-0" />
+                                <span className="truncate">{ratingJob.current_title || 'Kuyrukta...'}</span>
+                            </span>
+                            <span className="shrink-0">
+                                {ratingJob.processed ?? 0} / {ratingJob.total ?? 0}
                             </span>
                         </div>
                     </div>

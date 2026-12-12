@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioSource;
 use App\Models\AudioTrack;
@@ -21,6 +22,7 @@ use App\Services\SystemDiagnosticsService;
 use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -1041,31 +1043,47 @@ class AdminController extends Controller
         }
     }
 
-    public function refreshImdbRatings(ImdbScraperService $imdb): JsonResponse
+    public function refreshImdbRatings(): JsonResponse
     {
-        $items = MediaItem::whereNotNull('imdb_id')->where('imdb_id', '!=', '')->get(['id', 'title', 'type', 'imdb_id', 'imdb_rating']);
-        $updated = 0;
-        $failed = 0;
-
-        foreach ($items as $item) {
-            $rating = $imdb->fetchRatingOnly((string) $item->imdb_id, (string) $item->type);
-            if ($rating !== null) {
-                $item->update(['imdb_rating' => $rating]);
-                $updated++;
-            } else {
-                $failed++;
-            }
+        $total = MediaItem::whereNotNull('imdb_id')->where('imdb_id', '!=', '')->count();
+        if ($total === 0) {
+            return response()->json([
+                'message' => 'IMDb ID tanımlı içerik bulunamadı.',
+                'data' => ['total' => 0, 'status' => 'idle'],
+            ], 422);
         }
 
+        $current = Cache::get(RefreshImdbRatingsJob::CACHE_KEY);
+        if (is_array($current) && in_array($current['status'] ?? '', ['queued', 'running'], true)) {
+            return response()->json([
+                'message' => 'IMDb puan güncellemesi zaten kuyrukta çalışıyor.',
+                'data' => $current,
+            ]);
+        }
+
+        $status = [
+            'status' => 'queued',
+            'total' => $total,
+            'processed' => 0,
+            'updated' => 0,
+            'failed' => 0,
+            'percent' => 0,
+            'current_title' => 'Kuyrukta bekleniyor...',
+            'finished_at' => null,
+        ];
+        RefreshImdbRatingsJob::putStatus($status);
+        RefreshImdbRatingsJob::dispatch()->onQueue('puan_guncelle');
+
         return response()->json([
-            'message' => $failed > 0
-                ? "{$updated} içeriğin IMDb puanı güncellendi ({$failed} içerik alınamadı)."
-                : "{$updated} içeriğin IMDb puanı güncellendi.",
-            'data' => [
-                'total' => $items->count(),
-                'updated' => $updated,
-                'failed' => $failed,
-            ],
+            'message' => "{$total} içerik puan güncellemesi için 'puan_guncelle' kuyruğuna alındı.",
+            'data' => $status,
+        ]);
+    }
+
+    public function refreshImdbRatingsStatus(): JsonResponse
+    {
+        return response()->json([
+            'data' => Cache::get(RefreshImdbRatingsJob::CACHE_KEY),
         ]);
     }
 

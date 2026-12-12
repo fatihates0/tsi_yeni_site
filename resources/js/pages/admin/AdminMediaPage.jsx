@@ -215,8 +215,8 @@ export default function AdminMediaPage() {
         setRefreshingRatings(true);
         try {
             const res = await api.post('/admin/imdb/refresh-ratings');
-            notify(res.message || 'IMDb puanları güncellendi.');
-            loadMedia();
+            notify(res.message || 'IMDb puan güncellemesi kuyruğa alındı.');
+            window.dispatchEvent(new Event('tsi:rating-refresh-updated'));
         } catch (err) {
             notify(err.message, 'error');
         } finally {

@@ -68,6 +68,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings']);
+    Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus']);
 
     Route::get('/storage-servers', [AdminController::class, 'storageServersIndex']);
     Route::post('/storage-servers', [AdminController::class, 'storageServerStore']);
