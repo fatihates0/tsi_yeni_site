@@ -78,7 +78,7 @@ export default function AdminMediaPage() {
                     setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
                 }
             });
-        }, 4000);
+        }, 2500);
 
         return () => clearInterval(timer);
     }, [tracksModalItem]);
@@ -783,7 +783,7 @@ export default function AdminMediaPage() {
                                             {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
                                                 <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
                                                     <Loader2 className="size-2.5 animate-spin" />
-                                                    Tam tarama...
+                                                    {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
                                                 </span>
                                             )}
                                             {t.probe_status === 'failed' && (
@@ -792,6 +792,14 @@ export default function AdminMediaPage() {
                                                 </span>
                                             )}
                                         </p>
+                                        {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden mt-1.5">
+                                                <div
+                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
+                                                    style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                     <button
                                         onClick={() => handleDeleteTrack(t.id)}

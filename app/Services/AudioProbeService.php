@@ -206,12 +206,19 @@ class AudioProbeService
      *
      * @return array{bitrate: string, duration_minutes: int, duration_text: string}
      */
-    public function probeFullExact(string $pathOrUrl): array
-    {
+    public function probeFullExact(
+        string $pathOrUrl,
+        ?int $knownFileSizeBytes = null,
+        ?callable $onProgress = null
+    ): array {
         $isRemote = (bool) preg_match('#^https?://#i', $pathOrUrl);
         if (! $isRemote && ! is_file($pathOrUrl)) {
             throw new RuntimeException('Tam tarama için dosya bulunamadı.');
         }
+
+        $expectedBytes = ($knownFileSizeBytes && $knownFileSizeBytes > 0)
+            ? $knownFileSizeBytes
+            : (! $isRemote ? (@filesize($pathOrUrl) ?: null) : null);
 
         $ffprobe = $this->resolveFfprobe();
         if ($ffprobe !== null && function_exists('popen')) {
@@ -228,6 +235,8 @@ class AudioProbeService
             if ($handle) {
                 $totalBytes = 0;
                 $totalSec = 0.0;
+                $lastPct = -1;
+                $lastReportAt = 0.0;
                 try {
                     while (($line = fgets($handle)) !== false) {
                         $size = 0;
@@ -241,6 +250,16 @@ class AudioProbeService
                         if ($size > 0 && $dur > 0) {
                             $totalBytes += $size;
                             $totalSec += $dur;
+
+                            if ($onProgress !== null && $expectedBytes !== null) {
+                                $pct = min(99, (int) floor(($totalBytes / $expectedBytes) * 100));
+                                $now = microtime(true);
+                                if ($pct > $lastPct && (($pct - $lastPct) >= 2 || ($now - $lastReportAt) >= 0.5)) {
+                                    $lastPct = $pct;
+                                    $lastReportAt = $now;
+                                    $onProgress($pct);
+                                }
+                            }
                         }
                     }
                 } finally {
@@ -260,6 +279,9 @@ class AudioProbeService
         }
 
         if (! $isRemote) {
+            if ($onProgress !== null) {
+                $onProgress(10);
+            }
             $parsed = $this->pureParser->parse($pathOrUrl, true);
             if ($parsed && $parsed['bitrate_bps'] > 0 && $parsed['duration_sec'] > 0) {
                 return [

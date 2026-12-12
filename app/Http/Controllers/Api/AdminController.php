@@ -300,6 +300,8 @@ class AdminController extends Controller
             'storage_server_id' => $server->id,
             'public_url' => $storage->buildPublicUrl($server, $validated['path']),
             'probe_status' => $shouldScanFull ? 'pending' : 'done',
+            'probe_progress' => $shouldScanFull ? 0 : 100,
+            'probe_stage' => $shouldScanFull ? 'Analiz hazırlanıyor...' : 'Tamamlandı',
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
@@ -307,7 +309,7 @@ class AdminController extends Controller
 
         if ($shouldScanFull) {
             // Runs right after flushing the HTTP response so zero-config servers need no separate queue worker
-            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id, $validated['file_size_bytes'] ?? null);
         }
 
         $track->load('storageServer:id,name,driver');
@@ -465,6 +467,8 @@ class AdminController extends Controller
             'storage_server_id' => $server?->id,
             'public_url' => $publicUrl,
             'probe_status' => $probeStatus,
+            'probe_progress' => $probeStatus === 'done' ? 100 : 0,
+            'probe_stage' => $probeStatus === 'done' ? 'Tamamlandı' : 'Analiz hazırlanıyor...',
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
@@ -481,7 +485,7 @@ class AdminController extends Controller
         if ($server) {
             $trackId = $track->id;
             $shouldScanFull = $this->needsFullScan($meta, $originalName);
-            dispatch(function () use ($trackId, $server, $partPath, $remoteKey, $shouldScanFull) {
+            dispatch(function () use ($trackId, $server, $partPath, $remoteKey, $shouldScanFull, $fileSize) {
                 @set_time_limit(0);
                 $t = AudioTrack::find($trackId);
                 if (! $t || ! is_file($partPath)) {
@@ -490,10 +494,18 @@ class AdminController extends Controller
                 $storage = app(ExternalStorageService::class);
                 $probe = app(AudioProbeService::class);
                 try {
-                    $t->update(['probe_status' => 'scanning']);
                     if ($shouldScanFull) {
+                        $t->update([
+                            'probe_status' => 'scanning',
+                            'probe_progress' => 1,
+                            'probe_stage' => 'Tam paket analizi',
+                        ]);
                         try {
-                            $exact = $probe->probeFullExact($partPath);
+                            $exact = $probe->probeFullExact($partPath, $fileSize, function (int $pct) use ($t) {
+                                // Reserve 80%–100% for the external storage transfer.
+                                $scaled = (int) round($pct * 0.8);
+                                $t->update(['probe_progress' => max(1, $scaled)]);
+                            });
                             $t->update([
                                 'bitrate' => $exact['bitrate'],
                                 'duration_minutes' => $exact['duration_minutes'],
@@ -505,21 +517,32 @@ class AdminController extends Controller
                         }
                     }
 
+                    $t->update([
+                        'probe_status' => 'scanning',
+                        'probe_progress' => 85,
+                        'probe_stage' => "Sunucuya aktarılıyor ({$server->name})",
+                    ]);
+
                     $uploaded = $storage->upload($server, $partPath, $remoteKey);
                     $t->update([
                         'file_path' => $uploaded['path'],
                         'public_url' => $uploaded['public_url'],
                         'probe_status' => 'done',
+                        'probe_progress' => 100,
+                        'probe_stage' => 'Tamamlandı',
                     ]);
                 } catch (\Throwable $e) {
-                    $t->update(['probe_status' => 'failed']);
+                    $t->update([
+                        'probe_status' => 'failed',
+                        'probe_stage' => 'Analiz / aktarım hatası',
+                    ]);
                     report($e);
                 } finally {
                     @unlink($partPath);
                 }
             })->afterResponse();
         } elseif ($this->needsFullScan($meta, $originalName)) {
-            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id);
+            ScanAudioTrackMetadataJob::dispatchAfterResponse($track->id, $fileSize);
         }
 
         $track->load('storageServer:id,name,driver');
@@ -896,6 +919,25 @@ class AdminController extends Controller
                 'message' => $e->getMessage(),
             ], 422);
         }
+    }
+
+    public function activeProbes(): JsonResponse
+    {
+        $tracks = AudioTrack::with('mediaItem:id,title')
+            ->whereIn('probe_status', ['pending', 'scanning'])
+            ->latest('updated_at')
+            ->get([
+                'id',
+                'media_item_id',
+                'title',
+                'file_name',
+                'probe_status',
+                'probe_progress',
+                'probe_stage',
+                'updated_at',
+            ]);
+
+        return response()->json(['data' => $tracks]);
     }
 
     public function systemStatus(SystemDiagnosticsService $diagnostics): JsonResponse

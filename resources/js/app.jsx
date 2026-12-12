@@ -22,6 +22,7 @@ import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+import ActiveProbeWidget from './components/ActiveProbeWidget';
 
 function App() {
     return (
@@ -64,6 +65,7 @@ function App() {
                         }
                     />
                 </Routes>
+                <ActiveProbeWidget />
             </AppProvider>
         </BrowserRouter>
     );
