@@ -8,7 +8,6 @@ import HomePage from './pages/HomePage';
 import CatalogPage from './pages/CatalogPage';
 import FavoritesPage from './pages/FavoritesPage';
 import ComingSoonPage from './pages/ComingSoonPage';
-import TrendingPage from './pages/TrendingPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import MediaDetailPage from './pages/MediaDetailPage';
 import ActorProfilePage from './pages/ActorProfilePage';
@@ -63,7 +62,6 @@ function App() {
                                     <Route path="/documentaries" element={<CatalogPage type="documentary" />} />
                                     <Route path="/favorites" element={<FavoritesPage />} />
                                     <Route path="/coming-soon" element={<ComingSoonPage />} />
-                                    <Route path="/trending" element={<TrendingPage />} />
                                     <Route path="/comments" element={<RecentCommentsPage />} />
                                     <Route path="/movie/:slug" element={<MediaDetailPage />} />
                                     <Route path="/series/:slug" element={<MediaDetailPage />} />

@@ -166,8 +166,6 @@ class MediaController extends Controller
             $query->orderBy('sort_order')->orderByDesc('id');
         } elseif ($request->string('sort')->toString() === 'latest') {
             $query->orderByDesc('created_at')->orderByDesc('id');
-        } elseif ($request->boolean('trending')) {
-            $query->where('is_trending', true)->orderByDesc('download_count');
         } else {
             $query->orderByDesc('is_featured')->orderByDesc('download_count');
         }

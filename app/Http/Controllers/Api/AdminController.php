@@ -171,7 +171,6 @@ class AdminController extends Controller
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:published,coming_soon,draft'],
             'is_featured' => ['boolean'],
-            'is_trending' => ['boolean'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -234,7 +233,6 @@ class AdminController extends Controller
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'in:published,coming_soon,draft'],
             'is_featured' => ['boolean'],
-            'is_trending' => ['boolean'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -1749,5 +1747,26 @@ class AdminController extends Controller
         }
 
         return response()->json(['message' => $message, 'data' => $item], $status);
+    }
+
+    public function updateSiteSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'carousel_version' => ['required', 'in:v1,v2'],
+        ]);
+
+        $current = Storage::disk('local')->exists('site_settings.json')
+            ? (json_decode((string) Storage::disk('local')->get('site_settings.json'), true) ?: [])
+            : [];
+
+        $next = array_merge($current, $validated);
+        Storage::disk('local')->put('site_settings.json', json_encode($next, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
+        return response()->json([
+            'message' => 'Ana sayfa carousel tasarımı güncellendi.',
+            'data' => [
+                'carousel_version' => $next['carousel_version'],
+            ],
+        ]);
     }
 }

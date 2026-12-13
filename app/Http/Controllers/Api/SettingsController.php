@@ -227,4 +227,21 @@ class SettingsController extends Controller
             'vip_summary' => $vip->buildUserSummary($updated),
         ]);
     }
+
+    public function siteSettings(): JsonResponse
+    {
+        $raw = Storage::disk('local')->exists('site_settings.json')
+            ? json_decode((string) Storage::disk('local')->get('site_settings.json'), true)
+            : [];
+
+        $version = in_array($raw['carousel_version'] ?? 'v1', ['v1', 'v2'], true)
+            ? ($raw['carousel_version'] ?? 'v1')
+            : 'v1';
+
+        return response()->json([
+            'data' => [
+                'carousel_version' => $version,
+            ],
+        ]);
+    }
 }

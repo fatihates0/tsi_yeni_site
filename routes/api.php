@@ -48,6 +48,7 @@ Route::put('/profile/password', [SettingsController::class, 'updatePassword']);
 Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::post('/vip-plans/subscribe', [SettingsController::class, 'subscribeVip']);
+Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
 
 // Auth Endpoints
 Route::post('/auth/login', [AuthController::class, 'login']);
@@ -117,6 +118,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe']);
     Route::get('/system/export', [AdminController::class, 'systemExport']);
     Route::post('/system/import', [AdminController::class, 'systemImport']);
+    Route::put('/system/site-settings', [AdminController::class, 'updateSiteSettings']);
 
     Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex']);
     Route::post('/audio-sources', [AdminController::class, 'audioSourceStore']);

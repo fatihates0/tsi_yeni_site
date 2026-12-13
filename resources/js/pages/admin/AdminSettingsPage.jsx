@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -17,6 +17,8 @@ export default function AdminSettingsPage() {
     const [installing, setInstalling] = useState(false);
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState(null);
+    const [carouselVersion, setCarouselVersion] = useState('v1');
+    const [savingCarousel, setSavingCarousel] = useState(false);
 
     const loadStatus = () => {
         setLoading(true);
@@ -28,7 +30,28 @@ export default function AdminSettingsPage() {
 
     useEffect(() => {
         loadStatus();
+        api.get('/settings/site')
+            .then((res) => {
+                if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
+                    setCarouselVersion(res.data.carousel_version);
+                }
+            })
+            .catch(() => {});
     }, []);
+
+    const handleCarouselChange = async (version) => {
+        if (version === carouselVersion || savingCarousel) return;
+        setSavingCarousel(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', { carousel_version: version });
+            setCarouselVersion(res.data?.carousel_version || version);
+            notify(res.message || 'Carousel tasarımı güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Ayar kaydedilemedi.', 'error');
+        } finally {
+            setSavingCarousel(false);
+        }
+    };
 
     const handleInstall = async () => {
         setInstalling(true);
@@ -110,6 +133,58 @@ export default function AdminSettingsPage() {
                     <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
                     Yeniden Kontrol Et
                 </button>
+            </div>
+
+            {/* Home Carousel Design Selector */}
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
+                <div>
+                    <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
+                        <LayoutPanelTop className="size-4 text-[#f5c518]" />
+                        Ana Sayfa Carousel Tasarımı
+                    </h2>
+                    <p className="text-[13px] text-[#959ca3] mt-1">
+                        Ana sayfanın üst kısmındaki öne çıkan içerik vitrininin görünümünü seçin.
+                    </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                        {
+                            id: 'v1',
+                            title: 'Carousel v1 (Klasik)',
+                            desc: 'Geniş ana kart ve sağda tek dikey "Sıradaki" poster önizlemesi.',
+                        },
+                        {
+                            id: 'v2',
+                            title: 'Carousel v2 (Katmanlı)',
+                            desc: 'Figma Home v2 tasarımı: üst üste binen 3 kart ve sağ üstte sayfa noktaları.',
+                        },
+                    ].map((opt) => {
+                        const active = carouselVersion === opt.id;
+                        return (
+                            <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => handleCarouselChange(opt.id)}
+                                disabled={savingCarousel}
+                                className={`text-left p-4 rounded-[14px] border cursor-pointer transition-all disabled:opacity-60 ${
+                                    active
+                                        ? 'bg-[#f5c518]/10 border-[#f5c518] text-[#f9f8ff]'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#d5dbe0] hover:border-[#3c4a55]'
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-[14px]">{opt.title}</span>
+                                    {active && (
+                                        <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                            Aktif
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[12px] text-[#959ca3] mt-1">{opt.desc}</p>
+                            </button>
+                        );
+                    })}
+                </div>
             </div>
 
             {/* Export / Import Settings Card */}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
@@ -15,6 +15,96 @@ export default function HomePage() {
     const [activeGenre, setActiveGenre] = useState('Karışık');
     const [loading, setLoading] = useState(true);
     const [trailerMedia, setTrailerMedia] = useState(null);
+    const [carouselVersion, setCarouselVersion] = useState('v1');
+    const [dragOffset, setDragOffset] = useState(0);
+    const [isHeroHovered, setIsHeroHovered] = useState(false);
+    const dragStartXRef = useRef(null);
+    const didDragRef = useRef(false);
+
+    const isAutoplayPaused = isHeroHovered || dragOffset !== 0 || Boolean(trailerMedia);
+
+    const renderCountdownRing = (extraClass = '') => {
+        if (featuredList.length < 2) return null;
+        return (
+            <div
+                aria-hidden="true"
+                className={`size-[26px] shrink-0 rounded-full bg-[#0e1518]/70 backdrop-blur-sm border border-[#ffffff1a] flex items-center justify-center ${extraClass}`}
+            >
+                <svg className="size-[22px] -rotate-90" viewBox="0 0 24 24">
+                    <circle
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.22)"
+                        strokeWidth="2.5"
+                    />
+                    <circle
+                        key={`cd-${heroIdx}-${featuredList.length}`}
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        fill="none"
+                        stroke="#f5c518"
+                        strokeWidth="2.5"
+                        strokeLinecap="round"
+                        className="hero-countdown-ring"
+                        style={{ animationPlayState: isAutoplayPaused ? 'paused' : 'running' }}
+                        onAnimationEnd={() => setHeroIdx((i) => (i + 1) % featuredList.length)}
+                    />
+                </svg>
+            </div>
+        );
+    };
+
+    const handleCarouselPointerDown = (e) => {
+        if (featuredList.length < 2 || e.button !== 0) return;
+        dragStartXRef.current = e.clientX;
+        didDragRef.current = false;
+    };
+
+    const handleCarouselPointerMove = (e) => {
+        if (dragStartXRef.current === null) return;
+        const dx = e.clientX - dragStartXRef.current;
+        if (Math.abs(dx) > 10) didDragRef.current = true;
+        setDragOffset(Math.max(-90, Math.min(90, dx)));
+    };
+
+    const handleCarouselPointerEnd = (e) => {
+        if (dragStartXRef.current === null) return;
+        const dx = e.clientX - dragStartXRef.current;
+        dragStartXRef.current = null;
+        setDragOffset(0);
+        if (dx <= -50) {
+            setHeroIdx((i) => (i + 1) % featuredList.length);
+        } else if (dx >= 50) {
+            setHeroIdx((i) => (i - 1 + featuredList.length) % featuredList.length);
+        }
+    };
+
+    const handleCarouselClickCapture = (e) => {
+        if (didDragRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+            didDragRef.current = false;
+        }
+    };
+
+    const dragProps = {
+        onPointerDown: handleCarouselPointerDown,
+        onPointerMove: handleCarouselPointerMove,
+        onPointerUp: handleCarouselPointerEnd,
+        onPointerLeave: (e) => {
+            setIsHeroHovered(false);
+            handleCarouselPointerEnd(e);
+        },
+        onPointerEnter: () => setIsHeroHovered(true),
+        onPointerCancel: handleCarouselPointerEnd,
+        onClickCapture: handleCarouselClickCapture,
+    };
+    const dragStyle = dragOffset !== 0
+        ? { transform: `translateX(${dragOffset * 0.35}px)`, transition: 'none' }
+        : { transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)' };
 
     const openHeroTrailer = async (item) => {
         if (!item) return;
@@ -66,10 +156,18 @@ export default function HomePage() {
         api.get('/media?status=published&featured=1').then((res) => {
             setFeaturedList(res.data || []);
         });
+        api.get('/settings/site')
+            .then((res) => {
+                if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
+                    setCarouselVersion(res.data.carousel_version);
+                }
+            })
+            .catch(() => {});
     }, []);
 
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
     const nextHero = featuredList.length > 1 ? featuredList[(heroIdx + 1) % featuredList.length] : null;
+    const thirdHero = featuredList.length > 2 ? featuredList[(heroIdx + 2) % featuredList.length] : null;
     const heroPills = hero
         ? [
             hero.release_year ? String(hero.release_year).trim() : null,
@@ -78,6 +176,15 @@ export default function HomePage() {
                 : null,
             hero.highest_bitrate ? String(hero.highest_bitrate).trim() : null,
             hero.highest_channels ? String(hero.highest_channels).trim() : null,
+        ].filter(Boolean)
+        : [];
+    const heroV2Pills = hero
+        ? [
+            'Türkçe Dublaj',
+            hero.primary_format ? String(hero.primary_format).trim() : null,
+            hero.file_size_text ? String(hero.file_size_text).trim() : null,
+            hero.release_year ? String(hero.release_year).trim() : null,
+            hero.fps ? `${String(hero.fps).trim()} FPS` : null,
         ].filter(Boolean)
         : [];
 
@@ -97,19 +204,181 @@ export default function HomePage() {
     return (
         <div className="flex flex-col gap-[24px] w-full">
             {/* Hero Carousel */}
-            {hero && (
-                <div className="flex gap-[20px] items-start w-full">
-                    <div className="relative h-[360px] xl:h-[400px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50">
+            {hero && carouselVersion === 'v2' && (
+                <div
+                    {...dragProps}
+                    className="relative h-[360px] xl:h-[400px] w-full select-none cursor-grab active:cursor-grabbing"
+                >
+                    {/* Slide 3 (Peek) — Figma 36:237 */}
+                    {thirdHero && (
+                        <button
+                            key={`v2-third-${thirdHero.id}`}
+                            type="button"
+                            onClick={() => setHeroIdx((heroIdx + 2) % featuredList.length)}
+                            title={`Sonraki: ${thirdHero.title}`}
+                            className="hero-peek-enter hidden lg:block absolute right-0 top-[40px] bottom-[40px] w-[188px] rounded-[18px] overflow-hidden cursor-pointer group z-0 transition-transform duration-300 hover:-translate-x-1"
+                        >
+                            <img
+                                src={thirdHero.backdrop_url || thirdHero.poster_url}
+                                alt={thirdHero.title}
+                                draggable={false}
+                                className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-[#0a0f1459]" />
+                        </button>
+                    )}
+
+                    {/* Slide 2 (Peek) — Figma 36:238 */}
+                    {nextHero && (
+                        <button
+                            key={`v2-next-${nextHero.id}`}
+                            type="button"
+                            onClick={() => setHeroIdx((heroIdx + 1) % featuredList.length)}
+                            title={`Sonraki: ${nextHero.title}`}
+                            className={`hero-peek-enter hidden lg:block absolute top-[20px] bottom-[20px] w-[188px] rounded-[20px] overflow-hidden cursor-pointer group z-10 shadow-[-10px_0px_24px_0px_#00000073] transition-transform duration-300 hover:-translate-x-1 ${
+                                thirdHero ? 'right-[104px]' : 'right-0'
+                            }`}
+                        >
+                            <img
+                                src={nextHero.backdrop_url || nextHero.poster_url}
+                                alt={nextHero.title}
+                                draggable={false}
+                                className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <div className="absolute inset-0 bg-[#0a0f142e]" />
+                        </button>
+                    )}
+
+                    {/* Slide 1 (Active) — Figma 36:239 */}
+                    <div
+                        style={dragStyle}
+                        className={`relative h-full rounded-[24px] overflow-hidden bg-[#161e24] z-20 shadow-[8px_0px_28px_0px_#00000080] ${
+                            thirdHero
+                                ? 'lg:mr-[208px]'
+                                : nextHero
+                                    ? 'lg:mr-[104px]'
+                                    : ''
+                        }`}
+                    >
                         <img
+                            key={`v2-bg-${hero.id}`}
                             src={hero.backdrop_url || hero.poster_url}
                             alt={hero.title}
-                            className="absolute inset-0 size-full object-cover"
+                            draggable={false}
+                            className="hero-backdrop-enter absolute inset-0 size-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-b from-[#0a0f141f] via-[#0a0f140d] via-[52%] to-[#0a0f14b8]" />
+
+                        {/* Audio Metadata Pills — Figma 36:240 */}
+                        {heroV2Pills.length > 0 && (
+                            <div
+                                key={`v2-pills-${hero.id}`}
+                                className="hero-content-enter absolute left-[24px] right-[24px] top-[22px] flex flex-wrap gap-[8px]"
+                            >
+                                {heroV2Pills.map((pill, idx) => (
+                                    <span
+                                        key={idx}
+                                        className="bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-[12px] py-[5px] rounded-full font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap"
+                                    >
+                                        {pill}
+                                    </span>
+                                ))}
+                            </div>
+                        )}
+
+                        {/* Trailer & Title — Figma 36:251 */}
+                        <div
+                            key={`v2-info-${hero.id}`}
+                            className="hero-content-enter absolute left-[24px] right-[80px] bottom-[24px] flex items-center gap-[16px]"
+                        >
+                            <button
+                                type="button"
+                                onClick={() => openHeroTrailer(hero)}
+                                aria-label="Fragmanı oynat"
+                                className="bg-[#ffffff47] hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[46px] shrink-0 cursor-pointer"
+                            >
+                                <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-[18px]" />
+                            </button>
+                            <Link
+                                to={hero.type === 'series' ? `/series/${hero.slug}` : `/movie/${hero.slug}`}
+                                className="flex flex-col gap-[2px] text-[#f9f8ff] min-w-0 group"
+                            >
+                                <span className="font-semibold text-[18px] leading-tight truncate group-hover:text-[#f5c518] transition-colors">
+                                    {hero.title}
+                                </span>
+                                <span className="text-[13px] text-[#f9f8ff]/90 whitespace-nowrap">
+                                    Fragmanı oynat{hero.runtime_minutes ? `  •  ${Math.floor(hero.runtime_minutes / 60)}:${String(hero.runtime_minutes % 60).padStart(2, '0')}` : ''}
+                                </span>
+                            </Link>
+                        </div>
+
+                        {/* Favorite Button — Figma 36:258 */}
+                        <button
+                            type="button"
+                            onClick={() => handleToggleFavorite(hero)}
+                            title="Favorilere Ekle"
+                            aria-label="Favorilere Ekle"
+                            className={`absolute right-[24px] bottom-[24px] border flex items-center justify-center rounded-[21px] size-[42px] cursor-pointer transition-colors ${
+                                hero.is_favorited
+                                    ? 'bg-[#f5c518]/25 border-[#f5c518]'
+                                    : 'bg-[#0f141a6b] border-[#ffffff8c] hover:bg-[#1f2830]/90'
+                            }`}
+                        >
+                            <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
+                        </button>
+                    </div>
+
+                    {/* Carousel Pagination — Figma 36:261 */}
+                    {featuredList.length > 1 && (
+                        <>
+                            <div className="hidden lg:flex items-center gap-[7px] absolute right-[2px] top-[4px] z-30">
+                                {featuredList.slice(0, 6).map((item, idx) => {
+                                    const isActive = idx === heroIdx % Math.max(1, featuredList.length);
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            onClick={() => setHeroIdx(idx)}
+                                            aria-label={`Slayt ${idx + 1}`}
+                                            className={`rounded-full cursor-pointer transition-all duration-300 ${
+                                                isActive
+                                                    ? 'size-[7px] bg-[#f9f8ff] scale-110'
+                                                    : 'size-[5px] bg-[#ffffff50] hover:bg-[#ffffff90]'
+                                            }`}
+                                        />
+                                    );
+                                })}
+                            </div>
+                            {renderCountdownRing('absolute right-[6px] bottom-[6px] z-30')}
+                        </>
+                    )}
+                </div>
+            )}
+
+            {hero && carouselVersion === 'v1' && (
+                <div
+                    {...dragProps}
+                    className="flex gap-[20px] items-start w-full select-none cursor-grab active:cursor-grabbing"
+                >
+                    <div
+                        style={dragStyle}
+                        className="relative h-[360px] xl:h-[400px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
+                    >
+                        <img
+                            key={`v1-bg-${hero.id}`}
+                            src={hero.backdrop_url || hero.poster_url}
+                            alt={hero.title}
+                            draggable={false}
+                            className="hero-backdrop-enter absolute inset-0 size-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a1a] via-[#0d141a4d] to-[#0d141ae0]" />
 
                         {/* Audio Metadata Pills */}
                         {heroPills.length > 0 && (
-                            <div className="absolute left-[24px] top-[22px] flex flex-wrap gap-[8px]">
+                            <div
+                                key={`v1-pills-${hero.id}`}
+                                className="hero-content-enter absolute left-[24px] top-[22px] flex flex-wrap gap-[8px]"
+                            >
                                 {heroPills.map((pill, idx) => (
                                     <span
                                         key={idx}
@@ -122,7 +391,10 @@ export default function HomePage() {
                         )}
 
                         {/* Bottom Bar: Trailer & Title + Hero Actions */}
-                        <div className="absolute left-[24px] right-[24px] bottom-[24px] flex flex-wrap items-center justify-between gap-4">
+                        <div
+                            key={`v1-info-${hero.id}`}
+                            className="hero-content-enter absolute left-[24px] right-[24px] bottom-[24px] flex flex-wrap items-center justify-between gap-4"
+                        >
                             <button
                                 onClick={() => openHeroTrailer(hero)}
                                 className="flex gap-[16px] items-center text-left group cursor-pointer"
@@ -159,6 +431,7 @@ export default function HomePage() {
                                 >
                                     <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
                                 </button>
+                                {renderCountdownRing()}
                             </div>
                         </div>
                     </div>
@@ -166,13 +439,15 @@ export default function HomePage() {
                     {/* Hero Next Peek */}
                     {nextHero && (
                         <button
+                            key={`v1-next-${nextHero.id}`}
                             onClick={() => setHeroIdx((i) => (i + 1) % featuredList.length)}
-                            className="hidden xl:block relative h-[360px] xl:h-[400px] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
+                            className="hero-peek-enter hidden xl:block relative h-[360px] xl:h-[400px] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
                             title={`Sonraki: ${nextHero.title}`}
                         >
                             <img
                                 src={nextHero.poster_url}
                                 alt={nextHero.title}
+                                draggable={false}
                                 className="size-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />
                             <div className="absolute inset-0 bg-gradient-to-t from-[#0d141ae6] via-transparent to-transparent" />

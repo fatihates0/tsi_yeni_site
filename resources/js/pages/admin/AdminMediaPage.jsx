@@ -47,7 +47,6 @@ const EMPTY_FORM = {
     description: '',
     status: 'published',
     is_featured: false,
-    is_trending: true,
     release_badge: '',
 };
 
@@ -916,15 +915,6 @@ export default function AdminMediaPage() {
                                         className="accent-[#f5c518]"
                                     />
                                     Öne Çıkan (Hero)
-                                </label>
-                                <label className="flex items-center gap-2 cursor-pointer">
-                                    <input
-                                        type="checkbox"
-                                        checked={form.is_trending}
-                                        onChange={(e) => setForm({ ...form, is_trending: e.target.checked })}
-                                        className="accent-[#f5c518]"
-                                    />
-                                    Popüler Listede Göster
                                 </label>
                             </div>
                         </div>
