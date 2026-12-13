@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\VipPlan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -72,13 +73,25 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $defaultPlan = VipPlan::where('slug', 'standart-uye')
+            ->where('is_active', true)
+            ->first()
+            ?? VipPlan::where('is_active', true)
+                ->where('monthly_price', 0)
+                ->orderBy('sort_order')
+                ->first();
+
         // Standart kayıtlar her zaman 'user' rolü ile oluşturulur
         $user = User::create([
             'name' => trim($validated['name']),
             'email' => strtolower(trim($validated['email'])),
             'password' => Hash::make($validated['password']),
             'role' => 'user',
-            'vip_plan' => 'Standart Üye',
+            'vip_plan' => $defaultPlan?->name ?? 'Standart Üye',
+            'vip_plan_id' => $defaultPlan?->id,
+            'vip_status' => $defaultPlan ? 'active' : 'none',
+            'vip_starts_at' => $defaultPlan ? now() : null,
+            'vip_expires_at' => null,
             'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
         ]);
 

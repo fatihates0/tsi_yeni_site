@@ -1,13 +1,24 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
 export default function VipPlansPage() {
-    const { user, setUser, notify } = useApp();
+    const navigate = useNavigate();
+    const { user, notify } = useApp();
     const [plans, setPlans] = useState([]);
     const [vipSummary, setVipSummary] = useState(null);
-    const [billing, setBilling] = useState('yearly'); // 'monthly' | 'yearly'
     const [loadingSlug, setLoadingSlug] = useState(null);
+
+    const getPlanPricing = (plan) => {
+        if (plan.is_lifetime) {
+            return { price: plan.yearly_price, periodLabel: '/ süresiz', billingLabel: 'Süresiz (Lifetime)' };
+        }
+        const isYearly = Number(plan.duration_days) >= 365;
+        return isYearly
+            ? { price: plan.yearly_price, periodLabel: '/ yıl', billingLabel: 'Yıllık' }
+            : { price: plan.monthly_price, periodLabel: '/ ay', billingLabel: 'Aylık' };
+    };
 
     useEffect(() => {
         api.get('/vip-plans').then((res) => setPlans(res.data || []));
@@ -17,15 +28,25 @@ export default function VipPlansPage() {
     }, [user?.id]);
 
     const handleSubscribe = async (plan) => {
+        if (!user) {
+            notify('VIP üyelik talebi oluşturmak için lütfen giriş yapın.', 'error');
+            navigate('/login');
+            return;
+        }
+        const { price, periodLabel, billingLabel } = getPlanPricing(plan);
+
         setLoadingSlug(plan.slug);
         try {
-            const res = await api.post('/vip-plans/subscribe', {
-                plan_slug: plan.slug,
-                billing_cycle: billing,
+            const res = await api.post('/support', {
+                title: `VIP Üyelik Talebi: ${plan.name} (₺${price} ${periodLabel})`,
+                description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\nÜcret: ₺${price} ${periodLabel}\n\nÖdeme ve aktivasyon bilgilerini paylaşabilir misiniz?`,
             });
-            setUser(res.data);
-            if (res.vip_summary) setVipSummary(res.vip_summary);
-            notify(res.message);
+            notify('VIP üyelik talebiniz destek kaydı olarak oluşturuldu.');
+            if (res.data?.uuid) {
+                navigate(`/support/${res.data.uuid}`);
+            } else {
+                navigate('/support');
+            }
         } catch (err) {
             notify(err.message, 'error');
         } finally {
@@ -40,28 +61,6 @@ export default function VipPlansPage() {
                 <div className="flex flex-wrap gap-[12px] items-center justify-between w-full">
                     <div className="bg-[#f5c518] px-[12px] py-[4px] rounded-[10px]">
                         <span className="font-bold text-[#0e1518] text-[11px]">TSI VIP ÜYELİK</span>
-                    </div>
-                    <div className="flex gap-[10px] items-center">
-                        <button
-                            onClick={() => setBilling('monthly')}
-                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                billing === 'monthly'
-                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                            }`}
-                        >
-                            Aylık
-                        </button>
-                        <button
-                            onClick={() => setBilling('yearly')}
-                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                billing === 'yearly'
-                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                            }`}
-                        >
-                            Yıllık (%25 İndirim)
-                        </button>
                     </div>
                 </div>
                 <h1 className="font-bold text-[#f9f8ff] text-[26px] md:text-[28px]">
@@ -110,7 +109,7 @@ export default function VipPlansPage() {
             {/* VIP Pricing Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">
                 {plans.map((plan) => {
-                    const price = billing === 'yearly' ? plan.yearly_price : plan.monthly_price;
+                    const { price, periodLabel } = getPlanPricing(plan);
                     const isCurrent =
                         (user?.vip_plan === 'Premium' && plan.slug === 'vip-pro') ||
                         user?.vip_plan === plan.name;
@@ -148,7 +147,7 @@ export default function VipPlansPage() {
                                     ₺{price}
                                 </span>
                                 <span className="font-medium text-[#959ca3] text-[14px]">
-                                    {plan.is_lifetime ? '/ süresiz' : '/ ay'}
+                                    {periodLabel}
                                 </span>
                             </div>
 
@@ -166,14 +165,14 @@ export default function VipPlansPage() {
                             </div>
 
                             <button
-                                disabled={loadingSlug === plan.slug}
+                                disabled={isCurrent || loadingSlug === plan.slug}
                                 onClick={() => handleSubscribe(plan)}
-                                className={`w-full py-[13px] rounded-[14px] font-bold text-[14px] cursor-pointer transition-all ${
+                                className={`w-full py-[13px] rounded-[14px] font-bold text-[14px] transition-all ${
                                     isCurrent
-                                        ? 'bg-[#1f2830] text-[#959ca3]'
+                                        ? 'bg-[#1f2830] text-[#959ca3] cursor-default'
                                         : plan.is_popular
-                                        ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105'
-                                        : 'bg-[#f9f8ff] text-[#0e1518] hover:bg-[#f5c518]'
+                                        ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105 cursor-pointer'
+                                        : 'bg-[#f9f8ff] text-[#0e1518] hover:bg-[#f5c518] cursor-pointer'
                                 }`}
                             >
                                 {loadingSlug === plan.slug

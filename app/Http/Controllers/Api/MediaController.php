@@ -249,6 +249,25 @@ class MediaController extends Controller
             : false;
         $item->setAttribute('is_favorited', $isFav);
 
+        if ($user && $item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
+            $vip = app(\App\Services\VipAccessService::class);
+            $codecIds = $item->tracks->pluck('audio_codec_id')->filter()->unique()->values();
+            $codecs = $codecIds->isNotEmpty()
+                ? \App\Models\AudioCodec::whereIn('id', $codecIds)->get()->keyBy('id')
+                : collect();
+
+            $item->tracks->each(function (AudioTrack $track) use ($user, $vip, $codecs) {
+                if ($user->role === 'admin') {
+                    $track->setAttribute('can_download', true);
+                    return;
+                }
+                $codecRef = $track->audio_codec_id
+                    ? $codecs->get($track->audio_codec_id)
+                    : (string) $track->codec;
+                $track->setAttribute('can_download', $vip->canAccessCodec($user, $codecRef));
+            });
+        }
+
         $similar = MediaItem::with([
                 'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
                 'tracks.audioSourceRef:id,name,image_path,bg_color',

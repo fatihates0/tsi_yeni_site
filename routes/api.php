@@ -92,6 +92,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/users/{id}', [AdminController::class, 'userUpdate']);
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan']);
     Route::post('/users/{id}/unban', [AdminController::class, 'userUnban']);
+    Route::delete('/users/{id}', [AdminController::class, 'userDestroy']);
     Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail']);
     Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip']);
     Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip']);

@@ -469,23 +469,52 @@ export default function MediaDetailPage() {
                                         )}
                                     </p>
                                 </div>
-                                <button
-                                    onClick={() => handleConvertTrack(track)}
-                                    className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
-                                >
-                                    Format Dönüştür
-                                </button>
-                                <a
-                                    href={`/api/tracks/${track.id}/stream`}
-                                    download={track.file_name || undefined}
-                                    onClick={() => {
-                                        notify(`${track.file_name || track.title} indiriliyor...`);
-                                        setTimeout(refreshRecentDownloads, 800);
-                                    }}
-                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
-                                >
-                                    İndir
-                                </a>
+                                {track.can_download === false ? (
+                                    <div className="flex flex-col items-end gap-1 shrink-0">
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled
+                                                className="bg-[#2a343c]/60 px-[12px] py-[6px] rounded-[10px] font-medium text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
+                                            >
+                                                Format Dönüştür
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled
+                                                className="bg-[#2a343c]/60 px-[14px] py-[6px] rounded-[10px] font-bold text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
+                                            >
+                                                İndir
+                                            </button>
+                                        </div>
+                                        <Link
+                                            to="/vip"
+                                            className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap"
+                                        >
+                                            Lütfen VIP üyelik alınız
+                                        </Link>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <button
+                                            onClick={() => handleConvertTrack(track)}
+                                            className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
+                                        >
+                                            Format Dönüştür
+                                        </button>
+                                        <a
+                                            href={`/api/tracks/${track.id}/stream`}
+                                            download={track.file_name || undefined}
+                                            onClick={() => {
+                                                notify(`${track.file_name || track.title} indiriliyor...`);
+                                                setTimeout(refreshRecentDownloads, 800);
+                                            }}
+                                            className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
+                                        >
+                                            İndir
+                                        </a>
+                                    </>
+                                )}
                             </div>
                         ))}
                     </div>

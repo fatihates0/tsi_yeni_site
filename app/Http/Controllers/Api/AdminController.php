@@ -1376,6 +1376,24 @@ class AdminController extends Controller
         ]);
     }
 
+    public function userDestroy(Request $request, int $id): JsonResponse
+    {
+        $user = User::findOrFail($id);
+
+        if ($request->user()?->id === $user->id) {
+            return response()->json(['message' => 'Kendi hesabınızı silemezsiniz.'], 422);
+        }
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
+            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
+
+        $name = $user->name;
+        $user->delete();
+
+        return response()->json(['message' => "{$name} kullanıcısı silindi."]);
+    }
+
     public function requestsIndex(Request $request): JsonResponse
     {
         $query = SupportRequest::query()

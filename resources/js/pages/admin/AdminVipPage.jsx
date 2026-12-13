@@ -105,7 +105,7 @@ export default function AdminVipPage() {
             monthly_price: plan.monthly_price ?? 0,
             yearly_price: plan.yearly_price ?? 0,
             currency: plan.currency || 'TRY',
-            duration_days: plan.duration_days ?? '',
+            duration_days: plan.is_lifetime ? '' : (Number(plan.duration_days) >= 365 ? 365 : 30),
             is_lifetime: !!plan.is_lifetime,
             billing_cycle_mode: plan.billing_cycle_mode || 'anniversary',
             allow_rollover: !!plan.allow_rollover,
@@ -363,8 +363,22 @@ export default function AdminVipPage() {
                                     <p className="text-[12px] text-[#959ca3] mt-1">{p.description || '—'}</p>
                                 </div>
                                 <div className="text-right shrink-0">
-                                    <div className="font-bold text-[20px] text-[#f5c518]">₺{p.monthly_price}</div>
-                                    <div className="text-[11px] text-[#959ca3]">Yıllık: ₺{p.yearly_price}</div>
+                                    {p.is_lifetime ? (
+                                        <>
+                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.yearly_price}</div>
+                                            <div className="text-[11px] text-[#959ca3]">Süresiz</div>
+                                        </>
+                                    ) : Number(p.duration_days) >= 365 ? (
+                                        <>
+                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.yearly_price}</div>
+                                            <div className="text-[11px] text-[#959ca3]">Yıllık</div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.monthly_price}</div>
+                                            <div className="text-[11px] text-[#959ca3]">Aylık</div>
+                                        </>
+                                    )}
                                 </div>
                             </div>
 
@@ -604,16 +618,22 @@ export default function AdminVipPage() {
                             <Field label="Yıllık Fiyat (₺)">
                                 <input type="number" min="0" value={form.yearly_price} onChange={(e) => setForm({ ...form, yearly_price: e.target.value })} className={inputCls} />
                             </Field>
-                            <Field label="Varsayılan Süre (Gün)">
-                                <input
-                                    type="number"
-                                    min="1"
+                            <Field label="Varsayılan Süre">
+                                <select
                                     disabled={form.is_lifetime}
-                                    value={form.is_lifetime ? '' : form.duration_days}
-                                    onChange={(e) => setForm({ ...form, duration_days: e.target.value })}
+                                    value={form.is_lifetime ? '' : (Number(form.duration_days) >= 365 ? '365' : '30')}
+                                    onChange={(e) => setForm({ ...form, duration_days: Number(e.target.value) })}
                                     className={`${inputCls} ${form.is_lifetime ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                    placeholder={form.is_lifetime ? 'Süresiz (Lifetime)' : '30'}
-                                />
+                                >
+                                    {form.is_lifetime ? (
+                                        <option value="">Süresiz (Lifetime)</option>
+                                    ) : (
+                                        <>
+                                            <option value="30">Ay</option>
+                                            <option value="365">Yıl</option>
+                                        </>
+                                    )}
+                                </select>
                             </Field>
                             <Field label="Aylık Döngü Tipi">
                                 <select value={form.billing_cycle_mode} onChange={(e) => setForm({ ...form, billing_cycle_mode: e.target.value })} className={inputCls}>
@@ -650,7 +670,7 @@ export default function AdminVipPage() {
                                 <input
                                     type="checkbox"
                                     checked={form.is_lifetime}
-                                    onChange={(e) => setForm({ ...form, is_lifetime: e.target.checked, duration_days: e.target.checked ? '' : (form.duration_days || 30) })}
+                                    onChange={(e) => setForm({ ...form, is_lifetime: e.target.checked, duration_days: e.target.checked ? '' : (Number(form.duration_days) >= 365 ? 365 : 30) })}
                                 />
                                 Süresiz (Lifetime) paket
                             </label>

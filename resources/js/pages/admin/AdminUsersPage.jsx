@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -79,6 +79,18 @@ export default function AdminUsersPage() {
         try {
             const res = await api.post(`/admin/users/${u.id}/unban`);
             setUsers((prev) => prev.map((row) => (row.id === u.id ? { ...row, ...res.data } : row)));
+            notify(res.message);
+        } catch (err) {
+            notify(err.message, 'error');
+        }
+    };
+
+    const handleDelete = async (u) => {
+        if (!window.confirm(`${u.name} (${u.email}) kullanıcısını kalıcı olarak silmek istiyor musunuz?`)) return;
+        try {
+            const res = await api.delete(`/admin/users/${u.id}`);
+            setUsers((prev) => prev.filter((row) => row.id !== u.id));
+            setPagination((prev) => ({ ...prev, total: Math.max(0, prev.total - 1) }));
             notify(res.message);
         } catch (err) {
             notify(err.message, 'error');
@@ -358,23 +370,34 @@ export default function AdminUsersPage() {
                                                 <Crown className="size-3.5" /> VIP Yönet
                                             </button>
                                             {currentUser?.id !== u.id && (
-                                                isUserBanned(u) ? (
+                                                <>
+                                                    {isUserBanned(u) ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleUnban(u)}
+                                                            className="inline-flex items-center gap-1.5 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer"
+                                                        >
+                                                            <CheckCircle className="size-3.5" /> Banı Kaldır
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openBanModal(u)}
+                                                            className="inline-flex items-center gap-1.5 bg-red-500/15 text-red-400 hover:bg-red-500/25 font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer"
+                                                        >
+                                                            <Ban className="size-3.5" /> Banla
+                                                        </button>
+                                                    )}
                                                     <button
                                                         type="button"
-                                                        onClick={() => handleUnban(u)}
-                                                        className="inline-flex items-center gap-1.5 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25 font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer"
+                                                        onClick={() => handleDelete(u)}
+                                                        title="Üyeyi Sil"
+                                                        aria-label={`${u.name} kullanıcısını sil`}
+                                                        className="inline-flex items-center justify-center bg-red-500/15 text-red-400 hover:bg-red-500/25 p-1.5 rounded-[10px] cursor-pointer"
                                                     >
-                                                        <CheckCircle className="size-3.5" /> Banı Kaldır
+                                                        <Trash2 className="size-3.5" />
                                                     </button>
-                                                ) : (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openBanModal(u)}
-                                                        className="inline-flex items-center gap-1.5 bg-red-500/15 text-red-400 hover:bg-red-500/25 font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer"
-                                                    >
-                                                        <Ban className="size-3.5" /> Banla
-                                                    </button>
-                                                )
+                                                </>
                                             )}
                                         </div>
                                     </td>
