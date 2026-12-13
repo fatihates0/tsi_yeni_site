@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminVipController;
+use App\Http\Controllers\Api\AudioRequestController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConverterController;
@@ -38,7 +39,16 @@ Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
 Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
 
 Route::get('/support', [SupportController::class, 'index']);
+Route::get('/support/unread-count', [SupportController::class, 'unreadCount']);
+Route::get('/support/messages/{messageId}/attachment', [SupportController::class, 'downloadAttachment']);
 Route::post('/support', [SupportController::class, 'store']);
+Route::get('/support/{uuid}', [SupportController::class, 'show']);
+Route::post('/support/{uuid}/reply', [SupportController::class, 'reply']);
+Route::post('/support/{uuid}/close', [SupportController::class, 'close']);
+
+Route::get('/audio-requests', [AudioRequestController::class, 'index']);
+Route::get('/audio-requests/check', [AudioRequestController::class, 'check']);
+Route::post('/audio-requests', [AudioRequestController::class, 'store']);
 
 Route::get('/profile', [SettingsController::class, 'profile']);
 Route::get('/profile/history', [SettingsController::class, 'history']);
@@ -98,7 +108,17 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/vip/access-logs', [AdminVipController::class, 'accessLogsIndex']);
 
     Route::get('/requests', [AdminController::class, 'requestsIndex']);
-    Route::put('/requests/{id}', [AdminController::class, 'requestUpdate']);
+    Route::get('/requests/{uuid}', [AdminController::class, 'requestShow']);
+    Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate']);
+    Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply']);
+    Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy']);
+
+    Route::get('/audio-requests', [AudioRequestController::class, 'adminIndex']);
+    Route::get('/audio-requests/new-count', [AudioRequestController::class, 'adminNewCount']);
+    Route::post('/audio-requests/bulk-status', [AudioRequestController::class, 'adminBulkStatus']);
+    Route::put('/audio-requests/{id}', [AudioRequestController::class, 'adminUpdate']);
+    Route::post('/audio-requests/{id}/fulfill', [AudioRequestController::class, 'adminFulfill']);
+    Route::delete('/audio-requests/{id}', [AudioRequestController::class, 'adminDestroy']);
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
     Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop']);

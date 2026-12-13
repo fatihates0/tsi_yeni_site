@@ -80,7 +80,7 @@ export default function AdminDashboardPage() {
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                         <h3 className="font-semibold text-[16px] text-[#f9f8ff]">Son Destek & Ses Talepleri</h3>
-                        <Link to="/admin/requests" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
+                        <Link to="/admin/support" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
                             Taleplere Git →
                         </Link>
                     </div>

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
@@ -71,6 +73,25 @@ export default function AdminMediaPage() {
     const [audioEditions, setAudioEditions] = useState([]);
     const [audioCodecs, setAudioCodecs] = useState([]);
     const [search, setSearch] = useState('');
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [page, setPage] = useState(1);
+    const MEDIA_PER_PAGE = 15;
+
+    useEffect(() => {
+        const tracksId = searchParams.get('tracks');
+        if (!tracksId || items.length === 0) return;
+        const found = items.find((it) => String(it.id) === String(tracksId));
+        if (found) {
+            setTracksModalItem(found);
+            const next = new URLSearchParams(searchParams);
+            next.delete('tracks');
+            setSearchParams(next, { replace: true });
+        }
+    }, [items, searchParams, setSearchParams]);
+
+    useEffect(() => {
+        setPage(1);
+    }, [search]);
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
@@ -551,7 +572,12 @@ export default function AdminMediaPage() {
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
-                        {items.map((item) => (
+                        {items
+                            .slice(
+                                (Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))) - 1) * MEDIA_PER_PAGE,
+                                Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))) * MEDIA_PER_PAGE
+                            )
+                            .map((item) => (
                             <tr key={item.id} className="hover:bg-[#1f2830]/50 transition-colors">
                                 <td className="py-3 px-4">
                                     <div className="flex items-center gap-3">
@@ -613,6 +639,12 @@ export default function AdminMediaPage() {
                     </tbody>
                 </table>
             </div>
+
+            <Pagination
+                page={Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE)))}
+                totalPages={Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))}
+                onPageChange={setPage}
+            />
 
             {/* Create / Edit Media Modal */}
             {modalOpen && (

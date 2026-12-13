@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import AudioPackCard from '../components/AudioPackCard';
+import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
+
+const PER_PAGE = 16;
 
 export default function FavoritesPage() {
     const [items, setItems] = useState([]);
     const [counts, setCounts] = useState({ all: 0, movie: 0, series: 0 });
     const [filter, setFilter] = useState('all');
     const [loading, setLoading] = useState(true);
+    const [page, setPage] = useState(1);
+
+    useEffect(() => {
+        setPage(1);
+    }, [filter]);
 
     useEffect(() => {
         setLoading(true);
@@ -64,11 +72,18 @@ export default function FavoritesPage() {
                     Bu filtrede kayıtlı favori ses dosyası bulunmuyor.
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
-                    {items.map((item) => (
-                        <AudioPackCard key={item.id} item={item} />
-                    ))}
-                </div>
+                <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                        {items.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((item) => (
+                            <AudioPackCard key={item.id} item={item} />
+                        ))}
+                    </div>
+                    <Pagination
+                        page={page}
+                        totalPages={Math.max(1, Math.ceil(items.length / PER_PAGE))}
+                        onPageChange={setPage}
+                    />
+                </>
             )}
         </div>
     );

@@ -9,6 +9,9 @@ import CatalogPage from './pages/CatalogPage';
 import FavoritesPage from './pages/FavoritesPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
+import SupportCenterPage from './pages/SupportCenterPage';
+import LimitsPage from './pages/LimitsPage';
+import AudioRequestsPage from './pages/AudioRequestsPage';
 import MediaDetailPage from './pages/MediaDetailPage';
 import ActorProfilePage from './pages/ActorProfilePage';
 import ConverterPage from './pages/ConverterPage';
@@ -22,6 +25,7 @@ import AdminComingSoonPage from './pages/admin/AdminComingSoonPage';
 import AdminSourcesPage from './pages/admin/AdminSourcesPage';
 import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
+import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
@@ -44,7 +48,9 @@ function App() {
                     <Route path="/admin/coming-soon" element={<AdminComingSoonPage />} />
                     <Route path="/admin/sources" element={<AdminSourcesPage />} />
                     <Route path="/admin/jobs" element={<AdminJobsPage />} />
-                    <Route path="/admin/requests" element={<AdminRequestsPage />} />
+                    <Route path="/admin/support" element={<AdminRequestsPage />} />
+                    <Route path="/admin/support/:uuid" element={<AdminRequestsPage />} />
+                    <Route path="/admin/audio-requests" element={<AdminAudioRequestsPage />} />
                     <Route path="/admin/users" element={<AdminUsersPage />} />
                     <Route path="/admin/vip" element={<AdminVipPage />} />
                     <Route path="/admin/storage" element={<AdminStoragePage />} />
@@ -63,6 +69,10 @@ function App() {
                                     <Route path="/favorites" element={<FavoritesPage />} />
                                     <Route path="/coming-soon" element={<ComingSoonPage />} />
                                     <Route path="/comments" element={<RecentCommentsPage />} />
+                                    <Route path="/support" element={<SupportCenterPage />} />
+                                    <Route path="/support/:uuid" element={<SupportCenterPage />} />
+                                    <Route path="/limits" element={<LimitsPage />} />
+                                    <Route path="/audio-requests" element={<AudioRequestsPage />} />
                                     <Route path="/movie/:slug" element={<MediaDetailPage />} />
                                     <Route path="/series/:slug" element={<MediaDetailPage />} />
                                     <Route path="/actor/:name" element={<ActorProfilePage />} />

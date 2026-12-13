@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Loader2, Square, Trash2 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+
+const PER_PAGE = 10;
 
 export default function AdminJobsPage() {
     const { notify } = useApp();
     const [jobs, setJobs] = useState([]);
     const [busyId, setBusyId] = useState(null);
+    const [page, setPage] = useState(1);
 
     const loadJobs = useCallback(async () => {
         try {
@@ -86,7 +90,12 @@ export default function AdminJobsPage() {
                         Kayıtlı dönüştürme işi bulunmuyor.
                     </div>
                 )}
-                {jobs.map((job) => {
+                {jobs
+                    .slice(
+                        (Math.min(page, Math.max(1, Math.ceil(jobs.length / PER_PAGE))) - 1) * PER_PAGE,
+                        Math.min(page, Math.max(1, Math.ceil(jobs.length / PER_PAGE))) * PER_PAGE
+                    )
+                    .map((job) => {
                     const badge = statusBadge(job);
                     const isActive = job.status === 'queued' || job.status === 'processing';
                     const isBusy = busyId === job.id;
@@ -157,6 +166,11 @@ export default function AdminJobsPage() {
                     );
                 })}
             </div>
+            <Pagination
+                page={Math.min(page, Math.max(1, Math.ceil(jobs.length / PER_PAGE)))}
+                totalPages={Math.max(1, Math.ceil(jobs.length / PER_PAGE))}
+                onPageChange={setPage}
+            />
         </AdminLayout>
     );
 }

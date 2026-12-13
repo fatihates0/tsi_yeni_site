@@ -16,6 +16,9 @@ import {
     Clapperboard,
     LogOut,
     MessageSquare,
+    LifeBuoy,
+    Gauge,
+    PlusCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
@@ -28,7 +31,10 @@ const PRIMARY_NAV = [
     { to: '/favorites', label: 'Favoriler', icon: Heart },
     { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
+    { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
     { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
+    { to: '/limits', label: 'Limitlerim', icon: Gauge },
+    { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle },
     { to: '/vip', label: 'VIP Paketler', icon: Crown },
 ];
 
@@ -47,6 +53,7 @@ export default function Layout({ children }) {
     const [searchResults, setSearchResults] = useState([]);
     const [searchLoading, setSearchLoading] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
+    const [supportUnread, setSupportUnread] = useState(0);
     const searchBoxRef = useRef(null);
 
     useEffect(() => {
@@ -82,6 +89,16 @@ export default function Layout({ children }) {
     useEffect(() => {
         setSearchOpen(false);
     }, [location.pathname]);
+
+    useEffect(() => {
+        if (!user) {
+            setSupportUnread(0);
+            return;
+        }
+        api.get('/support/unread-count')
+            .then((res) => setSupportUnread(Number(res.count || 0)))
+            .catch(() => {});
+    }, [user, location.pathname]);
 
     useEffect(() => {
         const onClickOutside = (e) => {
@@ -165,6 +182,11 @@ export default function Layout({ children }) {
                                         }`}
                                     />
                                     <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                                    {item.to === '/support' && supportUnread > 0 && (
+                                        <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                            {supportUnread}
+                                        </span>
+                                    )}
                                 </>
                             )}
                         </NavLink>

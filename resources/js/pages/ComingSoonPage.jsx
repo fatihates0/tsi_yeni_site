@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
+import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
+
+const PER_PAGE = 16;
 
 const STAGE_STYLE = {
     'Sıraya Alındı': 'bg-slate-500/85 text-white',
@@ -12,6 +15,7 @@ const STAGE_STYLE = {
 export default function ComingSoonPage() {
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [page, setPage] = useState(1);
 
     useEffect(() => {
         api.get('/media?status=coming_soon')
@@ -39,8 +43,9 @@ export default function ComingSoonPage() {
                     <p className="text-[14px] text-[#f9f8ff] font-semibold">Yakında eklenecek içerik bulunmuyor.</p>
                 </div>
             ) : (
+                <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[18px] w-full">
-                    {items.map((item) => {
+                    {items.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((item) => {
                         const stage = item.release_badge || 'Yakında';
                         const badgeCls = STAGE_STYLE[stage] || 'bg-[#f5c518] text-[#0e1518]';
                         return (
@@ -84,6 +89,12 @@ export default function ComingSoonPage() {
                         );
                     })}
                 </div>
+                <Pagination
+                    page={page}
+                    totalPages={Math.max(1, Math.ceil(items.length / PER_PAGE))}
+                    onPageChange={setPage}
+                />
+                </>
             )}
         </div>
     );

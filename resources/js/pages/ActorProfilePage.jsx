@@ -2,7 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
+
+const PER_PAGE = 16;
 
 export default function ActorProfilePage() {
     const { name } = useParams();
@@ -14,6 +17,11 @@ export default function ActorProfilePage() {
     );
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [page, setPage] = useState(1);
+
+    useEffect(() => {
+        setPage(1);
+    }, [name]);
 
     useEffect(() => {
         setLoading(true);
@@ -99,18 +107,25 @@ export default function ActorProfilePage() {
                     Bu oyuncuya ait başka içerik henüz eklenmemiş.
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
-                    {items.map((item) => (
-                        <div key={item.id} className="flex flex-col gap-1.5 min-w-0 w-full">
-                            <AudioPackCard item={item} />
-                            {item.actor_character && (
-                                <span className="text-[11px] text-[#f5c518] font-medium truncate">
-                                    Rol: {item.actor_character}
-                                </span>
-                            )}
-                        </div>
-                    ))}
-                </div>
+                <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                        {items.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((item) => (
+                            <div key={item.id} className="flex flex-col gap-1.5 min-w-0 w-full">
+                                <AudioPackCard item={item} />
+                                {item.actor_character && (
+                                    <span className="text-[11px] text-[#f5c518] font-medium truncate">
+                                        Rol: {item.actor_character}
+                                    </span>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                    <Pagination
+                        page={page}
+                        totalPages={Math.max(1, Math.ceil(items.length / PER_PAGE))}
+                        onPageChange={setPage}
+                    />
+                </>
             )}
         </div>
     );

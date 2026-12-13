@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\FetchImdbMetadataJob;
 use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioCodec;
@@ -14,6 +15,7 @@ use App\Models\DownloadLog;
 use App\Models\FpsProfile;
 use App\Models\MediaItem;
 use App\Models\StorageServer;
+use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\User;
 use App\Services\AudioProbeService;
@@ -205,7 +207,11 @@ class AdminController extends Controller
             'backdrop_url' => $validated['backdrop_url'] ?: ($validated['poster_url'] ?: '/assets/figma/84c0ec94d6e945da.png'),
         ]));
 
-        return response()->json(['message' => 'Ses paketi eklendi.', 'data' => $item], 201);
+        if (! empty($item->imdb_id)) {
+            FetchImdbMetadataJob::dispatch('media_item', $item->id, $item->imdb_id)->onQueue('imdb_veri_cek');
+        }
+
+        return response()->json(['message' => 'İçerik eklendi. IMDb bilgileri arka planda kontrol edilecek.', 'data' => $item], 201);
     }
 
     public function mediaUpdate(Request $request, int $id): JsonResponse
@@ -1366,25 +1372,201 @@ class AdminController extends Controller
         ]);
     }
 
-    public function requestsIndex(): JsonResponse
+    public function requestsIndex(Request $request): JsonResponse
     {
+        $query = SupportRequest::query()
+            ->with(['user:id,name,email,avatar_url'])
+            ->select(['id', 'uuid', 'request_no', 'user_id', 'title', 'status', 'last_reply_at', 'closed_at', 'admin_last_read_at', 'created_at', 'updated_at']);
+
+        $status = $request->string('status', 'active')->toString();
+        if ($status === 'active') {
+            $query->where('status', '!=', 'rejected');
+        } elseif ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->string('search')->toString();
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('request_no', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query
+            ->orderByDesc('last_reply_at')
+            ->orderByDesc('created_at')
+            ->paginate(10);
+
+        $items = $paginator->getCollection();
+        foreach ($items as $item) {
+            $unread = SupportMessage::where('support_request_id', $item->id)
+                ->where('is_staff', false)
+                ->when($item->admin_last_read_at, fn ($q, $dt) => $q->where('created_at', '>', $dt))
+                ->count();
+            $item->setAttribute('unread_count', $unread);
+        }
+
+        $activeRows = SupportRequest::where('status', '!=', 'rejected')->get(['id', 'admin_last_read_at']);
+        $totalUnread = 0;
+        foreach ($activeRows as $row) {
+            $totalUnread += SupportMessage::where('support_request_id', $row->id)
+                ->where('is_staff', false)
+                ->when($row->admin_last_read_at, fn ($q, $dt) => $q->where('created_at', '>', $dt))
+                ->count();
+        }
+
+        $counts = [
+            'active' => SupportRequest::where('status', '!=', 'rejected')->count(),
+            'pending' => SupportRequest::where('status', 'pending')->count(),
+            'in_progress' => SupportRequest::where('status', 'in_progress')->count(),
+            'resolved' => SupportRequest::where('status', 'resolved')->count(),
+            'rejected' => SupportRequest::where('status', 'rejected')->count(),
+            'unread' => $totalUnread,
+        ];
+
         return response()->json([
-            'data' => SupportRequest::with('user:id,name,email,vip_plan')->latest()->get(),
+            'data' => $items,
+            'counts' => $counts,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'total' => $paginator->total(),
+                'per_page' => $paginator->perPage(),
+            ],
         ]);
     }
 
-    public function requestUpdate(Request $request, int $id): JsonResponse
+    public function requestShow(string $uuid): JsonResponse
     {
-        $req = SupportRequest::findOrFail($id);
+        $record = SupportRequest::with([
+            'user:id,name,email,role,avatar_url',
+            'messages.user:id,name,role,avatar_url',
+        ])->where('uuid', $uuid)->firstOrFail();
+
+        if (! $record->uuid || ! $record->request_no) {
+            $record->update([
+                'uuid' => $record->uuid ?: (string) Str::uuid(),
+                'request_no' => $record->request_no ?: SupportRequest::generateRequestNo(),
+            ]);
+        }
+
+        if ($record->description && $record->messages->isEmpty()) {
+            SupportMessage::create([
+                'support_request_id' => $record->id,
+                'user_id' => $record->user_id,
+                'body' => $record->description,
+                'is_staff' => false,
+                'is_internal' => false,
+                'created_at' => $record->created_at,
+                'updated_at' => $record->created_at,
+            ]);
+        }
+
+        $record->update(['admin_last_read_at' => now()]);
+        $record->load('messages.user:id,name,role,avatar_url');
+        $record->setAttribute('unread_count', 0);
+
+        return response()->json(['data' => $record]);
+    }
+
+    public function requestUpdate(Request $request, string $uuid): JsonResponse
+    {
+        $req = SupportRequest::where('uuid', $uuid)->firstOrFail();
 
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,in_progress,resolved,rejected'],
+            'status' => ['sometimes', 'in:pending,in_progress,resolved,rejected'],
             'admin_note' => ['nullable', 'string', 'max:1000'],
         ]);
 
+        if (isset($validated['status'])) {
+            $validated['closed_at'] = in_array($validated['status'], ['resolved', 'rejected'], true)
+                ? now()
+                : null;
+        }
+
         $req->update($validated);
 
-        return response()->json(['message' => 'Talep durumu güncellendi.', 'data' => $req->fresh('user:id,name,email,vip_plan')]);
+        return response()->json([
+            'message' => 'Talep durumu güncellendi.',
+            'data' => $req->fresh(['user:id,name,email,avatar_url']),
+        ]);
+    }
+
+    public function requestReply(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
+
+        $validated = $request->validate([
+            'body' => ['nullable', 'string', 'max:3000'],
+            'is_internal' => ['sometimes', 'boolean'],
+            'attachment' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp,gif,pdf,txt,log,zip,rar,7z,srt,ass,sub'],
+        ], [
+            'attachment.max' => 'Ek dosya boyutu en fazla 2 MB olabilir.',
+            'attachment.mimes' => 'Bu dosya türü desteklenmiyor.',
+        ]);
+
+        $body = trim((string) ($validated['body'] ?? ''));
+        if ($body === '' && ! $request->hasFile('attachment')) {
+            return response()->json(['message' => 'Lütfen bir mesaj yazın veya dosya ekleyin.'], 422);
+        }
+
+        $isInternal = (bool) ($validated['is_internal'] ?? false);
+
+        if ($record->description && ! SupportMessage::where('support_request_id', $record->id)->exists()) {
+            SupportMessage::create([
+                'support_request_id' => $record->id,
+                'user_id' => $record->user_id,
+                'body' => $record->description,
+                'is_staff' => false,
+                'is_internal' => false,
+                'created_at' => $record->created_at,
+                'updated_at' => $record->created_at,
+            ]);
+        }
+
+        $now = now();
+        $attachmentData = SupportController::storeAttachment($request);
+        $message = SupportMessage::create(array_merge([
+            'support_request_id' => $record->id,
+            'user_id' => $user?->id,
+            'body' => $body,
+            'is_staff' => true,
+            'is_internal' => $isInternal,
+        ], $attachmentData));
+
+        $updates = ['admin_last_read_at' => $now];
+        if (! $isInternal) {
+            $updates['last_reply_at'] = $now;
+            $updates['last_reply_by'] = $user?->id;
+            if ($record->status === 'pending') {
+                $updates['status'] = 'in_progress';
+            }
+        }
+        $record->update($updates);
+
+        $message->load('user:id,name,role,avatar_url');
+
+        return response()->json([
+            'message' => $isInternal ? 'Dahili not eklendi.' : 'Mesaj gönderildi.',
+            'data' => $message,
+            'request' => $record->fresh(['user:id,name,email,avatar_url']),
+        ], 201);
+    }
+
+    public function requestDestroy(string $uuid): JsonResponse
+    {
+        $record = SupportRequest::with('messages:id,support_request_id,attachment_path')->where('uuid', $uuid)->firstOrFail();
+        foreach ($record->messages as $msg) {
+            if ($msg->attachment_path) {
+                Storage::disk('local')->delete($msg->attachment_path);
+            }
+        }
+        $record->delete();
+
+        return response()->json(['message' => 'Destek talebi kalıcı olarak silindi.']);
     }
 
     public function jobsIndex(): JsonResponse

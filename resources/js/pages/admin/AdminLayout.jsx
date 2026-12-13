@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard,
     Film,
@@ -14,8 +14,10 @@ import {
     ArrowLeft,
     Menu,
     X,
+    PlusCircle,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { api } from '../../lib/api';
 
 const ADMIN_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true },
@@ -23,7 +25,8 @@ const ADMIN_NAV = [
     { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags },
     { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
-    { to: '/admin/requests', label: 'Destek & İstekler', icon: MessageSquare },
+    { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare },
+    { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle },
     { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown },
     { to: '/admin/users', label: 'Üyeler', icon: Users },
     { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive },
@@ -32,7 +35,20 @@ const ADMIN_NAV = [
 
 export default function AdminLayout({ children, title, subtitle }) {
     const { user, authLoading } = useApp();
+    const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [supportUnread, setSupportUnread] = useState(0);
+    const [newAudioRequests, setNewAudioRequests] = useState(0);
+
+    useEffect(() => {
+        if (!user || user.role !== 'admin') return;
+        api.get('/support/unread-count')
+            .then((res) => setSupportUnread(Number(res.count || 0)))
+            .catch(() => {});
+        api.get('/admin/audio-requests/new-count')
+            .then((res) => setNewAudioRequests(Number(res.count || 0)))
+            .catch(() => {});
+    }, [user, location.pathname]);
 
     if (authLoading) {
         return (
@@ -108,6 +124,16 @@ export default function AdminLayout({ children, title, subtitle }) {
                         >
                             <Icon className="size-[18px] shrink-0" />
                             <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                            {item.to === '/admin/support' && supportUnread > 0 && (
+                                <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                    {supportUnread}
+                                </span>
+                            )}
+                            {item.to === '/admin/audio-requests' && newAudioRequests > 0 && (
+                                <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                    {newAudioRequests}
+                                </span>
+                            )}
                         </NavLink>
                     );
                 })}

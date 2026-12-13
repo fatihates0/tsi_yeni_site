@@ -3,65 +3,361 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\SupportMessage;
 use App\Models\SupportRequest;
-use App\Models\User;
-use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SupportController extends Controller
 {
-    private function currentUser(Request $request): ?User
-    {
-        return $request->user() ?? User::where('email', 'yuki@turkcesesindir.com')->first();
-    }
-
     public function index(Request $request): JsonResponse
     {
-        $user = $this->currentUser($request);
-        $requests = SupportRequest::query()
-            ->when($user, fn ($q) => $q->where('user_id', $user->id))
-            ->latest()
-            ->get();
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Destek Merkezi için lütfen giriş yapın.'], 401);
+        }
 
-        return response()->json(['data' => $requests]);
-    }
+        $query = SupportRequest::query()
+            ->where('user_id', $user->id)
+            ->select(['id', 'uuid', 'request_no', 'user_id', 'title', 'status', 'last_reply_at', 'closed_at', 'user_last_read_at', 'created_at', 'updated_at']);
 
-    public function store(Request $request, VipAccessService $vip): JsonResponse
-    {
-        $validated = $request->validate([
-            'type' => ['required', 'in:audio_request,sync_issue,guide_question'],
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['required', 'string', 'max:2000'],
-            'fps_info' => ['nullable', 'string', 'max:60'],
-            'timecode' => ['nullable', 'string', 'max:60'],
-        ]);
-
-        $user = $this->currentUser($request);
-        if ($user && $validated['type'] === 'audio_request') {
-            $vipError = $vip->checkCanRequest($user, $request->ip());
-            if ($vipError !== null) {
-                return response()->json(['message' => $vipError], 403);
+        if ($request->filled('status') && $request->string('status')->toString() !== 'all') {
+            $status = $request->string('status')->toString();
+            if ($status === 'active') {
+                $query->where('status', '!=', 'rejected');
+            } else {
+                $query->where('status', $status);
             }
         }
 
-        $record = SupportRequest::create([
-            'user_id' => $user?->id,
-            'type' => $validated['type'],
-            'title' => $validated['title'],
-            'description' => $validated['description'],
-            'fps_info' => $validated['fps_info'] ?? null,
-            'timecode' => $validated['timecode'] ?? null,
-            'status' => 'pending',
-        ]);
+        if ($request->filled('search')) {
+            $search = $request->string('search')->toString();
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('request_no', 'like', "%{$search}%");
+            });
+        }
 
-        if ($user && $user->role !== 'admin' && $validated['type'] === 'audio_request') {
-            $vip->incrementUsageAtomic($user, 'request');
+        $paginator = $query
+            ->orderByDesc('last_reply_at')
+            ->orderByDesc('created_at')
+            ->paginate(10);
+
+        $requests = $paginator->getCollection();
+        $totalUnread = 0;
+        foreach ($requests as $item) {
+            $unread = SupportMessage::where('support_request_id', $item->id)
+                ->where('is_staff', true)
+                ->where('is_internal', false)
+                ->when($item->user_last_read_at, fn ($q, $dt) => $q->where('created_at', '>', $dt))
+                ->count();
+            $item->setAttribute('unread_count', $unread);
+            $totalUnread += $unread;
         }
 
         return response()->json([
-            'message' => 'Talebiniz başarıyla oluşturuldu.',
+            'data' => $requests,
+            'unread_total' => $totalUnread,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'total' => $paginator->total(),
+                'per_page' => $paginator->perPage(),
+            ],
+        ]);
+    }
+
+    public function unreadCount(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['count' => 0]);
+        }
+
+        if ($user->role === 'admin') {
+            $rows = SupportRequest::where('status', '!=', 'rejected')
+                ->get(['id', 'admin_last_read_at']);
+            $total = 0;
+            foreach ($rows as $row) {
+                $total += SupportMessage::where('support_request_id', $row->id)
+                    ->where('is_staff', false)
+                    ->when($row->admin_last_read_at, fn ($q, $dt) => $q->where('created_at', '>', $dt))
+                    ->count();
+            }
+
+            return response()->json(['count' => $total]);
+        }
+
+        $rows = SupportRequest::where('user_id', $user->id)
+            ->get(['id', 'user_last_read_at']);
+        $total = 0;
+        foreach ($rows as $row) {
+            $total += SupportMessage::where('support_request_id', $row->id)
+                ->where('is_staff', true)
+                ->where('is_internal', false)
+                ->when($row->user_last_read_at, fn ($q, $dt) => $q->where('created_at', '>', $dt))
+                ->count();
+        }
+
+        return response()->json(['count' => $total]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Talep oluşturmak için lütfen giriş yapın.'], 401);
+        }
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'min:3', 'max:255'],
+            'description' => ['required', 'string', 'min:5', 'max:3000'],
+            'attachment' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp,gif,pdf,txt,log,zip,rar,7z,srt,ass,sub'],
+        ], [
+            'attachment.max' => 'Ek dosya boyutu en fazla 2 MB olabilir.',
+            'attachment.mimes' => 'Bu dosya türü desteklenmiyor.',
+        ]);
+
+        $attachmentData = $this->storeAttachment($request);
+
+        $now = now();
+        $record = SupportRequest::create([
+            'uuid' => (string) Str::uuid(),
+            'request_no' => SupportRequest::generateRequestNo(),
+            'user_id' => $user->id,
+            'type' => 'guide_question',
+            'priority' => 'normal',
+            'title' => trim($validated['title']),
+            'description' => trim($validated['description']),
+            'status' => 'pending',
+            'last_reply_at' => $now,
+            'last_reply_by' => $user->id,
+            'user_last_read_at' => $now,
+        ]);
+
+        SupportMessage::create(array_merge([
+            'support_request_id' => $record->id,
+            'user_id' => $user->id,
+            'body' => trim($validated['description']),
+            'is_staff' => false,
+            'is_internal' => false,
+        ], $attachmentData));
+
+        $record->load('publicMessages.user:id,name,role,avatar_url');
+        $record->setAttribute('unread_count', 0);
+
+        return response()->json([
+            'message' => 'Destek talebiniz oluşturuldu.',
             'data' => $record,
         ], 201);
+    }
+
+    public function show(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen giriş yapın.'], 401);
+        }
+
+        $record = SupportRequest::query()
+            ->with([
+                'user:id,name,email,role,avatar_url',
+                'publicMessages.user:id,name,role,avatar_url',
+            ])
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+
+        if ($user->role !== 'admin' && (int) $record->user_id !== (int) $user->id) {
+            return response()->json(['message' => 'Bu talebi görüntüleme yetkiniz yok.'], 403);
+        }
+
+        $this->ensureInitialMessage($record);
+
+        if ((int) $record->user_id === (int) $user->id) {
+            $record->update(['user_last_read_at' => now()]);
+        }
+
+        $record->load('publicMessages.user:id,name,role,avatar_url');
+        $record->setAttribute('unread_count', 0);
+
+        return response()->json(['data' => $record]);
+    }
+
+    public function reply(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen giriş yapın.'], 401);
+        }
+
+        $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
+        $isAdmin = $user->role === 'admin';
+
+        if (! $isAdmin && (int) $record->user_id !== (int) $user->id) {
+            return response()->json(['message' => 'Bu talebe cevap yazma yetkiniz yok.'], 403);
+        }
+
+        if (! $isAdmin && $record->status === 'rejected') {
+            return response()->json(['message' => 'Kapatılmış talebe yanıt gönderilemez.'], 422);
+        }
+
+        $validated = $request->validate([
+            'body' => ['nullable', 'string', 'max:3000'],
+            'attachment' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp,gif,pdf,txt,log,zip,rar,7z,srt,ass,sub'],
+        ], [
+            'attachment.max' => 'Ek dosya boyutu en fazla 2 MB olabilir.',
+            'attachment.mimes' => 'Bu dosya türü desteklenmiyor.',
+        ]);
+
+        $body = trim((string) ($validated['body'] ?? ''));
+        if ($body === '' && ! $request->hasFile('attachment')) {
+            return response()->json(['message' => 'Lütfen bir mesaj yazın veya dosya ekleyin.'], 422);
+        }
+
+        $this->ensureInitialMessage($record);
+
+        $attachmentData = $this->storeAttachment($request);
+        $now = now();
+        $message = SupportMessage::create(array_merge([
+            'support_request_id' => $record->id,
+            'user_id' => $user->id,
+            'body' => $body,
+            'is_staff' => $isAdmin,
+            'is_internal' => false,
+        ], $attachmentData));
+
+        $updates = [
+            'last_reply_at' => $now,
+            'last_reply_by' => $user->id,
+        ];
+
+        if ($isAdmin) {
+            $updates['admin_last_read_at'] = $now;
+            if ($record->status === 'pending') {
+                $updates['status'] = 'in_progress';
+            }
+        } else {
+            $updates['user_last_read_at'] = $now;
+            if ($record->status === 'resolved') {
+                $updates['status'] = 'pending';
+                $updates['closed_at'] = null;
+            }
+        }
+
+        $record->update($updates);
+        $message->load('user:id,name,role,avatar_url');
+
+        return response()->json([
+            'message' => 'Mesaj gönderildi.',
+            'data' => $message,
+            'request' => $record->fresh(),
+        ], 201);
+    }
+
+    public function close(Request $request, string $uuid): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen giriş yapın.'], 401);
+        }
+
+        $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
+        if ($user->role !== 'admin' && (int) $record->user_id !== (int) $user->id) {
+            return response()->json(['message' => 'Bu talebi kapatma yetkiniz yok.'], 403);
+        }
+
+        $record->update([
+            'status' => 'rejected',
+            'closed_at' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Destek talebi kapatıldı.',
+            'data' => $record->fresh(),
+        ]);
+    }
+
+    public function downloadAttachment(Request $request, int $messageId): StreamedResponse|JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen giriş yapın.'], 401);
+        }
+
+        $message = SupportMessage::with('supportRequest')->findOrFail($messageId);
+        $parent = $message->supportRequest;
+
+        if (! $parent || ($user->role !== 'admin' && (int) $parent->user_id !== (int) $user->id)) {
+            return response()->json(['message' => 'Bu dosyayı indirme yetkiniz yok.'], 403);
+        }
+
+        if ($message->is_internal && $user->role !== 'admin') {
+            return response()->json(['message' => 'Bu dosyayı indirme yetkiniz yok.'], 403);
+        }
+
+        if (! $message->attachment_path || ! Storage::disk('local')->exists($message->attachment_path)) {
+            return response()->json(['message' => 'Ek dosya bulunamadı.'], 404);
+        }
+
+        $fileName = $message->attachment_name ?: basename($message->attachment_path);
+        $mime = (string) ($message->attachment_mime ?? '');
+        $isPreviewable = str_starts_with($mime, 'image/')
+            || $mime === 'application/pdf'
+            || str_starts_with($mime, 'text/');
+
+        if ($request->boolean('inline') && $isPreviewable) {
+            return Storage::disk('local')->response(
+                $message->attachment_path,
+                $fileName,
+                [
+                    'Content-Type' => $mime,
+                    'X-Content-Type-Options' => 'nosniff',
+                ]
+            );
+        }
+
+        return Storage::disk('local')->download($message->attachment_path, $fileName);
+    }
+
+    public static function storeAttachment(Request $request): array
+    {
+        if (! $request->hasFile('attachment')) {
+            return [];
+        }
+
+        $file = $request->file('attachment');
+        $path = $file->store('support-attachments', 'local');
+
+        return [
+            'attachment_path' => $path,
+            'attachment_name' => $file->getClientOriginalName(),
+            'attachment_mime' => $file->getMimeType(),
+            'attachment_size' => $file->getSize(),
+        ];
+    }
+
+    private function ensureInitialMessage(SupportRequest $record): void
+    {
+        if (! $record->uuid || ! $record->request_no) {
+            $record->update([
+                'uuid' => $record->uuid ?: (string) Str::uuid(),
+                'request_no' => $record->request_no ?: SupportRequest::generateRequestNo(),
+            ]);
+        }
+
+        if ($record->description && ! SupportMessage::where('support_request_id', $record->id)->exists()) {
+            SupportMessage::create([
+                'support_request_id' => $record->id,
+                'user_id' => $record->user_id,
+                'body' => $record->description,
+                'is_staff' => false,
+                'is_internal' => false,
+                'created_at' => $record->created_at,
+                'updated_at' => $record->created_at,
+            ]);
+        }
     }
 }
