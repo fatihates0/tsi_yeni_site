@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
@@ -16,7 +16,69 @@ export default function MediaDetailPage() {
     const [selectedSeason, setSelectedSeason] = useState(1);
     const [loading, setLoading] = useState(true);
     const [trailerOpen, setTrailerOpen] = useState(false);
+    const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const castScrollRef = useRef(null);
+    const posterRef = useRef(null);
+    const modalPosterRef = useRef(null);
+    const closeTimerRef = useRef(null);
+
+    const getPosterInvertTransform = () => {
+        const from = posterRef.current?.getBoundingClientRect();
+        const el = modalPosterRef.current;
+        if (!from || !el) return 'scale(0.85)';
+        const prevTransform = el.style.transform;
+        el.style.transform = 'none';
+        const to = el.getBoundingClientRect();
+        el.style.transform = prevTransform;
+        if (!to.width || !to.height) return 'scale(0.85)';
+        const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+        const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+        const scale = from.width / to.width;
+        return `translate3d(${dx}px, ${dy}px, 0) scale(${scale})`;
+    };
+
+    const openPoster = () => {
+        if (closeTimerRef.current) {
+            clearTimeout(closeTimerRef.current);
+            closeTimerRef.current = null;
+        }
+        setPosterState({ transform: null, open: false, animate: false });
+        requestAnimationFrame(() => {
+            const invert = getPosterInvertTransform();
+            setPosterState({ transform: invert, open: false, animate: false });
+            requestAnimationFrame(() => {
+                setPosterState({ transform: 'translate3d(0, 0, 0) scale(1)', open: true, animate: true });
+            });
+        });
+    };
+
+    const closePoster = () => {
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+        const invert = getPosterInvertTransform();
+        setPosterState({ transform: invert, open: false, animate: true });
+        closeTimerRef.current = setTimeout(() => {
+            setPosterState(null);
+            closeTimerRef.current = null;
+        }, 280);
+    };
+
+    useEffect(() => {
+        if (!posterState) return;
+        const prevOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') closePoster();
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.body.style.overflow = prevOverflow;
+            window.removeEventListener('keydown', onKeyDown);
+        };
+    }, [Boolean(posterState)]);
+
+    useEffect(() => () => {
+        if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    }, []);
 
     const scrollCast = (dir) => {
         if (!castScrollRef.current) return;
@@ -81,7 +143,7 @@ export default function MediaDetailPage() {
                 ? `${(totalBytes / 1048576).toFixed(1)} MB`
                 : totalBytes >= 1024
                     ? `${Math.round(totalBytes / 1024)} KB`
-                    : media.file_size_text || '—';
+                    : media.file_size_text || '';
 
     const handleToggleFav = async () => {
         try {
@@ -112,7 +174,7 @@ export default function MediaDetailPage() {
     };
 
     const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
-    const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).join(', ') || 'TSI Stüdyo Kadrosu';
+    const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).filter(Boolean).join(', ');
 
     return (
         <div className="flex flex-col gap-[20px] w-full">
@@ -126,11 +188,19 @@ export default function MediaDetailPage() {
                 <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af2] via-[#0d141ad9] to-[#0d141a59]" />
 
                 {/* Hero Poster */}
-                <img
-                    src={media.poster_url || media.backdrop_url}
-                    alt={media.title}
-                    className="relative z-10 w-[140px] sm:w-[160px] aspect-[2/3] rounded-[16px] border-[1.5px] border-[#ffffff38] object-cover object-center shrink-0 shadow-2xl"
-                />
+                <button
+                    type="button"
+                    onClick={openPoster}
+                    aria-label={`${media.title} posterini büyüt`}
+                    className="relative z-10 w-[140px] sm:w-[160px] aspect-[2/3] rounded-[16px] border-[1.5px] border-[#ffffff38] hover:border-[#f5c518]/70 overflow-hidden shrink-0 shadow-2xl cursor-zoom-in transition-all duration-200 hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-[#f5c518]/60 p-0 bg-transparent"
+                >
+                    <img
+                        ref={posterRef}
+                        src={media.poster_url || media.backdrop_url}
+                        alt={media.title}
+                        className="size-full object-cover object-center"
+                    />
+                </button>
 
                 {/* Hero Info */}
                 <div className="relative z-10 flex flex-col gap-[10px] items-start flex-1 min-w-0">
@@ -166,14 +236,6 @@ export default function MediaDetailPage() {
                         >
                             Fragmanı İzle
                         </button>
-                        {!isSeries && (
-                            <button
-                                onClick={() => visibleTracks[0] && handleConvertTrack(visibleTracks[0])}
-                                className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                            >
-                                Format Dönüştür (FFmpeg)
-                            </button>
-                        )}
                         <button
                             onClick={handleToggleFav}
                             className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
@@ -408,30 +470,45 @@ export default function MediaDetailPage() {
                     </h3>
                     {(isSeries
                         ? [
-                            ['Yaratıcılar (IMDb)', media.director_or_creators || '—'],
+                            ['Yaratıcılar (IMDb)', media.director_or_creators],
                             ['Başrol Seslendirme', leadVoiceCast],
-                            ['IMDb Dizi Puanı', `★ ${Number(media.imdb_rating).toFixed(1)} / 10 (${media.release_year})`],
-                            ['Toplam Boyut', `${totalSeriesSizeText} (${tracks.length} Bölüm)`],
-                            ['Uyumlu Sürümler', media.compatible_releases],
-                        ]
-                        : [
-                            ['Yönetmen (IMDb)', media.director_or_creators || 'TSI Arşiv'],
-                            ['Senaryo', media.writers || media.dubbing_studio],
                             [
-                                'IMDb Puanı / Süre',
-                                `★ ${Number(media.imdb_rating).toFixed(1)} / 10${media.runtime_minutes ? ` • ${media.runtime_minutes} dk` : ''}`,
+                                'IMDb Dizi Puanı',
+                                Number(media.imdb_rating) > 0
+                                    ? `★ ${Number(media.imdb_rating).toFixed(1)} / 10${media.release_year ? ` (${media.release_year})` : ''}`
+                                    : '',
+                            ],
+                            [
+                                'Toplam Boyut',
+                                totalSeriesSizeText
+                                    ? `${totalSeriesSizeText}${tracks.length ? ` (${tracks.length} Bölüm)` : ''}`
+                                    : '',
                             ],
                             ['Uyumlu Sürümler', media.compatible_releases],
                         ]
-                    ).map(([label, val]) => (
-                        <div
-                            key={label}
-                            className="bg-[#1f2830] flex items-center justify-between gap-3 px-[12px] py-[9px] rounded-[10px] text-[12px]"
-                        >
-                            <span className="text-[#959ca3] shrink-0">{label}</span>
-                            <span className="font-semibold text-[#f9f8ff] text-right truncate">{val}</span>
-                        </div>
-                    ))}
+                        : [
+                            ['Yönetmen (IMDb)', media.director_or_creators],
+                            ['Senaryo', media.writers || media.dubbing_studio],
+                            [
+                                'IMDb Puanı / Süre',
+                                [
+                                    Number(media.imdb_rating) > 0 ? `★ ${Number(media.imdb_rating).toFixed(1)} / 10` : '',
+                                    media.runtime_minutes ? `${media.runtime_minutes} dk` : '',
+                                ].filter(Boolean).join(' • '),
+                            ],
+                            ['Uyumlu Sürümler', media.compatible_releases],
+                        ]
+                    )
+                        .filter(([, val]) => val !== null && val !== undefined && String(val).trim() !== '')
+                        .map(([label, val]) => (
+                            <div
+                                key={label}
+                                className="bg-[#1f2830] flex items-center justify-between gap-3 px-[12px] py-[9px] rounded-[10px] text-[12px]"
+                            >
+                                <span className="text-[#959ca3] shrink-0">{label}</span>
+                                <span className="font-semibold text-[#f9f8ff] text-right truncate">{val}</span>
+                            </div>
+                        ))}
                 </div>
             </div>
 
@@ -448,6 +525,42 @@ export default function MediaDetailPage() {
             )}
             {trailerOpen && (
                 <TrailerModal media={media} onClose={() => setTrailerOpen(false)} />
+            )}
+            {posterState && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`${media.title} posteri`}
+                    onClick={closePoster}
+                    className={`fixed inset-0 z-50 flex items-center justify-center p-6 sm:p-10 bg-black/85 backdrop-blur-sm cursor-zoom-out transition-opacity duration-250 ${posterState.open ? 'opacity-100' : 'opacity-0'
+                        }`}
+                >
+                    <button
+                        type="button"
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            closePoster();
+                        }}
+                        aria-label="Kapat"
+                        className="fixed top-5 right-5 z-10 size-10 rounded-full bg-[#161e24]/90 hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                        <X className="size-5" />
+                    </button>
+                    <img
+                        ref={modalPosterRef}
+                        src={media.poster_url || media.backdrop_url}
+                        alt={media.title}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                            transform: posterState.transform || 'scale(1)',
+                            opacity: posterState.transform ? 1 : 0,
+                            transition: posterState.animate
+                                ? 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)'
+                                : 'none',
+                        }}
+                        className="max-h-[88vh] max-w-[90vw] w-auto aspect-[2/3] object-cover rounded-[18px] border border-[#ffffff30] shadow-2xl cursor-default will-change-transform"
+                    />
+                </div>
             )}
         </div>
     );

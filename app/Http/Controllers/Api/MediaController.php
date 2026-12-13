@@ -127,9 +127,9 @@ class MediaController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = MediaItem::query()
-            ->withCount('tracks')
+            ->withCount(['tracks' => fn ($q) => $q->where('probe_status', 'done')])
             ->with([
-                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
             ]);
 
@@ -216,6 +216,7 @@ class MediaController extends Controller
     public function show(Request $request, string $slugOrId, ImdbScraperService $imdb): JsonResponse
     {
         $item = MediaItem::with([
+            'tracks' => fn ($q) => $q->where('probe_status', 'done'),
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
@@ -245,7 +246,7 @@ class MediaController extends Controller
         $item->setAttribute('is_favorited', $isFav);
 
         $similar = MediaItem::with([
-                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
             ])
             ->where('id', '!=', $item->id)
@@ -397,6 +398,7 @@ class MediaController extends Controller
         $media = MediaItem::findOrFail($mediaId);
         $tracks = AudioTrack::where('media_item_id', $mediaId)
             ->where('season_number', $season)
+            ->where('probe_status', 'done')
             ->get();
 
         $media->increment('download_count');
@@ -424,7 +426,7 @@ class MediaController extends Controller
         $needle = mb_strtolower($decodedName);
 
         $allPublished = MediaItem::with([
-                'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
+                'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
             ])
             ->where('status', 'published')
