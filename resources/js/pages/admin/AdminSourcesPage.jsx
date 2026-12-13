@@ -12,6 +12,7 @@ const EMPTY_FORM = {
     image: null,
     image_preview: '',
     remove_image: false,
+    bg_color: '',
 };
 
 export default function AdminSourcesPage() {
@@ -80,6 +81,7 @@ export default function AdminSourcesPage() {
             image: null,
             image_preview: item.image_url || '',
             remove_image: false,
+            bg_color: item.bg_color || '',
         });
         setModalOpen(true);
     };
@@ -106,6 +108,7 @@ export default function AdminSourcesPage() {
             fd.append('is_active', form.is_active ? '1' : '0');
             if (form.remove_image) fd.append('remove_image', '1');
             if (form.image) fd.append('image', form.image);
+            if (isSources) fd.append('bg_color', (form.bg_color || '').trim());
             if (editingItem) fd.append('_method', 'PUT');
 
             const url = editingItem ? `${endpoint}/${editingItem.id}` : endpoint;
@@ -226,6 +229,7 @@ export default function AdminSourcesPage() {
                                             <img
                                                 src={item.image_url}
                                                 alt={item.name}
+                                                style={isSources && item.bg_color ? { backgroundColor: item.bg_color } : undefined}
                                                 className="h-7 w-auto max-w-[72px] object-contain rounded-[6px] bg-[#0e1518] p-1 border border-[#2a343c]"
                                             />
                                         ) : (
@@ -361,6 +365,7 @@ export default function AdminSourcesPage() {
                                     <img
                                         src={form.image_preview}
                                         alt="Önizleme"
+                                        style={isSources && form.bg_color ? { backgroundColor: form.bg_color } : undefined}
                                         className="h-12 w-auto max-w-[120px] object-contain rounded-[10px] bg-[#0e1518] p-1.5 border border-[#2a343c]"
                                     />
                                 ) : (
@@ -396,6 +401,38 @@ export default function AdminSourcesPage() {
                                 )}
                             </div>
                         </div>
+
+                        {isSources && (
+                            <div className="flex flex-col gap-1.5">
+                                <span className="text-[11px] font-medium text-[#959ca3]">
+                                    Arka Plan Rengi (boş bırakılırsa varsayılan renk kullanılır)
+                                </span>
+                                <div className="flex items-center gap-2.5">
+                                    <input
+                                        type="color"
+                                        value={/^#[0-9a-fA-F]{6}$/.test(form.bg_color) ? form.bg_color : '#0e1518'}
+                                        onChange={(e) => setForm({ ...form, bg_color: e.target.value })}
+                                        className="h-9 w-12 rounded-[10px] bg-[#1f2830] border border-[#2a343c] p-0.5 cursor-pointer shrink-0"
+                                    />
+                                    <input
+                                        type="text"
+                                        value={form.bg_color}
+                                        onChange={(e) => setForm({ ...form, bg_color: e.target.value })}
+                                        placeholder="Varsayılan (#0d141a)"
+                                        className="flex-1 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                    />
+                                    {form.bg_color && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setForm({ ...form, bg_color: '' })}
+                                            className="px-3 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[11px] font-semibold text-[#d1d5db] cursor-pointer shrink-0"
+                                        >
+                                            Varsayılan
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
                         <div className="grid grid-cols-2 gap-3 text-[13px] items-center">
                             <label className="flex flex-col gap-1">

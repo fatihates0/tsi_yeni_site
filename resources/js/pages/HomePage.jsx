@@ -70,6 +70,16 @@ export default function HomePage() {
 
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
     const nextHero = featuredList.length > 1 ? featuredList[(heroIdx + 1) % featuredList.length] : null;
+    const heroPills = hero
+        ? [
+            hero.release_year ? String(hero.release_year).trim() : null,
+            hero.imdb_rating !== null && hero.imdb_rating !== undefined && Number(hero.imdb_rating) > 0
+                ? `IMDb ★ ${Number(hero.imdb_rating).toFixed(1)}`
+                : null,
+            hero.highest_bitrate ? String(hero.highest_bitrate).trim() : null,
+            hero.highest_channels ? String(hero.highest_channels).trim() : null,
+        ].filter(Boolean)
+        : [];
 
     const handleToggleFavorite = async (item) => {
         if (!item) return;
@@ -98,18 +108,18 @@ export default function HomePage() {
                         <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a1a] via-[#0d141a4d] to-[#0d141ae0]" />
 
                         {/* Audio Metadata Pills */}
-                        <div className="absolute left-[24px] top-[22px] flex flex-wrap gap-[8px]">
-                            {['Türkçe Dublaj', hero.primary_format, hero.file_size_text, hero.release_year, hero.fps].map(
-                                (pill, idx) => (
+                        {heroPills.length > 0 && (
+                            <div className="absolute left-[24px] top-[22px] flex flex-wrap gap-[8px]">
+                                {heroPills.map((pill, idx) => (
                                     <span
                                         key={idx}
                                         className="bg-[#ffffff33] backdrop-blur-md px-[12px] py-[5px] rounded-[14px] font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap"
                                     >
                                         {pill}
                                     </span>
-                                )
-                            )}
-                        </div>
+                                ))}
+                            </div>
+                        )}
 
                         {/* Bottom Bar: Trailer & Title + Hero Actions */}
                         <div className="absolute left-[24px] right-[24px] bottom-[24px] flex flex-wrap items-center justify-between gap-4">

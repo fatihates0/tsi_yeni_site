@@ -21,7 +21,10 @@ export default function AudioPackCard({ item }) {
                         {(item.best_track_badge.audio_source_image_url || item.best_track_badge.audio_source) && (
                             <div className="absolute top-[10px] left-[10px] max-w-[calc(100%-20px)]">
                                 {item.best_track_badge.audio_source_image_url ? (
-                                    <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[8px] py-[4px] rounded-[9px] flex items-center">
+                                    <div
+                                        style={item.best_track_badge.audio_source_bg_color ? { backgroundColor: item.best_track_badge.audio_source_bg_color } : undefined}
+                                        className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[8px] py-[4px] rounded-[9px] flex items-center"
+                                    >
                                         <img
                                             src={item.best_track_badge.audio_source_image_url}
                                             alt={item.best_track_badge.audio_source || ''}
@@ -29,7 +32,10 @@ export default function AudioPackCard({ item }) {
                                         />
                                     </div>
                                 ) : (
-                                    <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
+                                    <div
+                                        style={item.best_track_badge.audio_source_bg_color ? { backgroundColor: item.best_track_badge.audio_source_bg_color } : undefined}
+                                        className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]"
+                                    >
                                         <span className="font-semibold text-[10px] text-[#f9f8ff] whitespace-nowrap">
                                             {item.best_track_badge.audio_source}
                                         </span>

@@ -244,11 +244,24 @@ export default function ConverterPage() {
                                     </span>
                                 )}
                                 {sourceTrack.audio_source_ref?.image_url && (
-                                    <img
-                                        src={sourceTrack.audio_source_ref.image_url}
-                                        alt={sourceTrack.audio_source || ''}
-                                        className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                    />
+                                    sourceTrack.audio_source_ref.bg_color ? (
+                                        <span
+                                            style={{ backgroundColor: sourceTrack.audio_source_ref.bg_color }}
+                                            className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                        >
+                                            <img
+                                                src={sourceTrack.audio_source_ref.image_url}
+                                                alt={sourceTrack.audio_source || ''}
+                                                className="h-3.5 w-auto max-w-[56px] object-contain"
+                                            />
+                                        </span>
+                                    ) : (
+                                        <img
+                                            src={sourceTrack.audio_source_ref.image_url}
+                                            alt={sourceTrack.audio_source || ''}
+                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                        />
+                                    )
                                 )}
                                 <p className="font-semibold text-[#f9f8ff] text-[16px] leading-snug">
                                     {sourceTrack.media_item?.title

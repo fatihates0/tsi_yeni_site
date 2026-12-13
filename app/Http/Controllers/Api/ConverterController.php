@@ -83,7 +83,7 @@ class ConverterController extends Controller
 
         $track = AudioTrack::with([
             'mediaItem:id,title,slug,poster_url,type,release_year',
-            'audioSourceRef:id,name,image_path',
+            'audioSourceRef:id,name,image_path,bg_color',
             'fpsProfileRef:id,name,image_path',
             'audioEditionRef:id,name,image_path',
         ])->findOrFail($session['audio_track_id']);

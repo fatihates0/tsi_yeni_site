@@ -1398,11 +1398,24 @@ export default function AdminMediaPage() {
                                                                 </span>
                                                             )}
                                                             {t.audio_source_ref?.image_url && (
-                                                                <img
-                                                                    src={t.audio_source_ref.image_url}
-                                                                    alt={t.audio_source || ''}
-                                                                    className="h-4 w-auto max-w-[44px] object-contain shrink-0"
-                                                                />
+                                                                t.audio_source_ref.bg_color ? (
+                                                                    <span
+                                                                        style={{ backgroundColor: t.audio_source_ref.bg_color }}
+                                                                        className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                                                    >
+                                                                        <img
+                                                                            src={t.audio_source_ref.image_url}
+                                                                            alt={t.audio_source || ''}
+                                                                            className="h-3.5 w-auto max-w-[44px] object-contain"
+                                                                        />
+                                                                    </span>
+                                                                ) : (
+                                                                    <img
+                                                                        src={t.audio_source_ref.image_url}
+                                                                        alt={t.audio_source || ''}
+                                                                        className="h-4 w-auto max-w-[44px] object-contain shrink-0"
+                                                                    />
+                                                                )
                                                             )}
                                                             <span className="truncate">
                                                                 {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}

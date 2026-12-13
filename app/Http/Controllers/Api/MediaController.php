@@ -47,6 +47,39 @@ class MediaController extends Controller
         return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
     }
 
+    private function channelScore(?string $channels): float
+    {
+        $raw = strtoupper(trim((string) $channels));
+        if ($raw === '') {
+            return 0.0;
+        }
+
+        if (preg_match('/(\d+)\.(\d+)/', $raw, $m)) {
+            return (float) $m[1] + ((float) $m[2] * 0.1);
+        }
+
+        if (preg_match('/(\d+)/', $raw, $m)) {
+            return (float) $m[1];
+        }
+
+        return 0.0;
+    }
+
+    private function bitrateKbps(?string $bitrate): float
+    {
+        $raw = strtolower(trim((string) $bitrate));
+        if ($raw === '' || ! preg_match('/(\d+(?:[.,]\d+)?)/', $raw, $m)) {
+            return 0.0;
+        }
+
+        $value = (float) str_replace(',', '.', $m[1]);
+        if (str_contains($raw, 'mbps') || str_contains($raw, 'mb/s')) {
+            return $value * 1000;
+        }
+
+        return $value;
+    }
+
     private function applyStrongestCodec(iterable $items): void
     {
         foreach ($items as $item) {
@@ -61,9 +94,27 @@ class MediaController extends Controller
                 $item->setAttribute('best_track_badge', [
                     'audio_source' => $best->audio_source,
                     'audio_source_image_url' => $best->audioSourceRef?->image_url,
+                    'audio_source_bg_color' => $best->audioSourceRef?->bg_color,
                     'codec' => trim((string) $best->codec),
                     'channels' => trim((string) $best->channels),
                 ]);
+            }
+
+            $highestChannelTrack = $item->tracks
+                ->filter(fn (AudioTrack $track) => $this->channelScore($track->channels) > 0)
+                ->sortByDesc(fn (AudioTrack $track) => $this->channelScore($track->channels))
+                ->first();
+
+            $highestBitrateTrack = $item->tracks
+                ->filter(fn (AudioTrack $track) => $this->bitrateKbps($track->bitrate) > 0)
+                ->sortByDesc(fn (AudioTrack $track) => $this->bitrateKbps($track->bitrate))
+                ->first();
+
+            if ($highestChannelTrack) {
+                $item->setAttribute('highest_channels', trim((string) $highestChannelTrack->channels));
+            }
+            if ($highestBitrateTrack) {
+                $item->setAttribute('highest_bitrate', trim((string) $highestBitrateTrack->bitrate));
             }
         }
     }
@@ -79,7 +130,7 @@ class MediaController extends Controller
             ->withCount('tracks')
             ->with([
                 'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
-                'tracks.audioSourceRef:id,name,image_path',
+                'tracks.audioSourceRef:id,name,image_path,bg_color',
             ]);
 
         $status = $request->string('status', 'published')->toString();
@@ -165,7 +216,7 @@ class MediaController extends Controller
     public function show(Request $request, string $slugOrId, ImdbScraperService $imdb): JsonResponse
     {
         $item = MediaItem::with([
-            'tracks.audioSourceRef:id,name,image_path',
+            'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
         ])
@@ -195,7 +246,7 @@ class MediaController extends Controller
 
         $similar = MediaItem::with([
                 'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
-                'tracks.audioSourceRef:id,name,image_path',
+                'tracks.audioSourceRef:id,name,image_path,bg_color',
             ])
             ->where('id', '!=', $item->id)
             ->where('status', 'published')
@@ -374,7 +425,7 @@ class MediaController extends Controller
 
         $allPublished = MediaItem::with([
                 'tracks:id,media_item_id,codec,channels,bitrate,audio_source,audio_source_id',
-                'tracks.audioSourceRef:id,name,image_path',
+                'tracks.audioSourceRef:id,name,image_path,bg_color',
             ])
             ->where('status', 'published')
             ->orderByDesc('download_count')

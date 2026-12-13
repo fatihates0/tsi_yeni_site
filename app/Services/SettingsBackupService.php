@@ -48,6 +48,7 @@ class SettingsBackupService
                 'matching_keys' => $s->matching_keys ?? [],
                 'is_active' => (bool) $s->is_active,
                 'sort_order' => (int) $s->sort_order,
+                'bg_color' => $s->bg_color,
                 'image_entry' => $imageEntry,
             ];
         })->values()->all();
@@ -207,6 +208,7 @@ class SettingsBackupService
                         'matching_keys' => TrackTaxonomyMatcher::parseKeys($row['matching_keys'] ?? []),
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'sort_order' => (int) ($row['sort_order'] ?? 0),
+                        'bg_color' => ! empty($row['bg_color']) ? trim((string) $row['bg_color']) : null,
                     ];
                     $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'audio_sources');
                     if ($restoredImage !== null) {

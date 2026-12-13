@@ -300,11 +300,24 @@ export default function MediaDetailPage() {
                                 <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
                                     <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
                                         {track.audio_source_ref?.image_url && (
-                                            <img
-                                                src={track.audio_source_ref.image_url}
-                                                alt={track.audio_source || ''}
-                                                className="h-4 w-auto max-w-[48px] object-contain shrink-0"
-                                            />
+                                            track.audio_source_ref.bg_color ? (
+                                                <span
+                                                    style={{ backgroundColor: track.audio_source_ref.bg_color }}
+                                                    className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                                >
+                                                    <img
+                                                        src={track.audio_source_ref.image_url}
+                                                        alt={track.audio_source || ''}
+                                                        className="h-3.5 w-auto max-w-[48px] object-contain"
+                                                    />
+                                                </span>
+                                            ) : (
+                                                <img
+                                                    src={track.audio_source_ref.image_url}
+                                                    alt={track.audio_source || ''}
+                                                    className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                                                />
+                                            )
                                         )}
                                         <span className="truncate">
                                             {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}

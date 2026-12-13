@@ -80,7 +80,7 @@ class AdminController extends Controller
     {
         $query = MediaItem::with([
             'tracks.storageServer:id,name,driver',
-            'tracks.audioSourceRef:id,name,image_path',
+            'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
         ]);
@@ -431,7 +431,7 @@ class AdminController extends Controller
 
         $track->load([
             'storageServer:id,name,driver',
-            'audioSourceRef:id,name,image_path',
+            'audioSourceRef:id,name,image_path,bg_color',
             'fpsProfileRef:id,name,image_path',
             'audioEditionRef:id,name,image_path',
         ]);
@@ -752,7 +752,7 @@ class AdminController extends Controller
             ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
         }
 
-        $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+        $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
 
         return response()->json([
             'message' => $server
@@ -893,7 +893,7 @@ class AdminController extends Controller
 
                 ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
 
-                $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+                $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
                 $created[] = $track;
             }
 
@@ -1072,7 +1072,7 @@ class AdminController extends Controller
             'message' => $message,
             'data' => $track->fresh()->load([
                 'storageServer:id,name,driver',
-                'audioSourceRef:id,name,image_path',
+                'audioSourceRef:id,name,image_path,bg_color',
                 'fpsProfileRef:id,name,image_path',
             'audioEditionRef:id,name,image_path',
             ]),
@@ -1712,6 +1712,7 @@ class AdminController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'image' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp,svg,gif', 'max:2048'],
             'remove_image' => ['nullable'],
+            'bg_color' => ['nullable', 'string', 'max:20', 'regex:/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/'],
         ]);
 
         $data = [
@@ -1720,6 +1721,11 @@ class AdminController extends Controller
             'is_active' => filter_var($validated['is_active'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'sort_order' => (int) ($validated['sort_order'] ?? 0),
         ];
+
+        if ($table === 'audio_sources' && $request->has('bg_color')) {
+            $bg = trim((string) $request->input('bg_color', ''));
+            $data['bg_color'] = $bg !== '' ? $bg : null;
+        }
 
         if ($request->boolean('remove_image') && $existing?->image_path) {
             Storage::disk('public')->delete($existing->image_path);
