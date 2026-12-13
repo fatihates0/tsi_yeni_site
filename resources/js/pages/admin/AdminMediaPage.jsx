@@ -53,6 +53,38 @@ const EMPTY_FORM = {
     release_badge: '',
 };
 
+// Matches App\Http\Controllers\Api\MediaController::trackQualityScore
+function trackQualityScore(track) {
+    const codec = String(track?.codec || '').trim().toUpperCase();
+    let codecScore = 10;
+    if (codec.includes('TRUEHD') && codec.includes('ATMOS')) codecScore = 100;
+    else if (codec.includes('TRUEHD')) codecScore = 95;
+    else if (codec.includes('DTS-HD') && codec.includes('MA')) codecScore = 90;
+    else if (codec.includes('DTS-HD') || codec.includes('DTSHD')) codecScore = 85;
+    else if (codec.includes('FLAC')) codecScore = 80;
+    else if (codec.includes('PCM')) codecScore = 75;
+    else if (codec.includes('DTS')) codecScore = 70;
+    else if ((codec.includes('E-AC3') || codec.includes('EAC3')) && codec.includes('ATMOS')) codecScore = 65;
+    else if (codec.includes('E-AC3') || codec.includes('EAC3') || codec.includes('DDP')) codecScore = 60;
+    else if (codec.includes('AC3') || codec.includes('AC-3')) codecScore = 50;
+    else if (codec.includes('AAC')) codecScore = 40;
+    else if (codec.includes('OPUS')) codecScore = 35;
+    else if (codec.includes('MP3')) codecScore = 20;
+
+    const ch = String(track?.channels || '');
+    const chScore = ch.includes('7.1') || ch.includes('8') ? 8
+        : ch.includes('5.1') || ch.includes('6') ? 6
+        : ch.includes('2.0') || ch.includes('2') ? 2 : 1;
+
+    const brRaw = String(track?.bitrate || '').toLowerCase();
+    const brMatch = brRaw.match(/(\d+(?:[.,]\d+)?)/);
+    let brScore = brMatch ? parseFloat(brMatch[1].replace(',', '.')) : 0;
+    if (brRaw.includes('mbps') || brRaw.includes('mb/s')) brScore *= 1000;
+    brScore = Math.min(9999, Math.round(brScore));
+
+    return (codecScore * 1_000_000) + (chScore * 10_000) + brScore;
+}
+
 export default function AdminMediaPage() {
     const { notify } = useApp();
     const {
@@ -1012,15 +1044,25 @@ export default function AdminMediaPage() {
                 const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
                 const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
                 const q = trackSearch.trim().toLowerCase();
-                const filteredTracks = allTracks.filter((t) => {
-                    if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
-                        return false;
-                    }
-                    if (!q) return true;
-                    return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
-                        .toLowerCase()
-                        .includes(q);
-                });
+                const filteredTracks = allTracks
+                    .filter((t) => {
+                        if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
+                            return false;
+                        }
+                        if (!q) return true;
+                        return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
+                            .toLowerCase()
+                            .includes(q);
+                    })
+                    .sort((a, b) => {
+                        const diff = trackQualityScore(b) - trackQualityScore(a);
+                        if (diff !== 0) return diff;
+                        const sDiff = (Number(a.season_number) || 0) - (Number(b.season_number) || 0);
+                        if (sDiff !== 0) return sDiff;
+                        const eDiff = (Number(a.episode_number) || 0) - (Number(b.episode_number) || 0);
+                        if (eDiff !== 0) return eDiff;
+                        return (Number(a.id) || 0) - (Number(b.id) || 0);
+                    });
                 const queuedBytes = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
 
                 return (
