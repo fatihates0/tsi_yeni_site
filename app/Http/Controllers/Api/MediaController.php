@@ -153,8 +153,7 @@ class MediaController extends Controller
             $search = $request->string('search')->toString();
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                  ->orWhere('primary_format', 'like', "%{$search}%")
-                  ->orWhere('description', 'like', "%{$search}%");
+                  ->orWhere('imdb_id', 'like', "%{$search}%");
             });
         }
 
@@ -170,6 +169,11 @@ class MediaController extends Controller
             $query->orderByDesc('created_at')->orderByDesc('id');
         } else {
             $query->orderByDesc('is_featured')->orderByDesc('download_count');
+        }
+
+        if ($request->filled('limit') && ! $request->boolean('featured') && $status !== 'coming_soon') {
+            $limit = max(1, min(100, (int) $request->integer('limit')));
+            $query->limit($limit);
         }
 
         $items = $query->get();

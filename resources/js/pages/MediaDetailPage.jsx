@@ -112,7 +112,7 @@ export default function MediaDetailPage() {
     if (!media) {
         return (
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center text-[#959ca3]">
-                Ses paketi bulunamadı.
+                Ses dosyası bulunamadı.
             </div>
         );
     }

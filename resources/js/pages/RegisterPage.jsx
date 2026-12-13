@@ -116,7 +116,7 @@ export default function RegisterPage() {
                     <div className="flex flex-col gap-[8px]">
                         {[
                             'Günlük ücretsiz Türkçe ses dosyası indirme',
-                            'Favori film & dizi ses paketlerini kaydetme',
+                            'Favori film & dizi ses dosyalarını kaydetme',
                             'FFmpeg ile anında format ve FPS dönüştürme',
                         ].map((item) => (
                             <div key={item} className="flex items-center gap-[10px]">

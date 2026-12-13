@@ -1,29 +1,51 @@
 import React, { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
-import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
 const GENRES = ['Tümü', 'Aksiyon', 'Macera', 'Komedi', 'Suç', 'Drama', 'Fantastik', 'Korku'];
 
+function getGridColumns() {
+    if (typeof window === 'undefined') return 6;
+    const w = window.innerWidth;
+    if (w >= 1536) return 8;
+    if (w >= 1280) return 6;
+    if (w >= 1024) return 5;
+    if (w >= 768) return 4;
+    if (w >= 640) return 3;
+    return 2;
+}
+
 export default function CatalogPage({ type }) {
-    const { searchQuery } = useApp();
     const [items, setItems] = useState([]);
     const [activeGenre, setActiveGenre] = useState('Tümü');
     const [loading, setLoading] = useState(true);
+    const [cols, setCols] = useState(getGridColumns);
+    const [page, setPage] = useState(1);
 
     const isSeries = type === 'series';
     const isDocumentary = type === 'documentary';
     const title = isDocumentary
-        ? 'Türkçe Belgesel Ses Paketleri'
+        ? 'Türkçe Belgesel Ses Dosyaları'
         : isSeries
-        ? 'Türkçe Dizi Ses Paketleri'
-        : 'Türkçe Film Ses Paketleri';
+        ? 'Türkçe Dizi Ses Dosyaları'
+        : 'Türkçe Film Ses Dosyaları';
     const subtitle = isDocumentary
         ? 'Türkçe dublajlı ve senkronlu belgesel arşivleri'
         : isSeries
         ? 'Sezon ve bölüm bazlı senkronlu Türkçe dublaj arşivleri'
         : 'BluRay, Remux ve WEB-DL sürümleriyle tam senkronlu film dublajları';
     const unitLabel = isDocumentary ? 'belgesel' : isSeries ? 'dizi' : 'film';
+
+    useEffect(() => {
+        const onResize = () => setCols(getGridColumns());
+        window.addEventListener('resize', onResize);
+        return () => window.removeEventListener('resize', onResize);
+    }, []);
+
+    useEffect(() => {
+        setPage(1);
+    }, [type, activeGenre]);
 
     useEffect(() => {
         let mounted = true;
@@ -34,7 +56,6 @@ export default function CatalogPage({ type }) {
             sort: 'latest',
         });
         if (activeGenre !== 'Tümü') params.set('genre', activeGenre);
-        if (searchQuery.trim()) params.set('search', searchQuery.trim());
 
         api.get(`/media?${params.toString()}`)
             .then((res) => {
@@ -45,7 +66,18 @@ export default function CatalogPage({ type }) {
         return () => {
             mounted = false;
         };
-    }, [type, activeGenre, searchQuery]);
+    }, [type, activeGenre]);
+
+    const pageSize = cols * 3;
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const currentPage = Math.min(page, totalPages);
+    const pagedItems = items.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+    const goToPage = (next) => {
+        const clamped = Math.max(1, Math.min(totalPages, next));
+        setPage(clamped);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
 
     return (
         <div className="flex flex-col gap-[22px] w-full">
@@ -92,7 +124,7 @@ export default function CatalogPage({ type }) {
             ) : items.length === 0 ? (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
                     <p className="text-[#f9f8ff] font-semibold text-[16px]">
-                        Bu kategoride eşleşen {unitLabel} ses paketi bulunamadı.
+                        Bu kategoride eşleşen {unitLabel} ses dosyası bulunamadı.
                     </p>
                     <button
                         onClick={() => setActiveGenre('Tümü')}
@@ -102,11 +134,49 @@ export default function CatalogPage({ type }) {
                     </button>
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
-                    {items.map((item) => (
-                        <AudioPackCard key={item.id} item={item} />
-                    ))}
-                </div>
+                <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                        {pagedItems.map((item) => (
+                            <AudioPackCard key={item.id} item={item} />
+                        ))}
+                    </div>
+
+                    {totalPages > 1 && (
+                        <div className="flex items-center justify-center gap-2 pt-2 flex-wrap">
+                            <button
+                                onClick={() => goToPage(currentPage - 1)}
+                                disabled={currentPage <= 1}
+                                className="flex items-center gap-1 bg-[#1f2830] hover:bg-[#263038] disabled:opacity-40 disabled:pointer-events-none text-[#f9f8ff] text-[13px] font-medium px-3.5 py-2 rounded-[12px] cursor-pointer transition-colors"
+                            >
+                                <ChevronLeft className="size-4" />
+                                Önceki
+                            </button>
+
+                            {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                                <button
+                                    key={p}
+                                    onClick={() => goToPage(p)}
+                                    className={`min-w-[38px] h-[38px] px-2 rounded-[12px] text-[13px] font-semibold cursor-pointer transition-colors ${
+                                        p === currentPage
+                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                            : 'bg-[#1f2830] text-[#f9f8ff] hover:bg-[#263038]'
+                                    }`}
+                                >
+                                    {p}
+                                </button>
+                            ))}
+
+                            <button
+                                onClick={() => goToPage(currentPage + 1)}
+                                disabled={currentPage >= totalPages}
+                                className="flex items-center gap-1 bg-[#1f2830] hover:bg-[#263038] disabled:opacity-40 disabled:pointer-events-none text-[#f9f8ff] text-[13px] font-medium px-3.5 py-2 rounded-[12px] cursor-pointer transition-colors"
+                            >
+                                Sonraki
+                                <ChevronRight className="size-4" />
+                            </button>
+                        </div>
+                    )}
+                </>
             )}
         </div>
     );

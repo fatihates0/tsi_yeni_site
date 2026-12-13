@@ -19,6 +19,8 @@ export default function AdminSettingsPage() {
     const [importResult, setImportResult] = useState(null);
     const [carouselVersion, setCarouselVersion] = useState('v1');
     const [savingCarousel, setSavingCarousel] = useState(false);
+    const [homeItemsLimit, setHomeItemsLimit] = useState('16');
+    const [savingHomeLimit, setSavingHomeLimit] = useState(false);
 
     const loadStatus = () => {
         setLoading(true);
@@ -35,6 +37,9 @@ export default function AdminSettingsPage() {
                 if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
                     setCarouselVersion(res.data.carousel_version);
                 }
+                if (Number.isInteger(res.data?.home_items_limit)) {
+                    setHomeItemsLimit(String(res.data.home_items_limit));
+                }
             })
             .catch(() => {});
     }, []);
@@ -50,6 +55,25 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Ayar kaydedilemedi.', 'error');
         } finally {
             setSavingCarousel(false);
+        }
+    };
+
+    const handleHomeLimitSave = async (e) => {
+        e.preventDefault();
+        const parsed = Number.parseInt(homeItemsLimit, 10);
+        if (!Number.isFinite(parsed) || parsed < 1 || parsed > 100) {
+            notify('Lütfen 1 ile 100 arasında bir sayı girin.', 'error');
+            return;
+        }
+        setSavingHomeLimit(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', { home_items_limit: parsed });
+            setHomeItemsLimit(String(res.data?.home_items_limit ?? parsed));
+            notify(res.message || 'Ana sayfa içerik sayısı güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Ayar kaydedilemedi.', 'error');
+        } finally {
+            setSavingHomeLimit(false);
         }
     };
 
@@ -185,6 +209,38 @@ export default function AdminSettingsPage() {
                         );
                     })}
                 </div>
+
+                <form
+                    onSubmit={handleHomeLimitSave}
+                    className="border-t border-[#2a343c] pt-4 flex flex-wrap items-center justify-between gap-3"
+                >
+                    <div>
+                        <label htmlFor="home-items-limit" className="font-semibold text-[14px] text-[#f9f8ff] block">
+                            Ana Sayfa İçerik Sayısı
+                        </label>
+                        <p className="text-[12px] text-[#959ca3] mt-0.5">
+                            Ana sayfa listesinde gösterilecek maksimum içerik adedi (1–100). En büyük ekranda her satırda 8 poster yer alır.
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <input
+                            id="home-items-limit"
+                            type="number"
+                            min={1}
+                            max={100}
+                            value={homeItemsLimit}
+                            onChange={(e) => setHomeItemsLimit(e.target.value)}
+                            className="w-24 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[12px] px-3 py-2 text-[14px] text-[#f9f8ff] outline-none"
+                        />
+                        <button
+                            type="submit"
+                            disabled={savingHomeLimit}
+                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                        >
+                            {savingHomeLimit ? 'Kaydediliyor...' : 'Kaydet'}
+                        </button>
+                    </div>
+                </form>
             </div>
 
             {/* Export / Import Settings Card */}

@@ -67,7 +67,7 @@ export default function LoginPage() {
                         Binlerce Film ve Dizi İçin Stüdyo Kalitesinde Türkçe Ses Dosyaları
                     </h2>
                     <div className="flex flex-wrap gap-[10px]">
-                        {['12.400+ Ses Paketi', 'EAC3 / DTS-HD / AC3', 'FFmpeg Dönüştürücü'].map((pill) => (
+                        {['12.400+ Ses Dosyası', 'EAC3 / DTS-HD / AC3', 'FFmpeg Dönüştürücü'].map((pill) => (
                             <span
                                 key={pill}
                                 className="bg-[#ffffff24] backdrop-blur-sm px-[12px] py-[6px] rounded-[12px] font-medium text-[#f9f8ff] text-[12px]"

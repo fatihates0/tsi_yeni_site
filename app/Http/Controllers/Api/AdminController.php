@@ -171,6 +171,7 @@ class AdminController extends Controller
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:published,coming_soon,draft'],
             'is_featured' => ['boolean'],
+            'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -233,6 +234,7 @@ class AdminController extends Controller
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'in:published,coming_soon,draft'],
             'is_featured' => ['boolean'],
+            'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -1752,7 +1754,8 @@ class AdminController extends Controller
     public function updateSiteSettings(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'carousel_version' => ['required', 'in:v1,v2'],
+            'carousel_version' => ['sometimes', 'in:v1,v2'],
+            'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ]);
 
         $current = Storage::disk('local')->exists('site_settings.json')
@@ -1760,12 +1763,18 @@ class AdminController extends Controller
             : [];
 
         $next = array_merge($current, $validated);
+        $next['carousel_version'] = in_array($next['carousel_version'] ?? 'v1', ['v1', 'v2'], true)
+            ? ($next['carousel_version'] ?? 'v1')
+            : 'v1';
+        $next['home_items_limit'] = max(1, min(100, (int) ($next['home_items_limit'] ?? 16)));
+
         Storage::disk('local')->put('site_settings.json', json_encode($next, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
         return response()->json([
-            'message' => 'Ana sayfa carousel tasarımı güncellendi.',
+            'message' => 'Site ayarları güncellendi.',
             'data' => [
                 'carousel_version' => $next['carousel_version'],
+                'home_items_limit' => $next['home_items_limit'],
             ],
         ]);
     }

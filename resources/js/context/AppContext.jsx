@@ -7,7 +7,6 @@ export function AppProvider({ children }) {
     const [user, setUser] = useState(null);
     const [authLoading, setAuthLoading] = useState(true);
     const [recentDownloads, setRecentDownloads] = useState([]);
-    const [searchQuery, setSearchQuery] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'movie' | 'series'
     const [toasts, setToasts] = useState([]);
 
@@ -64,8 +63,6 @@ export function AppProvider({ children }) {
                 refreshUser,
                 recentDownloads,
                 refreshRecentDownloads,
-                searchQuery,
-                setSearchQuery,
                 categoryFilter,
                 setCategoryFilter,
                 notify,

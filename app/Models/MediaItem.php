@@ -15,6 +15,7 @@ class MediaItem extends Model
         'imdb_rating' => 'float',
         'runtime_minutes' => 'integer',
         'is_featured' => 'boolean',
+        'backdrop_position_y' => 'integer',
         'download_count' => 'integer',
     ];
 

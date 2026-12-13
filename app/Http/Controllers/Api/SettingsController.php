@@ -238,9 +238,15 @@ class SettingsController extends Controller
             ? ($raw['carousel_version'] ?? 'v1')
             : 'v1';
 
+        $homeItemsLimit = (int) ($raw['home_items_limit'] ?? 16);
+        if ($homeItemsLimit < 1 || $homeItemsLimit > 100) {
+            $homeItemsLimit = 16;
+        }
+
         return response()->json([
             'data' => [
                 'carousel_version' => $version,
+                'home_items_limit' => $homeItemsLimit,
             ],
         ]);
     }

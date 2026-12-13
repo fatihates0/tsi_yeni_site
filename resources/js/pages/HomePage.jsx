@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
 export default function HomePage() {
-    const { searchQuery, categoryFilter, notify, refreshRecentDownloads } = useApp();
+    const { categoryFilter, notify, refreshRecentDownloads } = useApp();
     const [items, setItems] = useState([]);
     const [genres, setGenres] = useState(['Karışık']);
     const [featuredList, setFeaturedList] = useState([]);
@@ -16,6 +16,7 @@ export default function HomePage() {
     const [loading, setLoading] = useState(true);
     const [trailerMedia, setTrailerMedia] = useState(null);
     const [carouselVersion, setCarouselVersion] = useState('v1');
+    const [homeItemsLimit, setHomeItemsLimit] = useState(null);
     const [dragOffset, setDragOffset] = useState(0);
     const [isHeroHovered, setIsHeroHovered] = useState(false);
     const dragStartXRef = useRef(null);
@@ -129,11 +130,14 @@ export default function HomePage() {
     }, []);
 
     useEffect(() => {
+        if (homeItemsLimit === null) return;
         let mounted = true;
         setLoading(true);
-        const params = new URLSearchParams({ status: 'published' });
+        const params = new URLSearchParams({
+            status: 'published',
+            limit: String(homeItemsLimit),
+        });
         if (categoryFilter !== 'all') params.set('type', categoryFilter);
-        if (searchQuery.trim()) params.set('search', searchQuery.trim());
         if (activeGenre === 'Karışık') {
             params.set('sort', 'latest');
         } else if (activeGenre) {
@@ -150,7 +154,7 @@ export default function HomePage() {
         return () => {
             mounted = false;
         };
-    }, [searchQuery, categoryFilter, activeGenre]);
+    }, [categoryFilter, activeGenre, homeItemsLimit]);
 
     useEffect(() => {
         api.get('/media?status=published&featured=1').then((res) => {
@@ -161,8 +165,12 @@ export default function HomePage() {
                 if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
                     setCarouselVersion(res.data.carousel_version);
                 }
+                const limit = Number(res.data?.home_items_limit);
+                setHomeItemsLimit(limit >= 1 && limit <= 100 ? limit : 16);
             })
-            .catch(() => {});
+            .catch(() => {
+                setHomeItemsLimit(16);
+            });
     }, []);
 
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
@@ -176,15 +184,6 @@ export default function HomePage() {
                 : null,
             hero.highest_bitrate ? String(hero.highest_bitrate).trim() : null,
             hero.highest_channels ? String(hero.highest_channels).trim() : null,
-        ].filter(Boolean)
-        : [];
-    const heroV2Pills = hero
-        ? [
-            'Türkçe Dublaj',
-            hero.primary_format ? String(hero.primary_format).trim() : null,
-            hero.file_size_text ? String(hero.file_size_text).trim() : null,
-            hero.release_year ? String(hero.release_year).trim() : null,
-            hero.fps ? `${String(hero.fps).trim()} FPS` : null,
         ].filter(Boolean)
         : [];
 
@@ -207,7 +206,7 @@ export default function HomePage() {
             {hero && carouselVersion === 'v2' && (
                 <div
                     {...dragProps}
-                    className="relative h-[360px] xl:h-[400px] w-full select-none cursor-grab active:cursor-grabbing"
+                    className="relative h-[360px] xl:h-[400px] 2xl:h-[460px] w-full select-none cursor-grab active:cursor-grabbing"
                 >
                     {/* Slide 3 (Peek) — Figma 36:237 */}
                     {thirdHero && (
@@ -265,17 +264,18 @@ export default function HomePage() {
                             src={hero.backdrop_url || hero.poster_url}
                             alt={hero.title}
                             draggable={false}
+                            style={{ objectPosition: `50% ${hero.backdrop_position_y ?? 20}%` }}
                             className="hero-backdrop-enter absolute inset-0 size-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-b from-[#0a0f141f] via-[#0a0f140d] via-[52%] to-[#0a0f14b8]" />
 
-                        {/* Audio Metadata Pills — Figma 36:240 */}
-                        {heroV2Pills.length > 0 && (
+                        {/* Audio Metadata Pills — same fields as v1 */}
+                        {heroPills.length > 0 && (
                             <div
                                 key={`v2-pills-${hero.id}`}
                                 className="hero-content-enter absolute left-[24px] right-[24px] top-[22px] flex flex-wrap gap-[8px]"
                             >
-                                {heroV2Pills.map((pill, idx) => (
+                                {heroPills.map((pill, idx) => (
                                     <span
                                         key={idx}
                                         className="bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-[12px] py-[5px] rounded-full font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap"
@@ -362,13 +362,14 @@ export default function HomePage() {
                 >
                     <div
                         style={dragStyle}
-                        className="relative h-[360px] xl:h-[400px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
+                        className="relative h-[360px] xl:h-[400px] 2xl:h-[460px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
                     >
                         <img
                             key={`v1-bg-${hero.id}`}
                             src={hero.backdrop_url || hero.poster_url}
                             alt={hero.title}
                             draggable={false}
+                            style={{ objectPosition: `50% ${hero.backdrop_position_y ?? 20}%` }}
                             className="hero-backdrop-enter absolute inset-0 size-full object-cover"
                         />
                         <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a1a] via-[#0d141a4d] to-[#0d141ae0]" />
@@ -441,7 +442,7 @@ export default function HomePage() {
                         <button
                             key={`v1-next-${nextHero.id}`}
                             onClick={() => setHeroIdx((i) => (i + 1) % featuredList.length)}
-                            className="hero-peek-enter hidden xl:block relative h-[360px] xl:h-[400px] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
+                            className="hero-peek-enter hidden xl:block relative h-[360px] xl:h-[400px] 2xl:h-[460px] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
                             title={`Sonraki: ${nextHero.title}`}
                         >
                             <img
@@ -504,12 +505,12 @@ export default function HomePage() {
                 </div>
             ) : items.length === 0 ? (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
-                    <p className="text-[#f9f8ff] font-semibold text-[16px]">Aradığınız kriterlere uygun ses paketi bulunamadı.</p>
+                    <p className="text-[#f9f8ff] font-semibold text-[16px]">Aradığınız kriterlere uygun ses dosyası bulunamadı.</p>
                     <button
                         onClick={() => setActiveGenre('Karışık')}
                         className="mt-4 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer"
                     >
-                        Tüm Paketleri Göster
+                        Tüm Dosyaları Göster
                     </button>
                 </div>
             ) : (

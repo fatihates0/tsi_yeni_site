@@ -44,6 +44,7 @@ const EMPTY_FORM = {
     cast_list: [],
     poster_url: '',
     backdrop_url: '',
+    backdrop_position_y: 20,
     description: '',
     status: 'published',
     is_featured: false,
@@ -881,6 +882,40 @@ export default function AdminMediaPage() {
                                 </div>
                             </div>
                         </div>
+
+                        {(form.backdrop_url || form.poster_url) && (
+                            <div className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-3 flex flex-col gap-2.5">
+                                <div className="flex items-center justify-between gap-2 text-[12px]">
+                                    <span className="text-[#959ca3] font-medium">Carousel Dikey Odak Noktası</span>
+                                    <span className="text-[#f5c518] font-semibold">%{form.backdrop_position_y ?? 20}</span>
+                                </div>
+                                <div className="relative w-full h-[110px] rounded-[10px] overflow-hidden border border-[#2a343c] bg-[#0e1518]">
+                                    <img
+                                        src={form.backdrop_url || form.poster_url}
+                                        alt="Önizleme"
+                                        style={{ objectPosition: `50% ${form.backdrop_position_y ?? 20}%` }}
+                                        className="size-full object-cover"
+                                    />
+                                    <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#0a0f1499]" />
+                                    <span className="absolute left-3 bottom-2 text-[12px] font-semibold text-[#f9f8ff] truncate right-3">
+                                        {form.title || 'Carousel Önizleme'}
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <span className="text-[10px] text-[#6b747d] shrink-0">Üst</span>
+                                    <input
+                                        type="range"
+                                        min="0"
+                                        max="100"
+                                        step="1"
+                                        value={form.backdrop_position_y ?? 20}
+                                        onChange={(e) => setForm({ ...form, backdrop_position_y: Number(e.target.value) })}
+                                        className="flex-1 accent-[#f5c518] cursor-pointer"
+                                    />
+                                    <span className="text-[10px] text-[#6b747d] shrink-0">Alt</span>
+                                </div>
+                            </div>
+                        )}
 
                         <label className="flex flex-col gap-1 text-[13px]">
                             <span className="text-[11px] font-medium text-[#959ca3]">Özet / Açıklama</span>

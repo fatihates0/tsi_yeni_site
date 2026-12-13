@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
     ShieldCheck,
@@ -37,12 +37,17 @@ const SECONDARY_NAV = [
 ];
 
 export default function Layout({ children }) {
-    const { user, logout, searchQuery, setSearchQuery, categoryFilter, setCategoryFilter } = useApp();
+    const { user, logout, categoryFilter, setCategoryFilter } = useApp();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [searchResults, setSearchResults] = useState([]);
+    const [searchLoading, setSearchLoading] = useState(false);
+    const [searchOpen, setSearchOpen] = useState(false);
+    const searchBoxRef = useRef(null);
 
     useEffect(() => {
         api.get('/media')
@@ -69,11 +74,61 @@ export default function Layout({ children }) {
             : 'Tümü';
 
     const handleSearchChange = (e) => {
-        setSearchQuery(e.target.value);
-        if (location.pathname !== '/') {
-            navigate('/');
-        }
+        const val = e.target.value;
+        setSearchQuery(val);
+        setSearchOpen(Boolean(val.trim()));
     };
+
+    useEffect(() => {
+        setSearchOpen(false);
+    }, [location.pathname]);
+
+    useEffect(() => {
+        const onClickOutside = (e) => {
+            if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+                setSearchOpen(false);
+            }
+        };
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') setSearchOpen(false);
+        };
+        document.addEventListener('mousedown', onClickOutside);
+        document.addEventListener('keydown', onKeyDown);
+        return () => {
+            document.removeEventListener('mousedown', onClickOutside);
+            document.removeEventListener('keydown', onKeyDown);
+        };
+    }, []);
+
+    useEffect(() => {
+        const q = searchQuery.trim();
+        if (!q) {
+            setSearchResults([]);
+            setSearchLoading(false);
+            return;
+        }
+
+        let active = true;
+        setSearchLoading(true);
+        const timer = setTimeout(() => {
+            const params = new URLSearchParams({ status: 'published', search: q });
+            api.get(`/media?${params.toString()}`)
+                .then((res) => {
+                    if (active) setSearchResults(Array.isArray(res.data) ? res.data : []);
+                })
+                .catch(() => {
+                    if (active) setSearchResults([]);
+                })
+                .finally(() => {
+                    if (active) setSearchLoading(false);
+                });
+        }, 250);
+
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [searchQuery]);
 
     const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 overflow-y-auto border-r border-[#2a343c]/40">
@@ -268,24 +323,78 @@ export default function Layout({ children }) {
                     </div>
 
                     {/* Search Input */}
-                    <div className="order-last md:order-none w-full md:w-auto md:flex-1 bg-[#1f2830] flex gap-[12px] items-center min-w-0 px-3.5 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
-                        <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={handleSearchChange}
-                            placeholder="Film, dizi veya Türkçe ses paketi ara..."
-                            className="flex-1 min-w-0 bg-transparent text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none"
-                        />
-                        {searchQuery && (
-                            <button
-                                onClick={() => setSearchQuery('')}
-                                className="text-[#959ca3] hover:text-[#f9f8ff] text-xs"
-                            >
-                                Temizle
-                            </button>
+                    <div
+                        ref={searchBoxRef}
+                        className="relative order-last md:order-none w-full md:w-auto md:flex-1 min-w-0"
+                    >
+                        <div className="bg-[#1f2830] flex gap-[12px] items-center min-w-0 px-3.5 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
+                            <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={handleSearchChange}
+                                onFocus={() => {
+                                    if (searchQuery.trim()) setSearchOpen(true);
+                                }}
+                                placeholder="Başlık veya IMDb ID ara..."
+                                className="flex-1 min-w-0 bg-transparent text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none"
+                            />
+                            {searchQuery && (
+                                <button
+                                    onClick={() => {
+                                        setSearchQuery('');
+                                        setSearchResults([]);
+                                        setSearchOpen(false);
+                                    }}
+                                    className="text-[#959ca3] hover:text-[#f9f8ff] text-xs cursor-pointer"
+                                >
+                                    Temizle
+                                </button>
+                            )}
+                            <img src="/assets/figma/306d980645f97d0a.svg" alt="" className="size-[18px] shrink-0 opacity-80" />
+                        </div>
+
+                        {searchOpen && searchQuery.trim() && (
+                            <div className="absolute left-0 right-0 mt-2 bg-[#161e24] border border-[#2a343c] rounded-[14px] shadow-2xl overflow-hidden z-50">
+                                {searchLoading ? (
+                                    <div className="px-4 py-4 text-[13px] text-[#959ca3]">Aranıyor...</div>
+                                ) : searchResults.length === 0 ? (
+                                    <div className="px-4 py-4 text-[13px] text-[#959ca3]">Sonuç bulunamadı.</div>
+                                ) : (
+                                    <div className="max-h-[380px] overflow-y-auto divide-y divide-[#2a343c]/50">
+                                        {searchResults.map((item) => (
+                                            <Link
+                                                key={item.id}
+                                                to={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
+                                                onClick={() => setSearchOpen(false)}
+                                                className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#1f2830] transition-colors"
+                                            >
+                                                <img
+                                                    src={item.poster_url || item.backdrop_url || '/assets/figma/56ca3981c8fc24a9.png'}
+                                                    alt={item.title}
+                                                    className="w-[36px] h-[52px] rounded-[6px] object-cover shrink-0 bg-[#0e1518]"
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-[13px] font-semibold text-[#f9f8ff] truncate">
+                                                        {item.title}
+                                                    </p>
+                                                    <p className="text-[11px] text-[#959ca3] truncate mt-0.5">
+                                                        {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
+                                                        {item.release_year ? ` • ${item.release_year}` : ''}
+                                                        {item.imdb_id ? ` • ${item.imdb_id}` : ''}
+                                                    </p>
+                                                </div>
+                                                {item.imdb_rating && (
+                                                    <span className="text-[11px] font-semibold text-[#f5c518] shrink-0">
+                                                        ★ {Number(item.imdb_rating).toFixed(1)}
+                                                    </span>
+                                                )}
+                                            </Link>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         )}
-                        <img src="/assets/figma/306d980645f97d0a.svg" alt="" className="size-[18px] shrink-0 opacity-80" />
                     </div>
 
                     {/* Notification Button */}

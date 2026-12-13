@@ -24,6 +24,7 @@ export default function ConverterPage() {
 
     const [jobs, setJobs] = useState([]);
     const [activeQueueCount, setActiveQueueCount] = useState(0);
+    const [vipSummary, setVipSummary] = useState(null);
 
     const applyCodecDefaults = useCallback((codecObj, preferredSampleRateHz = null) => {
         if (!codecObj) return;
@@ -42,6 +43,7 @@ export default function ConverterPage() {
             const res = await api.get('/converter');
             setJobs(res.jobs || []);
             setActiveQueueCount(res.active_queue_count ?? 0);
+            if ('vip_summary' in res) setVipSummary(res.vip_summary || null);
         } catch {
             // ignore transient polling errors
         }
@@ -96,6 +98,7 @@ export default function ConverterPage() {
                 const res = await api.get('/converter');
                 const nextJobs = res.jobs || [];
                 setActiveQueueCount(res.active_queue_count ?? 0);
+                if ('vip_summary' in res) setVipSummary(res.vip_summary || null);
                 setJobs((prev) => {
                     for (const nj of nextJobs) {
                         const old = prev.find((p) => p.id === nj.id);
@@ -170,16 +173,43 @@ export default function ConverterPage() {
         return `${Math.max(1, hours)} saat kaldı`;
     };
 
+    const formatResetDate = (iso) => {
+        if (!iso) return null;
+        const d = new Date(new Date(iso).getTime() + 1000);
+        return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+    };
+
+    const monthlyConvert = vipSummary?.usage?.convert?.monthly || null;
+    const isUnlimitedConvert = vipSummary?.status === 'admin' || monthlyConvert?.remaining === null;
+    const resetDateLabel = formatResetDate(monthlyConvert?.resets_at);
+
     return (
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex flex-wrap gap-[14px] items-center justify-between">
                 <div className="flex flex-wrap gap-[14px] items-center">
                     <h1 className="font-bold text-[#f9f8ff] text-[26px]">Ses Format Dönüştürücü</h1>
-                    <div className="bg-[#1f2830] px-[12px] py-[5px] rounded-[12px]">
-                        <span className="font-semibold text-[#f5c518] text-[12px]">
-                            Arka Plan İşleme • 7 Gün Saklama
-                        </span>
-                    </div>
+                    {vipSummary && monthlyConvert && (
+                        <div
+                            className={`bg-[#1f2830] px-[12px] py-[5px] rounded-[12px] border ${
+                                !isUnlimitedConvert && monthlyConvert.remaining === 0
+                                    ? 'border-[#ef4444]/40'
+                                    : 'border-[#2a343c]'
+                            }`}
+                        >
+                            <span
+                                className={`font-semibold text-[12px] ${
+                                    !isUnlimitedConvert && monthlyConvert.remaining === 0
+                                        ? 'text-[#f87171]'
+                                        : 'text-[#f5c518]'
+                                }`}
+                            >
+                                {isUnlimitedConvert
+                                    ? 'Bu Ay: Sınırsız Dönüştürme'
+                                    : `Bu Ay Kalan: ${monthlyConvert.remaining} / ${monthlyConvert.effective_limit}`}
+                                {resetDateLabel && !isUnlimitedConvert ? ` • Yenileme: ${resetDateLabel}` : ''}
+                            </span>
+                        </div>
+                    )}
                 </div>
                 {activeQueueCount > 0 && (
                     <div className="bg-[#1f2830] border border-[#f5c518]/30 px-[12px] py-[6px] rounded-[12px] flex items-center gap-2 text-[12px] text-[#f5c518] font-semibold">
@@ -312,11 +342,10 @@ export default function ConverterPage() {
                                             key={c.codec}
                                             type="button"
                                             onClick={() => handleSelectCodec(c)}
-                                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                                currentCodecConfig?.codec === c.codec
+                                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${currentCodecConfig?.codec === c.codec
                                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                            }`}
+                                                }`}
                                         >
                                             {c.label}
                                         </button>
@@ -335,11 +364,10 @@ export default function ConverterPage() {
                                             key={ch.value}
                                             type="button"
                                             onClick={() => setChannels(ch.value)}
-                                            className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                                channels === ch.value
+                                            className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${channels === ch.value
                                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                            }`}
+                                                }`}
                                         >
                                             {ch.label}
                                         </button>
@@ -355,11 +383,10 @@ export default function ConverterPage() {
                                             key={br}
                                             type="button"
                                             onClick={() => setBitrate(br)}
-                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                                bitrate === br
+                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${bitrate === br
                                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                            }`}
+                                                }`}
                                         >
                                             {br} kbps
                                         </button>
@@ -375,11 +402,10 @@ export default function ConverterPage() {
                                             key={sr.hz}
                                             type="button"
                                             onClick={() => setSampleRateHz(sr.hz)}
-                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                                sampleRateHz === sr.hz
+                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${sampleRateHz === sr.hz
                                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                            }`}
+                                                }`}
                                         >
                                             {sr.label}
                                             {rules?.source?.sample_rate_hz === sr.hz ? ' (Orijinal)' : ''}
@@ -399,11 +425,10 @@ export default function ConverterPage() {
                                             key={opt.value}
                                             type="button"
                                             onClick={() => setFpsSync(opt.value)}
-                                            className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${
-                                                fpsSync === opt.value
+                                            className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${fpsSync === opt.value
                                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
-                                            }`}
+                                                }`}
                                         >
                                             {opt.label}
                                         </button>
