@@ -28,9 +28,9 @@ export default function HomePage() {
         return (
             <div
                 aria-hidden="true"
-                className={`size-[26px] shrink-0 rounded-full bg-[#0e1518]/70 backdrop-blur-sm border border-[#ffffff1a] flex items-center justify-center ${extraClass}`}
+                className={`size-[40px] shrink-0 rounded-full bg-[#141a1fbf] backdrop-blur-sm border border-[#ffffff2e] flex items-center justify-center ${extraClass}`}
             >
-                <svg className="size-[22px] -rotate-90" viewBox="0 0 24 24">
+                <svg className="size-[30px] -rotate-90" viewBox="0 0 24 24">
                     <circle
                         cx="12"
                         cy="12"
@@ -154,7 +154,7 @@ export default function HomePage() {
 
     useEffect(() => {
         api.get('/media?status=published&featured=1').then((res) => {
-            setFeaturedList(res.data || []);
+            setFeaturedList((res.data || []).slice(0, 10));
         });
         api.get('/settings/site')
             .then((res) => {
@@ -332,7 +332,7 @@ export default function HomePage() {
                     {featuredList.length > 1 && (
                         <>
                             <div className="hidden lg:flex items-center gap-[7px] absolute right-[2px] top-[4px] z-30">
-                                {featuredList.slice(0, 6).map((item, idx) => {
+                                {featuredList.map((item, idx) => {
                                     const isActive = idx === heroIdx % Math.max(1, featuredList.length);
                                     return (
                                         <button
