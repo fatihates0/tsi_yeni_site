@@ -153,8 +153,8 @@ export default function HomePage() {
                                     onClick={() => handleToggleFavorite(hero)}
                                     title="Favorilere Ekle"
                                     className={`border flex items-center justify-center rounded-[22px] size-[40px] cursor-pointer transition-colors ${hero.is_favorited
-                                            ? 'bg-[#f5c518]/20 border-[#f5c518]'
-                                            : 'bg-[#141a1fbf] border-[#ffffff4d] hover:bg-[#1f2830]'
+                                        ? 'bg-[#f5c518]/20 border-[#f5c518]'
+                                        : 'bg-[#141a1fbf] border-[#ffffff4d] hover:bg-[#1f2830]'
                                         }`}
                                 >
                                     <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
@@ -195,8 +195,8 @@ export default function HomePage() {
                                 key={genre}
                                 onClick={() => setActiveGenre(genre)}
                                 className={`px-[20px] py-[8px] rounded-[20px] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${active
-                                        ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                        : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
+                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                     }`}
                             >
                                 {genre}
@@ -222,7 +222,7 @@ export default function HomePage() {
 
             {/* Audio Packs Row / Grid */}
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                     {Array.from({ length: 6 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
@@ -238,7 +238,7 @@ export default function HomePage() {
                     </button>
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                     {items.map((item) => (
                         <AudioPackCard key={item.id} item={item} />
                     ))}

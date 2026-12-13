@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Comment;
+use App\Models\MediaItem;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class CommentController extends Controller
+{
+    public function recent(): JsonResponse
+    {
+        $comments = Comment::with([
+            'user:id,name,avatar_url,role',
+            'mediaItem:id,title,slug,type,poster_url',
+            'parent.user:id,name',
+        ])
+            ->whereHas('mediaItem')
+            ->latest()
+            ->paginate(10);
+
+        return response()->json([
+            'data' => $comments->items(),
+            'meta' => [
+                'current_page' => $comments->currentPage(),
+                'last_page' => $comments->lastPage(),
+                'total' => $comments->total(),
+                'per_page' => $comments->perPage(),
+            ],
+        ]);
+    }
+
+    public function index(int $mediaId): JsonResponse
+    {
+        MediaItem::findOrFail($mediaId);
+
+        $comments = Comment::with('user:id,name,avatar_url,role')
+            ->where('media_item_id', $mediaId)
+            ->orderByDesc('is_pinned')
+            ->latest()
+            ->get();
+
+        return response()->json([
+            'data' => $comments,
+        ]);
+    }
+
+    public function store(Request $request, int $mediaId): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Yorum yapmak için giriş yapmalısınız.'], 401);
+        }
+
+        if ($user->isBanned()) {
+            return response()->json(['message' => $user->banMessage()], 403);
+        }
+
+        MediaItem::findOrFail($mediaId);
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'min:2', 'max:1000'],
+            'parent_id' => ['nullable', 'integer', 'exists:comments,id'],
+        ], [
+            'body.required' => 'Yorum boş bırakılamaz.',
+            'body.min' => 'Yorum en az 2 karakter olmalıdır.',
+            'body.max' => 'Yorum en fazla 1000 karakter olabilir.',
+        ]);
+
+        $parentId = $validated['parent_id'] ?? null;
+        if ($parentId !== null) {
+            $parent = Comment::where('id', $parentId)
+                ->where('media_item_id', $mediaId)
+                ->first();
+            if (! $parent) {
+                return response()->json(['message' => 'Cevap verilen yorum bulunamadı.'], 422);
+            }
+            if ($parent->is_pinned) {
+                return response()->json(['message' => 'Sabitlenmiş yorumlara cevap yazılamaz.'], 422);
+            }
+        }
+
+        $comment = Comment::create([
+            'media_item_id' => $mediaId,
+            'user_id' => $user->id,
+            'parent_id' => $parentId,
+            'body' => trim($validated['body']),
+        ]);
+
+        $comment->load('user:id,name,avatar_url,role');
+
+        return response()->json([
+            'data' => $comment,
+            'message' => 'Yorumunuz eklendi.',
+        ], 201);
+    }
+
+    public function togglePin(Request $request, int $commentId): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Oturum açmanız gerekiyor.'], 401);
+        }
+
+        if ($user->role !== 'admin') {
+            return response()->json(['message' => 'Bu işlem için yetkiniz yok.'], 403);
+        }
+
+        $comment = Comment::findOrFail($commentId);
+        if ($comment->parent_id !== null) {
+            return response()->json(['message' => 'Yalnızca ana yorumlar sabitlenebilir.'], 422);
+        }
+
+        $comment->update(['is_pinned' => ! $comment->is_pinned]);
+
+        return response()->json([
+            'data' => $comment->fresh()->load('user:id,name,avatar_url,role'),
+            'message' => $comment->is_pinned ? 'Yorum en üste sabitlendi.' : 'Yorum sabitlemesi kaldırıldı.',
+        ]);
+    }
+
+    public function destroy(Request $request, int $commentId): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Oturum açmanız gerekiyor.'], 401);
+        }
+
+        $comment = Comment::findOrFail($commentId);
+
+        if ($comment->user_id !== $user->id && $user->role !== 'admin') {
+            return response()->json(['message' => 'Bu yorumu silme yetkiniz yok.'], 403);
+        }
+
+        $comment->delete();
+
+        return response()->json([
+            'message' => 'Yorum silindi.',
+        ]);
+    }
+}

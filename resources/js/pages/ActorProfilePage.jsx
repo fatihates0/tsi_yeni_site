@@ -89,7 +89,7 @@ export default function ActorProfilePage() {
             </h2>
 
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                     {Array.from({ length: 4 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
@@ -99,7 +99,7 @@ export default function ActorProfilePage() {
                     Bu oyuncuya ait başka içerik henüz eklenmemiş.
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                     {items.map((item) => (
                         <div key={item.id} className="flex flex-col gap-1.5 min-w-0 w-full">
                             <AudioPackCard item={item} />

@@ -77,7 +77,7 @@ export default function TrendingPage() {
 
             <h3 className="font-semibold text-[#f9f8ff] text-[18px]">Bu Hafta Yükselen Ses Paketleri</h3>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                 {(rest.length > 0 ? rest : items).map((item) => (
                     <AudioPackCard key={item.id} item={item} />
                 ))}

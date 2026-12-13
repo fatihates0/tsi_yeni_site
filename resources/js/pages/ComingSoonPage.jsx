@@ -39,7 +39,7 @@ export default function ComingSoonPage() {
                     <p className="text-[14px] text-[#f9f8ff] font-semibold">Yakında eklenecek içerik bulunmuyor.</p>
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[18px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[18px] w-full">
                     {items.map((item) => {
                         const stage = item.release_badge || 'Yakında';
                         const badgeCls = STAGE_STYLE[stage] || 'bg-[#f5c518] text-[#0e1518]';

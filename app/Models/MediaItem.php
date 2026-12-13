@@ -28,4 +28,9 @@ class MediaItem extends Model
     {
         return $this->hasMany(Favorite::class);
     }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(Comment::class)->latest();
+    }
 }

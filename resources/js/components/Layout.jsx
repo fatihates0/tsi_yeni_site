@@ -16,6 +16,7 @@ import {
     Tv,
     Clapperboard,
     LogOut,
+    MessageSquare,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
@@ -28,6 +29,7 @@ const PRIMARY_NAV = [
     { to: '/favorites', label: 'Favoriler', icon: Heart },
     { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/trending', label: 'Popüler', icon: TrendingUp },
+    { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
     { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
     { to: '/vip', label: 'VIP Paketler', icon: Crown },
 ];

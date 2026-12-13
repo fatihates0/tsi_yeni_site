@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
@@ -512,11 +513,14 @@ export default function MediaDetailPage() {
                 </div>
             </div>
 
+            {/* Comments */}
+            <CommentsSection mediaId={media.id} />
+
             {/* Similar Audio Packs */}
             {similar.length > 0 && (
                 <div className="flex flex-col gap-[16px] pt-2">
                     <h3 className="font-semibold text-[#f9f8ff] text-[16px]">Benzer Türkçe Ses Dosyaları</h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-[20px] w-full">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
                         {similar.map((item) => (
                             <AudioPackCard key={item.id} item={item} />
                         ))}

@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminVipController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\MediaController;
@@ -22,6 +23,12 @@ Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'd
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
+
+Route::get('/comments/recent', [CommentController::class, 'recent']);
+Route::get('/media/{mediaId}/comments', [CommentController::class, 'index']);
+Route::post('/media/{mediaId}/comments', [CommentController::class, 'store']);
+Route::post('/comments/{commentId}/pin', [CommentController::class, 'togglePin']);
+Route::delete('/comments/{commentId}', [CommentController::class, 'destroy']);
 
 Route::get('/converter', [ConverterController::class, 'index']);
 Route::post('/converter/session', [ConverterController::class, 'createSession']);
