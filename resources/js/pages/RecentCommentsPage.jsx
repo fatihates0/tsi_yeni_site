@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { MessageSquare, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { renderCommentBody } from '../lib/commentFormat';
 
 function formatCommentDate(iso) {
     if (!iso) return '';
@@ -174,7 +175,7 @@ export default function RecentCommentsPage() {
                                     </div>
 
                                     <p className="text-[13px] text-[#d5dbe0] whitespace-pre-wrap break-words bg-[#1f2830]/70 rounded-[10px] px-3.5 py-2.5">
-                                        {comment.body}
+                                        {renderCommentBody(comment.body, author?.role === 'admin')}
                                     </p>
                                 </div>
                             </div>

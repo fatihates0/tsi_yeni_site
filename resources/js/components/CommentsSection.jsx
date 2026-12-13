@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { CornerDownRight, MessageSquare, Pin, Send, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { AdminRichEditor, renderCommentBody, stripFormatTags } from '../lib/commentFormat';
 
 function formatCommentDate(iso) {
     if (!iso) return '';
@@ -110,10 +111,11 @@ function CommentCard({
     const isPinned = Boolean(comment.is_pinned);
     const initial = (author?.name || '?').charAt(0).toUpperCase();
     const isReplying = replyingToId === comment.id;
-    const quoteSnippet = replyToBody
-        ? replyToBody.length > 90
-            ? `${replyToBody.slice(0, 90)}…`
-            : replyToBody
+    const plainQuote = stripFormatTags(replyToBody);
+    const quoteSnippet = plainQuote
+        ? plainQuote.length > 90
+            ? `${plainQuote.slice(0, 90)}…`
+            : plainQuote
         : null;
 
     return (
@@ -201,7 +203,7 @@ function CommentCard({
                         </button>
                     )}
                     <p className="text-[13px] text-[#d5dbe0] mt-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        {comment.body}
+                        {renderCommentBody(comment.body, author?.role === 'admin')}
                     </p>
                     {user && !isPinned && (
                         <div className="mt-2 flex items-center">
@@ -231,17 +233,27 @@ function CommentCard({
                     onSubmit={(e) => onSubmitReply(e, comment.id)}
                     className="pl-3 border-l-2 border-[#f5c518]/50 flex flex-col gap-2 w-full min-w-0"
                 >
-                    <textarea
-                        value={replyBody}
-                        onChange={(e) => setReplyBody(e.target.value)}
-                        maxLength={1000}
-                        rows={2}
-                        autoFocus
-                        placeholder={`${author?.name || 'Kullanıcı'} yorumuna cevap yaz...`}
-                        className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] text-[#f9f8ff] placeholder-[#6b747d] outline-none focus:border-[#f5c518] resize-y"
-                    />
+                    {isAdmin ? (
+                        <AdminRichEditor
+                            value={replyBody}
+                            onChange={setReplyBody}
+                            placeholder={`${author?.name || 'Kullanıcı'} yorumuna cevap yaz...`}
+                            minHeight={64}
+                            autoFocus
+                        />
+                    ) : (
+                        <textarea
+                            value={replyBody}
+                            onChange={(e) => setReplyBody(e.target.value)}
+                            maxLength={1000}
+                            rows={2}
+                            autoFocus
+                            placeholder={`${author?.name || 'Kullanıcı'} yorumuna cevap yaz...`}
+                            className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] text-[#f9f8ff] placeholder-[#6b747d] outline-none focus:border-[#f5c518] resize-y"
+                        />
+                    )}
                     <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#6b747d]">{replyBody.length} / 1000</span>
+                        <span className="text-[11px] text-[#6b747d]">{stripFormatTags(replyBody).length} / 1000</span>
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
@@ -255,7 +267,7 @@ function CommentCard({
                             </button>
                             <button
                                 type="submit"
-                                disabled={replySubmitting || replyBody.trim().length < 2}
+                                disabled={replySubmitting || stripFormatTags(replyBody).trim().length < 2}
                                 className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 rounded-[8px] font-bold text-[#0e1518] text-[11px] flex items-center gap-1 cursor-pointer transition-all"
                             >
                                 <Send className="size-3" />
@@ -414,19 +426,28 @@ export default function CommentsSection({ mediaId }) {
 
             {user ? (
                 <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
-                    <textarea
-                        value={body}
-                        onChange={(e) => setBody(e.target.value)}
-                        maxLength={1000}
-                        rows={3}
-                        placeholder="Bu içerik hakkında yorumunu yaz..."
-                        className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6b747d] outline-none focus:border-[#f5c518] resize-y"
-                    />
+                    {user.role === 'admin' ? (
+                        <AdminRichEditor
+                            value={body}
+                            onChange={setBody}
+                            placeholder="Bu içerik hakkında yorumunu yaz..."
+                            minHeight={84}
+                        />
+                    ) : (
+                        <textarea
+                            value={body}
+                            onChange={(e) => setBody(e.target.value)}
+                            maxLength={1000}
+                            rows={3}
+                            placeholder="Bu içerik hakkında yorumunu yaz..."
+                            className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6b747d] outline-none focus:border-[#f5c518] resize-y"
+                        />
+                    )}
                     <div className="flex items-center justify-between gap-3">
-                        <span className="text-[11px] text-[#6b747d]">{body.length} / 1000</span>
+                        <span className="text-[11px] text-[#6b747d]">{stripFormatTags(body).length} / 1000</span>
                         <button
                             type="submit"
-                            disabled={submitting || body.trim().length < 2}
+                            disabled={submitting || stripFormatTags(body).trim().length < 2}
                             className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 rounded-[10px] font-bold text-[#0e1518] text-[12px] flex items-center gap-1.5 cursor-pointer transition-all"
                         >
                             <Send className="size-3.5" />
