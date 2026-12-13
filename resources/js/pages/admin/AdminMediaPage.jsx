@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -401,6 +401,7 @@ export default function AdminMediaPage() {
             fps: t.fps || '',
             fps_profile_id: t.fps_profile_id ?? '',
             source_release: t.source_release || '',
+            rip_group: t.rip_group || '',
             edition: t.edition || '',
             audio_edition_id: t.audio_edition_id ?? '',
             audio_source: t.audio_source || '',
@@ -611,6 +612,15 @@ export default function AdminMediaPage() {
                                 </td>
                                 <td className="py-3 px-4">
                                     <div className="flex items-center justify-end gap-2">
+                                        <a
+                                            href={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            title="İçeriği Yeni Sekmede Aç"
+                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#38bdf8]"
+                                        >
+                                            <ExternalLink className="size-4" />
+                                        </a>
                                         <button
                                             onClick={() => setTracksModalItem(item)}
                                             title="Sürümler / Bölümler"
@@ -1199,7 +1209,7 @@ export default function AdminMediaPage() {
                                                     onSubmit={handleSaveTrackEdit}
                                                     className="bg-[#1a232b] border border-[#f5c518]/40 px-4 py-3 rounded-[12px] flex flex-col gap-2.5 text-[11px]"
                                                 >
-                                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                                                         <label className="flex flex-col gap-1">
                                                             <span className="text-[10px] text-[#959ca3]">Başlık *</span>
                                                             <input
@@ -1245,6 +1255,16 @@ export default function AdminMediaPage() {
                                                                     <option key={opt} value={opt}>{opt}</option>
                                                                 ))}
                                                             </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[10px] text-[#959ca3]">Rip Grubu</span>
+                                                            <input
+                                                                type="text"
+                                                                value={trackEditForm.rip_group || ''}
+                                                                onChange={(e) => setTrackEditForm({ ...trackEditForm, rip_group: e.target.value })}
+                                                                placeholder="Örn: FGT, FraMeSToR"
+                                                                className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] placeholder-[#6c757d] outline-none focus:border-[#f5c518]"
+                                                            />
                                                         </label>
                                                     </div>
                                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

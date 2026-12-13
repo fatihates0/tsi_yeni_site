@@ -405,8 +405,16 @@ export default function MediaDetailPage() {
                                             </span>
                                         )}
                                         {[
-                                            track.codec,
-                                            track.bitrate,
+                                            track.codec ? (
+                                                <span>
+                                                    Codec: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.codec}</strong>
+                                                </span>
+                                            ) : null,
+                                            track.bitrate ? (
+                                                <span>
+                                                    Bitrate: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.bitrate}</strong>
+                                                </span>
+                                            ) : null,
                                             track.fps ? (
                                                 <span className="inline-flex items-center gap-1">
                                                     {track.fps_profile_ref?.image_url && (
@@ -416,12 +424,31 @@ export default function MediaDetailPage() {
                                                             className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
                                                         />
                                                     )}
-                                                    <span>{track.fps}</span>
+                                                    <span>
+                                                        Fps: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.fps}</strong>
+                                                    </span>
                                                 </span>
                                             ) : null,
-                                            track.channels,
-                                            track.duration_text || (track.duration_minutes ? `${track.duration_minutes} dk` : null),
-                                            track.file_size_text,
+                                            track.channels ? (
+                                                <span>
+                                                    Kanal: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.channels}</strong>
+                                                </span>
+                                            ) : null,
+                                            (track.duration_text || track.duration_minutes) ? (
+                                                <span>
+                                                    Süre: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.duration_text || `${track.duration_minutes} dk`}</strong>
+                                                </span>
+                                            ) : null,
+                                            track.file_size_text ? (
+                                                <span>
+                                                    Boyut: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.file_size_text}</strong>
+                                                </span>
+                                            ) : null,
+                                            track.rip_group ? (
+                                                <span>
+                                                    Uyumlu Sürüm: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.rip_group}</strong>
+                                                </span>
+                                            ) : null,
                                         ]
                                             .filter(Boolean)
                                             .map((item, idx) => (
