@@ -39,7 +39,7 @@ export default function VipPlansPage() {
         try {
             const res = await api.post('/support', {
                 title: `VIP Üyelik Talebi: ${plan.name} (₺${price} ${periodLabel})`,
-                description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\nÜcret: ₺${price} ${periodLabel}\n\nÖdeme ve aktivasyon bilgilerini paylaşabilir misiniz?`,
+                description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\nÜcret: ₺${price} ${periodLabel}\n\nÖdeme bilgilerini paylaşabilir misiniz?`,
             });
             notify('VIP üyelik talebiniz destek kaydı olarak oluşturuldu.');
             if (res.data?.uuid) {
@@ -66,9 +66,6 @@ export default function VipPlansPage() {
                 <h1 className="font-bold text-[#f9f8ff] text-[26px] md:text-[28px]">
                     Sınırsız ve Kayıpsız Türkçe Ses İndirme Deneyimi
                 </h1>
-                <p className="text-[#959ca3] text-[14px]">
-                    Reklamsız yüksek hızlı CDN sunucuları, FFmpeg ile sınırsız ses formatı dönüştürme ve toplu sezon ZIP indirme ayrıcalığı.
-                </p>
             </div>
 
             {/* Live VIP Usage Summary (Logged-in users) */}
@@ -186,13 +183,6 @@ export default function VipPlansPage() {
                         </div>
                     );
                 })}
-            </div>
-
-            {/* Trust & Guarantees */}
-            <div className="bg-[#161e24] border border-[#2a343c]/50 grid grid-cols-1 md:grid-cols-3 gap-[16px] px-[22px] py-[14px] rounded-[16px] text-[#959ca3] text-[13px] font-medium">
-                <p>⚡  Ödeme sonrası anında VIP aktivasyon</p>
-                <p>🔄  İstediğin zaman tek tıkla üyelik iptali</p>
-                <p>🔒  256-bit SSL ile güvenli ödeme altyapısı</p>
             </div>
         </div>
     );

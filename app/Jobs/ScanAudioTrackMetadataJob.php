@@ -3,8 +3,10 @@
 namespace App\Jobs;
 
 use App\Models\AudioTrack;
+use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
+use App\Services\SiteSettingsService;
 use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -37,6 +39,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         AudioProbeService $probe,
         ExternalStorageService $storage,
         TrackTaxonomyMatcher $matcher,
+        SiteSettingsService $siteSettings,
     ): void {
         @set_time_limit(0);
 
@@ -66,6 +69,17 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
         $track = AudioTrack::with(['storageServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
+            return;
+        }
+
+        if (! $siteSettings->shouldRunFfprobeForExtension((string) $track->file_name)) {
+            $track->update([
+                'bitrate' => $track->bitrate === 'Analiz bekleniyor' ? '-' : $track->bitrate,
+                'probe_status' => 'done',
+                'probe_progress' => 100,
+                'probe_stage' => 'Tamamlandı',
+            ]);
+
             return;
         }
 
@@ -187,14 +201,14 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             $finalStage = 'Tamamlandı';
             if ($track->mediaItem && ! empty($track->file_path)) {
                 $extOverride = strtolower(pathinfo((string) $track->file_path, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
-                $namer = app(\App\Services\AudioFileNamer::class);
+                $namer = app(AudioFileNamer::class);
                 $filesDir = $namer->filesDir($track->mediaItem);
                 $canonical = $namer->makeUniqueFileName(
                     $filesDir,
                     $namer->buildForTrack($track, $track->mediaItem, $extOverride),
                     $track->id,
                 );
-                $newRelKey = $filesDir . '/' . $canonical;
+                $newRelKey = $filesDir.'/'.$canonical;
 
                 try {
                     if ($server) {
@@ -212,7 +226,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                         ]);
                     }
                 } catch (Throwable $renameError) {
-                    $finalStage = 'İsim güncellenemedi: ' . mb_substr($renameError->getMessage(), 0, 80);
+                    $finalStage = 'İsim güncellenemedi: '.mb_substr($renameError->getMessage(), 0, 80);
                     report($renameError);
                 }
             }

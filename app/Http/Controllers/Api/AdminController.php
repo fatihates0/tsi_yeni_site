@@ -17,23 +17,26 @@ use App\Models\MediaItem;
 use App\Models\StorageServer;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
+use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
 use App\Services\SettingsBackupService;
+use App\Services\SiteSettingsService;
 use App\Services\SystemDiagnosticsService;
 use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
-    private const ALLOWED_AUDIO_EXT = ['ac3', 'eac3', 'ec3', 'dts', 'dtshd', 'thd', 'truehd', 'mka', 'mkv', 'mp4', 'm4a', 'aac', 'flac', 'mp3', 'wav', 'ogg', 'opus', 'mlp'];
-
     private const VBR_FULL_SCAN_EXT = ['mlp', 'thd', 'truehd', 'dtshd'];
 
     private function needsFullScan(array $meta, string $fileName): bool
@@ -85,6 +88,7 @@ class AdminController extends Controller
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
+            'tracks.subtitles',
         ]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
@@ -128,7 +132,7 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => 'Afiş yüklendi.',
-            'url' => '/taxonomy-media/' . ltrim($path, '/'),
+            'url' => '/taxonomy-media/'.ltrim($path, '/'),
             'path' => $path,
         ]);
     }
@@ -140,7 +144,7 @@ class AdminController extends Controller
             'ids.*' => ['integer', 'exists:media_items,id'],
         ]);
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+        DB::transaction(function () use ($validated) {
             foreach (array_values($validated['ids']) as $index => $id) {
                 MediaItem::where('id', $id)->update(['sort_order' => $index]);
             }
@@ -187,13 +191,14 @@ class AdminController extends Controller
                     'coming_soon' => 'Yakında',
                     default => 'Taslak',
                 };
+
                 return response()->json([
                     'message' => "Bu IMDb ID ile kayıtlı bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
                 ], 422);
             }
         }
 
-        $slug = Str::slug($validated['title']) . '-' . Str::random(4);
+        $slug = Str::slug($validated['title']).'-'.Str::random(4);
 
         $item = MediaItem::create(array_merge($validated, [
             'slug' => $slug,
@@ -265,6 +270,7 @@ class AdminController extends Controller
                     'coming_soon' => 'Yakında',
                     default => 'Taslak',
                 };
+
                 return response()->json([
                     'message' => "Bu IMDb ID ile kayıtlı başka bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
                 ], 422);
@@ -290,18 +296,25 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi silindi.']);
     }
 
-    public function trackPresign(Request $request, int $mediaId, ExternalStorageService $storage): JsonResponse
-    {
+    public function trackPresign(
+        Request $request,
+        int $mediaId,
+        ExternalStorageService $storage,
+        SiteSettingsService $siteSettings
+    ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
 
         $validated = $request->validate([
             'file_name' => ['required', 'string', 'max:255'],
         ]);
 
+        $allowedExt = $siteSettings->allowedAudioExtensions();
         $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
-        if (! in_array($ext, self::ALLOWED_AUDIO_EXT, true)) {
+        if (! in_array($ext, $allowedExt, true)) {
+            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
+
             return response()->json([
-                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: AC3, EAC3, DTS, DTS-HD, TrueHD, Atmos, MKA, AAC, FLAC, MP3, WAV, OPUS.",
+                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
             ], 422);
         }
 
@@ -314,8 +327,8 @@ class AdminController extends Controller
             ]);
         }
 
-        $namer = app(\App\Services\AudioFileNamer::class);
-        $remoteKey = $namer->filesDir($media) . '/' . Str::uuid() . '.' . $ext;
+        $namer = app(AudioFileNamer::class);
+        $remoteKey = $namer->filesDir($media).'/'.Str::uuid().'.'.$ext;
         $presigned = $storage->presignPutUrl($server, $remoteKey);
 
         return response()->json([
@@ -332,7 +345,8 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage
+        ExternalStorageService $storage,
+        SiteSettingsService $siteSettings
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
 
@@ -367,14 +381,14 @@ class AdminController extends Controller
             return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
         }
 
-        // Always defer all audio analysis to the background `analiz` queue.
+        $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($validated['file_name']);
         $hints = $probe->parseFileNameHints($validated['file_name']);
         $ext = strtoupper(pathinfo($validated['file_name'], PATHINFO_EXTENSION) ?: 'AUDIO');
         $meta = [
             'title' => $validated['file_name'],
             'codec' => $ext,
             'channels' => '-',
-            'bitrate' => 'Analiz bekleniyor',
+            'bitrate' => $runFfprobe ? 'Analiz bekleniyor' : '-',
             'sample_rate' => '-',
             'duration_minutes' => null,
             'duration_text' => null,
@@ -385,7 +399,7 @@ class AdminController extends Controller
             'episode_number' => $hints['episode_number'],
             'episode_code' => $hints['episode_code'],
         ];
-        $forceBackgroundScan = true;
+        $forceBackgroundScan = $runFfprobe;
 
         $season = $validated['season_number'] ?? $meta['season_number'];
         $episode = $validated['episode_number'] ?? $meta['episode_number'];
@@ -396,11 +410,11 @@ class AdminController extends Controller
         $overrideFps = trim((string) ($validated['fps'] ?? ''));
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
 
-        $shouldScanFull = $forceBackgroundScan || $this->needsFullScan($meta, $validated['file_name']);
+        $shouldScanFull = $runFfprobe && ($forceBackgroundScan || $this->needsFullScan($meta, $validated['file_name']));
         $matcher = app(TrackTaxonomyMatcher::class);
-        $matchedSource = $matcher->matchAudioSource($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
-        $matchedFps = $matcher->matchFpsProfile($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
-        $matchedEdition = $matcher->matchAudioEdition($validated['file_name'] . ' ' . ($meta['title'] ?? ''));
+        $matchedSource = $matcher->matchAudioSource($validated['file_name'].' '.($meta['title'] ?? ''));
+        $matchedFps = $matcher->matchFpsProfile($validated['file_name'].' '.($meta['title'] ?? ''));
+        $matchedEdition = $matcher->matchAudioEdition($validated['file_name'].' '.($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -461,7 +475,7 @@ class AdminController extends Controller
         ], 201);
     }
 
-    public function trackChunkUpload(Request $request, int $mediaId): JsonResponse
+    public function trackChunkUpload(Request $request, int $mediaId, SiteSettingsService $siteSettings): JsonResponse
     {
         MediaItem::findOrFail($mediaId);
 
@@ -473,10 +487,13 @@ class AdminController extends Controller
             'chunk' => ['required', 'file', 'max:35840'], // 35 MB safety cap per chunk
         ]);
 
+        $allowedExt = $siteSettings->allowedAudioExtensions();
         $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
-        if (! in_array($ext, self::ALLOWED_AUDIO_EXT, true)) {
+        if (! in_array($ext, $allowedExt, true)) {
+            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
+
             return response()->json([
-                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}).",
+                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
             ], 422);
         }
 
@@ -519,7 +536,8 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage
+        ExternalStorageService $storage,
+        SiteSettingsService $siteSettings
     ): JsonResponse {
         @set_time_limit(0);
 
@@ -545,6 +563,7 @@ class AdminController extends Controller
         $originalName = $validated['file_name'];
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         $fileSize = (int) (filesize($partPath) ?: ($validated['file_size_bytes'] ?? 0));
+        $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
 
         // Do not probe during upload; build placeholder metadata and run full analysis in background.
         $hints = $probe->parseFileNameHints($originalName);
@@ -552,7 +571,7 @@ class AdminController extends Controller
             'title' => $originalName,
             'codec' => strtoupper($ext ?: 'AUDIO'),
             'channels' => '-',
-            'bitrate' => 'Analiz bekleniyor',
+            'bitrate' => $runFfprobe ? 'Analiz bekleniyor' : '-',
             'sample_rate' => '-',
             'duration_minutes' => null,
             'duration_text' => null,
@@ -582,18 +601,22 @@ class AdminController extends Controller
         $matchedFps = $matcher->matchFpsProfile($originalName);
         $matchedEdition = $matcher->matchAudioEdition($originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
-        $filesDir = app(\App\Services\AudioFileNamer::class)->filesDir($media);
-        $tempKey = $filesDir . '/' . Str::uuid() . '.' . ($ext ?: 'bin');
+        $filesDir = app(AudioFileNamer::class)->filesDir($media);
+        $tempKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
         $publicUrl = null;
         $storedPath = $tempKey;
-        $probeStatus = 'pending';
+        $probeStatus = ($server || $runFfprobe) ? 'pending' : 'done';
+        $probeProgress = ($server || $runFfprobe) ? 0 : 100;
+        $probeStage = $server
+            ? ($runFfprobe ? 'Analiz kuyruğunda' : 'Sunucu aktarımı bekleniyor')
+            : ($runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı');
 
         if (! $server) {
-            $localDir = storage_path('app/private/' . $filesDir);
+            $localDir = storage_path('app/private/'.$filesDir);
             if (! is_dir($localDir)) {
                 mkdir($localDir, 0755, true);
             }
-            $localDest = "{$localDir}/" . basename($tempKey);
+            $localDest = "{$localDir}/".basename($tempKey);
             rename($partPath, $localDest);
         }
 
@@ -619,8 +642,8 @@ class AdminController extends Controller
             'storage_server_id' => $server?->id,
             'public_url' => $publicUrl,
             'probe_status' => $probeStatus,
-            'probe_progress' => 0,
-            'probe_stage' => 'Analiz kuyruğunda',
+            'probe_progress' => $probeProgress,
+            'probe_stage' => $probeStage,
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
@@ -631,11 +654,12 @@ class AdminController extends Controller
 
         if ($server) {
             $trackId = $track->id;
-            dispatch(function () use ($trackId, $server, $partPath, $originalName, $ext, $fileSize) {
+            dispatch(function () use ($trackId, $server, $partPath, $originalName, $ext, $fileSize, $runFfprobe) {
                 @set_time_limit(0);
                 $cancelKey = "track_probe_cancel:{$trackId}";
-                if (\Illuminate\Support\Facades\Cache::pull($cancelKey)) {
+                if (Cache::pull($cancelKey)) {
                     @unlink($partPath);
+
                     return;
                 }
                 $t = AudioTrack::with('mediaItem')->find($trackId);
@@ -644,76 +668,79 @@ class AdminController extends Controller
                 }
                 $storage = app(ExternalStorageService::class);
                 $probe = app(AudioProbeService::class);
-                $namer = app(\App\Services\AudioFileNamer::class);
+                $namer = app(AudioFileNamer::class);
                 try {
-                    $t->update([
-                        'probe_status' => 'scanning',
-                        'probe_progress' => 2,
-                        'probe_stage' => 'Başlık okunuyor...',
-                    ]);
-
-                    $header = $probe->probe($partPath, $originalName, $fileSize);
-                    if (\Illuminate\Support\Facades\Cache::get($cancelKey)) {
-                        throw new \RuntimeException('__PROBE_CANCELLED__');
-                    }
-
-                    $t->update([
-                        'title' => $header['title'],
-                        'codec' => $header['codec'],
-                        'channels' => $header['channels'],
-                        'bitrate' => $header['bitrate'],
-                        'sample_rate' => $header['sample_rate'],
-                        'duration_minutes' => $header['duration_minutes'],
-                        'duration_text' => $header['duration_text'] ?? null,
-                        'file_size_text' => $header['file_size_text'],
-                        'probe_progress' => 10,
-                    ]);
-                    $t->refresh();
-
-                    $isVbrOrMissing = in_array($ext, ['mlp', 'thd', 'truehd', 'dtshd'], true)
-                        || str_contains(strtoupper((string) $t->codec), 'TRUEHD')
-                        || str_contains(strtoupper((string) $t->codec), 'DTS-HD')
-                        || str_starts_with((string) $t->bitrate, '~')
-                        || strtoupper((string) $t->bitrate) === 'VBR'
-                        || $t->duration_minutes === null;
-
-                    if ($isVbrOrMissing) {
-                        $t->update(['probe_stage' => 'Tam paket analizi']);
-                        $exact = $probe->probeFullExact(
-                            $partPath,
-                            $fileSize,
-                            function (int $pct) use ($t, $cancelKey) {
-                                if (! \Illuminate\Support\Facades\Cache::get($cancelKey)) {
-                                    // Reserve 80%–100% for the external storage transfer.
-                                    $scaled = (int) round($pct * 0.8);
-                                    $t->update(['probe_progress' => max(10, $scaled)]);
-                                }
-                            },
-                            fn () => (bool) \Illuminate\Support\Facades\Cache::get($cancelKey),
-                        );
+                    if ($runFfprobe) {
                         $t->update([
-                            'bitrate' => $exact['bitrate'],
-                            'duration_minutes' => $exact['duration_minutes'],
-                            'duration_text' => $exact['duration_text'],
-                            'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
+                            'probe_status' => 'scanning',
+                            'probe_progress' => 2,
+                            'probe_stage' => 'Başlık okunuyor...',
+                        ]);
+
+                        $header = $probe->probe($partPath, $originalName, $fileSize);
+                        if (Cache::get($cancelKey)) {
+                            throw new \RuntimeException('__PROBE_CANCELLED__');
+                        }
+
+                        $t->update([
+                            'title' => $header['title'],
+                            'codec' => $header['codec'],
+                            'channels' => $header['channels'],
+                            'bitrate' => $header['bitrate'],
+                            'sample_rate' => $header['sample_rate'],
+                            'duration_minutes' => $header['duration_minutes'],
+                            'duration_text' => $header['duration_text'] ?? null,
+                            'file_size_text' => $header['file_size_text'],
+                            'probe_progress' => 10,
                         ]);
                         $t->refresh();
+
+                        $isVbrOrMissing = in_array($ext, ['mlp', 'thd', 'truehd', 'dtshd'], true)
+                            || str_contains(strtoupper((string) $t->codec), 'TRUEHD')
+                            || str_contains(strtoupper((string) $t->codec), 'DTS-HD')
+                            || str_starts_with((string) $t->bitrate, '~')
+                            || strtoupper((string) $t->bitrate) === 'VBR'
+                            || $t->duration_minutes === null;
+
+                        if ($isVbrOrMissing) {
+                            $t->update(['probe_stage' => 'Tam paket analizi']);
+                            $exact = $probe->probeFullExact(
+                                $partPath,
+                                $fileSize,
+                                function (int $pct) use ($t, $cancelKey) {
+                                    if (! Cache::get($cancelKey)) {
+                                        // Reserve 80%–100% for the external storage transfer.
+                                        $scaled = (int) round($pct * 0.8);
+                                        $t->update(['probe_progress' => max(10, $scaled)]);
+                                    }
+                                },
+                                fn () => (bool) Cache::get($cancelKey),
+                            );
+                            $t->update([
+                                'bitrate' => $exact['bitrate'],
+                                'duration_minutes' => $exact['duration_minutes'],
+                                'duration_text' => $exact['duration_text'],
+                                'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
+                            ]);
+                            $t->refresh();
+                        }
                     }
 
-                    if (\Illuminate\Support\Facades\Cache::pull($cancelKey) || $t->probe_status === 'cancelled') {
+                    if (Cache::pull($cancelKey) || $t->probe_status === 'cancelled') {
                         throw new \RuntimeException('__PROBE_CANCELLED__');
                     }
 
-                    // Build canonical filename ONLY from the final analyzed values.
+                    // Build canonical filename ONLY from the final analyzed values (skip auto-rename for subtitle files).
+                    $isSubtitle = app(SiteSettingsService::class)->isSubtitleExtension($originalName);
                     $finalDir = $t->mediaItem ? $namer->filesDir($t->mediaItem) : 'files';
-                    $finalCanonical = $t->mediaItem
+                    $finalCanonical = ($t->mediaItem && ! $isSubtitle)
                         ? $namer->makeUniqueFileName(
                             $finalDir,
                             $namer->buildForTrack($t, $t->mediaItem, $ext),
                             $t->id,
                         )
-                        : $originalName;
-                    $finalKey = $finalDir . '/' . $finalCanonical;
+                        : basename($originalName);
+                    $finalKey = $finalDir.'/'.$finalCanonical;
 
                     $t->update([
                         'probe_status' => 'scanning',
@@ -739,12 +766,13 @@ class AdminController extends Controller
                         ]);
                     }
                 } catch (\Throwable $e) {
-                    if ($e->getMessage() === '__PROBE_CANCELLED__' || \Illuminate\Support\Facades\Cache::pull($cancelKey)) {
+                    if ($e->getMessage() === '__PROBE_CANCELLED__' || Cache::pull($cancelKey)) {
                         $t->update([
                             'probe_status' => 'cancelled',
                             'probe_progress' => 0,
                             'probe_stage' => 'İptal edildi',
                         ]);
+
                         return;
                     }
                     $t->update([
@@ -756,7 +784,7 @@ class AdminController extends Controller
                     @unlink($partPath);
                 }
             })->onQueue('analiz');
-        } else {
+        } elseif ($runFfprobe) {
             ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
         }
 
@@ -788,7 +816,8 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage
+        ExternalStorageService $storage,
+        SiteSettingsService $siteSettings
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
 
@@ -799,7 +828,8 @@ class AdminController extends Controller
 
         if ($uploadedFiles) {
             $files = is_array($uploadedFiles) ? $uploadedFiles : [$uploadedFiles];
-            $allowedExt = self::ALLOWED_AUDIO_EXT;
+            $allowedExt = $siteSettings->allowedAudioExtensions();
+            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
 
             $overrideFps = trim((string) $request->input('fps', ''));
             $overrideSource = trim((string) $request->input('source_release', ''));
@@ -816,10 +846,11 @@ class AdminController extends Controller
                 $ext = strtolower($file->getClientOriginalExtension());
                 if (! in_array($ext, $allowedExt, true)) {
                     return response()->json([
-                        'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: AC3, EAC3, DTS, DTS-HD, TrueHD, Atmos, MKA, AAC, FLAC, MP3, WAV, OPUS.",
+                        'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
                     ], 422);
                 }
 
+                $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
                 $tempPath = $file->getRealPath();
                 $fileSize = (int) ($file->getSize() ?: 0);
                 $hints = $probe->parseFileNameHints($originalName);
@@ -827,7 +858,7 @@ class AdminController extends Controller
                     'title' => $originalName,
                     'codec' => strtoupper($ext ?: 'AUDIO'),
                     'channels' => '-',
-                    'bitrate' => 'Analiz bekleniyor',
+                    'bitrate' => $runFfprobe ? 'Analiz bekleniyor' : '-',
                     'sample_rate' => '-',
                     'duration_minutes' => null,
                     'duration_text' => null,
@@ -852,8 +883,8 @@ class AdminController extends Controller
                 $matchedEdition = $matcher->matchAudioEdition($originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
                 $canonicalName = $originalName;
-                $filesDir = app(\App\Services\AudioFileNamer::class)->filesDir($media);
-                $remoteKey = $filesDir . '/' . Str::uuid() . '.' . ($ext ?: 'bin');
+                $filesDir = app(AudioFileNamer::class)->filesDir($media);
+                $remoteKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
                 $server = $storage->pickRandomActive();
                 $publicUrl = null;
                 $storedPath = $remoteKey;
@@ -891,15 +922,17 @@ class AdminController extends Controller
                     'file_path' => $storedPath,
                     'storage_server_id' => $server?->id,
                     'public_url' => $publicUrl,
-                    'probe_status' => 'pending',
-                    'probe_progress' => 0,
-                    'probe_stage' => 'Analiz kuyruğunda',
+                    'probe_status' => $runFfprobe ? 'pending' : 'done',
+                    'probe_progress' => $runFfprobe ? 0 : 100,
+                    'probe_stage' => $runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı',
                     'season_number' => $season,
                     'episode_number' => $episode,
                     'episode_code' => $episodeCode,
                 ]);
 
-                ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
+                if ($runFfprobe) {
+                    ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
+                }
 
                 $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
                 $created[] = $track;
@@ -954,7 +987,8 @@ class AdminController extends Controller
         Request $request,
         int $trackId,
         ExternalStorageService $storage,
-        \App\Services\AudioFileNamer $namer,
+        AudioFileNamer $namer,
+        SiteSettingsService $siteSettings,
     ): JsonResponse {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
@@ -995,7 +1029,7 @@ class AdminController extends Controller
                 $validated['codec'] = $codecModel->name;
             }
         } elseif (! empty($validated['codec'])) {
-            $codecModel = app(\App\Services\TrackTaxonomyMatcher::class)->findOrCreateAudioCodec($validated['codec']);
+            $codecModel = app(TrackTaxonomyMatcher::class)->findOrCreateAudioCodec($validated['codec']);
             if ($codecModel) {
                 $validated['audio_codec_id'] = $codecModel->id;
                 $validated['codec'] = $codecModel->name;
@@ -1036,38 +1070,40 @@ class AdminController extends Controller
         $renameError = null;
         if ($track->mediaItem && ! empty($originalFilePath)) {
             $ext = strtolower(pathinfo($originalFilePath, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
-            $filesDir = $namer->filesDir($track->mediaItem);
-            $canonical = $namer->makeUniqueFileName(
-                $filesDir,
-                $namer->buildForTrack($track, $track->mediaItem, $ext),
-                $track->id,
-            );
-            $newRelKey = $filesDir . '/' . $canonical;
-            $expectedPath = $track->storageServer
-                ? trim(trim((string) $track->storageServer->base_path, '/') . '/' . $newRelKey, '/')
-                : $newRelKey;
+            if (! $siteSettings->isSubtitleExtension($ext)) {
+                $filesDir = $namer->filesDir($track->mediaItem);
+                $canonical = $namer->makeUniqueFileName(
+                    $filesDir,
+                    $namer->buildForTrack($track, $track->mediaItem, $ext),
+                    $track->id,
+                );
+                $newRelKey = $filesDir.'/'.$canonical;
+                $expectedPath = $track->storageServer
+                    ? trim(trim((string) $track->storageServer->base_path, '/').'/'.$newRelKey, '/')
+                    : $newRelKey;
 
-            if ($originalFilePath !== $expectedPath) {
-                try {
-                    if ($track->storageServer) {
-                        $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
-                        $track->update([
-                            'file_name' => $canonical,
-                            'file_path' => $moved['path'],
-                            'public_url' => $moved['public_url'],
-                        ]);
-                        $renamedOnServer = true;
-                    } elseif (Storage::disk('local')->exists($originalFilePath)) {
-                        Storage::disk('local')->move($originalFilePath, $newRelKey);
-                        $track->update([
-                            'file_name' => $canonical,
-                            'file_path' => $newRelKey,
-                        ]);
-                        $renamedOnServer = true;
+                if ($originalFilePath !== $expectedPath) {
+                    try {
+                        if ($track->storageServer) {
+                            $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
+                            $track->update([
+                                'file_name' => $canonical,
+                                'file_path' => $moved['path'],
+                                'public_url' => $moved['public_url'],
+                            ]);
+                            $renamedOnServer = true;
+                        } elseif (Storage::disk('local')->exists($originalFilePath)) {
+                            Storage::disk('local')->move($originalFilePath, $newRelKey);
+                            $track->update([
+                                'file_name' => $canonical,
+                                'file_path' => $newRelKey,
+                            ]);
+                            $renamedOnServer = true;
+                        }
+                    } catch (\Throwable $e) {
+                        $renameError = $e->getMessage();
+                        report($e);
                     }
-                } catch (\Throwable $e) {
-                    $renameError = $e->getMessage();
-                    report($e);
                 }
             }
         }
@@ -1084,9 +1120,109 @@ class AdminController extends Controller
                 'storageServer:id,name,driver',
                 'audioSourceRef:id,name,image_path,bg_color',
                 'fpsProfileRef:id,name,image_path',
-            'audioEditionRef:id,name,image_path',
+                'audioEditionRef:id,name,image_path',
+                'subtitles',
             ]),
         ]);
+    }
+
+    public function trackSubtitleStore(
+        Request $request,
+        int $trackId,
+        ExternalStorageService $storage,
+        AudioFileNamer $namer,
+        AudioProbeService $probe,
+        SiteSettingsService $siteSettings,
+    ): JsonResponse {
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+
+        $uploadedFiles = $request->file('files');
+        if (! $uploadedFiles && $request->hasFile('file')) {
+            $uploadedFiles = [$request->file('file')];
+        }
+
+        if (! $uploadedFiles) {
+            return response()->json(['message' => 'Lütfen en az bir altyazı dosyası seçin.'], 422);
+        }
+
+        $files = is_array($uploadedFiles) ? $uploadedFiles : [$uploadedFiles];
+        $allowedSubtitleExt = $siteSettings->allowedSubtitleExtensions();
+        if ($allowedSubtitleExt === []) {
+            return response()->json(['message' => 'Altyazı Uzantıları grubunda tanımlı uzantı yok.'], 422);
+        }
+
+        $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedSubtitleExt);
+        $filesDir = $track->mediaItem ? $namer->filesDir($track->mediaItem) : 'files';
+        $server = $track->storageServer ?: $storage->pickRandomActive();
+        $created = [];
+
+        foreach ($files as $file) {
+            if (! $file || ! $file->isValid()) {
+                return response()->json(['message' => 'Altyazı dosyası yüklenemedi.'], 422);
+            }
+
+            $originalName = $file->getClientOriginalName();
+            $ext = strtolower($file->getClientOriginalExtension());
+            if (! in_array($ext, $allowedSubtitleExt, true)) {
+                return response()->json([
+                    'message' => "Desteklenmeyen altyazı uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
+                ], 422);
+            }
+
+            $targetName = $namer->buildSubtitleNameForTrack($track, $track->mediaItem, $originalName);
+            $isForced = $namer->isForcedSubtitleName($originalName);
+            $remoteKey = $filesDir.'/'.$targetName;
+            $publicUrl = null;
+            $storedPath = $remoteKey;
+
+            if ($server) {
+                try {
+                    $uploaded = $storage->upload($server, $file->getRealPath(), $remoteKey, $file->getMimeType());
+                    $storedPath = $uploaded['path'];
+                    $publicUrl = $uploaded['public_url'];
+                } catch (\RuntimeException $e) {
+                    return response()->json(['message' => $e->getMessage()], 502);
+                }
+            } else {
+                $storedPath = $file->storeAs($filesDir, $targetName, 'local');
+            }
+
+            $created[] = TrackSubtitle::create([
+                'audio_track_id' => $track->id,
+                'storage_server_id' => $server?->id,
+                'file_name' => $targetName,
+                'original_file_name' => $originalName,
+                'file_path' => $storedPath,
+                'public_url' => $publicUrl,
+                'extension' => $ext,
+                'is_forced' => $isForced,
+                'file_size_text' => $probe->formatBytes((int) ($file->getSize() ?: 0)),
+            ]);
+        }
+
+        $count = count($created);
+
+        return response()->json([
+            'message' => $count > 1 ? "{$count} altyazı dosyası eklendi." : 'Altyazı dosyası eklendi.',
+            'data' => $created,
+        ], 201);
+    }
+
+    public function trackSubtitleDestroy(int $subtitleId, ExternalStorageService $storage): JsonResponse
+    {
+        $subtitle = TrackSubtitle::with('storageServer')->findOrFail($subtitleId);
+
+        if ($subtitle->file_path) {
+            if ($subtitle->storageServer) {
+                $storage->delete($subtitle->storageServer, $subtitle->file_path);
+            } else {
+                Storage::disk('local')->delete($subtitle->file_path);
+            }
+        }
+
+        $subtitle->delete();
+
+        return response()->json(['message' => 'Altyazı dosyası silindi.']);
     }
 
     public function trackCancelAnalysis(int $trackId): JsonResponse
@@ -1100,7 +1236,7 @@ class AdminController extends Controller
             ], 422);
         }
 
-        \Illuminate\Support\Facades\Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+        Cache::put("track_probe_cancel:{$track->id}", true, 3600);
 
         $track->update([
             'probe_status' => 'cancelled',
@@ -1121,12 +1257,21 @@ class AdminController extends Controller
             'ids.*' => ['integer', 'distinct'],
         ]);
 
-        $tracks = AudioTrack::with('storageServer')->whereIn('id', $validated['ids'])->get();
+        $tracks = AudioTrack::with(['storageServer', 'subtitles.storageServer'])->whereIn('id', $validated['ids'])->get();
         $deletedIds = [];
         $failed = [];
 
         foreach ($tracks as $track) {
             try {
+                foreach ($track->subtitles as $subtitle) {
+                    if ($subtitle->file_path) {
+                        if ($subtitle->storageServer) {
+                            $storage->delete($subtitle->storageServer, $subtitle->file_path);
+                        } else {
+                            Storage::disk('local')->delete($subtitle->file_path);
+                        }
+                    }
+                }
                 if ($track->file_path) {
                     if ($track->storageServer) {
                         $storage->delete($track->storageServer, $track->file_path);
@@ -1144,7 +1289,7 @@ class AdminController extends Controller
 
         $count = count($deletedIds);
         $message = $failed
-            ? "{$count} ses sürümü silindi, " . count($failed) . ' dosya silinemedi.'
+            ? "{$count} ses sürümü silindi, ".count($failed).' dosya silinemedi.'
             : "{$count} ses sürümü silindi.";
 
         return response()->json([
@@ -1155,7 +1300,16 @@ class AdminController extends Controller
 
     public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
     {
-        $track = AudioTrack::with('storageServer')->findOrFail($trackId);
+        $track = AudioTrack::with(['storageServer', 'subtitles.storageServer'])->findOrFail($trackId);
+        foreach ($track->subtitles as $subtitle) {
+            if ($subtitle->file_path) {
+                if ($subtitle->storageServer) {
+                    $storage->delete($subtitle->storageServer, $subtitle->file_path);
+                } else {
+                    Storage::disk('local')->delete($subtitle->file_path);
+                }
+            }
+        }
         if ($track->file_path) {
             if ($track->storageServer) {
                 $storage->delete($track->storageServer, $track->file_path);
@@ -1350,8 +1504,8 @@ class AdminController extends Controller
             'banned_until' => $validated['banned_until'] ?? null,
         ]);
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
-            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->where('user_id', $user->id)->delete();
         }
 
         return response()->json([
@@ -1384,8 +1538,8 @@ class AdminController extends Controller
             return response()->json(['message' => 'Kendi hesabınızı silemezsiniz.'], 422);
         }
 
-        if (\Illuminate\Support\Facades\Schema::hasTable('sessions')) {
-            \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->where('user_id', $user->id)->delete();
         }
 
         $name = $user->name;
@@ -1607,7 +1761,7 @@ class AdminController extends Controller
         }
 
         // Signal running worker/FFmpeg process to abort cooperatively and skip upload.
-        \Illuminate\Support\Facades\Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+        Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
 
         $job->update([
             'status' => 'failed',
@@ -1626,7 +1780,7 @@ class AdminController extends Controller
         $job = ConversionJob::with('storageServer')->findOrFail($id);
 
         if (in_array($job->status, ['queued', 'processing'], true)) {
-            \Illuminate\Support\Facades\Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+            Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
         }
 
         if ($job->storageServer && ! empty($job->output_path)) {
@@ -1748,7 +1902,7 @@ class AdminController extends Controller
     {
         try {
             $zipPath = $backup->createExportZip();
-            $fileName = 'tsi-settings-' . now()->format('Y-m-d-His') . '.zip';
+            $fileName = 'tsi-settings-'.now()->format('Y-m-d-His').'.zip';
 
             return response()->download($zipPath, $fileName, [
                 'Content-Type' => 'application/zip',
@@ -1798,6 +1952,7 @@ class AdminController extends Controller
     public function audioSourceUpdate(Request $request, int $id): JsonResponse
     {
         $item = AudioSource::findOrFail($id);
+
         return $this->saveTaxonomy($request, AudioSource::class, 'audio_sources', 'Ses kaynağı güncellendi.', $item);
     }
 
@@ -1808,6 +1963,7 @@ class AdminController extends Controller
             Storage::disk('public')->delete($item->image_path);
         }
         $item->delete();
+
         return response()->json(['message' => 'Ses kaynağı silindi.']);
     }
 
@@ -1826,6 +1982,7 @@ class AdminController extends Controller
     public function fpsProfileUpdate(Request $request, int $id): JsonResponse
     {
         $item = FpsProfile::findOrFail($id);
+
         return $this->saveTaxonomy($request, FpsProfile::class, 'fps_profiles', 'FPS değeri güncellendi.', $item);
     }
 
@@ -1836,6 +1993,7 @@ class AdminController extends Controller
             Storage::disk('public')->delete($item->image_path);
         }
         $item->delete();
+
         return response()->json(['message' => 'FPS değeri silindi.']);
     }
 
@@ -1854,6 +2012,7 @@ class AdminController extends Controller
     public function audioEditionUpdate(Request $request, int $id): JsonResponse
     {
         $item = AudioEdition::findOrFail($id);
+
         return $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu güncellendi.', $item);
     }
 
@@ -1864,6 +2023,7 @@ class AdminController extends Controller
             Storage::disk('public')->delete($item->image_path);
         }
         $item->delete();
+
         return response()->json(['message' => 'Sürüm / kurgu silindi.']);
     }
 
@@ -1882,6 +2042,7 @@ class AdminController extends Controller
     public function audioCodecUpdate(Request $request, int $id): JsonResponse
     {
         $item = AudioCodec::findOrFail($id);
+
         return $this->saveTaxonomy($request, AudioCodec::class, 'audio_codecs', 'Codec güncellendi.', $item);
     }
 
@@ -1892,6 +2053,7 @@ class AdminController extends Controller
             Storage::disk('public')->delete($item->image_path);
         }
         $item->delete();
+
         return response()->json(['message' => 'Codec silindi.']);
     }
 
@@ -1910,7 +2072,7 @@ class AdminController extends Controller
             : "unique:{$table},name";
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:' . ($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
+            'name' => ['required', 'string', 'max:'.($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
             'matching_keys' => ['nullable'],
             'is_active' => ['nullable'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
@@ -1955,31 +2117,49 @@ class AdminController extends Controller
         return response()->json(['message' => $message, 'data' => $item], $status);
     }
 
-    public function updateSiteSettings(Request $request): JsonResponse
+    public function updateSiteSettings(Request $request, SiteSettingsService $siteSettings): JsonResponse
     {
         $validated = $request->validate([
             'carousel_version' => ['sometimes', 'in:v1,v2'],
             'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'allowed_audio_extensions' => ['sometimes', 'array', 'min:1'],
+            'allowed_audio_extensions.*' => ['string', 'max:20'],
+            'audio_extension_groups' => ['sometimes', 'array', 'min:1'],
+            'audio_extension_groups.*.id' => ['nullable', 'string', 'max:64'],
+            'audio_extension_groups.*.name' => ['sometimes', 'string', 'max:80'],
+            'audio_extension_groups.*.extensions' => ['present', 'array'],
+            'audio_extension_groups.*.extensions.*' => ['string', 'max:20'],
+            'audio_extension_groups.*.ffprobe_enabled' => ['sometimes', 'boolean'],
         ]);
 
-        $current = Storage::disk('local')->exists('site_settings.json')
-            ? (json_decode((string) Storage::disk('local')->get('site_settings.json'), true) ?: [])
-            : [];
+        if (array_key_exists('allowed_audio_extensions', $validated)) {
+            $normalizedExtensions = $siteSettings->normalizeExtensions($validated['allowed_audio_extensions']);
+            if ($normalizedExtensions === []) {
+                return response()->json([
+                    'message' => 'En az bir geçerli dosya uzantısı belirtilmelidir.',
+                ], 422);
+            }
+            $validated['allowed_audio_extensions'] = $normalizedExtensions;
+        }
 
-        $next = array_merge($current, $validated);
-        $next['carousel_version'] = in_array($next['carousel_version'] ?? 'v1', ['v1', 'v2'], true)
-            ? ($next['carousel_version'] ?? 'v1')
-            : 'v1';
-        $next['home_items_limit'] = max(1, min(100, (int) ($next['home_items_limit'] ?? 16)));
+        if (array_key_exists('audio_extension_groups', $validated)) {
+            $normalizedGroups = $siteSettings->normalizeGroups($validated['audio_extension_groups']);
+            $hasAnyExtension = collect($normalizedGroups)->contains(
+                fn (array $group): bool => $group['extensions'] !== []
+            );
+            if (! $hasAnyExtension) {
+                return response()->json([
+                    'message' => 'En az bir uzantı grubunda geçerli bir dosya uzantısı belirtilmelidir.',
+                ], 422);
+            }
+            $validated['audio_extension_groups'] = $normalizedGroups;
+        }
 
-        Storage::disk('local')->put('site_settings.json', json_encode($next, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        $next = $siteSettings->update($validated);
 
         return response()->json([
             'message' => 'Site ayarları güncellendi.',
-            'data' => [
-                'carousel_version' => $next['carousel_version'],
-                'home_items_limit' => $next['home_items_limit'],
-            ],
+            'data' => $next,
         ]);
     }
 }

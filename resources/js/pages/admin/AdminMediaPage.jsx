@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
+
+const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
+    'ac3', 'eac3', 'ec3', 'dts', 'dtshd', 'thd', 'truehd',
+    'mka', 'mkv', 'mp4', 'm4a', 'aac', 'flac', 'mp3',
+    'wav', 'ogg', 'opus', 'mlp',
+];
+
+const DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'vtt'];
 
 const SOURCE_RELEASE_OPTIONS = [
     'BluRay',
@@ -145,6 +153,77 @@ export default function AdminMediaPage() {
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
     const [trackSearch, setTrackSearch] = useState('');
     const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
+    const [allowedExtensions, setAllowedExtensions] = useState(DEFAULT_ALLOWED_AUDIO_EXTENSIONS);
+    const [subtitleExtensions, setSubtitleExtensions] = useState(DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
+    const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
+    const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
+
+    useEffect(() => {
+        api.get('/settings/site')
+            .then((res) => {
+                const groups = Array.isArray(res.data?.audio_extension_groups) ? res.data.audio_extension_groups : [];
+                const audioGroup = groups.find((g) => g.id === 'ses-uzantilari');
+                const subtitleGroup = groups.find((g) => g.id === 'altyazi-uzantilari');
+
+                if (audioGroup && Array.isArray(audioGroup.extensions) && audioGroup.extensions.length > 0) {
+                    setAllowedExtensions(audioGroup.extensions);
+                } else if (Array.isArray(res.data?.allowed_audio_extensions) && res.data.allowed_audio_extensions.length > 0) {
+                    setAllowedExtensions(res.data.allowed_audio_extensions);
+                }
+
+                if (subtitleGroup && Array.isArray(subtitleGroup.extensions)) {
+                    setSubtitleExtensions(subtitleGroup.extensions);
+                }
+            })
+            .catch(() => {});
+    }, []);
+
+    const handleUploadTrackSubtitle = async (trackId, fileList) => {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+
+        setUploadingSubtitleTrackId(trackId);
+        try {
+            const fd = new FormData();
+            files.forEach((f) => fd.append('files[]', f));
+            const res = await api.upload(`/admin/tracks/${trackId}/subtitles`, fd);
+            const added = Array.isArray(res.data) ? res.data : [];
+
+            const appendToTracks = (tracks) =>
+                (tracks || []).map((t) =>
+                    t.id === trackId ? { ...t, subtitles: [...(t.subtitles || []), ...added] } : t
+                );
+
+            setTracksModalItem((prev) => (prev ? { ...prev, tracks: appendToTracks(prev.tracks) } : prev));
+            setItems((prev) => prev.map((item) => ({ ...item, tracks: appendToTracks(item.tracks) })));
+            notify(res.message || 'Altyazı yüklendi.');
+        } catch (err) {
+            notify(err.message || 'Altyazı yüklenemedi.', 'error');
+        } finally {
+            setUploadingSubtitleTrackId(null);
+        }
+    };
+
+    const handleDeleteSubtitle = async (trackId, subtitleId) => {
+        setDeletingSubtitleId(subtitleId);
+        try {
+            await api.delete(`/admin/subtitles/${subtitleId}`);
+            const removeFromTracks = (tracks) =>
+                (tracks || []).map((t) =>
+                    t.id === trackId
+                        ? { ...t, subtitles: (t.subtitles || []).filter((s) => s.id !== subtitleId) }
+                        : t
+                );
+
+            setTracksModalItem((prev) => (prev ? { ...prev, tracks: removeFromTracks(prev.tracks) } : prev));
+            setItems((prev) => prev.map((item) => ({ ...item, tracks: removeFromTracks(item.tracks) })));
+            notify('Altyazı dosyası silindi.');
+        } catch (err) {
+            notify(err.message || 'Altyazı silinemedi.', 'error');
+        } finally {
+            setDeletingSubtitleId(null);
+        }
+    };
 
     const sanitizeDotToken = (val) =>
         String(val || '')
@@ -1588,8 +1667,64 @@ export default function AdminMediaPage() {
                                                                 />
                                                             </div>
                                                         )}
+                                                        {Array.isArray(t.subtitles) && t.subtitles.length > 0 && (
+                                                            <div className="flex flex-wrap gap-1.5 mt-1.5">
+                                                                {t.subtitles.map((sub) => (
+                                                                    <span
+                                                                        key={sub.id}
+                                                                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[7px] bg-[#0e1518] border border-[#2a343c] text-[10.5px] font-mono text-[#d5dbe0] max-w-full"
+                                                                        title={sub.file_name}
+                                                                    >
+                                                                        <Subtitles className="size-3 text-[#38bdf8] shrink-0" />
+                                                                        <span className="truncate">{sub.file_name}</span>
+                                                                        {sub.is_forced && (
+                                                                            <span className="px-1 py-0.2 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9px] font-sans font-bold shrink-0">
+                                                                                Forced
+                                                                            </span>
+                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleDeleteSubtitle(t.id, sub.id)}
+                                                                            disabled={deletingSubtitleId === sub.id}
+                                                                            title="Altyazıyı Sil"
+                                                                            className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-50"
+                                                                        >
+                                                                            {deletingSubtitleId === sub.id ? (
+                                                                                <Loader2 className="size-3 animate-spin" />
+                                                                            ) : (
+                                                                                <X className="size-3" />
+                                                                            )}
+                                                                        </button>
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                     <div className="flex items-center gap-1.5 shrink-0">
+                                                        {t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
+                                                            <label
+                                                                title="Bu ses dosyasına altyazı yükle"
+                                                                className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id ? 'opacity-60 pointer-events-none' : ''}`}
+                                                            >
+                                                                {uploadingSubtitleTrackId === t.id ? (
+                                                                    <Loader2 className="size-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Subtitles className="size-3.5" />
+                                                                )}
+                                                                <input
+                                                                    type="file"
+                                                                    multiple
+                                                                    accept={subtitleExtensions.map((ext) => `.${ext}`).join(',')}
+                                                                    onChange={(e) => {
+                                                                        if (e.target.files?.length) {
+                                                                            handleUploadTrackSubtitle(t.id, e.target.files);
+                                                                        }
+                                                                        e.target.value = '';
+                                                                    }}
+                                                                    className="hidden"
+                                                                />
+                                                            </label>
+                                                        )}
                                                         {t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
                                                             <button
                                                                 type="button"
@@ -1688,12 +1823,12 @@ export default function AdminMediaPage() {
                                                     : 'Dosyaları sürükleyin veya tıklayın'}
                                         </span>
                                         <span className="text-[10.5px] text-[#959ca3] leading-snug">
-                                            .ac3, .eac3, .ec3, .dts, .dtshd, .thd, .truehd, .mka, .aac, .flac, .mp3, .wav, .opus
+                                            {allowedExtensions.map((ext) => `.${ext}`).join(', ')}
                                         </span>
                                         <input
                                             type="file"
                                             multiple
-                                            accept=".ac3,.eac3,.ec3,.dts,.dtshd,.thd,.truehd,.mka,.mkv,.mp4,.m4a,.aac,.flac,.mp3,.wav,.ogg,.opus,.mlp"
+                                            accept={allowedExtensions.map((ext) => `.${ext}`).join(',')}
                                             onChange={(e) => {
                                                 const picked = Array.from(e.target.files || []);
                                                 if (picked.length > 0) {

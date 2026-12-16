@@ -8,29 +8,17 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-// Runs long audio analyses (5-15+ min) safely without overlapping workers or requiring flock/Supervisor.
-Schedule::command('queue:work --queue=analiz --stop-when-empty --max-time=1800 --timeout=1800')
-    ->everyMinute()
-    ->withoutOverlapping(35);
+// When running on shared hosting (QUEUE_WORKER_MODE=cron), process all queues via two
+// non-overlapping workers so long-running analysis/IMDb rating jobs never starve conversions.
+if (config('queue.worker_mode', 'cron') !== 'supervisor') {
+    Schedule::command('queue:work --queue=admin_convert,vip_convert,convert,imdb_veri_cek,default --stop-when-empty --max-time=1800 --timeout=1800 --tries=2')
+        ->everyMinute()
+        ->withoutOverlapping(35);
 
-// Runs queued IMDb rating refreshes without blocking HTTP requests.
-Schedule::command('queue:work --queue=puan_guncelle --stop-when-empty --max-time=1800 --timeout=1800')
-    ->everyMinute()
-    ->withoutOverlapping(35);
-
-// Runs admin priority audio format conversions on the dedicated 'admin_convert' queue.
-Schedule::command('queue:work --queue=admin_convert --stop-when-empty --max-time=1800 --timeout=1800')
-    ->everyMinute()
-    ->withoutOverlapping(35);
-
-// Runs queued audio format conversions safely on the dedicated 'convert' queue.
-Schedule::command('queue:work --queue=vip_convert --stop-when-empty --max-time=1800 --timeout=1800')
-    ->everyMinute()
-    ->withoutOverlapping(35);
-
-Schedule::command('queue:work --queue=convert --stop-when-empty --max-time=1800 --timeout=1800')
-    ->everyMinute()
-    ->withoutOverlapping(35);
+    Schedule::command('queue:work --queue=analiz,puan_guncelle --stop-when-empty --max-time=1800 --timeout=1800 --tries=2')
+        ->everyMinute()
+        ->withoutOverlapping(35);
+}
 
 // Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
 Schedule::command('uploads:clean-stale --hours=2')

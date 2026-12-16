@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Subtitles, X } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -351,8 +351,9 @@ export default function MediaDetailPage() {
                         {visibleTracks.map((track) => (
                             <div
                                 key={track.id}
-                                className="bg-[#1f2830] flex flex-wrap sm:flex-nowrap gap-[12px] items-center px-[14px] py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
+                                className="bg-[#1f2830] flex flex-col gap-2.5 px-[14px] py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
                             >
+                                <div className="flex flex-wrap sm:flex-nowrap gap-[12px] items-center w-full">
                                 {isSeries && track.episode_code && (
                                     <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0">
                                         <span className="font-bold text-[#f5c518] text-[11px]">
@@ -514,6 +515,52 @@ export default function MediaDetailPage() {
                                             İndir
                                         </a>
                                     </>
+                                )}
+                                </div>
+                                {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
+                                    <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
+                                        {track.subtitles.map((sub) => (
+                                            <div
+                                                key={sub.id}
+                                                className="flex items-center justify-between gap-2 bg-[#161e24]/70 border border-[#2a343c]/50 px-2.5 py-1.5 rounded-[8px]"
+                                            >
+                                                <div className="min-w-0 flex items-center gap-2 flex-1">
+                                                    <Subtitles className="size-3.5 text-[#38bdf8] shrink-0" />
+                                                    <span className="text-[11.5px] font-mono text-[#d5dbe0] truncate" title={sub.file_name}>
+                                                        {sub.file_name}
+                                                    </span>
+                                                    {sub.is_forced && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9.5px] font-bold shrink-0">
+                                                            Forced
+                                                        </span>
+                                                    )}
+                                                    {sub.file_size_text && (
+                                                        <span className="text-[10.5px] text-[#959ca3] shrink-0 hidden sm:inline">
+                                                            {sub.file_size_text}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {track.can_download === false ? (
+                                                    <button
+                                                        type="button"
+                                                        disabled
+                                                        className="bg-[#2a343c]/60 px-2.5 py-1 rounded-[8px] font-semibold text-[#6c757d] text-[10.5px] cursor-not-allowed opacity-70 shrink-0"
+                                                    >
+                                                        Altyazı İndir
+                                                    </button>
+                                                ) : (
+                                                    <a
+                                                        href={`/api/subtitles/${sub.id}/stream`}
+                                                        download={sub.file_name || undefined}
+                                                        onClick={() => notify(`${sub.file_name} indiriliyor...`)}
+                                                        className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
+                                                    >
+                                                        Altyazı İndir
+                                                    </a>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
                                 )}
                             </div>
                         ))}

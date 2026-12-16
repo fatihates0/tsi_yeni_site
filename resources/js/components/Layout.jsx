@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
     ShieldCheck,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { usePolling } from '../lib/usePolling';
 
 const PRIMARY_NAV = [
     { to: '/', label: 'Ana Sayfa', icon: Home },
@@ -90,15 +91,24 @@ export default function Layout({ children }) {
         setSearchOpen(false);
     }, [location.pathname]);
 
-    useEffect(() => {
+    const refreshSupportUnread = useCallback(async () => {
         if (!user) {
             setSupportUnread(0);
             return;
         }
-        api.get('/support/unread-count')
-            .then((res) => setSupportUnread(Number(res.count || 0)))
-            .catch(() => {});
-    }, [user, location.pathname]);
+        try {
+            const res = await api.get('/support/unread-count');
+            setSupportUnread(Number(res.count || 0));
+        } catch {
+            // ignore transient polling errors
+        }
+    }, [user]);
+
+    useEffect(() => {
+        refreshSupportUnread();
+    }, [refreshSupportUnread, location.pathname]);
+
+    usePolling(refreshSupportUnread, 15000, Boolean(user));
 
     useEffect(() => {
         const onClickOutside = (e) => {

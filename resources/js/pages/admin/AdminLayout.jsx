@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { api } from '../../lib/api';
+import { usePolling } from '../../lib/usePolling';
 
 const ADMIN_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true },
@@ -40,15 +41,25 @@ export default function AdminLayout({ children, title, subtitle }) {
     const [supportUnread, setSupportUnread] = useState(0);
     const [newAudioRequests, setNewAudioRequests] = useState(0);
 
-    useEffect(() => {
+    const refreshAdminBadges = useCallback(async () => {
         if (!user || user.role !== 'admin') return;
-        api.get('/support/unread-count')
-            .then((res) => setSupportUnread(Number(res.count || 0)))
-            .catch(() => {});
-        api.get('/admin/audio-requests/new-count')
-            .then((res) => setNewAudioRequests(Number(res.count || 0)))
-            .catch(() => {});
-    }, [user, location.pathname]);
+        try {
+            const [supportRes, audioRes] = await Promise.all([
+                api.get('/support/unread-count'),
+                api.get('/admin/audio-requests/new-count'),
+            ]);
+            setSupportUnread(Number(supportRes.count || 0));
+            setNewAudioRequests(Number(audioRes.count || 0));
+        } catch {
+            // ignore transient polling errors
+        }
+    }, [user]);
+
+    useEffect(() => {
+        refreshAdminBadges();
+    }, [refreshAdminBadges, location.pathname]);
+
+    usePolling(refreshAdminBadges, 15000, Boolean(user && user.role === 'admin'));
 
     if (authLoading) {
         return (

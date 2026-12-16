@@ -5,10 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Models\VipPlan;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -43,6 +48,7 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Giriş başarılı.',
             'user' => $user,
+            'csrf_token' => csrf_token(),
         ]);
     }
 
@@ -95,12 +101,19 @@ class AuthController extends Controller
             'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
         ]);
 
+        try {
+            $user->sendEmailVerificationNotification();
+        } catch (\Throwable) {
+            // Mail server may not be configured in local/dev environments.
+        }
+
         Auth::login($user);
         $request->session()->regenerate();
 
         return response()->json([
             'message' => 'Hesabınız başarıyla oluşturuldu!',
             'user' => $user,
+            'csrf_token' => csrf_token(),
         ], 201);
     }
 
@@ -110,7 +123,10 @@ class AuthController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return response()->json(['message' => 'Çıkış yapıldı.']);
+        return response()->json([
+            'message' => 'Çıkış yapıldı.',
+            'csrf_token' => csrf_token(),
+        ]);
     }
 
     public function me(Request $request): JsonResponse
@@ -149,6 +165,106 @@ class AuthController extends Controller
             'available' => ! $exists,
             'message' => $exists ? 'Bu kullanıcı adı zaten kullanılıyor.' : 'Kullanıcı adı kullanılabilir.',
         ]);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'email' => ['required', 'email'],
+        ], [
+            'email.required' => 'E-posta adresi zorunludur.',
+            'email.email' => 'Geçerli bir e-posta adresi girin.',
+        ]);
+
+        try {
+            Password::sendResetLink(['email' => strtolower(trim($validated['email']))]);
+        } catch (\Throwable) {
+            // Avoid leaking mail configuration or user existence details.
+        }
+
+        return response()->json([
+            'message' => 'Eğer bu e-posta adresi sistemimizde kayıtlıysa, şifre sıfırlama bağlantısı gönderildi.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string'],
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string', 'min:6', 'confirmed'],
+        ], [
+            'password.confirmed' => 'Şifreler eşleşmiyor.',
+            'password.min' => 'Şifre en az 6 karakter olmalıdır.',
+        ]);
+
+        $status = Password::reset(
+            [
+                'token' => $validated['token'],
+                'email' => strtolower(trim($validated['email'])),
+                'password' => $validated['password'],
+                'password_confirmation' => $validated['password'],
+            ],
+            function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+
+                event(new PasswordReset($user));
+            }
+        );
+
+        if ($status !== Password::PASSWORD_RESET) {
+            return response()->json([
+                'message' => 'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Şifreniz başarıyla güncellendi. Artık giriş yapabilirsiniz.',
+        ]);
+    }
+
+    public function sendVerificationEmail(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen giriş yapın.'], 401);
+        }
+
+        if ($user->hasVerifiedEmail()) {
+            return response()->json(['message' => 'E-posta adresiniz zaten doğrulanmış.']);
+        }
+
+        $user->sendEmailVerificationNotification();
+
+        return response()->json([
+            'message' => 'Doğrulama bağlantısı e-posta adresinize gönderildi.',
+        ]);
+    }
+
+    public function verifyEmail(Request $request, int $id, string $hash): JsonResponse|RedirectResponse
+    {
+        $user = User::findOrFail($id);
+
+        if (! hash_equals((string) $hash, sha1($user->getEmailForVerification()))) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Doğrulama bağlantısı geçersiz.'], 403);
+            }
+
+            return redirect('/settings?verified=invalid');
+        }
+
+        if (! $user->hasVerifiedEmail() && $user->markEmailAsVerified()) {
+            event(new Verified($user));
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['message' => 'E-posta adresiniz doğrulandı.', 'user' => $user]);
+        }
+
+        return redirect('/settings?verified=1');
     }
 
     private function containsBannedWord(string $username): bool

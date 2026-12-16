@@ -3,6 +3,14 @@ const getCsrfToken = () => {
     return meta ? meta.getAttribute('content') : '';
 };
 
+const syncCsrfToken = (token) => {
+    if (!token || typeof document === 'undefined') return;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) {
+        meta.setAttribute('content', token);
+    }
+};
+
 export async function apiRequest(url, options = {}) {
     const isFormData = options.body instanceof FormData;
     const headers = {
@@ -14,14 +22,21 @@ export async function apiRequest(url, options = {}) {
 
     const res = await fetch(`/api${url}`, {
         credentials: 'same-origin',
+        cache: 'no-store',
         ...options,
         headers,
     });
 
     const data = await res.json().catch(() => ({}));
+    if (data?.csrf_token) {
+        syncCsrfToken(data.csrf_token);
+    }
 
     if (!res.ok) {
-        const message = data.message || 'Bir hata oluştu.';
+        const message =
+            res.status === 419
+                ? 'Oturum güvenlik anahtarı süresi doldu. Lütfen sayfayı yenileyin.'
+                : data.message || 'Bir hata oluştu.';
         throw new Error(message);
     }
 

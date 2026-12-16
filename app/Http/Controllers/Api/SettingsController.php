@@ -8,6 +8,7 @@ use App\Models\DownloadLog;
 use App\Models\User;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
+use App\Services\SiteSettingsService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -199,55 +200,11 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function subscribeVip(Request $request, VipAccessService $vip): JsonResponse
+    public function siteSettings(SiteSettingsService $siteSettings): JsonResponse
     {
-        $validated = $request->validate([
-            'plan_slug' => ['required', 'exists:vip_plans,slug'],
-            'billing_cycle' => ['required', 'in:monthly,yearly'],
-        ]);
-
-        $plan = VipPlan::where('slug', $validated['plan_slug'])->where('is_active', true)->firstOrFail();
-        $user = $this->currentUser($request);
-
-        $expiresAt = $plan->is_lifetime
-            ? null
-            : ($validated['billing_cycle'] === 'yearly' ? now()->addYear() : now()->addMonth());
-
-        $updated = $vip->assignPlan($user, $plan, [
-            'starts_at' => now(),
-            'expires_at' => $expiresAt,
-            'transfer_mode' => 'reset',
-            'note' => 'Kullanıcı paket seçimi (' . $validated['billing_cycle'] . ')',
-            'meta' => ['billing_cycle' => $validated['billing_cycle']],
-        ], $user);
-
         return response()->json([
-            'message' => "{$plan->name} paketine geçişiniz başarıyla tamamlandı.",
-            'data' => $updated,
-            'vip_summary' => $vip->buildUserSummary($updated),
-        ]);
-    }
-
-    public function siteSettings(): JsonResponse
-    {
-        $raw = Storage::disk('local')->exists('site_settings.json')
-            ? json_decode((string) Storage::disk('local')->get('site_settings.json'), true)
-            : [];
-
-        $version = in_array($raw['carousel_version'] ?? 'v1', ['v1', 'v2'], true)
-            ? ($raw['carousel_version'] ?? 'v1')
-            : 'v1';
-
-        $homeItemsLimit = (int) ($raw['home_items_limit'] ?? 16);
-        if ($homeItemsLimit < 1 || $homeItemsLimit > 100) {
-            $homeItemsLimit = 16;
-        }
-
-        return response()->json([
-            'data' => [
-                'carousel_version' => $version,
-                'home_items_limit' => $homeItemsLimit,
-            ],
-        ]);
+            'data' => $siteSettings->get(),
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->header('Pragma', 'no-cache');
     }
 }

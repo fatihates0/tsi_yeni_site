@@ -20,6 +20,7 @@ Route::get('/actors/{name}', [MediaController::class, 'actorProfile']);
 Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
 Route::post('/tracks/{trackId}/download', [MediaController::class, 'downloadTrack']);
 Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack']);
+Route::get('/subtitles/{subtitleId}/stream', [MediaController::class, 'streamSubtitle']);
 Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip']);
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
@@ -27,28 +28,28 @@ Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']
 
 Route::get('/comments/recent', [CommentController::class, 'recent']);
 Route::get('/media/{mediaId}/comments', [CommentController::class, 'index']);
-Route::post('/media/{mediaId}/comments', [CommentController::class, 'store']);
+Route::post('/media/{mediaId}/comments', [CommentController::class, 'store'])->middleware('throttle:user-writes');
 Route::post('/comments/{commentId}/pin', [CommentController::class, 'togglePin']);
 Route::delete('/comments/{commentId}', [CommentController::class, 'destroy']);
 
 Route::get('/converter', [ConverterController::class, 'index']);
-Route::post('/converter/session', [ConverterController::class, 'createSession']);
+Route::post('/converter/session', [ConverterController::class, 'createSession'])->middleware('throttle:user-writes');
 Route::get('/converter/session/{uuid}', [ConverterController::class, 'showSession']);
-Route::post('/converter', [ConverterController::class, 'store']);
+Route::post('/converter', [ConverterController::class, 'store'])->middleware('throttle:user-writes');
 Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
 Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
 
 Route::get('/support', [SupportController::class, 'index']);
 Route::get('/support/unread-count', [SupportController::class, 'unreadCount']);
 Route::get('/support/messages/{messageId}/attachment', [SupportController::class, 'downloadAttachment']);
-Route::post('/support', [SupportController::class, 'store']);
+Route::post('/support', [SupportController::class, 'store'])->middleware('throttle:user-writes');
 Route::get('/support/{uuid}', [SupportController::class, 'show']);
-Route::post('/support/{uuid}/reply', [SupportController::class, 'reply']);
+Route::post('/support/{uuid}/reply', [SupportController::class, 'reply'])->middleware('throttle:user-writes');
 Route::post('/support/{uuid}/close', [SupportController::class, 'close']);
 
 Route::get('/audio-requests', [AudioRequestController::class, 'index']);
 Route::get('/audio-requests/check', [AudioRequestController::class, 'check']);
-Route::post('/audio-requests', [AudioRequestController::class, 'store']);
+Route::post('/audio-requests', [AudioRequestController::class, 'store'])->middleware('throttle:user-writes');
 
 Route::get('/profile', [SettingsController::class, 'profile']);
 Route::get('/profile/history', [SettingsController::class, 'history']);
@@ -57,13 +58,18 @@ Route::post('/profile/avatar', [SettingsController::class, 'updateAvatar']);
 Route::put('/profile/password', [SettingsController::class, 'updatePassword']);
 Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
-Route::post('/vip-plans/subscribe', [SettingsController::class, 'subscribeVip']);
 Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
 
 // Auth Endpoints
-Route::post('/auth/login', [AuthController::class, 'login']);
-Route::post('/auth/register', [AuthController::class, 'register']);
-Route::get('/auth/check-username', [AuthController::class, 'checkUsername']);
+Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+Route::get('/auth/check-username', [AuthController::class, 'checkUsername'])->middleware('throttle:auth-lookup');
+Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth-password-reset');
+Route::post('/auth/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth-password-reset');
+Route::post('/auth/email/verification-notification', [AuthController::class, 'sendVerificationEmail'])->middleware('throttle:auth-password-reset');
+Route::get('/auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
+    ->middleware(['signed', 'throttle:auth-lookup'])
+    ->name('verification.verify');
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 
@@ -84,6 +90,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
     Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy']);
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
+    Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore']);
+    Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy']);
     Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
     Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes']);

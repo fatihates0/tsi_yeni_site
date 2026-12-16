@@ -16,6 +16,7 @@ import {
     Paperclip,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { usePolling } from '../lib/usePolling';
 import { useApp } from '../context/AppContext';
 import AttachmentPreviewModal from '../components/AttachmentPreviewModal';
 import {
@@ -71,12 +72,12 @@ export default function SupportCenterPage() {
         setter(file);
     };
 
-    const loadList = useCallback(async () => {
+    const loadList = useCallback(async ({ silent = false } = {}) => {
         if (!user) {
             setLoading(false);
             return;
         }
-        setLoading(true);
+        if (!silent) setLoading(true);
         try {
             const params = new URLSearchParams({ status: statusFilter, page: String(page) });
             if (search.trim()) params.set('search', search.trim());
@@ -84,9 +85,9 @@ export default function SupportCenterPage() {
             setRequests(res.data || []);
             if (res.meta) setMeta(res.meta);
         } catch (err) {
-            notify(err.message || 'Talepler yüklenemedi.', 'error');
+            if (!silent) notify(err.message || 'Talepler yüklenemedi.', 'error');
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, [user, statusFilter, search, page, notify]);
 
@@ -126,6 +127,32 @@ export default function SupportCenterPage() {
             active = false;
         };
     }, [authLoading, user, routeUuid, notify, navigate]);
+
+    const refreshActiveRequest = useCallback(async () => {
+        if (!user || !routeUuid) return;
+        try {
+            const res = await api.get(`/support/${routeUuid}`);
+            const next = res.data || null;
+            setActiveRequest((prev) => {
+                if (!prev || !next || prev.uuid !== next.uuid) return next;
+                const prevMsgs = prev.public_messages || [];
+                const nextMsgs = next.public_messages || [];
+                const sameMessages =
+                    prevMsgs.length === nextMsgs.length &&
+                    prevMsgs[prevMsgs.length - 1]?.id === nextMsgs[nextMsgs.length - 1]?.id;
+                if (sameMessages && prev.status === next.status && prev.closed_at === next.closed_at) {
+                    return prev;
+                }
+                return next;
+            });
+            setRequests((prev) => prev.map((r) => (r.uuid === routeUuid ? { ...r, unread_count: 0 } : r)));
+        } catch {
+            // Keep polling quiet on transient network errors
+        }
+    }, [user, routeUuid]);
+
+    usePolling(refreshActiveRequest, 3000, Boolean(!authLoading && user && routeUuid));
+    usePolling(() => loadList({ silent: true }), 10000, Boolean(!authLoading && user && !routeUuid));
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

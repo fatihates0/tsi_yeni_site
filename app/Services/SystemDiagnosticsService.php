@@ -2,14 +2,16 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 use ZipArchive;
 
 class SystemDiagnosticsService
 {
-    public function __construct(private readonly AudioProbeService $probe = new AudioProbeService()) {}
+    public function __construct(private readonly AudioProbeService $probe = new AudioProbeService) {}
 
     public function status(): array
     {
@@ -42,13 +44,16 @@ class SystemDiagnosticsService
             ['key' => 'popen', 'label' => 'popen() Fonksiyonu (Tam Tarama)', 'value' => $popenOk ? 'Aktif' : 'Kapalı', 'ok' => $popenOk, 'critical' => false],
             ['key' => 'storage', 'label' => 'storage/app Yazma İzni', 'value' => $storageWritable ? 'Yazılabilir' : 'Yazılamıyor', 'ok' => $storageWritable, 'critical' => true],
             ['key' => 'pure_php', 'label' => 'Saf PHP Ayrıştırıcı (AC3/E-AC3/DTS/TrueHD)', 'value' => 'Hazır (ffprobe olmadan da çalışır)', 'ok' => true, 'critical' => false],
-            ['key' => 'upload_max', 'label' => 'upload_max_filesize / post_max_size', 'value' => ini_get('upload_max_filesize') . ' / ' . ini_get('post_max_size'), 'ok' => true, 'critical' => false],
+            ['key' => 'upload_max', 'label' => 'upload_max_filesize / post_max_size', 'value' => ini_get('upload_max_filesize').' / '.ini_get('post_max_size'), 'ok' => true, 'critical' => false],
         ];
 
         $hasCriticalIssue = collect($checks)->contains(fn ($c) => $c['critical'] && ! $c['ok'])
             || collect($extStatus)->contains(fn ($e) => ! $e['ok']);
 
         $arch = php_uname('m');
+        $pendingJobs = Schema::hasTable('jobs') ? DB::table('jobs')->count() : 0;
+        $failedJobs = Schema::hasTable('failed_jobs') ? DB::table('failed_jobs')->count() : 0;
+        $workerMode = (string) config('queue.worker_mode', 'cron');
 
         return [
             'healthy' => ! $hasCriticalIssue,
@@ -56,6 +61,12 @@ class SystemDiagnosticsService
             'arch' => $arch,
             'bin_dir' => $binDir,
             'can_auto_install' => $storageWritable && extension_loaded('curl') && in_array(PHP_OS_FAMILY, ['Linux', 'Windows'], true),
+            'queue' => [
+                'connection' => (string) config('queue.default'),
+                'worker_mode' => $workerMode,
+                'pending_jobs' => $pendingJobs,
+                'failed_jobs' => $failedJobs,
+            ],
             'ffprobe' => [
                 'installed' => $ffprobePath !== null,
                 'path' => $ffprobePath,
@@ -118,8 +129,8 @@ class SystemDiagnosticsService
             ? 'https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-arm64-static.tar.xz'
             : 'https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz';
 
-        $tmpArchive = tempnam(sys_get_temp_dir(), 'tsi_ffmpeg_') . '.tar.xz';
-        $tmpExtract = sys_get_temp_dir() . '/tsi_ffmpeg_ext_' . uniqid();
+        $tmpArchive = tempnam(sys_get_temp_dir(), 'tsi_ffmpeg_').'.tar.xz';
+        $tmpExtract = sys_get_temp_dir().'/tsi_ffmpeg_ext_'.uniqid();
 
         try {
             $this->downloadFile($url, $tmpArchive);
@@ -136,7 +147,7 @@ class SystemDiagnosticsService
             $proc->run();
 
             if (! $proc->isSuccessful()) {
-                throw new RuntimeException('tar.xz arşivi açılamadı: ' . trim($proc->getErrorOutput() ?: $proc->getOutput()));
+                throw new RuntimeException('tar.xz arşivi açılamadı: '.trim($proc->getErrorOutput() ?: $proc->getOutput()));
             }
 
             foreach (['ffprobe', 'ffmpeg'] as $bin) {
@@ -162,12 +173,12 @@ class SystemDiagnosticsService
         }
 
         $url = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip';
-        $tmpZip = tempnam(sys_get_temp_dir(), 'tsi_ffmpeg_') . '.zip';
+        $tmpZip = tempnam(sys_get_temp_dir(), 'tsi_ffmpeg_').'.zip';
 
         try {
             $this->downloadFile($url, $tmpZip);
 
-            $zip = new ZipArchive();
+            $zip = new ZipArchive;
             if ($zip->open($tmpZip) !== true) {
                 throw new RuntimeException('İndirilen zip arşivi açılamadı.');
             }
@@ -228,7 +239,7 @@ class SystemDiagnosticsService
     private function resolveBinary(string $name): ?string
     {
         $binName = PHP_OS_FAMILY === 'Windows' ? "{$name}.exe" : $name;
-        $localBin = storage_path('app/bin/' . $binName);
+        $localBin = storage_path('app/bin/'.$binName);
         if (is_file($localBin) && (PHP_OS_FAMILY === 'Windows' || is_executable($localBin))) {
             return $localBin;
         }

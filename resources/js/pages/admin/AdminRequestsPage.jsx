@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
+import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
 import AttachmentPreviewModal from '../../components/AttachmentPreviewModal';
 import {
@@ -53,8 +54,8 @@ export default function AdminRequestsPage() {
     const messagesEndRef = useRef(null);
     const replyFileRef = useRef(null);
 
-    const loadList = useCallback(async () => {
-        setLoading(true);
+    const loadList = useCallback(async ({ silent = false } = {}) => {
+        if (!silent) setLoading(true);
         try {
             const params = new URLSearchParams({ status: statusFilter, page: String(page) });
             if (search.trim()) params.set('search', search.trim());
@@ -63,9 +64,9 @@ export default function AdminRequestsPage() {
             if (res.counts) setCounts(res.counts);
             if (res.meta) setMeta(res.meta);
         } catch (err) {
-            notify(err.message || 'Talepler yüklenemedi.', 'error');
+            if (!silent) notify(err.message || 'Talepler yüklenemedi.', 'error');
         } finally {
-            setLoading(false);
+            if (!silent) setLoading(false);
         }
     }, [statusFilter, search, page, notify]);
 
@@ -104,6 +105,32 @@ export default function AdminRequestsPage() {
             active = false;
         };
     }, [routeUuid, notify, navigate]);
+
+    const refreshActiveRequest = useCallback(async () => {
+        if (!routeUuid) return;
+        try {
+            const res = await api.get(`/admin/requests/${routeUuid}`);
+            const next = res.data || null;
+            setActiveRequest((prev) => {
+                if (!prev || !next || prev.uuid !== next.uuid) return next;
+                const prevMsgs = prev.messages || [];
+                const nextMsgs = next.messages || [];
+                const sameMessages =
+                    prevMsgs.length === nextMsgs.length &&
+                    prevMsgs[prevMsgs.length - 1]?.id === nextMsgs[nextMsgs.length - 1]?.id;
+                if (sameMessages && prev.status === next.status && prev.closed_at === next.closed_at) {
+                    return prev;
+                }
+                return next;
+            });
+            setRequests((prev) => prev.map((r) => (r.uuid === routeUuid ? { ...r, unread_count: 0 } : r)));
+        } catch {
+            // Keep polling quiet on transient network errors
+        }
+    }, [routeUuid]);
+
+    usePolling(refreshActiveRequest, 3000, Boolean(routeUuid));
+    usePolling(() => loadList({ silent: true }), 10000, !routeUuid);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

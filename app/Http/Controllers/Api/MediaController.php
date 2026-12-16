@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AudioCodec;
 use App\Models\AudioTrack;
 use App\Models\DownloadLog;
 use App\Models\Favorite;
 use App\Models\MediaItem;
+use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
+use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -153,7 +156,7 @@ class MediaController extends Controller
             $search = $request->string('search')->toString();
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                  ->orWhere('imdb_id', 'like', "%{$search}%");
+                    ->orWhere('imdb_id', 'like', "%{$search}%");
             });
         }
 
@@ -186,6 +189,7 @@ class MediaController extends Controller
         $items->transform(function (MediaItem $item) use ($favIds) {
             $item->setAttribute('is_favorited', in_array($item->id, $favIds, true));
             $item->unsetRelation('tracks');
+
             return $item;
         });
 
@@ -224,6 +228,7 @@ class MediaController extends Controller
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
+            'tracks.subtitles',
         ])
             ->where('slug', $slugOrId)
             ->orWhere('id', is_numeric($slugOrId) ? (int) $slugOrId : 0)
@@ -250,15 +255,16 @@ class MediaController extends Controller
         $item->setAttribute('is_favorited', $isFav);
 
         if ($user && $item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
-            $vip = app(\App\Services\VipAccessService::class);
+            $vip = app(VipAccessService::class);
             $codecIds = $item->tracks->pluck('audio_codec_id')->filter()->unique()->values();
             $codecs = $codecIds->isNotEmpty()
-                ? \App\Models\AudioCodec::whereIn('id', $codecIds)->get()->keyBy('id')
+                ? AudioCodec::whereIn('id', $codecIds)->get()->keyBy('id')
                 : collect();
 
             $item->tracks->each(function (AudioTrack $track) use ($user, $vip, $codecs) {
                 if ($user->role === 'admin') {
                     $track->setAttribute('can_download', true);
+
                     return;
                 }
                 $codecRef = $track->audio_codec_id
@@ -269,9 +275,9 @@ class MediaController extends Controller
         }
 
         $similar = MediaItem::with([
-                'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
-                'tracks.audioSourceRef:id,name,image_path,bg_color',
-            ])
+            'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
+            'tracks.audioSourceRef:id,name,image_path,bg_color',
+        ])
             ->where('id', '!=', $item->id)
             ->where('status', 'published')
             ->orderByDesc('download_count')
@@ -345,11 +351,11 @@ class MediaController extends Controller
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
         $user = $request->user();
         if ($user && $user->role !== 'admin') {
-            $vipError = app(\App\Services\VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
+            $vipError = app(VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
             if ($vipError !== null) {
                 return response()->json(['message' => $vipError], 403);
             }
-            app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'download');
+            app(VipAccessService::class)->incrementUsageAtomic($user, 'download');
         }
         $this->recordDownload($request, $track);
 
@@ -374,11 +380,11 @@ class MediaController extends Controller
         if ($isInitialRequest) {
             $user = $request->user();
             if ($user && $user->role !== 'admin') {
-                $vipError = app(\App\Services\VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
+                $vipError = app(VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
                 if ($vipError !== null) {
                     abort(403, $vipError);
                 }
-                app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'download');
+                app(VipAccessService::class)->incrementUsageAtomic($user, 'download');
             }
             $this->recordDownload($request, $track);
         }
@@ -403,17 +409,47 @@ class MediaController extends Controller
         }
 
         $content = "TSI (TürkçeSesİndir.com) Audio Package Manifest\n"
-            . "Title: {$track->mediaItem->title}\n"
-            . "Track: {$track->title}\n"
-            . "Codec: {$track->codec} ({$track->channels}, {$track->bitrate}, {$track->sample_rate})\n"
-            . "FPS: {$track->fps}\n"
-            . "Source: {$track->source_release}\n"
-            . "Verification: {$track->mediaItem->verification_status}\n";
+            ."Title: {$track->mediaItem->title}\n"
+            ."Track: {$track->title}\n"
+            ."Codec: {$track->codec} ({$track->channels}, {$track->bitrate}, {$track->sample_rate})\n"
+            ."FPS: {$track->fps}\n"
+            ."Source: {$track->source_release}\n"
+            ."Verification: {$track->mediaItem->verification_status}\n";
 
         return response($content, 200, [
             'Content-Type' => 'application/octet-stream',
             'Content-Disposition' => "attachment; filename=\"{$track->file_name}.txt\"",
         ]);
+    }
+
+    public function streamSubtitle(Request $request, int $subtitleId, ExternalStorageService $storage)
+    {
+        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])->findOrFail($subtitleId);
+
+        $user = $request->user();
+        if ($user && $user->role !== 'admin' && $subtitle->audioTrack) {
+            $vipError = app(VipAccessService::class)->checkCanDownload($user, $subtitle->audioTrack, $request->ip());
+            if ($vipError !== null) {
+                abort(403, $vipError);
+            }
+        }
+
+        $server = $subtitle->storageServer;
+        if ($server && $subtitle->file_path) {
+            if ($server->driver === 's3') {
+                return redirect()->away($storage->presignGetUrl($server, $subtitle->file_path, 3600, $subtitle->file_name));
+            }
+
+            $tmp = $storage->downloadToTemp($server, $subtitle->file_path);
+
+            return response()->download($tmp, $subtitle->file_name)->deleteFileAfterSend(true);
+        }
+
+        if (! $subtitle->file_path || ! Storage::disk('local')->exists($subtitle->file_path)) {
+            abort(404, 'Altyazı dosyası sunucuda bulunamadı.');
+        }
+
+        return Storage::disk('local')->download($subtitle->file_path, $subtitle->file_name);
     }
 
     public function downloadSeasonZip(Request $request, int $mediaId, int $season): JsonResponse
@@ -449,9 +485,9 @@ class MediaController extends Controller
         $needle = mb_strtolower($decodedName);
 
         $allPublished = MediaItem::with([
-                'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
-                'tracks.audioSourceRef:id,name,image_path,bg_color',
-            ])
+            'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
+            'tracks.audioSourceRef:id,name,image_path,bg_color',
+        ])
             ->where('status', 'published')
             ->orderByDesc('download_count')
             ->get();

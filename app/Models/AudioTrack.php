@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class AudioTrack extends Model
 {
@@ -45,5 +46,10 @@ class AudioTrack extends Model
     public function audioCodecRef(): BelongsTo
     {
         return $this->belongsTo(AudioCodec::class, 'audio_codec_id');
+    }
+
+    public function subtitles(): HasMany
+    {
+        return $this->hasMany(TrackSubtitle::class);
     }
 }

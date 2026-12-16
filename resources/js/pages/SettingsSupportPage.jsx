@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { AudioWaveform, Camera, Crown, Download, History, KeyRound, LogOut, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AudioWaveform, Camera, CheckCircle2, Crown, Download, History, KeyRound, LogOut, MailWarning, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
@@ -29,8 +29,9 @@ const CONV_STATUS_BADGE = {
 };
 
 export default function SettingsSupportPage() {
-    const { user, authLoading, setUser, logout, notify } = useApp();
+    const { user, authLoading, setUser, refreshUser, logout, notify } = useApp();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
     const fileInputRef = useRef(null);
 
     const [vipSummary, setVipSummary] = useState(null);
@@ -46,6 +47,20 @@ export default function SettingsSupportPage() {
     const [savingProfile, setSavingProfile] = useState(false);
     const [savingPassword, setSavingPassword] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
+    const [sendingVerification, setSendingVerification] = useState(false);
+
+    useEffect(() => {
+        const verified = searchParams.get('verified');
+        if (!verified) return;
+        if (verified === '1') {
+            notify('E-posta adresiniz başarıyla doğrulandı.');
+            refreshUser();
+        } else if (verified === 'invalid') {
+            notify('E-posta doğrulama bağlantısı geçersiz.', 'error');
+        }
+        searchParams.delete('verified');
+        setSearchParams(searchParams, { replace: true });
+    }, [searchParams, setSearchParams, notify, refreshUser]);
 
     useEffect(() => {
         if (!user) return;
@@ -194,7 +209,34 @@ export default function SettingsSupportPage() {
                             {user.role === 'admin' ? 'Yönetici' : (vipSummary?.plan_name || user.vip_plan || 'Standart Üye')}
                         </span>
                     </div>
-                    <p className="text-[#959ca3] text-[13px] truncate">{user.email}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[#959ca3] text-[13px] truncate">{user.email}</p>
+                        {user.email_verified_at ? (
+                            <span className="inline-flex items-center gap-1 bg-emerald-500/15 text-emerald-400 text-[11px] font-semibold px-2 py-0.5 rounded-[6px]">
+                                <CheckCircle2 className="size-3" /> Doğrulandı
+                            </span>
+                        ) : (
+                            <button
+                                type="button"
+                                disabled={sendingVerification}
+                                onClick={async () => {
+                                    setSendingVerification(true);
+                                    try {
+                                        const res = await api.post('/auth/email/verification-notification');
+                                        notify(res.message || 'Doğrulama bağlantısı gönderildi.');
+                                    } catch (err) {
+                                        notify(err.message || 'E-posta gönderilemedi.', 'error');
+                                    } finally {
+                                        setSendingVerification(false);
+                                    }
+                                }}
+                                className="inline-flex items-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold px-2 py-0.5 rounded-[6px] cursor-pointer disabled:opacity-60"
+                            >
+                                <MailWarning className="size-3" />
+                                {sendingVerification ? 'Gönderiliyor...' : 'E-postayı Doğrula'}
+                            </button>
+                        )}
+                    </div>
                     {user.created_at && (
                         <p className="text-[#6c757d] text-[12px]">
                             Kayıt tarihi: {new Date(user.created_at).toLocaleDateString('tr-TR')}

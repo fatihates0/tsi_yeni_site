@@ -17,6 +17,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Queue Worker Mode ('cron' | 'supervisor')
+    |--------------------------------------------------------------------------
+    |
+    | 'cron'       -> Scheduler runs bounded queue:work --stop-when-empty every minute.
+    | 'supervisor' -> Persistent workers are managed externally (Supervisor/systemd);
+    |                 scheduler skips queue:work to avoid duplicate workers.
+    |
+    */
+    'worker_mode' => env('QUEUE_WORKER_MODE', 'cron'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Queue Connections
     |--------------------------------------------------------------------------
     |

@@ -74,7 +74,7 @@ class AudioFileNamer
             $cleanExt = 'ac3';
         }
 
-        return implode('.', array_filter($parts, fn ($p) => $p !== '')) . '.' . $cleanExt;
+        return implode('.', array_filter($parts, fn ($p) => $p !== '')).'.'.$cleanExt;
     }
 
     public function buildForTrack(AudioTrack $track, MediaItem $media, ?string $extOverride = null): string
@@ -94,6 +94,71 @@ class AudioFileNamer
         );
     }
 
+    public function isForcedSubtitleName(string $originalName): bool
+    {
+        return str_contains(strtolower($originalName), 'forced');
+    }
+
+    public function buildSubtitleNameForTrack(AudioTrack $track, ?MediaItem $media, string $subtitleOriginalName): string
+    {
+        $cleanExt = strtolower(ltrim(pathinfo($subtitleOriginalName, PATHINFO_EXTENSION), '.'));
+        if ($cleanExt === '') {
+            $cleanExt = 'srt';
+        }
+
+        $audioStem = pathinfo((string) $track->file_name, PATHINFO_FILENAME);
+        if ($audioStem === '' && $media) {
+            $audioStem = pathinfo($this->buildForTrack($track, $media, $cleanExt), PATHINFO_FILENAME);
+        }
+
+        if (! $this->isForcedSubtitleName($subtitleOriginalName)) {
+            return "{$audioStem}.{$cleanExt}";
+        }
+
+        $forcedStem = $this->insertForcedToken($audioStem, $track, $media);
+
+        return "{$forcedStem}.{$cleanExt}";
+    }
+
+    private function insertForcedToken(string $audioStem, AudioTrack $track, ?MediaItem $media): string
+    {
+        $isSeriesOrEpisode = $media && ($media->type === 'series' || ($media->type === 'documentary' && ($track->episode_code || preg_match('/S\d{1,2}E\d{1,2}/i', $audioStem))));
+        if ($isSeriesOrEpisode || $track->episode_code) {
+            if (preg_match('/((?:^|[._-])S\d{1,2}E\d{1,2})(?=[._-]|$)/i', $audioStem, $m, PREG_OFFSET_CAPTURE)) {
+                $pos = $m[1][1] + strlen($m[1][0]);
+
+                return substr($audioStem, 0, $pos).'.Forced'.substr($audioStem, $pos);
+            }
+        }
+
+        $year = $media ? $this->extractYear($media->release_year) : null;
+        if ($year !== null) {
+            $offset = 0;
+            $titleToken = $media ? $this->sanitizeDotToken($media->title ?: '') : '';
+            if ($titleToken !== '' && str_starts_with(strtolower($audioStem), strtolower($titleToken))) {
+                $offset = strlen($titleToken);
+            }
+
+            if (preg_match('/(?:^|[._-])('.preg_quote($year, '/').')(?=[._-]|$)/', $audioStem, $m, PREG_OFFSET_CAPTURE, $offset)) {
+                $pos = $m[1][1] + strlen($m[1][0]);
+
+                return substr($audioStem, 0, $pos).'.Forced'.substr($audioStem, $pos);
+            }
+        }
+
+        if (preg_match('/(?:^|[._-])((?:19|20)\d{2})(?=[._-]|$)/', $audioStem, $m, PREG_OFFSET_CAPTURE)) {
+            $pos = $m[1][1] + strlen($m[1][0]);
+
+            return substr($audioStem, 0, $pos).'.Forced'.substr($audioStem, $pos);
+        }
+
+        if (str_contains($audioStem, '.TR.Audio.TSI')) {
+            return str_replace('.TR.Audio.TSI', '.Forced.TR.Audio.TSI', $audioStem);
+        }
+
+        return "{$audioStem}.Forced";
+    }
+
     /**
      * Returns the per-media storage folder under files/, e.g. "files/tt0822854".
      * Falls back to "files/media-{id}" when imdb_id is missing.
@@ -104,10 +169,10 @@ class AudioFileNamer
         $folder = preg_replace('/[^a-z0-9_-]+/', '', $raw);
 
         if ($folder === '') {
-            $folder = 'media-' . ($media->id ?: 'unknown');
+            $folder = 'media-'.($media->id ?: 'unknown');
         }
 
-        return 'files/' . $folder;
+        return 'files/'.$folder;
     }
 
     /**
@@ -121,7 +186,7 @@ class AudioFileNamer
         $candidate = $fileName;
         $counter = 2;
 
-        while ($this->pathExists($dir . '/' . $candidate, $ignoreTrackId, $ignoreJobId) && $counter < 100) {
+        while ($this->pathExists($dir.'/'.$candidate, $ignoreTrackId, $ignoreJobId) && $counter < 100) {
             if (str_ends_with($base, '.TR.Audio.TSI')) {
                 $prefix = substr($base, 0, -strlen('.TR.Audio.TSI'));
                 $candidate = "{$prefix}.{$counter}.TR.Audio.TSI.{$ext}";
@@ -211,7 +276,7 @@ class AudioFileNamer
         if (preg_match('/(\d+(?:\.\d+)?)/', $fps, $m)) {
             $val = (float) $m[1];
             if ($val >= 20 && $val <= 120) {
-                return ((int) floor($val)) . 'Fps';
+                return ((int) floor($val)).'Fps';
             }
         }
 

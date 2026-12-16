@@ -149,13 +149,12 @@ export default function LoginPage() {
                             </span>
                             <span>Beni hatırla</span>
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => notify('Şifre sıfırlama bağlantısı e-posta adresinize gönderildi.')}
-                            className="font-semibold text-[#f5c518] hover:underline cursor-pointer"
+                        <Link
+                            to="/forgot-password"
+                            className="font-semibold text-[#f5c518] hover:underline"
                         >
                             Şifremi unuttum?
-                        </button>
+                        </Link>
                     </div>
 
                     <button

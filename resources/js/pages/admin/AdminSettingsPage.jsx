@@ -1,8 +1,25 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop, FileAudio, Plus, X, RotateCcw, Trash2, Lock } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+
+const DEFAULT_AUDIO_EXTENSION_GROUPS = [
+    {
+        id: 'ses-uzantilari',
+        name: 'Ses Uzantıları',
+        extensions: ['ac3', 'eac3', 'ec3', 'dts', 'dtshd', 'thd', 'truehd', 'mka', 'mkv', 'mp4', 'm4a', 'aac', 'flac', 'mp3', 'wav', 'ogg', 'opus', 'mlp'],
+        ffprobe_enabled: true,
+        locked: true,
+    },
+    {
+        id: 'altyazi-uzantilari',
+        name: 'Altyazı Uzantıları',
+        extensions: ['srt', 'ass', 'ssa', 'vtt'],
+        ffprobe_enabled: false,
+        locked: true,
+    },
+];
 
 const SOURCE_LABELS = {
     local: 'Proje İçi (storage/app/bin)',
@@ -21,6 +38,9 @@ export default function AdminSettingsPage() {
     const [savingCarousel, setSavingCarousel] = useState(false);
     const [homeItemsLimit, setHomeItemsLimit] = useState('16');
     const [savingHomeLimit, setSavingHomeLimit] = useState(false);
+    const [extensionGroups, setExtensionGroups] = useState(DEFAULT_AUDIO_EXTENSION_GROUPS);
+    const [groupExtInputs, setGroupExtInputs] = useState({});
+    const [savingExtensions, setSavingExtensions] = useState(false);
 
     const loadStatus = () => {
         setLoading(true);
@@ -40,8 +60,13 @@ export default function AdminSettingsPage() {
                 if (Number.isInteger(res.data?.home_items_limit)) {
                     setHomeItemsLimit(String(res.data.home_items_limit));
                 }
+                if (Array.isArray(res.data?.audio_extension_groups) && res.data.audio_extension_groups.length > 0) {
+                    setExtensionGroups(res.data.audio_extension_groups);
+                }
             })
-            .catch(() => {});
+            .catch((err) => {
+                notify(err.message || 'Site ayarları yüklenemedi.', 'error');
+            });
     }, []);
 
     const handleCarouselChange = async (version) => {
@@ -74,6 +99,106 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Ayar kaydedilemedi.', 'error');
         } finally {
             setSavingHomeLimit(false);
+        }
+    };
+
+    const handleGroupNameChange = (groupId, name) => {
+        setExtensionGroups((prev) =>
+            prev.map((group) =>
+                group.id === groupId && !group.locked ? { ...group, name } : group
+            )
+        );
+    };
+
+    const handleAddExtensionsToGroup = (groupId) => {
+        const raw = groupExtInputs[groupId] || '';
+        const parts = raw
+            .split(/[\s,;]+/)
+            .map((item) => item.trim().replace(/^\.+/, '').toLowerCase())
+            .filter((item) => /^[a-z0-9]{1,16}$/.test(item));
+
+        if (parts.length === 0) {
+            notify('Geçerli bir uzantı girin (ör. ac3, flac, srt).', 'error');
+            return;
+        }
+
+        setExtensionGroups((prev) =>
+            prev.map((group) => {
+                if (group.id !== groupId) return group;
+                const nextExts = [...group.extensions];
+                for (const ext of parts) {
+                    if (!nextExts.includes(ext)) {
+                        nextExts.push(ext);
+                    }
+                }
+                return { ...group, extensions: nextExts };
+            })
+        );
+        setGroupExtInputs((prev) => ({ ...prev, [groupId]: '' }));
+    };
+
+    const handleRemoveExtensionFromGroup = (groupId, ext) => {
+        setExtensionGroups((prev) =>
+            prev.map((group) => {
+                if (group.id !== groupId) return group;
+                return { ...group, extensions: group.extensions.filter((item) => item !== ext) };
+            })
+        );
+    };
+
+    const handleAddGroup = () => {
+        const newId = `grup-${Date.now()}`;
+        setExtensionGroups((prev) => [
+            ...prev,
+            {
+                id: newId,
+                name: `Ek Grup ${prev.length - 1}`,
+                extensions: [],
+                ffprobe_enabled: false,
+                locked: false,
+            },
+        ]);
+    };
+
+    const handleRemoveGroup = (groupId) => {
+        const target = extensionGroups.find((group) => group.id === groupId);
+        if (target?.locked) {
+            notify('Varsayılan gruplar silinemez.', 'error');
+            return;
+        }
+        setExtensionGroups((prev) => prev.filter((group) => group.id !== groupId));
+    };
+
+    const handleSaveExtensionGroups = async () => {
+        const invalidCustomGroup = extensionGroups.find(
+            (g) => !g.locked && (!g.name.trim() || !Array.isArray(g.extensions) || g.extensions.length === 0)
+        );
+        if (invalidCustomGroup) {
+            notify('Eklenen her özel grubun bir adı ve en az bir uzantısı olmalıdır.', 'error');
+            return;
+        }
+
+        const hasAnyExtension = extensionGroups.some(
+            (g) => Array.isArray(g.extensions) && g.extensions.length > 0
+        );
+        if (!hasAnyExtension) {
+            notify('En az bir grupta geçerli bir dosya uzantısı olmalıdır.', 'error');
+            return;
+        }
+
+        setSavingExtensions(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', {
+                audio_extension_groups: extensionGroups,
+            });
+            if (Array.isArray(res.data?.audio_extension_groups)) {
+                setExtensionGroups(res.data.audio_extension_groups);
+            }
+            notify(res.message || 'Uzantı grupları ve ffprobe ayarları güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Uzantı grupları kaydedilemedi.', 'error');
+        } finally {
+            setSavingExtensions(false);
         }
     };
 
@@ -241,6 +366,158 @@ export default function AdminSettingsPage() {
                         </button>
                     </div>
                 </form>
+            </div>
+
+            {/* Accepted Audio Extension Groups Card */}
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
+                            <FileAudio className="size-4 text-[#f5c518]" />
+                            Uzantı Grupları
+                        </h2>
+                        <p className="text-[13px] text-[#959ca3] mt-1">
+                            Yüklenebilecek dosya uzantılarını yönetin. Yalnızca <strong className="text-[#f9f8ff]">Ses Uzantıları</strong> grubundaki dosyalarda <code className="text-[#f5c518]">ffprobe</code> analizi yapılır; diğer tüm gruplarda analiz yapılmaz.
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleAddGroup}
+                            disabled={savingExtensions}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                            <Plus className="size-3.5 text-[#f5c518]" />
+                            Yeni Grup Ekle
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setExtensionGroups(DEFAULT_AUDIO_EXTENSION_GROUPS)}
+                            disabled={savingExtensions}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                            <RotateCcw className="size-3.5" />
+                            Varsayılanlara Sıfırla
+                        </button>
+                    </div>
+                </div>
+
+                <div className="flex flex-col gap-3">
+                    {extensionGroups.map((group) => {
+                        const isLocked = Boolean(group.locked) || group.id === 'ses-uzantilari' || group.id === 'altyazi-uzantilari';
+                        const isAudioGroup = group.id === 'ses-uzantilari';
+
+                        return (
+                        <div
+                            key={group.id}
+                            className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-4 flex flex-col gap-3"
+                        >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                {isLocked ? (
+                                    <div className="flex items-center gap-2">
+                                        <Lock className="size-3.5 text-[#959ca3]" />
+                                        <span className="text-[14px] font-semibold text-[#f9f8ff]">
+                                            {group.name}
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <input
+                                        type="text"
+                                        value={group.name}
+                                        onChange={(e) => handleGroupNameChange(group.id, e.target.value)}
+                                        placeholder="Grup adı"
+                                        className="bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[14px] font-semibold text-[#f9f8ff] outline-none min-w-[200px] flex-1 max-w-xs"
+                                    />
+                                )}
+
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <span
+                                        className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                            isAudioGroup
+                                                ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
+                                                : 'bg-[#161e24] border-[#2a343c] text-[#959ca3]'
+                                        }`}
+                                    >
+                                        {isAudioGroup ? 'ffprobe Analizi Yapılır' : 'ffprobe Analizi Yapılmaz'}
+                                    </span>
+                                    {!isLocked && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleRemoveGroup(group.id)}
+                                            aria-label={`${group.name} grubunu sil`}
+                                            className="p-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#959ca3] hover:text-[#ef4444] hover:border-[#ef4444]/40 cursor-pointer"
+                                        >
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="flex flex-wrap gap-2">
+                                {group.extensions.length === 0 ? (
+                                    <span className="text-[12px] text-[#959ca3] italic">
+                                        Bu grupta henüz uzantı yok. Aşağıdan ekleyin.
+                                    </span>
+                                ) : (
+                                    group.extensions.map((ext) => (
+                                        <span
+                                            key={ext}
+                                            className="inline-flex items-center gap-1.5 bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] text-[12.5px] font-mono px-2.5 py-1 rounded-[10px]"
+                                        >
+                                            .{ext}
+                                            <button
+                                                type="button"
+                                                onClick={() => handleRemoveExtensionFromGroup(group.id, ext)}
+                                                aria-label={`${ext} uzantısını kaldır`}
+                                                className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer"
+                                            >
+                                                <X className="size-3.5" />
+                                            </button>
+                                        </span>
+                                    ))
+                                )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <input
+                                    type="text"
+                                    value={groupExtInputs[group.id] || ''}
+                                    onChange={(e) =>
+                                        setGroupExtInputs((prev) => ({ ...prev, [group.id]: e.target.value }))
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            handleAddExtensionsToGroup(group.id);
+                                        }
+                                    }}
+                                    placeholder="Bu gruba uzantı ekle (ör. srt, ass, vtt)"
+                                    className="flex-1 min-w-[200px] max-w-sm bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[13px] text-[#f9f8ff] placeholder-[#68737d] outline-none"
+                                />
+                                <button
+                                    type="button"
+                                    onClick={() => handleAddExtensionsToGroup(group.id)}
+                                    className="bg-[#161e24] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[12.5px] px-3 py-1.5 rounded-[10px] flex items-center gap-1 cursor-pointer"
+                                >
+                                    <Plus className="size-3.5 text-[#f5c518]" />
+                                    Ekle
+                                </button>
+                            </div>
+                        </div>
+                        );
+                    })}
+                </div>
+
+                <div className="border-t border-[#2a343c] pt-4 flex items-center justify-end">
+                    <button
+                        type="button"
+                        onClick={handleSaveExtensionGroups}
+                        disabled={savingExtensions}
+                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                    >
+                        {savingExtensions ? 'Kaydediliyor...' : 'Grupları ve Uzantıları Kaydet'}
+                    </button>
+                </div>
             </div>
 
             {/* Export / Import Settings Card */}
