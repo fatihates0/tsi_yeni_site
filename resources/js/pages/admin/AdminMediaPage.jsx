@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, Archive } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -151,6 +151,12 @@ export default function AdminMediaPage() {
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [scanningDisk, setScanningDisk] = useState(false);
     const [bumpingMedia, setBumpingMedia] = useState(false);
+    const [seasonZipsModalOpen, setSeasonZipsModalOpen] = useState(false);
+    const [seasonZips, setSeasonZips] = useState([]);
+    const [loadingSeasonZips, setLoadingSeasonZips] = useState(false);
+    const [selectedArchiveUuids, setSelectedArchiveUuids] = useState([]);
+    const [bulkDeletingArchives, setBulkDeletingArchives] = useState(false);
+    const [deletingArchiveModalUuid, setDeletingArchiveModalUuid] = useState(null);
     const { refreshAll: refreshMediaCache } = useMediaCache() || {};
     const [deletingArchiveUuid, setDeletingArchiveUuid] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
@@ -341,6 +347,92 @@ export default function AdminMediaPage() {
     const loadMedia = () => {
         const params = search ? `?search=${encodeURIComponent(search)}` : '';
         api.get(`/admin/media${params}`).then((res) => setItems(res.data || []));
+    };
+
+    const loadSeasonZips = async () => {
+        setLoadingSeasonZips(true);
+        try {
+            const res = await api.get('/admin/season-archives');
+            setSeasonZips(res.data || []);
+        } catch (err) {
+            notify(err.message || 'Sezon ZIP dosyaları yüklenemedi.', 'error');
+        } finally {
+            setLoadingSeasonZips(false);
+        }
+    };
+
+    const openSeasonZipsModal = () => {
+        setSelectedArchiveUuids([]);
+        setSeasonZipsModalOpen(true);
+        loadSeasonZips();
+    };
+
+    const handleDeleteSingleArchive = async (uuid) => {
+        if (deletingArchiveModalUuid === uuid) return;
+        setDeletingArchiveModalUuid(uuid);
+        try {
+            await api.delete(`/admin/season-archives/${uuid}`);
+            setSeasonZips((prev) => prev.filter((a) => a.uuid !== uuid));
+            setSelectedArchiveUuids((prev) => prev.filter((id) => id !== uuid));
+            setItems((prev) =>
+                prev.map((item) => ({
+                    ...item,
+                    season_archives: (item.season_archives || []).filter((a) => a.uuid !== uuid),
+                })),
+            );
+            notify('Sezon ZIP dosyası silindi.');
+        } catch (err) {
+            notify(err.message || 'Sezon ZIP dosyası silinemedi.', 'error');
+        } finally {
+            setDeletingArchiveModalUuid(null);
+        }
+    };
+
+    const handleBulkDeleteArchives = async () => {
+        if (selectedArchiveUuids.length === 0 || bulkDeletingArchives) return;
+        if (!confirm(`Seçili ${selectedArchiveUuids.length} sezon ZIP dosyasını silmek istediğinize emin misiniz?`)) return;
+        setBulkDeletingArchives(true);
+        try {
+            const res = await api.post('/admin/season-archives/bulk-delete', { uuids: selectedArchiveUuids });
+            const deleted = res.deleted_uuids || [];
+            setSeasonZips((prev) => prev.filter((a) => !deleted.includes(a.uuid)));
+            setSelectedArchiveUuids((prev) => prev.filter((id) => !deleted.includes(id)));
+            setItems((prev) =>
+                prev.map((item) => ({
+                    ...item,
+                    season_archives: (item.season_archives || []).filter((a) => !deleted.includes(a.uuid)),
+                })),
+            );
+            notify(res.message || `${deleted.length} sezon ZIP dosyası silindi.`);
+        } catch (err) {
+            notify(err.message || 'Toplu silme işlemi başarısız oldu.', 'error');
+        } finally {
+            setBulkDeletingArchives(false);
+        }
+    };
+
+    const formatArchiveExpiry = (expiresAt) => {
+        if (!expiresAt) return 'Hazırlandıktan 3 gün sonra otomatik silinir';
+        const target = new Date(expiresAt);
+        if (Number.isNaN(target.getTime())) return '—';
+        const formatted = target.toLocaleString('tr-TR', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+        const diffMs = target.getTime() - Date.now();
+        if (diffMs <= 0) return `${formatted} (Süresi doldu, temizlenmeyi bekliyor)`;
+        const totalMinutes = Math.floor(diffMs / 60000);
+        const days = Math.floor(totalMinutes / (60 * 24));
+        const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+        const mins = totalMinutes % 60;
+        const parts = [];
+        if (days > 0) parts.push(`${days} gün`);
+        if (hours > 0) parts.push(`${hours} sa`);
+        if (days === 0 && mins > 0) parts.push(`${mins} dk`);
+        return `${formatted} (${parts.join(' ') || 'az kaldı'} kaldı)`;
     };
 
     const handleBumpMedia = async () => {
@@ -761,6 +853,14 @@ export default function AdminMediaPage() {
                     className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                        type="button"
+                        onClick={openSeasonZipsModal}
+                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                    >
+                        <Archive className="size-4 text-[#f5c518]" />
+                        Sezon ZIP'leri
+                    </button>
                     <button
                         type="button"
                         onClick={handleRefreshRatings}
@@ -2169,6 +2269,176 @@ export default function AdminMediaPage() {
                     </div>
                 );
             })()}
+
+            {seasonZipsModalOpen && (
+                <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between gap-4 px-5 py-4 border-b border-[#2a343c]">
+                            <div className="min-w-0">
+                                <h2 className="font-bold text-[#f9f8ff] text-[16px] flex items-center gap-2">
+                                    <Archive className="size-4 text-[#f5c518]" />
+                                    Sezon ZIP Dosyaları
+                                    <span className="px-2 py-0.5 rounded-[8px] bg-[#1f2830] text-[#f5c518] text-[11px] font-semibold">
+                                        {seasonZips.length}
+                                    </span>
+                                </h2>
+                                <p className="text-[11px] text-[#959ca3] mt-0.5">
+                                    Oluşturulan sezon ZIP paketleri hazırlandıktan 3 gün sonra otomatik olarak silinir.
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={loadSeasonZips}
+                                    disabled={loadingSeasonZips}
+                                    title="Listeyi Yenile"
+                                    className="p-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer disabled:opacity-50"
+                                >
+                                    <RefreshCw className={`size-4 ${loadingSeasonZips ? 'animate-spin' : ''}`} />
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSeasonZipsModalOpen(false)}
+                                    className="p-2 rounded-[10px] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                >
+                                    <X className="size-5" />
+                                </button>
+                            </div>
+                        </div>
+
+                        {seasonZips.length > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 bg-[#12191e] border-b border-[#2a343c]/60">
+                                <label className="flex items-center gap-2 text-[12px] text-[#f9f8ff] font-medium cursor-pointer select-none">
+                                    <input
+                                        type="checkbox"
+                                        checked={seasonZips.length > 0 && selectedArchiveUuids.length === seasonZips.length}
+                                        onChange={() =>
+                                            setSelectedArchiveUuids((prev) =>
+                                                prev.length === seasonZips.length ? [] : seasonZips.map((a) => a.uuid),
+                                            )
+                                        }
+                                        className="rounded accent-[#f5c518] cursor-pointer"
+                                    />
+                                    Tümünü Seç ({seasonZips.length})
+                                </label>
+                                {selectedArchiveUuids.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkDeleteArchives}
+                                        disabled={bulkDeletingArchives}
+                                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                        {bulkDeletingArchives ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                        Seçilenleri Sil ({selectedArchiveUuids.length})
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        <div className="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col gap-2.5">
+                            {loadingSeasonZips ? (
+                                <div className="py-12 flex items-center justify-center gap-2 text-[#959ca3] text-[13px]">
+                                    <Loader2 className="size-4 animate-spin text-[#f5c518]" />
+                                    Sezon ZIP dosyaları yükleniyor...
+                                </div>
+                            ) : seasonZips.length === 0 ? (
+                                <div className="py-12 text-center text-[#959ca3] text-[13px]">
+                                    Henüz oluşturulmuş sezon ZIP dosyası yok.
+                                </div>
+                            ) : (
+                                seasonZips.map((archive) => {
+                                    const checked = selectedArchiveUuids.includes(archive.uuid);
+                                    const isDeleting = deletingArchiveModalUuid === archive.uuid;
+                                    const statusBadge =
+                                        archive.status === 'ready'
+                                            ? 'bg-[#22c55e]/15 text-[#4ade80]'
+                                            : archive.status === 'failed'
+                                                ? 'bg-[#ef4444]/15 text-[#f87171]'
+                                                : 'bg-[#f5c518]/15 text-[#f5c518]';
+                                    const statusLabel =
+                                        archive.status === 'ready'
+                                            ? 'Hazır'
+                                            : archive.status === 'failed'
+                                                ? 'Hatalı'
+                                                : archive.status === 'processing'
+                                                    ? `İşleniyor (%${archive.progress ?? 0})`
+                                                    : 'Kuyrukta';
+
+                                    return (
+                                        <div
+                                            key={archive.uuid}
+                                            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-[14px] border transition-colors ${
+                                                checked
+                                                    ? 'bg-[#1f2830] border-[#f5c518]/50'
+                                                    : 'bg-[#1b232a] border-[#2a343c]/60'
+                                            }`}
+                                        >
+                                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() =>
+                                                        setSelectedArchiveUuids((prev) =>
+                                                            prev.includes(archive.uuid)
+                                                                ? prev.filter((id) => id !== archive.uuid)
+                                                                : [...prev, archive.uuid],
+                                                        )
+                                                    }
+                                                    className="mt-1 rounded accent-[#f5c518] cursor-pointer shrink-0"
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-semibold text-[#f9f8ff] text-[13px] truncate">
+                                                            {archive.media_item?.title || `Medya #${archive.media_item_id}`}
+                                                        </span>
+                                                        <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#f5c518] text-[11px] font-bold">
+                                                            {archive.season}. Sezon
+                                                        </span>
+                                                        <span className={`px-2 py-0.5 rounded-[6px] text-[10px] font-semibold ${statusBadge}`}>
+                                                            {statusLabel}
+                                                        </span>
+                                                        {archive.storage_server?.name && (
+                                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#959ca3] text-[10px] font-medium">
+                                                                {archive.storage_server.name}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="font-mono text-[11.5px] text-[#d1d5db] break-all mt-1">
+                                                        {archive.archive_name}
+                                                    </p>
+                                                    <p className="text-[11px] text-[#959ca3] mt-1">
+                                                        Otomatik silinme: <span className="text-[#f5c518] font-medium">{formatArchiveExpiry(archive.expires_at)}</span>
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="flex items-center justify-end gap-2 shrink-0">
+                                                {archive.download_url && (
+                                                    <a
+                                                        href={archive.download_url}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#263038] hover:bg-[#313e48] text-[#f5c518] text-[11px] font-semibold"
+                                                    >
+                                                        <DownloadCloud className="size-3.5" />
+                                                        İndir
+                                                    </a>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteSingleArchive(archive.uuid)}
+                                                    disabled={isDeleting || bulkDeletingArchives}
+                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 text-[#f87171] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                                >
+                                                    {isDeleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                                    Sil
+                                                </button>
+                                            </div>
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </AdminLayout>
     );
 }

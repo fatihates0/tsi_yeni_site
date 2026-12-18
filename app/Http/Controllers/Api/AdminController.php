@@ -342,6 +342,34 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi güncellendi.', 'data' => $item->fresh('tracks')]);
     }
 
+    public function seasonArchivesIndex(): JsonResponse
+    {
+        $archives = SeasonArchive::with([
+            'mediaItem:id,title,poster_url',
+            'storageServer:id,name',
+        ])
+            ->latest()
+            ->get()
+            ->map(fn (SeasonArchive $archive): array => [
+                'uuid' => $archive->uuid,
+                'media_item_id' => $archive->media_item_id,
+                'media_item' => $archive->mediaItem,
+                'storage_server' => $archive->storageServer,
+                'season' => $archive->season,
+                'archive_name' => $archive->archive_name,
+                'status' => $archive->status,
+                'progress' => $archive->progress,
+                'stage' => $archive->stage,
+                'expires_at' => $archive->expires_at?->toIso8601String(),
+                'created_at' => $archive->created_at?->toIso8601String(),
+                'download_url' => $archive->status === 'ready' && $archive->file_path
+                    ? "/api/admin/season-archives/{$archive->uuid}/download"
+                    : null,
+            ]);
+
+        return response()->json(['data' => $archives]);
+    }
+
     public function seasonArchiveDownload(Request $request, string $uuid, MediaDownloadService $downloads): Response
     {
         abort_unless($request->isMethod('GET'), 405);
@@ -357,20 +385,58 @@ class AdminController extends Controller
     public function seasonArchiveDestroy(string $uuid, ExternalStorageService $storage): JsonResponse
     {
         DB::transaction(function () use ($uuid, $storage): void {
-            $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
-                ->lockForUpdate()->firstOrFail();
+            $archive = SeasonArchive::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
 
-            try {
-                $archive->deleteStoredFile($storage);
-            } catch (\RuntimeException $error) {
-                report($error);
-                abort(502, 'Sezon ZIP dosyası depolamadan silinemedi.');
+            if ($archive->file_path) {
+                try {
+                    $archive->deleteStoredFile($storage);
+                } catch (\RuntimeException $error) {
+                    report($error);
+                    abort(502, 'Sezon ZIP dosyası depolamadan silinemedi.');
+                }
             }
 
             $archive->delete();
         });
 
         return response()->json(['message' => 'Sezon ZIP dosyası silindi.']);
+    }
+
+    public function seasonArchiveBulkDestroy(Request $request, ExternalStorageService $storage): JsonResponse
+    {
+        $validated = $request->validate([
+            'uuids' => ['required', 'array', 'min:1'],
+            'uuids.*' => ['required', 'uuid'],
+        ]);
+
+        $deletedUuids = [];
+        foreach ($validated['uuids'] as $uuid) {
+            DB::transaction(function () use ($uuid, $storage, &$deletedUuids): void {
+                $archive = SeasonArchive::where('uuid', $uuid)->lockForUpdate()->first();
+                if (! $archive) {
+                    return;
+                }
+
+                if ($archive->file_path) {
+                    try {
+                        $archive->deleteStoredFile($storage);
+                    } catch (\RuntimeException $error) {
+                        report($error);
+                        abort(502, "Sezon ZIP dosyası depolamadan silinemedi: {$archive->archive_name}");
+                    }
+                }
+
+                $archive->delete();
+                $deletedUuids[] = $uuid;
+            });
+        }
+
+        $count = count($deletedUuids);
+
+        return response()->json([
+            'message' => "{$count} sezon ZIP dosyası silindi.",
+            'deleted_uuids' => $deletedUuids,
+        ]);
     }
 
     public function mediaDestroy(int $id): JsonResponse

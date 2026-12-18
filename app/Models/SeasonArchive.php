@@ -26,6 +26,11 @@ class SeasonArchive extends Model
         'expires_at' => 'datetime',
     ];
 
+    public function mediaItem(): BelongsTo
+    {
+        return $this->belongsTo(MediaItem::class);
+    }
+
     public function storageServer(): BelongsTo
     {
         return $this->belongsTo(StorageServer::class);
