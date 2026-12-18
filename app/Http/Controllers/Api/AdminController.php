@@ -19,6 +19,7 @@ use App\Models\FpsProfile;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\StorageServer;
+use App\Models\StorageTransfer;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
@@ -1243,7 +1244,7 @@ class AdminController extends Controller
 
         $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedSubtitleExt);
         $filesDir = $track->mediaItem ? $namer->filesDir($track->mediaItem) : 'files';
-        $server = $track->storageServer ?: $storage->pickRandomActive();
+        $server = $track->storageServer?->is_active ? $track->storageServer : $storage->pickRandomActive();
         $created = [];
 
         foreach ($files as $file) {
@@ -1464,8 +1465,6 @@ class AdminController extends Controller
 
     public function storageServerUpdate(Request $request, int $id): JsonResponse
     {
-        $server = StorageServer::findOrFail($id);
-
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
             'driver' => ['sometimes', 'in:ftp,ftps,webdav,s3'],
@@ -1486,13 +1485,18 @@ class AdminController extends Controller
             unset($validated['password']);
         }
 
-        $driver = $validated['driver'] ?? $server->driver;
-        $bucket = array_key_exists('bucket', $validated) ? $validated['bucket'] : $server->bucket;
-        if ($driver === 's3' && empty($bucket)) {
-            return response()->json(['message' => 'S3 / RustFS için bucket adı zorunludur.'], 422);
-        }
+        $server = DB::transaction(function () use ($id, $validated): StorageServer {
+            $server = StorageServer::whereKey($id)->lockForUpdate()->firstOrFail();
+            abort_if(StorageTransfer::usingServers([$id])->whereIn('status', StorageTransfer::ACTIVE_STATUSES)->exists(),
+                409, 'Aktif depolama transferi sırasında sunucu ayarları değiştirilemez.');
 
-        $server->update($validated);
+            $driver = $validated['driver'] ?? $server->driver;
+            $bucket = array_key_exists('bucket', $validated) ? $validated['bucket'] : $server->bucket;
+            abort_if($driver === 's3' && empty($bucket), 422, 'S3 / RustFS için bucket adı zorunludur.');
+            $server->update($validated);
+
+            return $server;
+        }, 3);
 
         return response()->json([
             'message' => 'Depolama sunucusu güncellendi.',
@@ -1504,8 +1508,13 @@ class AdminController extends Controller
     {
         DB::transaction(function () use ($id) {
             $server = StorageServer::whereKey($id)->lockForUpdate()->firstOrFail();
-            abort_if(SeasonArchive::where('storage_server_id', $id)->exists(), 422,
-                'Bu sunucuda kuyrukta veya depolamada sezon paketleri var. Sunucuyu pasifleştirebilir ve paketlerin temizlenmesini bekleyebilirsiniz.');
+            abort_if(StorageTransfer::usingServers([$id])->whereIn('status', StorageTransfer::ACTIVE_STATUSES)->exists(),
+                409, 'Aktif depolama transferinde kullanılan sunucu silinemez.');
+            abort_if(AudioTrack::where('storage_server_id', $id)->exists()
+                || TrackSubtitle::where('storage_server_id', $id)->exists()
+                || ConversionJob::where('storage_server_id', $id)->exists()
+                || SeasonArchive::where('storage_server_id', $id)->exists(),
+                422, 'Bu sunucuya bağlı dosya kayıtları var. Önce depolama transferini tamamlayın.');
             $server->delete();
         });
 

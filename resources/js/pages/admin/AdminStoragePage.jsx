@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server, ShieldCheck } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import StorageTransfers from '../../components/StorageTransfers';
 import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { usePolling } from '../../lib/usePolling';
@@ -44,9 +45,9 @@ export default function AdminStoragePage() {
     const [testingId, setTestingId] = useState(null);
     const [corsLoadingId, setCorsLoadingId] = useState(null);
 
-    const loadServers = () => {
-        api.get('/admin/storage-servers').then((res) => setServers(res.data || []));
-    };
+    const loadServers = useCallback(() => {
+        api.get('/admin/storage-servers').then((res) => setServers(res.data || [])).catch(() => {});
+    }, []);
 
     const loadAudit = async () => {
         try {
@@ -196,6 +197,8 @@ export default function AdminStoragePage() {
                     Yeni Sunucu Ekle
                 </button>
             </div>
+
+            <StorageTransfers servers={servers} refreshServers={loadServers} />
 
             <section className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5">
                 <div className="flex flex-wrap justify-between items-center gap-3">

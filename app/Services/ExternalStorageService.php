@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\StorageServer;
 use Closure;
 use CurlHandle;
+use Generator;
 use Illuminate\Support\Str;
 use RuntimeException;
+use SimpleXMLElement;
 
 class ExternalStorageService
 {
@@ -47,6 +49,210 @@ class ExternalStorageService
     public function storedPath(StorageServer $server, string $remoteKey): string
     {
         return $this->normalizeKey($server->base_path, $remoteKey);
+    }
+
+    public function transferRoot(StorageServer $server): string
+    {
+        [, $host, $prefix] = $this->parseEndpoint($server->host, $server->port, 'https');
+        $base = trim(str_replace('\\', '/', (string) $server->base_path), '/');
+
+        return match ($server->driver) {
+            's3' => 's3://'.strtolower($host).'/'.$server->bucket.'/'.$base,
+            'webdav' => 'dav://'.strtolower($host).'/'.trim($prefix.'/'.$base, '/'),
+            'ftp', 'ftps' => 'ftp://'.strtolower((string) parse_url($this->buildFtpUrl($server, ''), PHP_URL_HOST))
+                .':'.(parse_url($this->buildFtpUrl($server, ''), PHP_URL_PORT) ?: 21)
+                .'/'.rawurlencode((string) $server->username).'/'.$base,
+        };
+    }
+
+    public function relativeTransferPath(StorageServer $server, string $path): string
+    {
+        $path = ltrim($path, '/');
+        $base = trim(str_replace('\\', '/', (string) $server->base_path), '/');
+        $relative = $base !== '' && str_starts_with($path, $base.'/') ? substr($path, strlen($base) + 1) : $path;
+        if ($relative === '' || preg_match('/[\x00-\x1f\x7f\\\\]/', $relative)
+            || array_intersect(explode('/', $relative), ['.', '..', ''])) {
+            throw new RuntimeException('Depolama envanterinde desteklenmeyen bir dosya yolu var.');
+        }
+
+        return $relative;
+    }
+
+    /** @return Generator<int, string> */
+    public function listTransferFiles(StorageServer $server): Generator
+    {
+        $base = trim(str_replace('\\', '/', (string) $server->base_path), '/');
+        if ($server->driver === 's3') {
+            yield from $this->listS3Files($server, $base);
+
+            return;
+        }
+
+        $folders = [$base];
+        while ($folders) {
+            $folder = array_pop($folders);
+            $entries = $server->driver === 'webdav'
+                ? $this->listWebDavFolder($server, $folder)
+                : $this->listFtpFolder($server, $folder);
+            foreach ($entries as [$key, $directory]) {
+                $this->relativeTransferPath($server, $key);
+                if ($directory) {
+                    $folders[] = $key;
+                } else {
+                    yield $key;
+                }
+            }
+        }
+    }
+
+    /** @return Generator<int, string> */
+    private function listS3Files(StorageServer $server, string $base): Generator
+    {
+        $target = $this->buildS3Target($server, '');
+        $token = '';
+        do {
+            $parameters = ['encoding-type' => 'url', 'list-type' => '2', 'prefix' => $base !== '' ? $base.'/' : ''];
+            if ($token !== '') {
+                $parameters['continuation-token'] = $token;
+            }
+            ksort($parameters);
+            $query = http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
+            $headers = $this->signS3Request($server, 'GET', $target['host'], $target['canonical_uri'], [], $query);
+            $xml = $this->storageXml($this->transferRequest($server, $target['url'].'?'.$query, [CURLOPT_HTTPHEADER => $headers]));
+            if ($xml->getName() !== 'ListBucketResult') {
+                throw new RuntimeException('Depolama sunucusu geçerli bir S3 dosya listesi döndürmedi.');
+            }
+            foreach ($xml->Contents as $object) {
+                $key = rawurldecode((string) $object->Key);
+                if ($key !== '' && ! str_ends_with($key, '/')) {
+                    $this->relativeTransferPath($server, $key);
+                    yield $key;
+                }
+            }
+            if ((string) $xml->IsTruncated !== 'true') {
+                return;
+            }
+            $next = (string) $xml->NextContinuationToken;
+            if ($next === '' || $next === $token) {
+                throw new RuntimeException('S3 envanterinin sonraki sayfası alınamadı.');
+            }
+            $token = $next;
+        } while (true);
+    }
+
+    /** @return list<array{string, bool}> */
+    private function listFtpFolder(StorageServer $server, string $folder): array
+    {
+        $url = rtrim($this->buildFtpUrl($server, $folder), '/').'/';
+        $body = $this->transferRequest($server, $url, [
+            CURLOPT_CUSTOMREQUEST => 'MLSD',
+            CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+            CURLOPT_USE_SSL => $server->driver === 'ftps' ? CURLUSESSL_ALL : CURLUSESSL_NONE,
+        ]);
+        $entries = [];
+        foreach (preg_split('/\r?\n/', rtrim($body, "\r\n")) ?: [] as $line) {
+            if ($line === '') {
+                continue;
+            }
+            [$facts, $name] = array_pad(explode(' ', $line, 2), 2, '');
+            if (! preg_match('/(?:^|;)type=([^;]+);/i', $facts, $matches) || $name === '') {
+                throw new RuntimeException('FTP sunucusu makine tarafından okunabilir MLSD listesi döndürmedi.');
+            }
+            $type = strtolower($matches[1]);
+            if (in_array($type, ['cdir', 'pdir'], true) || in_array($name, ['.', '..'], true)) {
+                continue;
+            }
+            if (str_contains($name, '/') || ! in_array($type, ['file', 'dir'], true)) {
+                throw new RuntimeException('FTP dizininde desteklenmeyen bir dosya türü veya bağlantı var.');
+            }
+            $entries[] = [ltrim($folder.'/'.$name, '/'), $type === 'dir'];
+        }
+
+        return $entries;
+    }
+
+    /** @return list<array{string, bool}> */
+    private function listWebDavFolder(StorageServer $server, string $folder): array
+    {
+        $root = rtrim(rawurldecode((string) parse_url($this->buildWebDavUrl($server, ''), PHP_URL_PATH)), '/').'/';
+        $url = rtrim($this->buildWebDavUrl($server, $folder), '/').'/';
+        $body = $this->transferRequest($server, $url, [
+            CURLOPT_CUSTOMREQUEST => 'PROPFIND',
+            CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+            CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
+            CURLOPT_HTTPHEADER => ['Depth: 1', 'Content-Type: application/xml'],
+            CURLOPT_POSTFIELDS => '<propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>',
+        ]);
+        $xml = $this->storageXml($body);
+        if ($xml->getName() !== 'multistatus') {
+            throw new RuntimeException('WebDAV sunucusu geçerli bir dizin listesi döndürmedi.');
+        }
+        $entries = [];
+        foreach ($xml->children('DAV:')->response as $entry) {
+            $response = $entry->children('DAV:');
+            $path = rawurldecode((string) parse_url((string) $response->href, PHP_URL_PATH));
+            if (rtrim($path, '/') === rtrim($root.$folder, '/')) {
+                continue;
+            }
+            if (! str_starts_with($path, $root)) {
+                throw new RuntimeException('WebDAV dizin listesi depolama kökü dışında bir yol içeriyor.');
+            }
+            $key = rtrim(substr($path, strlen($root)), '/');
+            if ($key === $folder) {
+                continue;
+            }
+            if (($folder !== '' && ! str_starts_with($key, $folder.'/')) || basename($key) !== substr($key, $folder === '' ? 0 : strlen($folder) + 1)) {
+                throw new RuntimeException('WebDAV dizin listesinde beklenmeyen bir yol var.');
+            }
+
+            $resource = null;
+            foreach ($response->propstat as $propstat) {
+                $properties = $propstat->children('DAV:');
+                if (preg_match('/\s200(?:\s|$)/', (string) $properties->status)) {
+                    $resource = $properties->prop->children('DAV:')->resourcetype;
+                    break;
+                }
+            }
+            if ($resource === null) {
+                throw new RuntimeException('WebDAV dosya türü okunamadı.');
+            }
+            $entries[] = [$key, isset($resource->children('DAV:')->collection)];
+        }
+
+        return $entries;
+    }
+
+    private function storageXml(string $body): SimpleXMLElement
+    {
+        $xml = simplexml_load_string(trim($body), SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        if ($xml === false) {
+            throw new RuntimeException('Depolama sunucusu geçersiz bir XML yanıtı döndürdü.');
+        }
+
+        return $xml;
+    }
+
+    private function transferRequest(StorageServer $server, string $url, array $options): string
+    {
+        $handle = curl_init($url);
+        try {
+            curl_setopt_array($handle, $options + [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 120,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+            ]);
+            $body = curl_exec($handle);
+            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            if ($body === false || $status < 200 || $status >= 300) {
+                throw new RuntimeException("Depolama isteği tamamlanamadı (durum {$status}).");
+            }
+
+            return (string) $body;
+        } finally {
+            curl_close($handle);
+        }
     }
 
     private function monitorUpload(CurlHandle $handle, ?Closure $onProgress): void
@@ -758,12 +964,20 @@ class ExternalStorageService
             throw new RuntimeException("S3/RustFS sunucusu '{$server->name}' için bucket adı tanımlı değil.");
         }
 
+        $size = filesize($localPath);
+        if ($size === false) {
+            throw new RuntimeException('Yüklenecek dosyanın boyutu okunamadı.');
+        }
+        if ($size >= 4 * 1024 ** 3) {
+            $this->uploadS3Parts($server, $localPath, $key, $mime, $size, $onProgress);
+
+            return;
+        }
+
         $target = $this->buildS3Target($server, $key);
         $headers = $this->signS3Request($server, 'PUT', $target['host'], $target['canonical_uri'], [
             'content-type' => $mime,
         ]);
-
-        $size = filesize($localPath);
         $fh = fopen($localPath, 'rb');
         if (! $fh) {
             throw new RuntimeException('Yerel ses dosyası okunmak üzere açılamadı.');
@@ -799,6 +1013,100 @@ class ExternalStorageService
             curl_close($ch);
             fclose($fh);
         }
+    }
+
+    private function uploadS3Parts(StorageServer $server, string $localPath, string $key, string $mime, int $size, ?Closure $onProgress): void
+    {
+        $stream = fopen($localPath, 'rb');
+        if (! $stream) {
+            throw new RuntimeException('Parçalı yükleme için yerel dosya açılamadı.');
+        }
+
+        $uploadId = null;
+        try {
+            $start = $this->storageXml($this->multipartRequest($server, $key, 'POST', ['uploads' => ''],
+                [CURLOPT_POSTFIELDS => ''], ['content-type' => $mime]));
+            $uploadId = (string) $start->UploadId;
+            if ($uploadId === '') {
+                throw new RuntimeException('Depolama sunucusu parçalı yükleme kimliği döndürmedi.');
+            }
+
+            $parts = '';
+            $partSize = max(32 * 1024 ** 2, (int) ceil($size / 10000));
+            for ($position = 0, $number = 1; $position < $size; $position += $partSize, $number++) {
+                $length = min($partSize, $size - $position);
+                $remaining = $length;
+                $etag = '';
+                $options = [
+                    CURLOPT_UPLOAD => true,
+                    CURLOPT_INFILE => $stream,
+                    CURLOPT_INFILESIZE => $length,
+                    CURLOPT_TIMEOUT => 300,
+                    CURLOPT_READFUNCTION => function (CurlHandle $handle, mixed $file, int $maxBytes) use ($stream, &$remaining): string {
+                        $chunk = $remaining > 0 ? fread($stream, min($maxBytes, $remaining)) : '';
+                        if ($chunk === false) {
+                            return '';
+                        }
+                        $remaining -= strlen($chunk);
+
+                        return $chunk;
+                    },
+                    CURLOPT_HEADERFUNCTION => function (CurlHandle $handle, string $header) use (&$etag): int {
+                        if (str_starts_with(strtolower($header), 'etag:')) {
+                            $etag = trim(substr($header, 5));
+                        }
+
+                        return strlen($header);
+                    },
+                ];
+                if ($onProgress) {
+                    $options[CURLOPT_NOPROGRESS] = false;
+                    $options[CURLOPT_XFERINFOFUNCTION] = function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress, $position, $size): int {
+                        $onProgress(min(1, ($position + $uploaded) / $size));
+
+                        return 0;
+                    };
+                }
+                $this->multipartRequest($server, $key, 'PUT', ['partNumber' => $number, 'uploadId' => $uploadId], $options);
+                if ($etag === '' || $remaining !== 0) {
+                    throw new RuntimeException('Parçalı yüklemenin bir bölümü doğrulanamadı.');
+                }
+                $parts .= '<Part><PartNumber>'.$number.'</PartNumber><ETag>'
+                    .htmlspecialchars($etag, ENT_QUOTES | ENT_XML1, 'UTF-8').'</ETag></Part>';
+            }
+
+            $response = $this->storageXml($this->multipartRequest($server, $key, 'POST', ['uploadId' => $uploadId], [
+                CURLOPT_POSTFIELDS => '<CompleteMultipartUpload>'.$parts.'</CompleteMultipartUpload>',
+                CURLOPT_TIMEOUT => 300,
+            ], ['content-type' => 'application/xml']));
+            if ($response->getName() !== 'CompleteMultipartUploadResult') {
+                throw new RuntimeException('Depolama sunucusu parçalı yüklemeyi tamamlayamadı.');
+            }
+        } catch (\Throwable $error) {
+            if ($uploadId) {
+                try {
+                    $this->multipartRequest($server, $key, 'DELETE', ['uploadId' => $uploadId]);
+                } catch (RuntimeException $cleanupError) {
+                    report($cleanupError);
+                }
+            }
+
+            throw $error;
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    private function multipartRequest(StorageServer $server, string $key, string $method, array $parameters, array $options = [], array $headers = []): string
+    {
+        ksort($parameters);
+        $query = http_build_query($parameters, '', '&', PHP_QUERY_RFC3986);
+        $target = $this->buildS3Target($server, $key);
+
+        return $this->transferRequest($server, $target['url'].'?'.$query, $options + [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $this->signS3Request($server, $method, $target['host'], $target['canonical_uri'], $headers, $query),
+        ]);
     }
 
     private function deleteS3(StorageServer $server, string $key): void

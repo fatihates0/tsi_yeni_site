@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
+use App\Http\Controllers\Api\StorageTransferController;
 use App\Http\Controllers\Api\SupportController;
 use Illuminate\Support\Facades\Route;
 
@@ -150,6 +151,10 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings']);
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus']);
+
+    Route::get('/storage-transfers', [StorageTransferController::class, 'index']);
+    Route::post('/storage-transfers', [StorageTransferController::class, 'store'])->middleware('throttle:user-writes');
+    Route::post('/storage-transfers/{transfer}/retry', [StorageTransferController::class, 'retry'])->whereNumber('transfer')->middleware('throttle:user-writes');
 
     Route::get('/storage-servers', [AdminController::class, 'storageServersIndex']);
     Route::post('/storage-servers', [AdminController::class, 'storageServerStore']);

@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\AuditMediaStorage;
+use App\Jobs\RunStorageTransfer;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -25,7 +26,14 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->everyMinute()
         ->withoutOverlapping(35)
         ->runInBackground();
+
+    Schedule::command('queue:work --queue=depo_tasi --stop-when-empty --max-time=1800 --timeout=1800 --tries=1')
+        ->everyMinute()
+        ->withoutOverlapping(35)
+        ->runInBackground();
 }
+
+Schedule::call([RunStorageTransfer::class, 'dispatchDue'])->name('dispatch-storage-transfers')->everyMinute()->onOneServer();
 
 // Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
 Schedule::command('uploads:clean-stale --hours=2')
