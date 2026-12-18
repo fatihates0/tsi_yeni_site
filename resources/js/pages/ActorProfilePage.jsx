@@ -85,7 +85,7 @@ export default function ActorProfilePage() {
                             </a>
                         )}
                     </div>
-                    <h1 className="font-bold text-[#f9f8ff] text-[26px] leading-tight">{actor.name}</h1>
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] leading-tight">{actor.name}</h1>
                     <p className="text-[#959ca3] text-[13px]">
                         Sitede yer aldığı toplam içerik: <span className="text-[#f5c518] font-semibold">{items.length} yapım</span>
                     </p>
@@ -97,7 +97,7 @@ export default function ActorProfilePage() {
             </h2>
 
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                     {Array.from({ length: 4 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
@@ -108,7 +108,7 @@ export default function ActorProfilePage() {
                 </div>
             ) : (
                 <>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                         {items.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((item) => (
                             <div key={item.id} className="flex flex-col gap-1.5 min-w-0 w-full">
                                 <AudioPackCard item={item} />

@@ -36,7 +36,7 @@ export default function FavoritesPage() {
     return (
         <div className="flex flex-col gap-[22px] w-full">
             <div className="flex gap-[16px] items-center flex-wrap">
-                <h1 className="font-bold text-[#f9f8ff] text-[26px]">Favori Ses Dosyalarım</h1>
+                <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Favori Ses Dosyalarım</h1>
                 <div className="bg-[#1f2830] px-[12px] py-[4px] rounded-[12px]">
                     <span className="font-semibold text-[#f5c518] text-[13px]">{counts.all} kayıtlı dosya</span>
                 </div>
@@ -62,7 +62,7 @@ export default function FavoritesPage() {
             </div>
 
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                     {Array.from({ length: 6 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
@@ -73,7 +73,7 @@ export default function FavoritesPage() {
                 </div>
             ) : (
                 <>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                         {items.slice((page - 1) * PER_PAGE, page * PER_PAGE).map((item) => (
                             <AudioPackCard key={item.id} item={item} />
                         ))}

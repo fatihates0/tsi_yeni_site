@@ -63,7 +63,7 @@ export default function VipPlansPage() {
                         <span className="font-bold text-[#0e1518] text-[11px]">TSI VIP ÜYELİK</span>
                     </div>
                 </div>
-                <h1 className="font-bold text-[#f9f8ff] text-[26px] md:text-[28px]">
+                <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] md:text-[28px]">
                     Sınırsız ve Kayıpsız Türkçe Ses İndirme Deneyimi
                 </h1>
             </div>

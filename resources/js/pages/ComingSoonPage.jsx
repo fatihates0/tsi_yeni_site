@@ -27,7 +27,7 @@ export default function ComingSoonPage() {
     return (
         <div className="flex flex-col gap-[24px] w-full">
             <div className="flex items-center justify-between gap-3">
-                <h1 className="font-bold text-[#f9f8ff] text-[26px]">Yakında Eklenecek Ses Dosyaları</h1>
+                <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Yakında Eklenecek Ses Dosyaları</h1>
                 {!loading && items.length > 0 && (
                     <span className="text-[12px] text-[#959ca3] whitespace-nowrap">
                         {items.length} içerik

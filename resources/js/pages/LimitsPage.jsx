@@ -292,7 +292,7 @@ export default function LimitsPage() {
         <div className="flex flex-col gap-[24px] w-full">
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                    <h1 className="font-bold text-[#f9f8ff] text-[26px] flex items-center gap-2.5">
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
                         <Gauge className="size-6 text-[#f5c518]" />
                         Limitlerim
                     </h1>

@@ -132,35 +132,35 @@ export default function CatalogPage({ type }) {
     };
 
     return (
-        <div className="flex flex-col gap-[22px] w-full">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-1">
-                    <div className="flex items-center gap-3 flex-wrap">
-                        <h1 className="font-bold text-[#f9f8ff] text-[26px]">{title}</h1>
-                        <div className="bg-[#1f2830] px-[12px] py-[4px] rounded-[12px]">
-                            <span className="font-semibold text-[#f5c518] text-[13px]">
+        <div className="flex flex-col gap-4 sm:gap-[22px] w-full">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                <div className="flex flex-col gap-1 w-full">
+                    <div className="flex items-center justify-between sm:justify-start gap-2.5 flex-wrap">
+                        <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] leading-tight">{title}</h1>
+                        <div className="bg-[#1f2830] border border-[#2a343c]/60 px-2.5 py-1 sm:px-[12px] sm:py-[4px] rounded-[10px] sm:rounded-[12px] shrink-0">
+                            <span className="font-semibold text-[#f5c518] text-[12px] sm:text-[13px] whitespace-nowrap">
                                 {items.length} {unitLabel}
                             </span>
                         </div>
                     </div>
-                    <p className="text-[13px] text-[#959ca3]">{subtitle}</p>
+                    <p className="text-[12px] sm:text-[13px] text-[#959ca3]">{subtitle}</p>
                 </div>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 sm:gap-3 w-full">
                 <input
                     type="search"
                     aria-label="Yapım ara"
                     placeholder="Türkçe ad, orijinal ad veya IMDb ID"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    className="min-w-60 grow bg-[#1f2830] border border-[#2a343c] px-3 py-2 rounded-[12px] text-[13px] text-[#f9f8ff]"
+                    className="col-span-2 sm:min-w-60 sm:flex-1 w-full bg-[#1f2830] border border-[#2a343c] px-3.5 py-2.5 sm:py-2 rounded-[12px] text-[13px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518]/50 transition-colors"
                 />
                 {Object.entries(FILTER_LABELS).map(([key, label]) => (
                     <select key={key} aria-label={label} value={filters[key] || ''}
                         disabled={!filterOptions[key]?.length}
                         onChange={(event) => setFilters((previous) => ({ ...previous, [key]: event.target.value }))}
-                        className="bg-[#1f2830] border border-[#2a343c] px-3 py-2 rounded-[12px] text-[13px] text-[#f9f8ff] disabled:opacity-50">
+                        className="w-full sm:w-auto bg-[#1f2830] border border-[#2a343c] px-2.5 sm:px-3 py-2.5 sm:py-2 rounded-[12px] text-[12px] sm:text-[13px] text-[#f9f8ff] disabled:opacity-50 truncate outline-none focus:border-[#f5c518]/50">
                         <option value="">Tüm {label} seçenekleri</option>
                         {(filterOptions[key] || []).map((value) => <option key={value} value={value}>{value}</option>)}
                     </select>
@@ -168,14 +168,14 @@ export default function CatalogPage({ type }) {
             </div>
 
             {/* Genre Filter Bar */}
-            <div className="flex gap-[10px] items-center w-full overflow-x-auto pb-1">
+            <div className="flex gap-2 sm:gap-[10px] items-center w-full overflow-x-auto no-scrollbar pb-0.5">
                 {GENRES.map((genre) => {
                     const active = activeGenre === genre;
                     return (
                         <button
                             key={genre}
                             onClick={() => setActiveGenre(genre)}
-                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${
+                            className={`px-3.5 py-1.5 sm:px-[20px] sm:py-[8px] rounded-[20px] text-[12px] sm:text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                                 active
                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
@@ -188,7 +188,7 @@ export default function CatalogPage({ type }) {
             </div>
 
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                     {Array.from({ length: 6 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
@@ -196,8 +196,8 @@ export default function CatalogPage({ type }) {
             ) : loadError ? (
                 <p role="alert" className="text-[13px] text-red-300">{loadError}</p>
             ) : items.length === 0 ? (
-                <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
-                    <p className="text-[#f9f8ff] font-semibold text-[16px]">
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 sm:p-10 text-center">
+                    <p className="text-[#f9f8ff] font-semibold text-[15px] sm:text-[16px]">
                         Bu kategoride eşleşen {unitLabel} ses dosyası bulunamadı.
                     </p>
                     <button
@@ -209,7 +209,7 @@ export default function CatalogPage({ type }) {
                 </div>
             ) : (
                 <>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                         {pagedItems.map((item) => (
                             <AudioPackCard key={item.id} item={item} />
                         ))}

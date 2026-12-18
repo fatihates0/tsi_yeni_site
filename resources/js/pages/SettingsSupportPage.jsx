@@ -173,7 +173,7 @@ export default function SettingsSupportPage() {
 
     return (
         <div className="flex flex-col gap-[24px] w-full max-w-5xl">
-            <h1 className="font-bold text-[#f9f8ff] text-[26px]">Profilim</h1>
+            <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Profilim</h1>
 
             {/* Account Summary Card */}
             <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-wrap sm:flex-nowrap gap-[20px] items-center px-[24px] py-[22px] rounded-[20px] w-full">

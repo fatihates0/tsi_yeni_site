@@ -187,7 +187,7 @@ export default function ConverterPage() {
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex flex-wrap gap-[14px] items-center justify-between">
                 <div className="flex flex-wrap gap-[14px] items-center">
-                    <h1 className="font-bold text-[#f9f8ff] text-[26px]">Ses Format Dönüştürücü</h1>
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Ses Format Dönüştürücü</h1>
                     {vipSummary && monthlyConvert && (
                         <div
                             className={`bg-[#1f2830] px-[12px] py-[5px] rounded-[12px] border ${
@@ -335,7 +335,7 @@ export default function ConverterPage() {
                     {/* Settings Grid */}
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-[20px] w-full">
                         {/* Left: Format, Channels, Bitrate, Locked Sample Rate */}
-                        <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[16px] p-[22px] rounded-[18px]">
+                        <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col gap-[16px] p-4 sm:p-[22px] rounded-[18px]">
                             <div className="flex flex-col gap-[8px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[14px]">Hedef Ses Formatı</p>
                                 <div className="flex flex-wrap gap-[8px]">

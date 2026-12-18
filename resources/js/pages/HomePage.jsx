@@ -213,7 +213,7 @@ export default function HomePage() {
             {hero && carouselVersion === 'v2' && (
                 <div
                     {...dragProps}
-                    className="relative h-[360px] xl:h-[400px] 2xl:h-[460px] w-full select-none cursor-grab active:cursor-grabbing"
+                    className="relative h-[270px] sm:h-[340px] lg:h-[360px] xl:h-[400px] 2xl:h-[460px] w-full select-none cursor-grab active:cursor-grabbing"
                 >
                     {/* Slide 3 (Peek) — Figma 36:237 */}
                     {thirdHero && (
@@ -280,12 +280,12 @@ export default function HomePage() {
                         {heroPills.length > 0 && (
                             <div
                                 key={`v2-pills-${hero.id}`}
-                                className="hero-content-enter absolute left-[24px] right-[24px] top-[22px] flex flex-wrap gap-[8px]"
+                                className="hero-content-enter absolute left-4 right-4 top-4 sm:left-[24px] sm:right-[24px] sm:top-[22px] flex flex-wrap gap-1.5 sm:gap-[8px]"
                             >
                                 {heroPills.map((pill, idx) => (
                                     <span
                                         key={idx}
-                                        className="bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-[12px] py-[5px] rounded-full font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap"
+                                        className="bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-2.5 py-1 sm:px-[12px] sm:py-[5px] rounded-full font-medium text-[#f9f8ff] text-[11px] sm:text-[12px] whitespace-nowrap"
                                     >
                                         {pill}
                                     </span>
@@ -296,24 +296,24 @@ export default function HomePage() {
                         {/* Trailer & Title — Figma 36:251 */}
                         <div
                             key={`v2-info-${hero.id}`}
-                            className="hero-content-enter absolute left-[24px] right-[80px] bottom-[24px] flex items-center gap-[16px]"
+                            className="hero-content-enter absolute left-4 right-[68px] bottom-4 sm:left-[24px] sm:right-[80px] sm:bottom-[24px] flex items-center gap-3 sm:gap-[16px]"
                         >
                             <button
                                 type="button"
                                 onClick={() => openHeroTrailer(hero)}
                                 aria-label="Fragmanı oynat"
-                                className="bg-[#ffffff47] hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[46px] shrink-0 cursor-pointer"
+                                className="bg-[#ffffff47] hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[40px] sm:size-[46px] shrink-0 cursor-pointer"
                             >
-                                <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-[18px]" />
+                                <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-[16px] sm:size-[18px]" />
                             </button>
                             <Link
                                 to={hero.type === 'series' ? `/series/${hero.slug}` : `/movie/${hero.slug}`}
                                 className="flex flex-col gap-[2px] text-[#f9f8ff] min-w-0 group"
                             >
-                                <span className="font-semibold text-[18px] leading-tight truncate group-hover:text-[#f5c518] transition-colors">
+                                <span className="font-semibold text-[15px] sm:text-[18px] leading-tight truncate group-hover:text-[#f5c518] transition-colors">
                                     {hero.title}
                                 </span>
-                                <span className="text-[13px] text-[#f9f8ff]/90 whitespace-nowrap">
+                                <span className="text-[12px] sm:text-[13px] text-[#f9f8ff]/90 whitespace-nowrap">
                                     Fragmanı oynat{hero.runtime_minutes ? `  •  ${Math.floor(hero.runtime_minutes / 60)}:${String(hero.runtime_minutes % 60).padStart(2, '0')}` : ''}
                                 </span>
                             </Link>
@@ -325,7 +325,7 @@ export default function HomePage() {
                             onClick={() => handleToggleFavorite(hero)}
                             title="Favorilere Ekle"
                             aria-label="Favorilere Ekle"
-                            className={`absolute right-[24px] bottom-[24px] border flex items-center justify-center rounded-[21px] size-[42px] cursor-pointer transition-colors ${
+                            className={`absolute right-4 bottom-4 sm:right-[24px] sm:bottom-[24px] border flex items-center justify-center rounded-[21px] size-[38px] sm:size-[42px] cursor-pointer transition-colors ${
                                 hero.is_favorited
                                     ? 'bg-[#f5c518]/25 border-[#f5c518]'
                                     : 'bg-[#0f141a6b] border-[#ffffff8c] hover:bg-[#1f2830]/90'
@@ -369,7 +369,7 @@ export default function HomePage() {
                 >
                     <div
                         style={dragStyle}
-                        className="relative h-[360px] xl:h-[400px] 2xl:h-[460px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
+                        className="relative h-[280px] sm:h-[340px] lg:h-[360px] xl:h-[400px] 2xl:h-[460px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
                     >
                         <img
                             key={`v1-bg-${hero.id}`}
@@ -469,15 +469,15 @@ export default function HomePage() {
             )}
 
             {/* Genre Filter Bar */}
-            <div className="flex gap-[10px] items-center w-full overflow-x-auto pb-1">
-                <div className="flex gap-[10px] items-center flex-1">
+            <div className="flex gap-2 sm:gap-[10px] items-center w-full">
+                <div className="flex gap-2 sm:gap-[10px] items-center flex-1 min-w-0 overflow-x-auto no-scrollbar">
                     {genres.map((genre) => {
                         const active = activeGenre === genre;
                         return (
                             <button
                                 key={genre}
                                 onClick={() => setActiveGenre(genre)}
-                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] whitespace-nowrap cursor-pointer transition-colors ${active
+                                className={`px-3.5 py-1.5 sm:px-[20px] sm:py-[8px] rounded-[20px] text-[12px] sm:text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${active
                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                     : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                     }`}
@@ -487,16 +487,16 @@ export default function HomePage() {
                         );
                     })}
                 </div>
-                <div className="flex gap-[10px] shrink-0">
+                <div className="flex gap-1.5 sm:gap-[10px] shrink-0">
                     <button
                         onClick={() => featuredList.length && setHeroIdx((i) => (i - 1 + featuredList.length) % featuredList.length)}
-                        className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] size-[40px] cursor-pointer"
+                        className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] size-[36px] sm:size-[40px] cursor-pointer"
                     >
                         <ChevronLeft className="size-4 text-[#f9f8ff]" />
                     </button>
                     <button
                         onClick={() => featuredList.length && setHeroIdx((i) => (i + 1) % featuredList.length)}
-                        className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] size-[40px] cursor-pointer"
+                        className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] size-[36px] sm:size-[40px] cursor-pointer"
                     >
                         <ChevronRight className="size-4 text-[#f9f8ff]" />
                     </button>
@@ -505,14 +505,14 @@ export default function HomePage() {
 
             {/* Audio Packs Row / Grid */}
             {loading ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                     {Array.from({ length: 6 }).map((_, i) => (
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
                 </div>
             ) : items.length === 0 ? (
-                <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
-                    <p className="text-[#f9f8ff] font-semibold text-[16px]">Aradığınız kriterlere uygun ses dosyası bulunamadı.</p>
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 sm:p-10 text-center">
+                    <p className="text-[#f9f8ff] font-semibold text-[15px] sm:text-[16px]">Aradığınız kriterlere uygun ses dosyası bulunamadı.</p>
                     <button
                         onClick={() => setActiveGenre('Karışık')}
                         className="mt-4 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer"
@@ -521,7 +521,7 @@ export default function HomePage() {
                     </button>
                 </div>
             ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-[20px] w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-8 gap-3 sm:gap-[20px] w-full">
                     {items.map((item) => (
                         <AudioPackCard key={item.id} item={item} />
                     ))}

@@ -241,7 +241,7 @@ export default function MediaDetailPage() {
     return (
         <div className="flex flex-col gap-[20px] w-full">
             {/* Backdrop Hero with Left Poster (Figma 26:173 & 26:457) */}
-            <div className="relative min-h-[270px] rounded-[22px] overflow-hidden w-full bg-[#161e24] border border-[#2a343c]/50 p-[28px] flex flex-col md:flex-row items-start md:items-center gap-[28px]">
+            <div className="relative min-h-[240px] sm:min-h-[270px] rounded-[20px] sm:rounded-[22px] overflow-hidden w-full bg-[#161e24] border border-[#2a343c]/50 p-4 sm:p-[28px] flex flex-col md:flex-row items-start md:items-center gap-4 sm:gap-[28px]">
                 <img
                     src={media.backdrop_url || media.poster_url}
                     alt={media.title}
@@ -254,7 +254,7 @@ export default function MediaDetailPage() {
                     type="button"
                     onClick={openPoster}
                     aria-label={`${media.title} posterini büyüt`}
-                    className="relative z-10 w-[140px] sm:w-[160px] aspect-[2/3] rounded-[16px] border-[1.5px] border-[#ffffff38] hover:border-[#f5c518]/70 overflow-hidden shrink-0 shadow-2xl cursor-zoom-in transition-all duration-200 hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-[#f5c518]/60 p-0 bg-transparent"
+                    className="relative z-10 w-[110px] sm:w-[160px] aspect-[2/3] rounded-[14px] sm:rounded-[16px] border-[1.5px] border-[#ffffff38] hover:border-[#f5c518]/70 overflow-hidden shrink-0 shadow-2xl cursor-zoom-in transition-all duration-200 hover:scale-[1.03] focus:outline-none focus:ring-2 focus:ring-[#f5c518]/60 p-0 bg-transparent"
                 >
                     <img
                         ref={posterRef}
@@ -384,8 +384,8 @@ export default function MediaDetailPage() {
 
             {/* Season Selector Bar (Series Only) */}
             {isSeries && seasons.length > 0 && (
-                <div className="flex flex-wrap gap-[10px] items-center justify-between w-full">
-                    <div className="flex gap-[10px] items-center">
+                <div className="flex flex-wrap gap-2.5 sm:gap-[10px] items-center justify-between w-full">
+                    <div className="flex gap-2 sm:gap-[10px] items-center overflow-x-auto no-scrollbar max-w-full">
                         {seasons.map((season) => {
                             const s = season.season;
                             const active = selectedSeason === s;
@@ -393,7 +393,7 @@ export default function MediaDetailPage() {
                                 <button
                                     key={s}
                                     onClick={() => setSelectedSeason(s)}
-                                    className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${active
+                                    className={`px-3.5 py-1.5 sm:px-[20px] sm:py-[8px] rounded-[20px] text-[12px] sm:text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${active
                                         ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                         : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                         }`}
@@ -404,7 +404,7 @@ export default function MediaDetailPage() {
                         })}
                     </div>
                     {user && packageTrackIds.length > 0 && (seasonArchive?.download_url ? (
-                        <a href={seasonArchive.download_url} className="bg-[#f5c518] px-4 py-2 rounded-[20px] text-[13px] font-bold text-[#0e1518]">
+                        <a href={seasonArchive.download_url} className="bg-[#f5c518] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-bold text-[#0e1518] whitespace-nowrap">
                             Sezon ZIP dosyasını indir
                         </a>
                     ) : (
@@ -412,7 +412,7 @@ export default function MediaDetailPage() {
                             type="button"
                             onClick={handleSeasonArchive}
                             disabled={checkingArchive || startingArchive}
-                            className="bg-[#1f2830] px-4 py-2 rounded-[20px] text-[13px] font-medium text-[#f9f8ff] cursor-pointer disabled:opacity-60"
+                            className="bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap cursor-pointer disabled:opacity-60"
                         >
                             {checkingArchive || startingArchive
                                 ? 'Sezon paketi hazırlanıyor…'
