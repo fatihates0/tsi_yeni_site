@@ -27,8 +27,6 @@ class TsiDatabaseSeeder extends Seeder
                 'vip_plan' => 'Premium',
                 'vip_expires_at' => now()->addYear(),
                 'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
-                'default_format' => 'EAC3 5.1 / AC3',
-                'default_fps' => '23.976 FPS (BluRay)',
                 'auto_extract' => true,
                 'cdn_server' => 'İstanbul / Avrupa CDN',
             ]
@@ -438,14 +436,14 @@ class TsiDatabaseSeeder extends Seeder
             AudioTrack::updateOrCreate(
                 ['media_item_id' => $movie->id, 'codec' => 'EAC3'],
                 [
-                    'title' => $movie->primary_format . ' (640 kbps)',
+                    'title' => $movie->primary_format.' (640 kbps)',
                     'channels' => '5.1',
                     'bitrate' => '640 kbps',
                     'sample_rate' => '48 kHz',
                     'fps' => $movie->fps,
                     'source_release' => 'BluRay',
                     'file_size_text' => $movie->file_size_text,
-                    'file_name' => $movie->slug . '_tr.eac3',
+                    'file_name' => $movie->slug.'_tr.eac3',
                 ]
             );
             AudioTrack::updateOrCreate(
@@ -458,7 +456,7 @@ class TsiDatabaseSeeder extends Seeder
                     'fps' => '24.000 FPS',
                     'source_release' => 'WEB-DL',
                     'file_size_text' => '340 MB',
-                    'file_name' => $movie->slug . '_tr.ac3',
+                    'file_name' => $movie->slug.'_tr.ac3',
                 ]
             );
         }

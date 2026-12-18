@@ -31,12 +31,10 @@ use Illuminate\Notifications\Notifiable;
     'ban_reason',
     'banned_until',
     'avatar_url',
-    'default_format',
-    'default_fps',
     'auto_extract',
     'cdn_server',
 ])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'default_format', 'default_fps'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */

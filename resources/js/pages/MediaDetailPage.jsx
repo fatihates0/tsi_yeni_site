@@ -484,9 +484,6 @@ export default function MediaDetailPage() {
                                             {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
                                             {track.codec || track.title}
                                         </span>
-                                        {track.matches_preferences && (
-                                            <span className="text-[#f5c518] text-[10px] font-semibold">Tercihlerinize uygun</span>
-                                        )}
                                         {track.audio_edition_ref?.image_url ? (
                                             <img
                                                 src={track.audio_edition_ref.image_url}

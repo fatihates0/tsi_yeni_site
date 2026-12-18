@@ -40,16 +40,39 @@ class CatalogOperationsTest extends TestCase
             ->assertJsonPath('data.codec', ['AC3', 'FLAC']);
     }
 
-    public function test_downloadable_track_matching_account_preferences_is_promoted(): void
+    public function test_stored_audio_preferences_do_not_affect_track_order(): void
     {
-        $user = User::factory()->create(['default_format' => 'AC3 5.1', 'default_fps' => '25 FPS']);
+        $user = User::factory()->create();
+        $user->forceFill(['default_format' => 'AC3 5.1', 'default_fps' => '25 FPS'])->save();
         $media = MediaItem::create(['title' => 'Test', 'slug' => 'test']);
-        $this->track($media, ['codec' => 'FLAC', 'file_name' => 'ses.flac']);
-        $preferred = $this->track($media, ['codec' => 'AC3', 'channels' => '5.1', 'fps' => '25 FPS']);
+        $higherQuality = $this->track($media, ['codec' => 'FLAC', 'file_name' => 'ses.flac']);
+        $this->track($media, ['codec' => 'AC3', 'channels' => '5.1', 'fps' => '25 FPS']);
 
         $this->actingAs($user)->getJson('/api/media/test')->assertOk()
-            ->assertJsonPath('data.tracks.0.id', $preferred->id)
-            ->assertJsonPath('data.tracks.0.matches_preferences', true);
+            ->assertJsonPath('data.tracks.0.id', $higherQuality->id)
+            ->assertJsonMissingPath('data.tracks.0.matches_preferences');
+    }
+
+    public function test_audio_preferences_cannot_be_updated_or_seen_in_profile_preferences(): void
+    {
+        $user = User::factory()->create();
+        $user->forceFill(['default_format' => 'AC3', 'default_fps' => '25'])->save();
+
+        $this->actingAs($user)->putJson('/api/profile/preferences', [
+            'default_format' => 'FLAC',
+            'default_fps' => '24',
+            'auto_extract' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.auto_extract', false)
+            ->assertJsonMissingPath('data.default_format')
+            ->assertJsonMissingPath('data.default_fps');
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'default_format' => 'AC3',
+            'default_fps' => '25',
+            'auto_extract' => false,
+        ]);
     }
 
     public function test_storage_audit_separates_missing_files_from_unavailable_servers(): void

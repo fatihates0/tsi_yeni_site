@@ -12,7 +12,6 @@ use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use App\Models\User;
-use App\Services\AudioConversionRules;
 use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
 use App\Services\MediaDownloadService;
@@ -319,14 +318,6 @@ class MediaController extends Controller
             });
         }
 
-        if ($user) {
-            $rules = app(AudioConversionRules::class);
-            $item->tracks->each(function (AudioTrack $track) use ($rules, $user) {
-                $track->setAttribute('matches_preferences', $this->matchesTrackPreferences($track, $user, $rules));
-            });
-            $item->setRelation('tracks', $item->tracks->sortByDesc('matches_preferences')->values());
-        }
-
         $similar = MediaItem::with([
             'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
             'tracks.audioSourceRef:id,name,image_path,bg_color',
@@ -353,30 +344,6 @@ class MediaController extends Controller
                     ])->values()
                 : [],
         ]);
-    }
-
-    private function matchesTrackPreferences(AudioTrack $track, User $user, AudioConversionRules $rules): bool
-    {
-        if ($track->can_download === false) {
-            return false;
-        }
-
-        $spec = $rules->parseSourceSpecs($track);
-        if (! preg_match('/\d+(?:[.,]\d+)?/', (string) $user->default_fps, $fps)
-            || ! preg_match('/\d+(?:[.,]\d+)?/', (string) $track->fps)
-            || abs($spec['fps'] - (float) str_replace(',', '.', $fps[0])) > 0.001) {
-            return false;
-        }
-
-        foreach (explode('/', (string) $user->default_format) as $format) {
-            $channel = preg_match('/\b(?:1\.0|2\.0|5\.1|7\.1)\b/', $format, $matches) ? $matches[0] : null;
-            $codec = $rules->normalizeCodec($channel ? str_replace($channel, '', $format) : $format);
-            if ($codec === $spec['codec'] && (! $channel || $rules->parseChannelCount($channel) === $spec['channel_count'])) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public function recentDownloads(Request $request): JsonResponse

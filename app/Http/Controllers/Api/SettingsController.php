@@ -167,8 +167,6 @@ class SettingsController extends Controller
         $user = $this->currentUser($request);
 
         $validated = $request->validate([
-            'default_format' => ['sometimes', 'string', 'max:60'],
-            'default_fps' => ['sometimes', 'string', 'max:60'],
             'auto_extract' => ['sometimes', 'boolean'],
             'cdn_server' => ['sometimes', 'string', 'max:80'],
         ]);
