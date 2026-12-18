@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
+import TrackIssueContext from '../../components/TrackIssueContext';
 import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
 import AttachmentPreviewModal from '../../components/AttachmentPreviewModal';
@@ -263,6 +264,7 @@ export default function AdminRequestsPage() {
                         </div>
 
                         <div className="p-6 flex flex-col gap-4 max-h-[540px] min-h-[300px] overflow-y-auto">
+                            <TrackIssueContext context={activeRequest.audio_track_context} trackId={activeRequest.audio_track_id} />
                             {(activeRequest.messages || []).map((msg) => {
                                 const internal = msg.is_internal;
                                 const staff = msg.is_staff;

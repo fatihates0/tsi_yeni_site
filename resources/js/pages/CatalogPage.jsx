@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import { api } from '../lib/api';
 
+const FILTER_LABELS = { codec: 'Codec', channels: 'Kanal', source: 'Kaynak', fps: 'FPS' };
+
 const GENRES = ['Tümü', 'Aksiyon', 'Macera', 'Komedi', 'Suç', 'Drama', 'Fantastik', 'Korku'];
 
 function getGridColumns() {
@@ -22,6 +24,10 @@ export default function CatalogPage({ type }) {
     const [loading, setLoading] = useState(true);
     const [cols, setCols] = useState(getGridColumns);
     const [page, setPage] = useState(1);
+    const [search, setSearch] = useState('');
+    const [filters, setFilters] = useState({});
+    const [filterOptions, setFilterOptions] = useState({});
+    const [loadError, setLoadError] = useState('');
 
     const isSeries = type === 'series';
     const isDocumentary = type === 'documentary';
@@ -45,7 +51,17 @@ export default function CatalogPage({ type }) {
 
     useEffect(() => {
         setPage(1);
-    }, [type, activeGenre]);
+    }, [type, activeGenre, search, filters]);
+
+    useEffect(() => {
+        let active = true;
+        setFilters({});
+        setFilterOptions({});
+        api.get('/media/track-filters?type=' + encodeURIComponent(type))
+            .then((res) => { if (active) setFilterOptions(res.data || {}); })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [type]);
 
     useEffect(() => {
         let mounted = true;
@@ -57,16 +73,21 @@ export default function CatalogPage({ type }) {
         });
         if (activeGenre !== 'Tümü') params.set('genre', activeGenre);
 
-        api.get(`/media?${params.toString()}`)
-            .then((res) => {
-                if (mounted) setItems(res.data || []);
-            })
-            .finally(() => mounted && setLoading(false));
+        if (search.trim()) params.set('search', search.trim());
+        Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
+        setLoadError('');
+        const timer = setTimeout(() => {
+            api.get('/media?' + params.toString())
+                .then((res) => { if (mounted) setItems(res.data || []); })
+                .catch((error) => { if (mounted) setLoadError(error.message); })
+                .finally(() => { if (mounted) setLoading(false); });
+        }, 250);
 
         return () => {
             mounted = false;
+            clearTimeout(timer);
         };
-    }, [type, activeGenre]);
+    }, [type, activeGenre, search, filters]);
 
     const pageSize = cols * 3;
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
@@ -95,6 +116,26 @@ export default function CatalogPage({ type }) {
                 </div>
             </div>
 
+            <div className="flex flex-wrap gap-3">
+                <input
+                    type="search"
+                    aria-label="Yapım ara"
+                    placeholder="Türkçe ad, orijinal ad veya IMDb ID"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    className="min-w-60 grow bg-[#1f2830] border border-[#2a343c] px-3 py-2 rounded-[12px] text-[13px] text-[#f9f8ff]"
+                />
+                {Object.entries(FILTER_LABELS).map(([key, label]) => (
+                    <select key={key} aria-label={label} value={filters[key] || ''}
+                        disabled={!filterOptions[key]?.length}
+                        onChange={(event) => setFilters((previous) => ({ ...previous, [key]: event.target.value }))}
+                        className="bg-[#1f2830] border border-[#2a343c] px-3 py-2 rounded-[12px] text-[13px] text-[#f9f8ff] disabled:opacity-50">
+                        <option value="">Tüm {label} seçenekleri</option>
+                        {(filterOptions[key] || []).map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                ))}
+            </div>
+
             {/* Genre Filter Bar */}
             <div className="flex gap-[10px] items-center w-full overflow-x-auto pb-1">
                 {GENRES.map((genre) => {
@@ -121,13 +162,15 @@ export default function CatalogPage({ type }) {
                         <div key={i} className="aspect-[188/300] w-full rounded-[16px] bg-[#161e24] animate-pulse" />
                     ))}
                 </div>
+            ) : loadError ? (
+                <p role="alert" className="text-[13px] text-red-300">{loadError}</p>
             ) : items.length === 0 ? (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center">
                     <p className="text-[#f9f8ff] font-semibold text-[16px]">
                         Bu kategoride eşleşen {unitLabel} ses dosyası bulunamadı.
                     </p>
                     <button
-                        onClick={() => setActiveGenre('Tümü')}
+                        onClick={() => { setActiveGenre('Tümü'); setSearch(''); setFilters({}); }}
                         className="mt-4 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer"
                     >
                         Tümünü Göster

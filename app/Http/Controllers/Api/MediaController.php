@@ -3,19 +3,27 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\BuildSeasonArchive;
 use App\Models\AudioCodec;
 use App\Models\AudioTrack;
 use App\Models\DownloadLog;
 use App\Models\Favorite;
 use App\Models\MediaItem;
+use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Services\AudioConversionRules;
+use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
-use App\Services\ImdbScraperService;
+use App\Services\MediaDownloadService;
 use App\Services\VipAccessService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 class MediaController extends Controller
 {
@@ -156,7 +164,27 @@ class MediaController extends Controller
             $search = $request->string('search')->toString();
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('original_title', 'like', "%{$search}%")
                     ->orWhere('imdb_id', 'like', "%{$search}%");
+            });
+        }
+
+        $trackFilters = $request->validate([
+            'codec' => ['sometimes', 'string', 'max:60'],
+            'channels' => ['sometimes', 'string', 'max:60'],
+            'source' => ['sometimes', 'string', 'max:100'],
+            'fps' => ['sometimes', 'string', 'max:60'],
+        ]);
+        if ($trackFilters) {
+            $query->whereHas('tracks', function ($tracks) use ($trackFilters) {
+                $tracks->where('probe_status', 'done');
+                foreach ($trackFilters as $filter => $value) {
+                    if ($filter === 'source') {
+                        $tracks->whereRaw("COALESCE(NULLIF(audio_source, ''), source_release) = ?", [$value]);
+                    } else {
+                        $tracks->where($filter, $value);
+                    }
+                }
             });
         }
 
@@ -198,6 +226,23 @@ class MediaController extends Controller
         ]);
     }
 
+    public function trackFilters(Request $request): JsonResponse
+    {
+        $type = $request->validate(['type' => ['required', 'in:movie,series,documentary']])['type'];
+        $tracks = AudioTrack::where('probe_status', 'done')->whereHas('mediaItem',
+            fn ($media) => $media->where('status', 'published')->where('type', $type));
+
+        $options = [];
+        foreach (['codec', 'channels', 'fps'] as $column) {
+            $options[$column] = (clone $tracks)->whereNotNull($column)->where($column, '<>', '')
+                ->distinct()->orderBy($column)->pluck($column);
+        }
+        $options['source'] = (clone $tracks)->selectRaw("COALESCE(NULLIF(audio_source, ''), source_release) AS source")
+            ->distinct()->orderBy('source')->get()->pluck('source')->filter()->values();
+
+        return response()->json(['data' => $options]);
+    }
+
     public function genres(): JsonResponse
     {
         $set = [];
@@ -221,7 +266,7 @@ class MediaController extends Controller
         return response()->json(['data' => $genres]);
     }
 
-    public function show(Request $request, string $slugOrId, ImdbScraperService $imdb): JsonResponse
+    public function show(Request $request, string $slugOrId, CatalogReadiness $readiness): JsonResponse
     {
         $item = MediaItem::with([
             'tracks' => fn ($q) => $q->where('probe_status', 'done'),
@@ -241,10 +286,10 @@ class MediaController extends Controller
             );
         }
 
-        if (empty($item->trailer_url) && ! empty($item->imdb_id)) {
-            $trailerUrl = $imdb->fetchTrailerUrl($item->imdb_id, $item->type);
-            if ($trailerUrl) {
-                $item->update(['trailer_url' => $trailerUrl]);
+        foreach ($item->tracks as $track) {
+            $track->makeHidden(['public_url', 'file_path', 'storage_server_id', 'content_sha256']);
+            foreach ($track->subtitles as $subtitle) {
+                $subtitle->makeHidden(['public_url', 'file_path', 'storage_server_id']);
             }
         }
 
@@ -274,6 +319,14 @@ class MediaController extends Controller
             });
         }
 
+        if ($user) {
+            $rules = app(AudioConversionRules::class);
+            $item->tracks->each(function (AudioTrack $track) use ($rules, $user) {
+                $track->setAttribute('matches_preferences', $this->matchesTrackPreferences($track, $user, $rules));
+            });
+            $item->setRelation('tracks', $item->tracks->sortByDesc('matches_preferences')->values());
+        }
+
         $similar = MediaItem::with([
             'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
             'tracks.audioSourceRef:id,name,image_path,bg_color',
@@ -289,7 +342,41 @@ class MediaController extends Controller
         return response()->json([
             'data' => $item,
             'similar' => $similar,
+            'season_coverage' => $item->type === 'movie' ? [] : $readiness->seasons($item, $item->tracks()->get()),
+            'season_archives' => $user && $item->type !== 'movie'
+                ? SeasonArchive::availableTo($user->id)->where('media_item_id', $item->id)
+                    ->whereIn('status', ['queued', 'processing', 'ready'])->unexpired()->latest('id')
+                    ->get()->unique('season')->map(fn (SeasonArchive $archive) => [
+                        'season' => $archive->season,
+                        'track_ids' => $archive->track_ids,
+                        ...$archive->clientStatus(),
+                    ])->values()
+                : [],
         ]);
+    }
+
+    private function matchesTrackPreferences(AudioTrack $track, User $user, AudioConversionRules $rules): bool
+    {
+        if ($track->can_download === false) {
+            return false;
+        }
+
+        $spec = $rules->parseSourceSpecs($track);
+        if (! preg_match('/\d+(?:[.,]\d+)?/', (string) $user->default_fps, $fps)
+            || ! preg_match('/\d+(?:[.,]\d+)?/', (string) $track->fps)
+            || abs($spec['fps'] - (float) str_replace(',', '.', $fps[0])) > 0.001) {
+            return false;
+        }
+
+        foreach (explode('/', (string) $user->default_format) as $format) {
+            $channel = preg_match('/\b(?:1\.0|2\.0|5\.1|7\.1)\b/', $format, $matches) ? $matches[0] : null;
+            $codec = $rules->normalizeCodec($channel ? str_replace($channel, '', $format) : $format);
+            if ($codec === $spec['codec'] && (! $channel || $rules->parseChannelCount($channel) === $spec['channel_count'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function recentDownloads(Request $request): JsonResponse
@@ -302,29 +389,6 @@ class MediaController extends Controller
             ->get();
 
         return response()->json(['data' => $logs]);
-    }
-
-    private function resolveDirectDownloadUrl(AudioTrack $track, ExternalStorageService $storage): ?string
-    {
-        $server = $track->storageServer;
-
-        if ($server && $server->driver === 's3' && ! empty($track->file_path)) {
-            if (! empty($server->public_url)) {
-                return $track->public_url ?: $storage->buildPublicUrl($server, $track->file_path);
-            }
-
-            return $storage->presignGetUrl($server, $track->file_path, 14400, $track->file_name);
-        }
-
-        if (! empty($track->public_url)) {
-            return $track->public_url;
-        }
-
-        if ($server && ! empty($server->public_url) && ! empty($track->file_path)) {
-            return $storage->buildPublicUrl($server, $track->file_path);
-        }
-
-        return null;
     }
 
     private function recordDownload(Request $request, AudioTrack $track): void
@@ -346,137 +410,223 @@ class MediaController extends Controller
         ]);
     }
 
-    public function downloadTrack(Request $request, int $trackId, ExternalStorageService $storage): JsonResponse
+    public function downloadTrack(Request $request, int $trackId, MediaDownloadService $downloads): JsonResponse
     {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
-        $user = $request->user();
-        if ($user && $user->role !== 'admin') {
-            $vipError = app(VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
-            if ($vipError !== null) {
-                return response()->json(['message' => $vipError], 403);
-            }
-            app(VipAccessService::class)->incrementUsageAtomic($user, 'download');
-        }
-        $this->recordDownload($request, $track);
-
-        $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
+        $downloads->authorize($request->user(), $track, $request->ip());
+        $downloads->assertFileExists($track->storageServer, $track->file_path, $track->public_url);
 
         return response()->json([
             'message' => "{$track->file_name} indiriliyor...",
             'file_name' => $track->file_name,
             'file_size' => $track->file_size_text,
-            'cdn_url' => $directUrl ?: "/api/tracks/{$track->id}/stream",
-            'is_direct' => $directUrl !== null,
+            'cdn_url' => route('tracks.stream', ['trackId' => $trackId], false),
+            'is_direct' => false,
         ]);
     }
 
-    public function streamTrack(Request $request, int $trackId, ExternalStorageService $storage)
+    public function streamTrack(Request $request, int $trackId, ExternalStorageService $storage, MediaDownloadService $downloads): mixed
     {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
-
-        // Skip HEAD probes and non-initial Range chunks so IDM multi-part downloads count once.
+        $user = $request->user();
+        $key = "audio_download.{$user?->id}.{$trackId}";
         $range = $request->header('Range');
-        $isInitialRequest = $request->isMethod('GET') && ($range === null || str_starts_with($range, 'bytes=0-'));
-        if ($isInitialRequest) {
-            $user = $request->user();
-            if ($user && $user->role !== 'admin') {
-                $vipError = app(VipAccessService::class)->checkCanDownload($user, $track, $request->ip());
-                if ($vipError !== null) {
-                    abort(403, $vipError);
-                }
-                app(VipAccessService::class)->incrementUsageAtomic($user, 'download');
-            }
-            $this->recordDownload($request, $track);
+        $continuation = $range !== null
+            && ! str_starts_with($range, 'bytes=0-')
+            && $request->session()->get($key, 0) > now()->timestamp;
+
+        $downloads->authorize($user, $track, $request->ip(), ! $continuation);
+        $server = $track->storageServer;
+        $downloads->assertFileExists($server, $track->file_path, $track->public_url);
+
+        if ($server?->driver === 's3' && $track->file_path) {
+            $response = redirect()->away($storage->presignGetUrl($server, $track->file_path, 900, $track->file_name));
+        } elseif ($server && $track->file_path) {
+            $response = response()->streamDownload(function () use ($storage, $server, $track) {
+                $storage->streamToOutput($server, $track->file_path);
+            }, $track->file_name, ['Content-Type' => 'application/octet-stream']);
+        } elseif ($track->file_path) {
+            $response = response()->download(Storage::disk('local')->path($track->file_path), $track->file_name);
+        } else {
+            $response = redirect()->away($track->public_url);
         }
 
-        $directUrl = $this->resolveDirectDownloadUrl($track, $storage);
-        if ($directUrl !== null) {
-            return redirect()->away($directUrl);
+        if ($request->isMethod('GET') && ! $continuation) {
+            $downloads->record($user, [$track], $request->ip(), fn () => $this->recordDownload($request, $track));
+            $request->session()->put($key, now()->addMinutes(15)->timestamp);
         }
 
-        if ($track->storageServer && ! empty($track->file_path)) {
-            $safeName = str_replace(['"', "\r", "\n"], '', $track->file_name);
-
-            return response()->streamDownload(function () use ($storage, $track) {
-                $storage->streamToOutput($track->storageServer, $track->file_path);
-            }, $safeName, [
-                'Content-Type' => 'application/octet-stream',
-            ]);
-        }
-
-        if ($track->file_path && Storage::disk('local')->exists($track->file_path)) {
-            return Storage::disk('local')->download($track->file_path, $track->file_name);
-        }
-
-        $content = "TSI (TürkçeSesİndir.com) Audio Package Manifest\n"
-            ."Title: {$track->mediaItem->title}\n"
-            ."Track: {$track->title}\n"
-            ."Codec: {$track->codec} ({$track->channels}, {$track->bitrate}, {$track->sample_rate})\n"
-            ."FPS: {$track->fps}\n"
-            ."Source: {$track->source_release}\n"
-            ."Verification: {$track->mediaItem->verification_status}\n";
-
-        return response($content, 200, [
-            'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => "attachment; filename=\"{$track->file_name}.txt\"",
-        ]);
+        return $response;
     }
 
-    public function streamSubtitle(Request $request, int $subtitleId, ExternalStorageService $storage)
+    public function streamSubtitle(Request $request, int $subtitleId, ExternalStorageService $storage, MediaDownloadService $downloads): mixed
     {
         $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])->findOrFail($subtitleId);
-
-        $user = $request->user();
-        if ($user && $user->role !== 'admin' && $subtitle->audioTrack) {
-            $vipError = app(VipAccessService::class)->checkCanDownload($user, $subtitle->audioTrack, $request->ip());
-            if ($vipError !== null) {
-                abort(403, $vipError);
-            }
-        }
+        $downloads->authorize($request->user(), $subtitle->audioTrack, $request->ip(), false);
 
         $server = $subtitle->storageServer;
-        if ($server && $subtitle->file_path) {
-            if ($server->driver === 's3') {
-                return redirect()->away($storage->presignGetUrl($server, $subtitle->file_path, 3600, $subtitle->file_name));
-            }
-
+        $downloads->assertFileExists($server, $subtitle->file_path);
+        if ($server?->driver === 's3') {
+            return redirect()->away($storage->presignGetUrl($server, $subtitle->file_path, 900, $subtitle->file_name));
+        }
+        if ($server) {
             $tmp = $storage->downloadToTemp($server, $subtitle->file_path);
 
             return response()->download($tmp, $subtitle->file_name)->deleteFileAfterSend(true);
         }
 
-        if (! $subtitle->file_path || ! Storage::disk('local')->exists($subtitle->file_path)) {
-            abort(404, 'Altyazı dosyası sunucuda bulunamadı.');
-        }
-
-        return Storage::disk('local')->download($subtitle->file_path, $subtitle->file_name);
+        return response()->download(Storage::disk('local')->path($subtitle->file_path), $subtitle->file_name);
     }
 
-    public function downloadSeasonZip(Request $request, int $mediaId, int $season): JsonResponse
+    public function downloadSeasonZip(
+        Request $request,
+        int $mediaId,
+        int $season,
+        MediaDownloadService $downloads,
+        CatalogReadiness $readiness,
+        ExternalStorageService $storage,
+    ): JsonResponse {
+        $user = $request->user();
+        abort_unless($user, 401, 'Sezon paketi indirmek için giriş yapın.');
+        $media = MediaItem::where('status', 'published')->findOrFail($mediaId);
+        $imdbId = strtolower(trim((string) $media->imdb_id));
+        abort_unless(preg_match('/^tt\d{6,10}$/D', $imdbId), 422, 'ZIP hazırlamak için geçerli bir IMDb kimliği gerekli.');
+
+        $tracks = $readiness->archiveTracks($media, $season);
+        $trackIds = $tracks->modelKeys();
+        $preview = $request->validate(['track_ids' => ['sometimes', 'array'], 'track_ids.*' => ['integer']]);
+        if (isset($preview['track_ids'])) {
+            $expected = collect($preview['track_ids'])->map(fn ($id) => (int) $id)->sort()->values()->all();
+            abort_unless($expected === $tracks->pluck('id')->sort()->values()->all(), 409,
+                'Sezon dosyaları güncellendi. Önizlemeyi yeniden yükleyin.');
+        }
+        abort_if($tracks->isEmpty(), 404, 'Bu sezon için paketlenebilir ses dosyası bulunamadı.');
+
+        foreach ($tracks as $track) {
+            $track->setRelation('mediaItem', $media);
+            $downloads->authorize($user, $track, $request->ip());
+        }
+
+        $archiveName = sprintf('%s_S%02d_TR_Pack.zip', $media->slug, $season);
+        $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
+        $sourceServerIds = $tracks->pluck('storage_server_id')->filter()->countBy()->sortDesc()->keys()->all();
+
+        [$archive, $enqueue] = DB::transaction(function () use ($user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds): array {
+            $archive = SeasonArchive::where('destination_key', $destination)->lockForUpdate()->first();
+            $active = $archive && in_array($archive->status, ['queued', 'processing'], true);
+            $ready = $archive?->status === 'ready' && $archive->expires_at?->isFuture();
+
+            if (($active || $ready) && $archive->track_ids === $trackIds) {
+                $archive->requesters()->syncWithoutDetaching([$user->id]);
+
+                return [$archive, false];
+            }
+
+            abort_if($active, 409, 'Sezonun önceki paketi hazırlanıyor. Tamamlandığında tekrar deneyin.');
+
+            $server = $archive?->file_path ? $archive->storageServer : $storage->pickArchiveServer($sourceServerIds);
+
+            $expired = $archive?->expires_at?->isPast();
+            $archive ??= new SeasonArchive(['uuid' => (string) Str::uuid(), 'destination_key' => $destination]);
+            $archive->fill([
+                'media_item_id' => $media->id,
+                'storage_server_id' => $server?->id,
+                'imdb_id' => $imdbId,
+                'season' => $season,
+                'track_ids' => $trackIds,
+                'archive_name' => $archiveName,
+                'status' => 'queued',
+                'progress' => 0,
+                'stage' => 'Kuyrukta bekliyor',
+                'last_download_at' => null,
+                'expires_at' => null,
+            ])->save();
+            if ($expired) {
+                $archive->requesters()->detach();
+            }
+            $archive->requesters()->syncWithoutDetaching([$user->id]);
+
+            return [$archive, true];
+        }, 3);
+
+        if ($enqueue) {
+            $job = new BuildSeasonArchive($archive->uuid);
+            try {
+                dispatch($job);
+            } catch (\Throwable $error) {
+                $job->failed($error);
+                throw $error;
+            }
+            $archive->refresh();
+        }
+
+        return response()->json($archive->clientStatus(), 202);
+    }
+
+    public function showSeasonArchive(Request $request, string $uuid): JsonResponse
     {
-        $media = MediaItem::findOrFail($mediaId);
-        $tracks = AudioTrack::where('media_item_id', $mediaId)
-            ->where('season_number', $season)
-            ->where('probe_status', 'done')
-            ->get();
+        $archive = $this->ownedSeasonArchive($request, $uuid)->firstOrFail();
 
-        $media->increment('download_count');
-        $user = $this->currentUser($request);
+        return response()->json($archive->clientStatus());
+    }
 
-        DownloadLog::create([
-            'user_id' => $user?->id,
-            'media_item_id' => $media->id,
-            'title' => "{$media->title} (Sezon {$season} ZIP)",
-            'format_label' => "ZIP • {$tracks->count()} Bölüm",
-            'progress' => 100,
-            'poster_url' => $media->poster_url,
-        ]);
+    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads, ExternalStorageService $storage): Response
+    {
+        abort_unless($request->isMethod('GET'), 405);
 
-        return response()->json([
-            'message' => "Sezon {$season} toplu ZIP paketi hazırlanıyor ({$tracks->count()} bölüm).",
-            'archive_name' => "{$media->slug}_S0{$season}_TR_Pack.zip",
-            'tracks_count' => $tracks->count(),
-        ]);
+        return DB::transaction(function () use ($request, $uuid, $downloads, $storage): Response {
+            $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->firstOrFail();
+            abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
+            abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
+
+            $tracks = AudioTrack::with('mediaItem')->where('media_item_id', $archive->media_item_id)
+                ->whereIn('id', $archive->track_ids)->get();
+            abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
+            $user = $request->user();
+            foreach ($tracks as $track) {
+                $downloads->authorize($user, $track, $request->ip());
+            }
+
+            $server = $archive->storageServer;
+            $downloads->assertFileExists($server, $archive->file_path);
+            $url = $server ? $storage->directArchiveUrl($server, $archive->file_path, $archive->archive_name) : null;
+            $headers = ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store'];
+            if ($url) {
+                $response = redirect()->away($url)->header('Cache-Control', 'private, no-store');
+            } elseif ($server) {
+                $response = response()->streamDownload(function () use ($storage, $server, $archive) {
+                    @set_time_limit(0);
+                    $storage->streamToOutput($server, $archive->file_path);
+                }, $archive->archive_name, $headers);
+            } else {
+                $response = response()->download(Storage::disk('local')->path($archive->file_path), $archive->archive_name, $headers);
+            }
+
+            $downloads->record($user, $tracks, $request->ip(), function () use ($user, $archive, $tracks) {
+                $downloadedAt = now();
+                $archive->update(['last_download_at' => $downloadedAt, 'expires_at' => $downloadedAt->copy()->addDays(3)]);
+                $media = $tracks->first()->mediaItem;
+                $media->increment('download_count');
+                DownloadLog::create([
+                    'user_id' => $user->id,
+                    'media_item_id' => $media->id,
+                    'title' => "{$media->title} (Sezon {$archive->season} ZIP)",
+                    'format_label' => "ZIP • {$tracks->count()} Ses",
+                    'progress' => 100,
+                    'poster_url' => $media->poster_url,
+                ]);
+            });
+
+            return $response;
+        }, 3);
+    }
+
+    private function ownedSeasonArchive(Request $request, string $uuid): Builder
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'Sezon paketi indirmek için giriş yapın.');
+
+        return SeasonArchive::where('uuid', $uuid)->availableTo($user->id)->unexpired();
     }
 
     public function actorProfile(string $name): JsonResponse

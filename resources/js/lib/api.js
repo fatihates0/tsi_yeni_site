@@ -37,7 +37,9 @@ export async function apiRequest(url, options = {}) {
             res.status === 419
                 ? 'Oturum güvenlik anahtarı süresi doldu. Lütfen sayfayı yenileyin.'
                 : data.message || 'Bir hata oluştu.';
-        throw new Error(message);
+        const error = new Error(message);
+        error.status = res.status;
+        throw error;
     }
 
     return data;

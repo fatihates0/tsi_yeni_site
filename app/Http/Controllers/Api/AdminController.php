@@ -3,7 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\AuditMediaStorage;
+use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\FetchImdbMetadataJob;
+use App\Jobs\FingerprintAudioTrack;
 use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioCodec;
@@ -14,6 +17,7 @@ use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\FpsProfile;
 use App\Models\MediaItem;
+use App\Models\SeasonArchive;
 use App\Models\StorageServer;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
@@ -21,19 +25,25 @@ use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
+use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
+use App\Services\MediaDownloadService;
 use App\Services\SettingsBackupService;
 use App\Services\SiteSettingsService;
 use App\Services\SystemDiagnosticsService;
 use App\Services\TrackTaxonomyMatcher;
+use App\Services\VipAccessService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
@@ -153,10 +163,71 @@ class AdminController extends Controller
         return response()->json(['message' => 'Sıralama güncellendi.']);
     }
 
+    public function mediaReadiness(Request $request, CatalogReadiness $readiness): JsonResponse
+    {
+        $input = $request->validate([
+            'media_id' => ['nullable', 'integer', 'exists:media_items,id'],
+            'type' => ['required', 'in:movie,series,documentary'],
+            'imdb_id' => ['nullable', 'string', 'max:20'],
+            'season_episode_counts' => ['nullable', 'array'],
+            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
+        ]);
+        $this->validateSeasonKeys($input['season_episode_counts'] ?? []);
+
+        $media = isset($input['media_id']) ? MediaItem::findOrFail($input['media_id']) : new MediaItem;
+        $media->fill([
+            'type' => $input['type'],
+            'imdb_id' => $input['imdb_id'] ?? null,
+            'season_episode_counts' => $input['season_episode_counts'] ?? [],
+        ]);
+        $tracks = $media->exists ? $media->tracks()->get() : new Collection;
+
+        return response()->json([
+            'warnings' => $readiness->checks($media, $tracks),
+            'season_coverage' => $readiness->seasons($media, $tracks),
+        ]);
+    }
+
+    public function mediaFingerprints(int $mediaId): JsonResponse
+    {
+        $media = MediaItem::findOrFail($mediaId);
+        $media->tracks()->where('probe_status', 'done')->whereNull('content_sha256')
+            ->whereNotNull('file_path')->where('file_path', '!=', '')
+            ->reorder()->eachById(fn (AudioTrack $track) => FingerprintAudioTrack::dispatch($track->id)->onQueue('analiz'));
+
+        return response()->json(['message' => 'Özeti eksik olan ses dosyaları kontrol kuyruğuna alındı.'], 202);
+    }
+
+    private function markDuplicate(AudioTrack $track): void
+    {
+        if (! $track->content_sha256) {
+            return;
+        }
+
+        $duplicate = AudioTrack::where('media_item_id', $track->media_item_id)
+            ->where('content_sha256', $track->content_sha256)
+            ->where('id', '<', $track->id)->oldest('id')->first(['id', 'file_name']);
+        if ($duplicate) {
+            $track->setAttribute('duplicate_file_name', $duplicate->file_name);
+        }
+    }
+
+    private function validateSeasonKeys(array $counts): void
+    {
+        foreach (array_keys($counts) as $season) {
+            if (! is_int($season) || $season < 1 || $season > 9999) {
+                throw ValidationException::withMessages(['season_episode_counts' => 'Sezon numarası 1 ile 9999 arasında olmalı.']);
+            }
+        }
+    }
+
     public function mediaStore(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
+            'original_title' => ['nullable', 'string', 'max:255'],
+            'season_episode_counts' => ['nullable', 'array'],
+            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
             'type' => ['required', 'in:movie,series,documentary'],
             'release_year' => ['required', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
@@ -180,6 +251,8 @@ class AdminController extends Controller
             'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
+
+        $this->validateSeasonKeys($validated['season_episode_counts'] ?? []);
 
         if (! empty($validated['imdb_id'])) {
             $imdbId = strtolower(trim($validated['imdb_id']));
@@ -225,6 +298,9 @@ class AdminController extends Controller
 
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
+            'original_title' => ['nullable', 'string', 'max:255'],
+            'season_episode_counts' => ['nullable', 'array'],
+            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
             'type' => ['sometimes', 'in:movie,series,documentary'],
             'release_year' => ['sometimes', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
@@ -248,6 +324,8 @@ class AdminController extends Controller
             'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
+
+        $this->validateSeasonKeys($validated['season_episode_counts'] ?? []);
 
         foreach (['fps', 'primary_format', 'file_size_text', 'dubbing_studio', 'compatible_releases'] as $col) {
             if (array_key_exists($col, $validated) && $validated[$col] === null) {
@@ -446,8 +524,12 @@ class AdminController extends Controller
         ]);
 
         if ($shouldScanFull) {
-            // Queued to database so the HTTP response returns immediately without blocking PHP-FPM
-            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
+            Bus::chain([
+                (new ScanAudioTrackMetadataJob($track->id, $validated['file_size_bytes'] ?? null))->onQueue('analiz'),
+                (new FingerprintAudioTrack($track->id))->onQueue('analiz'),
+            ])->onQueue('analiz')->dispatch();
+        } else {
+            FingerprintAudioTrack::dispatch($track->id)->onQueue('analiz');
         }
 
         $track->load([
@@ -562,6 +644,8 @@ class AdminController extends Controller
 
         $originalName = $validated['file_name'];
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        $fingerprint = hash_file('sha256', $partPath);
+        abort_unless($fingerprint, 500, 'Yüklenen dosya doğrulanamadı.');
         $fileSize = (int) (filesize($partPath) ?: ($validated['file_size_bytes'] ?? 0));
         $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
 
@@ -638,6 +722,7 @@ class AdminController extends Controller
             'duration_text' => null,
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $originalName,
+            'content_sha256' => $fingerprint,
             'file_path' => $storedPath,
             'storage_server_id' => $server?->id,
             'public_url' => $publicUrl,
@@ -789,6 +874,7 @@ class AdminController extends Controller
         }
 
         $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+        $this->markDuplicate($track);
 
         return response()->json([
             'message' => $server
@@ -852,6 +938,8 @@ class AdminController extends Controller
 
                 $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
                 $tempPath = $file->getRealPath();
+                $fingerprint = hash_file('sha256', $tempPath);
+                abort_unless($fingerprint, 500, 'Yüklenen dosya doğrulanamadı.');
                 $fileSize = (int) ($file->getSize() ?: 0);
                 $hints = $probe->parseFileNameHints($originalName);
                 $meta = [
@@ -919,6 +1007,7 @@ class AdminController extends Controller
                     'duration_text' => $meta['duration_text'] ?? null,
                     'file_size_text' => $meta['file_size_text'],
                     'file_name' => $canonicalName,
+                    'content_sha256' => $fingerprint,
                     'file_path' => $storedPath,
                     'storage_server_id' => $server?->id,
                     'public_url' => $publicUrl,
@@ -935,6 +1024,7 @@ class AdminController extends Controller
                 }
 
                 $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+                $this->markDuplicate($track);
                 $created[] = $track;
             }
 
@@ -1412,7 +1502,12 @@ class AdminController extends Controller
 
     public function storageServerDestroy(int $id): JsonResponse
     {
-        StorageServer::findOrFail($id)->delete();
+        DB::transaction(function () use ($id) {
+            $server = StorageServer::whereKey($id)->lockForUpdate()->firstOrFail();
+            abort_if(SeasonArchive::where('storage_server_id', $id)->exists(), 422,
+                'Bu sunucuda kuyrukta veya depolamada sezon paketleri var. Sunucuyu pasifleştirebilir ve paketlerin temizlenmesini bekleyebilirsiniz.');
+            $server->delete();
+        });
 
         return response()->json(['message' => 'Depolama sunucusu silindi.']);
     }
@@ -1748,8 +1843,103 @@ class AdminController extends Controller
     public function jobsIndex(): JsonResponse
     {
         return response()->json([
-            'data' => ConversionJob::with('user:id,name')->latest()->get(),
+            'data' => ConversionJob::with('user:id,name')->latest()->limit(100)->get(),
+            'probes' => AudioTrack::with('mediaItem:id,title')
+                ->whereIn('probe_status', ['pending', 'scanning', 'failed', 'cancelled'])
+                ->latest('updated_at')
+                ->limit(100)
+                ->get(['id', 'media_item_id', 'file_name', 'probe_status', 'probe_progress', 'probe_stage', 'created_at', 'updated_at']),
         ]);
+    }
+
+    public function jobRetry(int $id, MediaDownloadService $downloads, VipAccessService $vip): JsonResponse
+    {
+        $job = ConversionJob::with('audioTrack.storageServer')->findOrFail($id);
+        abort_unless($job->status === 'failed' && $job->audioTrack?->file_path, 422, 'Yalnızca kaynak dosyası bulunan hatalı işler tekrar denenebilir.');
+        $downloads->assertFileExists($job->audioTrack->storageServer, $job->audioTrack->file_path);
+
+        $lock = Cache::lock(ConvertAudioTrackJob::lockKey($job->id), 20);
+        abort_unless($lock->get(), 409, 'Önceki işlem henüz sonlanmadı. Biraz sonra tekrar deneyin.');
+        try {
+            $error = DB::transaction(function () use ($job, $vip) {
+                $user = $job->user_id ? User::whereKey($job->user_id)->lockForUpdate()->first() : null;
+                $locked = ConversionJob::whereKey($job->id)->lockForUpdate()->firstOrFail();
+                abort_unless($locked->status === 'failed', 409, 'İş durumu değişti.');
+                if ($user) {
+                    $error = $vip->checkCanConvert($user, $job->audioTrack, [
+                        'target_codec' => $locked->target_codec,
+                        'channels' => $locked->channels,
+                        'bitrate_kbps' => (int) $locked->bitrate,
+                    ]);
+                    if ($error !== null) {
+                        return $error;
+                    }
+                }
+
+                $locked->update([
+                    'status' => 'queued',
+                    'stage' => 'Tekrar kuyruğa alındı',
+                    'progress' => 0,
+                    'started_at' => null,
+                    'error_message' => null,
+                ]);
+
+                return null;
+            }, 3);
+            if ($error !== null) {
+                return response()->json(['message' => $error], 403);
+            }
+            Cache::forget("conversion_cancel:{$job->id}");
+        } finally {
+            $lock->release();
+        }
+
+        try {
+            ConvertAudioTrackJob::dispatch($job->id)->onQueue($job->queue_name ?: 'convert');
+        } catch (\Throwable $error) {
+            (new ConvertAudioTrackJob($job->id))->failed($error);
+            throw $error;
+        }
+
+        return response()->json(['message' => 'İş tekrar kuyruğa alındı.'], 202);
+    }
+
+    public function retryTrackAnalysis(int $trackId, MediaDownloadService $downloads): JsonResponse
+    {
+        $track = AudioTrack::with('storageServer')->findOrFail($trackId);
+        abort_unless(in_array($track->probe_status, ['failed', 'cancelled'], true) && $track->file_path,
+            422, 'Bu analiz için kaynak dosya gerekli. Dosya aktarılmadıysa yeniden yükleyin.');
+        $downloads->assertFileExists($track->storageServer, $track->file_path);
+
+        $queued = AudioTrack::whereKey($trackId)->where('probe_status', $track->probe_status)->update([
+            'probe_status' => 'pending',
+            'probe_progress' => 0,
+            'probe_stage' => 'Analiz tekrar kuyruğa alındı',
+        ]);
+        abort_unless($queued, 409, 'Analiz durumu değişti.');
+
+        Cache::forget("track_probe_cancel:{$trackId}");
+        $job = (new ScanAudioTrackMetadataJob($trackId))->onQueue('analiz');
+        try {
+            Bus::dispatch($job);
+        } catch (\Throwable $error) {
+            $job->failed($error);
+            throw $error;
+        }
+
+        return response()->json(['message' => 'Analiz tekrar kuyruğa alındı.'], 202);
+    }
+
+    public function storageAudit(): JsonResponse
+    {
+        return response()->json(['data' => Cache::get(AuditMediaStorage::CACHE_KEY)]);
+    }
+
+    public function startStorageAudit(): JsonResponse
+    {
+        AuditMediaStorage::start();
+
+        return response()->json(['data' => Cache::get(AuditMediaStorage::CACHE_KEY)], 202);
     }
 
     public function jobStop(int $id): JsonResponse
@@ -1763,11 +1953,12 @@ class AdminController extends Controller
         // Signal running worker/FFmpeg process to abort cooperatively and skip upload.
         Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
 
-        $job->update([
+        $stopped = ConversionJob::whereKey($job->id)->whereIn('status', ['queued', 'processing'])->update([
             'status' => 'failed',
             'stage' => 'Durduruldu',
             'error_message' => 'İşlem yönetici tarafından durduruldu.',
         ]);
+        abort_unless($stopped, 422, 'Görev durdurulamadan tamamlandı.');
 
         return response()->json([
             'message' => 'Dönüştürme işlemi durduruldu.',

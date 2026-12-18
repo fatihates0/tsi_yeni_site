@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server, ShieldCheck } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
+import { Link } from 'react-router-dom';
+import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
 
 const DRIVER_META = {
@@ -27,9 +29,14 @@ const EMPTY_FORM = {
     is_active: true,
 };
 
+const AUDIT_LABELS = { missing: 'Eksik dosya', unavailable: 'Depolamaya ulaşılamadı', unverified: 'Harici bağlantı doğrulanamadı' };
+const AUDIT_STATUS = { running: 'Taranıyor', completed: 'Tamamlandı', failed: 'Tarama tamamlanamadı' };
+
 export default function AdminStoragePage() {
     const { notify } = useApp();
     const [servers, setServers] = useState([]);
+    const [audit, setAudit] = useState(null);
+    const [auditStarting, setAuditStarting] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [editingHasPassword, setEditingHasPassword] = useState(false);
@@ -41,9 +48,33 @@ export default function AdminStoragePage() {
         api.get('/admin/storage-servers').then((res) => setServers(res.data || []));
     };
 
+    const loadAudit = async () => {
+        try {
+            const res = await api.get('/admin/storage-audit');
+            setAudit(res.data);
+        } catch {
+            // Keep the last report during transient errors.
+        }
+    };
+
     useEffect(() => {
         loadServers();
+        loadAudit();
     }, []);
+
+    usePolling(loadAudit, audit?.status === 'running' ? 3000 : 15000);
+
+    const startAudit = async () => {
+        setAuditStarting(true);
+        try {
+            const res = await api.post('/admin/storage-audit');
+            setAudit(res.data);
+        } catch (error) {
+            notify(error.message, 'error');
+        } finally {
+            setAuditStarting(false);
+        }
+    };
 
     const openCreate = () => {
         setEditingId(null);
@@ -166,6 +197,36 @@ export default function AdminStoragePage() {
                 </button>
             </div>
 
+            <section className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5">
+                <div className="flex flex-wrap justify-between items-center gap-3">
+                    <h2 className="font-semibold text-[#f9f8ff]">Dosya doğrulama raporu</h2>
+                    <button type="button" onClick={startAudit} disabled={auditStarting || audit?.status === 'running'}
+                        className="bg-[#263038] text-[#f9f8ff] rounded-[10px] px-3 py-2 text-[13px] disabled:opacity-50 cursor-pointer">
+                        Depolamayı tara
+                    </button>
+                </div>
+                {!audit && <p className="mt-2 text-[13px] text-[#959ca3]">Henüz tarama sonucu yok.</p>}
+                {audit && (
+                    <>
+                        <p className="mt-2 text-[13px] text-[#959ca3]">
+                            {AUDIT_STATUS[audit.status]} • {audit.checked} dosya kontrol edildi • {audit.missing} eksik • {audit.unavailable} bağlantı hatası • {audit.unverified} doğrulanamayan bağlantı
+                            {audit.updated_at && ' • ' + new Date(audit.updated_at * 1000).toLocaleString('tr-TR')}
+                        </p>
+                        {audit.issues.length < audit.missing + audit.unavailable + audit.unverified && (
+                            <p className="text-[12px] text-[#959ca3]">İlk {audit.issues.length} kayıt gösteriliyor.</p>
+                        )}
+                        <ul className="max-h-80 overflow-y-auto mt-2">
+                            {audit.issues.map((issue, index) => (
+                                <li key={index} className="border-t border-[#2a343c] py-2 text-[13px] break-all">
+                                    <span className="text-[#f9f8ff]">{issue.file_name}</span>
+                                    <span className="text-[#959ca3]"> • {issue.kind === 'subtitle' ? 'Altyazı' : 'Ses'} • {issue.server || 'Yerel disk'} • {AUDIT_LABELS[issue.problem]}</span>
+                                    {issue.media_id && <Link to={'/admin/media?tracks=' + issue.media_id} className="ml-2 text-[#f5c518] hover:underline">{issue.title || 'İçeriği aç'}</Link>}
+                                </li>
+                            ))}
+                        </ul>
+                    </>
+                )}
+            </section>
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
                 {servers.length === 0 ? (
                     <div className="p-10 flex flex-col items-center gap-3 text-center text-[#959ca3]">

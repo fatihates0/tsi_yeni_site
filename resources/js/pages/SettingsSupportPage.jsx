@@ -45,6 +45,8 @@ export default function SettingsSupportPage() {
         password_confirmation: '',
     });
     const [savingProfile, setSavingProfile] = useState(false);
+    const [preferences, setPreferences] = useState({ default_format: '', default_fps: '' });
+    const [savingPreferences, setSavingPreferences] = useState(false);
     const [savingPassword, setSavingPassword] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [sendingVerification, setSendingVerification] = useState(false);
@@ -65,6 +67,7 @@ export default function SettingsSupportPage() {
     useEffect(() => {
         if (!user) return;
         setProfileForm({ name: user.name || '', email: user.email || '' });
+        setPreferences({ default_format: user.default_format || '', default_fps: user.default_fps || '' });
         api.get('/profile')
             .then((res) => setVipSummary(res.vip_summary || null))
             .catch(() => {});
@@ -115,6 +118,20 @@ export default function SettingsSupportPage() {
             </div>
         );
     }
+
+    const savePreferences = async (event) => {
+        event.preventDefault();
+        setSavingPreferences(true);
+        try {
+            const result = await api.put('/profile/preferences', preferences);
+            setUser(result.data);
+            notify(result.message);
+        } catch (error) {
+            notify(error.message, 'error');
+        } finally {
+            setSavingPreferences(false);
+        }
+    };
 
     const handleProfileSave = async (e) => {
         e.preventDefault();
@@ -305,6 +322,28 @@ export default function SettingsSupportPage() {
                     )}
                 </div>
             )}
+
+            <form onSubmit={savePreferences} className="bg-[#161e24] border border-[#2a343c]/50 p-6 rounded-[20px]">
+                <h3 className="font-semibold text-[#f9f8ff] text-[18px] mb-3">Ses tercihleri</h3>
+                <div className="flex flex-wrap items-end gap-3">
+                    <label className="flex flex-col gap-1.5 text-[12px] text-[#959ca3]">
+                        Format ve kanal
+                        <input required maxLength={60} value={preferences.default_format} placeholder="EAC3 5.1 / AC3"
+                            onChange={(event) => setPreferences((previous) => ({ ...previous, default_format: event.target.value }))}
+                            className={inputCls} />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-[12px] text-[#959ca3]">
+                        FPS
+                        <input required maxLength={60} value={preferences.default_fps} placeholder="23.976"
+                            onChange={(event) => setPreferences((previous) => ({ ...previous, default_fps: event.target.value }))}
+                            className={inputCls} />
+                    </label>
+                    <button type="submit" disabled={savingPreferences}
+                        className="bg-[#f5c518] text-[#0e1518] font-bold text-[13px] py-2.5 px-5 rounded-[12px] cursor-pointer disabled:opacity-50">
+                        Tercihleri kaydet
+                    </button>
+                </div>
+            </form>
 
             {/* Profile & Security Forms */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[24px] w-full">

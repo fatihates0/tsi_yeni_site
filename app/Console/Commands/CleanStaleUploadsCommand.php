@@ -20,6 +20,7 @@ class CleanStaleUploadsCommand extends Command
 
         $targets = [
             [storage_path('app/private/chunks'), '*.part'],
+            [storage_path('app/private/season-archives'), '*.zip*'],
             [sys_get_temp_dir(), 'tsi_scan_*'],
             [sys_get_temp_dir(), 'tsi_probe_*'],
             [sys_get_temp_dir(), 'tsi_conv_*'],
@@ -30,7 +31,7 @@ class CleanStaleUploadsCommand extends Command
                 continue;
             }
 
-            foreach (glob($dir . DIRECTORY_SEPARATOR . $pattern) ?: [] as $file) {
+            foreach (glob($dir.DIRECTORY_SEPARATOR.$pattern) ?: [] as $file) {
                 if (! is_file($file)) {
                     continue;
                 }

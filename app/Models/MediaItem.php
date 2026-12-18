@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AudioRequestFulfillment;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -11,6 +12,7 @@ class MediaItem extends Model
 
     protected $casts = [
         'genres' => 'array',
+        'season_episode_counts' => 'array',
         'cast_list' => 'array',
         'imdb_rating' => 'float',
         'runtime_minutes' => 'integer',
@@ -18,6 +20,15 @@ class MediaItem extends Model
         'backdrop_position_y' => 'integer',
         'download_count' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::updated(function (MediaItem $media) {
+            if ($media->wasChanged('status') && $media->status === 'published') {
+                app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
+            }
+        });
+    }
 
     public function tracks(): HasMany
     {

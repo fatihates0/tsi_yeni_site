@@ -28,7 +28,7 @@ class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
 
         $items = MediaItem::whereNotNull('imdb_id')
             ->where('imdb_id', '!=', '')
-            ->get(['id', 'title', 'type', 'imdb_id', 'imdb_rating']);
+            ->get(['id', 'title', 'type', 'imdb_id', 'imdb_rating', 'trailer_url', 'original_title']);
 
         $total = $items->count();
         $processed = 0;
@@ -58,6 +58,18 @@ class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
                     $updated++;
                 } else {
                     $failed++;
+                }
+
+                if (! $item->trailer_url || ! $item->original_title) {
+                    $metadata = $imdb->fetchSupplementalMetadata((string) $item->imdb_id, (string) $item->type);
+                    foreach ($metadata as $field => $value) {
+                        if (! $item->{$field} && $value) {
+                            MediaItem::whereKey($item->id)
+                                ->where('imdb_id', $item->imdb_id)
+                                ->where(fn ($query) => $query->whereNull($field)->orWhere($field, ''))
+                                ->update([$field => $value]);
+                        }
+                    }
                 }
 
                 $processed++;

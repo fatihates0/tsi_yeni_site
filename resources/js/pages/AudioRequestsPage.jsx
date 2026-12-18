@@ -91,6 +91,14 @@ function RequestRow({ item, showJoin, joiningId, onJoin }) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+                {item.status === 'completed' && item.media_item?.status === 'published' && (
+                    <Link
+                        to={(item.media_item.type === 'series' ? '/series/' : '/movie/') + encodeURIComponent(item.media_item.slug)}
+                        className="text-[11px] font-semibold text-[#f5c518] hover:underline"
+                    >
+                        Yapımı aç
+                    </Link>
+                )}
                 {canJoin && (
                     <button
                         type="button"

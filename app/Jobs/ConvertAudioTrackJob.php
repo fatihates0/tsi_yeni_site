@@ -3,10 +3,14 @@
 namespace App\Jobs;
 
 use App\Models\ConversionJob;
+use App\Models\User;
 use App\Services\AudioConversionRules;
 use App\Services\ExternalStorageService;
+use App\Services\VipAccessService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Symfony\Component\Process\Process;
@@ -20,17 +24,31 @@ class ConvertAudioTrackJob implements ShouldQueue
 
     public int $tries = 1;
 
+    public bool $failOnTimeout = true;
+
     public function __construct(public int $conversionJobId) {}
 
     public function handle(
         AudioConversionRules $rules,
         ExternalStorageService $storage,
     ): void {
+        Cache::lock(self::lockKey($this->conversionJobId), $this->timeout + 60)->get(
+            fn () => $this->convert($rules, $storage)
+        );
+    }
+
+    public static function lockKey(int $id): string
+    {
+        return "conversion_worker:{$id}";
+    }
+
+    private function convert(AudioConversionRules $rules, ExternalStorageService $storage): void
+    {
         @set_time_limit(0);
 
         $job = ConversionJob::with(['audioTrack.storageServer'])->find($this->conversionJobId);
-        if (! $job || $job->status === 'completed' || $job->status === 'failed' || \Illuminate\Support\Facades\Cache::get("conversion_cancel:{$this->conversionJobId}")) {
-            \Illuminate\Support\Facades\Cache::forget("conversion_cancel:{$this->conversionJobId}");
+        if (! $job || $job->status === 'completed' || $job->status === 'failed' || Cache::get("conversion_cancel:{$this->conversionJobId}")) {
+            Cache::forget("conversion_cancel:{$this->conversionJobId}");
 
             return;
         }
@@ -56,7 +74,11 @@ class ConvertAudioTrackJob implements ShouldQueue
             return;
         }
 
-        $job->update([
+        $claimed = ConversionJob::whereKey($job->id)->where(function ($query) {
+            $query->where('status', 'queued')
+                ->orWhere(fn ($processing) => $processing->where('status', 'processing')
+                    ->where('started_at', '<=', now()->subSeconds($this->timeout)));
+        })->update([
             'status' => 'processing',
             'stage' => 'Kaynak dosya hazırlanıyor...',
             'progress' => 2,
@@ -64,8 +86,13 @@ class ConvertAudioTrackJob implements ShouldQueue
             'error_message' => null,
         ]);
 
+        if (! $claimed) {
+            return;
+        }
+
         $tmpInput = null;
         $tmpOutput = null;
+        $uploadResult = null;
 
         try {
             $sourceServer = $track->storageServer;
@@ -102,7 +129,7 @@ class ConvertAudioTrackJob implements ShouldQueue
                 throw new RuntimeException('Geçici çıktı dosyası oluşturulamadı.');
             }
             @unlink($tmpOutputBase);
-            $tmpOutput = $tmpOutputBase . '.' . $cfg['ext'];
+            $tmpOutput = $tmpOutputBase.'.'.$cfg['ext'];
 
             $args = $rules->buildFfmpegArgs(
                 $ffmpeg,
@@ -133,7 +160,7 @@ class ConvertAudioTrackJob implements ShouldQueue
 
                 if ($now - $lastCancelCheck >= 1.0) {
                     $lastCancelCheck = $now;
-                    if (\Illuminate\Support\Facades\Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
+                    if (Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
                         $cancelled = true;
                         $process->stop(0, 9);
 
@@ -150,60 +177,67 @@ class ConvertAudioTrackJob implements ShouldQueue
                 }
             });
 
-            if ($cancelled || \Illuminate\Support\Facades\Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
+            if ($cancelled || Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
                 return;
             }
 
             if (! $process->isSuccessful() || ! is_file($tmpOutput) || filesize($tmpOutput) === 0) {
                 $errOut = trim($process->getErrorOutput());
-                throw new RuntimeException('FFmpeg dönüştürme hatası: ' . ($errOut !== '' ? mb_substr($errOut, 0, 500) : 'Çıktı oluşturulamadı.'));
+                throw new RuntimeException('FFmpeg dönüştürme hatası: '.($errOut !== '' ? mb_substr($errOut, 0, 500) : 'Çıktı oluşturulamadı.'));
             }
 
             $outputSize = (int) filesize($tmpOutput);
-            $remoteKey = 'convert/' . $job->output_file;
+            $remoteKey = 'convert/'.$job->output_file;
 
             $job->update([
                 'stage' => "Depolama sunucusuna yükleniyor ({$targetServer->name})...",
                 'progress' => 92,
             ]);
 
-            if (\Illuminate\Support\Facades\Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
+            if (Cache::get("conversion_cancel:{$job->id}") || ! ConversionJob::whereKey($job->id)->exists()) {
                 return;
             }
 
             $uploadResult = $storage->upload($targetServer, $tmpOutput, $remoteKey, 'application/octet-stream');
 
-            $job->update([
-                'storage_server_id' => $targetServer->id,
-                'output_path' => $uploadResult['path'],
-                'output_public_url' => $uploadResult['public_url'],
-                'output_size_bytes' => $outputSize,
-                'estimated_size' => $this->formatBytes($outputSize),
-                'status' => 'completed',
-                'stage' => 'Tamamlandı',
-                'progress' => 100,
-                'completed_at' => now(),
-                'expires_at' => now()->addDays(7),
-            ]);
+            $completed = DB::transaction(function () use ($job, $targetServer, $uploadResult, $outputSize) {
+                $user = $job->user_id ? User::whereKey($job->user_id)->lockForUpdate()->first() : null;
+                $locked = ConversionJob::whereKey($job->id)->lockForUpdate()->first();
+                if (! $locked || $locked->status !== 'processing') {
+                    return false;
+                }
 
-            // Deduct VIP conversion usage ONLY on successful completion, atomically once.
-            if ($job->user_id && ! $job->usage_counted) {
-                \Illuminate\Support\Facades\DB::transaction(function () use ($job) {
-                    $locked = ConversionJob::where('id', $job->id)->lockForUpdate()->first();
-                    if ($locked && ! $locked->usage_counted && $locked->user_id) {
-                        $user = \App\Models\User::find($locked->user_id);
-                        if ($user && $user->role !== 'admin') {
-                            app(\App\Services\VipAccessService::class)->incrementUsageAtomic($user, 'convert');
-                        }
-                        $locked->update(['usage_counted' => true]);
-                    }
-                });
+                if ($user && $user->role !== 'admin' && ! $locked->usage_counted) {
+                    app(VipAccessService::class)->incrementUsageAtomic($user, 'convert');
+                }
+                $locked->update([
+                    'storage_server_id' => $targetServer->id,
+                    'output_path' => $uploadResult['path'],
+                    'output_public_url' => $uploadResult['public_url'],
+                    'output_size_bytes' => $outputSize,
+                    'estimated_size' => $this->formatBytes($outputSize),
+                    'status' => 'completed',
+                    'stage' => 'Tamamlandı',
+                    'progress' => 100,
+                    'completed_at' => now(),
+                    'expires_at' => now()->addDays(7),
+                    'usage_counted' => true,
+                ]);
+
+                return true;
+            }, 3);
+
+            if (! $completed) {
+                $storage->delete($targetServer, $uploadResult['path']);
             }
         } catch (Throwable $e) {
+            if ($uploadResult && ! ConversionJob::whereKey($job->id)->where('status', 'completed')->exists()) {
+                $storage->delete($targetServer, $uploadResult['path']);
+            }
             $this->failJob($job, $e->getMessage());
             report($e);
         } finally {
-            \Illuminate\Support\Facades\Cache::forget("conversion_cancel:{$this->conversionJobId}");
+            Cache::forget("conversion_cancel:{$this->conversionJobId}");
             if ($tmpInput && is_file($tmpInput)) {
                 @unlink($tmpInput);
             }
@@ -213,9 +247,18 @@ class ConvertAudioTrackJob implements ShouldQueue
         }
     }
 
+    public function failed(?Throwable $error): void
+    {
+        ConversionJob::whereKey($this->conversionJobId)->whereIn('status', ['queued', 'processing'])->update([
+            'status' => 'failed',
+            'stage' => 'Başarısız',
+            'error_message' => 'Dönüştürme işi tamamlanamadı.',
+        ]);
+    }
+
     private function failJob(ConversionJob $job, string $message): void
     {
-        $job->update([
+        ConversionJob::whereKey($job->id)->whereIn('status', ['queued', 'processing'])->update([
             'status' => 'failed',
             'stage' => 'Hata oluştu',
             'error_message' => mb_substr($message, 0, 1000),
@@ -225,15 +268,15 @@ class ConvertAudioTrackJob implements ShouldQueue
     private function formatBytes(int $bytes): string
     {
         if ($bytes >= 1073741824) {
-            return number_format($bytes / 1073741824, 2) . ' GB';
+            return number_format($bytes / 1073741824, 2).' GB';
         }
         if ($bytes >= 1048576) {
-            return number_format($bytes / 1048576, 1) . ' MB';
+            return number_format($bytes / 1048576, 1).' MB';
         }
         if ($bytes >= 1024) {
-            return round($bytes / 1024) . ' KB';
+            return round($bytes / 1024).' KB';
         }
 
-        return $bytes . ' B';
+        return $bytes.' B';
     }
 }

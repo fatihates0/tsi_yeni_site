@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\FetchImdbMetadataJob;
 use App\Models\AudioRequest;
 use App\Models\MediaItem;
+use App\Services\AudioRequestFulfillment;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,8 +15,6 @@ use Illuminate\Support\Str;
 
 class AudioRequestController extends Controller
 {
-    private const HIGH_BITRATE_MIN_KBPS = 769;
-
     private function normalizeImdbId(string $raw): ?string
     {
         $raw = trim($raw);
@@ -28,17 +27,7 @@ class AudioRequestController extends Controller
 
     private function hasHighBitrateTrack(MediaItem $media): bool
     {
-        $bitrates = $media->tracks()
-            ->where('probe_status', 'done')
-            ->pluck('bitrate');
-
-        foreach ($bitrates as $raw) {
-            if (preg_match('/(\d+)/', (string) $raw, $m) && (int) $m[1] >= self::HIGH_BITRATE_MIN_KBPS) {
-                return true;
-            }
-        }
-
-        return false;
+        return app(AudioRequestFulfillment::class)->hasReadyTrack($media, 'high_bitrate');
     }
 
     private function requesterCountsMap(array $imdbIds): array
@@ -54,7 +43,7 @@ class AudioRequestController extends Controller
 
         $map = [];
         foreach ($rows as $row) {
-            $map[$row->norm_imdb . ':' . $row->request_kind] = (int) $row->cnt;
+            $map[$row->norm_imdb.':'.$row->request_kind] = (int) $row->cnt;
         }
 
         return $map;
@@ -70,7 +59,7 @@ class AudioRequestController extends Controller
         $scope = $request->string('scope', 'others')->toString();
 
         if ($scope === 'mine') {
-            $paginator = AudioRequest::where('user_id', $user->id)
+            $paginator = AudioRequest::with('mediaItem:id,slug,type,status')->where('user_id', $user->id)
                 ->latest()
                 ->paginate(10);
             $items = $paginator->getCollection();
@@ -78,17 +67,17 @@ class AudioRequestController extends Controller
             // Only requests the current user has NOT already requested/joined
             $myKeys = AudioRequest::where('user_id', $user->id)
                 ->get(['imdb_id', 'request_kind'])
-                ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)) . ':' . $r->request_kind)
+                ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)).':'.$r->request_kind)
                 ->flip()
                 ->all();
 
             $allRepIds = AudioRequest::selectRaw('MIN(id) as id, LOWER(imdb_id) as norm_imdb, request_kind')
                 ->groupBy(DB::raw('LOWER(imdb_id)'), 'request_kind')
                 ->get()
-                ->reject(fn ($r) => isset($myKeys[$r->norm_imdb . ':' . $r->request_kind]))
+                ->reject(fn ($r) => isset($myKeys[$r->norm_imdb.':'.$r->request_kind]))
                 ->pluck('id');
 
-            $paginator = AudioRequest::whereIn('id', $allRepIds)
+            $paginator = AudioRequest::with('mediaItem:id,slug,type,status')->whereIn('id', $allRepIds)
                 ->orderByRaw("CASE WHEN status IN ('pending', 'reviewing', 'in_progress') THEN 0 ELSE 1 END")
                 ->latest('created_at')
                 ->paginate(10);
@@ -103,14 +92,15 @@ class AudioRequestController extends Controller
             : AudioRequest::where('user_id', $user->id)
                 ->whereIn(DB::raw('LOWER(imdb_id)'), $imdbIds)
                 ->get(['imdb_id', 'request_kind'])
-                ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)) . ':' . $r->request_kind)
+                ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)).':'.$r->request_kind)
                 ->flip()
                 ->all();
 
         $items->transform(function (AudioRequest $item) use ($countsMap, $userRequestedKeys) {
-            $key = strtolower(trim((string) $item->imdb_id)) . ':' . $item->request_kind;
+            $key = strtolower(trim((string) $item->imdb_id)).':'.$item->request_kind;
             $item->setAttribute('requester_count', $countsMap[$key] ?? 1);
             $item->setAttribute('user_requested', isset($userRequestedKeys[$key]));
+
             return $item;
         });
 
@@ -338,7 +328,8 @@ class AudioRequestController extends Controller
             $norm = strtolower(trim((string) $req->imdb_id));
             $matched = $req->mediaItem ?: $mediaByImdb->get($norm);
             $req->setAttribute('resolved_media_id', $matched?->id);
-            $req->setAttribute('requester_count', $countsMap[$norm . ':' . $req->request_kind] ?? 1);
+            $req->setAttribute('requester_count', $countsMap[$norm.':'.$req->request_kind] ?? 1);
+
             return $req;
         });
 
@@ -358,7 +349,7 @@ class AudioRequestController extends Controller
     {
         $count = AudioRequest::where('status', 'pending')
             ->get(['imdb_id', 'request_kind'])
-            ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)) . ':' . $r->request_kind)
+            ->map(fn ($r) => strtolower(trim((string) $r->imdb_id)).':'.$r->request_kind)
             ->unique()
             ->count();
 
@@ -367,14 +358,15 @@ class AudioRequestController extends Controller
         ]);
     }
 
-    public function adminFulfill(int $id): JsonResponse
+    public function adminFulfill(int $id, AudioRequestFulfillment $fulfillment): JsonResponse
     {
         $record = AudioRequest::findOrFail($id);
         $imdbId = strtolower(trim((string) $record->imdb_id));
 
-        $media = $record->media_item_id
-            ? MediaItem::find($record->media_item_id)
-            : MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
+        abort_unless(in_array($record->status, AudioRequestFulfillment::OPEN_STATUSES, true), 422, 'Yalnızca açık talepler hazırlanmaya alınabilir.');
+
+        $media = $record->media_item_id ? MediaItem::find($record->media_item_id) : null;
+        $media ??= MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
 
         $created = false;
         if (! $media) {
@@ -383,7 +375,7 @@ class AudioRequestController extends Controller
             $poster = $record->poster_url ?: $placeholder;
             $media = MediaItem::create([
                 'title' => $title,
-                'slug' => Str::slug($title) . '-' . Str::random(4),
+                'slug' => Str::slug($title).'-'.Str::random(4),
                 'type' => in_array($record->media_type, ['movie', 'series', 'documentary'], true) ? $record->media_type : 'movie',
                 'release_year' => $record->release_year ?: (string) date('Y'),
                 'imdb_id' => $imdbId,
@@ -401,23 +393,25 @@ class AudioRequestController extends Controller
             FetchImdbMetadataJob::dispatch('media_item', $media->id, $imdbId)->onQueue('imdb_veri_cek');
         }
 
-        // Mark all matching open requests for this imdb_id + request_kind as completed
         AudioRequest::whereRaw('LOWER(imdb_id) = ?', [$imdbId])
             ->where('request_kind', $record->request_kind)
+            ->whereIn('status', AudioRequestFulfillment::OPEN_STATUSES)
             ->update([
                 'media_item_id' => $media->id,
-                'title' => DB::raw("COALESCE(NULLIF(title, ''), " . DB::getPdo()->quote($media->title) . ')'),
-                'poster_url' => DB::raw("COALESCE(NULLIF(poster_url, ''), " . DB::getPdo()->quote($media->poster_url) . ')'),
-                'status' => 'completed',
+                'title' => DB::raw("COALESCE(NULLIF(title, ''), ".DB::getPdo()->quote($media->title).')'),
+                'poster_url' => DB::raw("COALESCE(NULLIF(poster_url, ''), ".DB::getPdo()->quote($media->poster_url).')'),
+                'status' => 'in_progress',
             ]);
 
+        $fulfillment->completeLinkedRequests($media);
+        $fresh = $record->fresh('user:id,name,email');
+        $isReady = $fresh->status === 'completed';
+
         return response()->json([
-            'message' => $created
-                ? 'İçerik oluşturuldu ve talep "Eklendi" olarak güncellendi. IMDb bilgileri arka planda çekilecek.'
-                : 'Talep "Eklendi" olarak güncellendi.',
+            'message' => $isReady ? 'Talep Eklendi olarak güncellendi.' : 'Talep Hazırlanıyor durumuna alındı. Ses dosyası hazır olduğunda tamamlanacak.',
             'media_id' => $media->id,
             'created' => $created,
-            'data' => $record->fresh('user:id,name,email'),
+            'data' => $fresh,
         ]);
     }
 
@@ -428,13 +422,17 @@ class AudioRequestController extends Controller
             'status' => ['required', 'in:pending,reviewing,in_progress,completed,rejected'],
         ]);
 
-        AudioRequest::whereRaw('LOWER(imdb_id) = ?', [strtolower(trim((string) $record->imdb_id))])
-            ->where('request_kind', $record->request_kind)
-            ->update(['status' => $validated['status']]);
+        $requests = AudioRequest::whereRaw('LOWER(imdb_id) = ?', [strtolower(trim((string) $record->imdb_id))])
+            ->where('request_kind', $record->request_kind);
+        if ($validated['status'] === 'completed') {
+            app(AudioRequestFulfillment::class)->complete($requests, $this->assertRequestReady($record));
+        } else {
+            $requests->update(['status' => $validated['status']]);
+        }
 
         $fresh = $record->fresh('user:id,name,email');
         $countsMap = $this->requesterCountsMap([strtolower(trim((string) $record->imdb_id))]);
-        $fresh->setAttribute('requester_count', $countsMap[strtolower(trim((string) $record->imdb_id)) . ':' . $record->request_kind] ?? 1);
+        $fresh->setAttribute('requester_count', $countsMap[strtolower(trim((string) $record->imdb_id)).':'.$record->request_kind] ?? 1);
 
         return response()->json([
             'message' => 'İstek durumu güncellendi.',
@@ -450,20 +448,37 @@ class AudioRequestController extends Controller
             'status' => ['required', 'in:pending,reviewing,in_progress,completed,rejected'],
         ]);
 
-        $records = AudioRequest::whereIn('id', $validated['ids'])->get(['id', 'imdb_id', 'request_kind']);
+        $records = AudioRequest::whereIn('id', $validated['ids'])->get(['id', 'imdb_id', 'request_kind', 'media_item_id']);
         if ($records->isEmpty()) {
             return response()->json(['message' => 'Seçili istek bulunamadı.'], 404);
         }
 
-        foreach ($records as $rec) {
-            AudioRequest::whereRaw('LOWER(imdb_id) = ?', [strtolower(trim((string) $rec->imdb_id))])
-                ->where('request_kind', $rec->request_kind)
-                ->update(['status' => $validated['status']]);
+        $mediaByRequest = $validated['status'] === 'completed'
+            ? $records->mapWithKeys(fn (AudioRequest $record) => [$record->id => $this->assertRequestReady($record)])
+            : collect();
+
+        foreach ($records as $record) {
+            $requests = AudioRequest::whereRaw('LOWER(imdb_id) = ?', [strtolower(trim((string) $record->imdb_id))])
+                ->where('request_kind', $record->request_kind);
+            if ($validated['status'] === 'completed') {
+                app(AudioRequestFulfillment::class)->complete($requests, $mediaByRequest[$record->id]);
+            } else {
+                $requests->update(['status' => $validated['status']]);
+            }
         }
 
         return response()->json([
             'message' => "{$records->count()} isteğin aşaması güncellendi.",
         ]);
+    }
+
+    private function assertRequestReady(AudioRequest $record): MediaItem
+    {
+        $media = $record->mediaItem ?? MediaItem::whereRaw('LOWER(imdb_id) = ?', [strtolower($record->imdb_id)])->first();
+        abort_unless($media && app(AudioRequestFulfillment::class)->hasReadyTrack($media, $record->request_kind),
+            422, 'Talebi tamamlamak için indirilebilir bir ses dosyası gerekli.');
+
+        return $media;
     }
 
     public function adminDestroy(int $id): JsonResponse

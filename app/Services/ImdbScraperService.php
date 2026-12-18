@@ -167,6 +167,7 @@ class ImdbScraperService
             return [
                 'imdb_id' => $imdbId,
                 'title' => $title,
+                'original_title' => html_entity_decode((string) ($ld['alternateName'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
                 'type' => $isSeries ? 'series' : 'movie',
                 'release_year' => $year,
                 'duration_text' => $durationText ?? ($isSeries ? 'Dizi' : '2s 00dk'),
@@ -241,15 +242,15 @@ class ImdbScraperService
         ];
     }
 
-    public function fetchTrailerUrl(string $imdbId, string $type = 'movie'): ?string
+    public function fetchSupplementalMetadata(string $imdbId, string $type = 'movie'): array
     {
         if (! preg_match('/^(tt\d{6,10})$/i', trim($imdbId), $m)) {
-            return null;
+            return [];
         }
 
         $data = $this->enrichFromCinemeta(strtolower($m[1]), ['type' => $type === 'series' ? 'series' : 'movie']);
 
-        return $data['trailer_url'] ?? null;
+        return array_intersect_key($data, array_flip(['original_title', 'trailer_url']));
     }
 
     private function enrichFromCinemeta(string $imdbId, array $base): array
@@ -275,6 +276,7 @@ class ImdbScraperService
 
             $base['_has_cinemeta'] = true;
             $base['title'] = $meta['name'];
+            $base['original_title'] = ($base['original_title'] ?? null) ?: $meta['name'];
 
             if (! empty($meta['releaseInfo'])) {
                 $base['release_year'] = (string) $meta['releaseInfo'];

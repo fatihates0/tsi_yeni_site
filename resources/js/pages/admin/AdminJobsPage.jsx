@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2, Square, Trash2 } from 'lucide-react';
+import { Loader2, RotateCcw, Square, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useTrackUpload } from '../../context/TrackUploadContext';
+import { usePolling } from '../../lib/usePolling';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -10,6 +13,8 @@ const PER_PAGE = 10;
 export default function AdminJobsPage() {
     const { notify } = useApp();
     const [jobs, setJobs] = useState([]);
+    const [probes, setProbes] = useState([]);
+    const { uploading, targetMedia, statusText, stats } = useTrackUpload();
     const [busyId, setBusyId] = useState(null);
     const [page, setPage] = useState(1);
 
@@ -17,6 +22,7 @@ export default function AdminJobsPage() {
         try {
             const res = await api.get('/admin/jobs');
             setJobs(res.data || []);
+            setProbes(res.probes || []);
         } catch {
             // ignore transient polling errors
         }
@@ -26,13 +32,30 @@ export default function AdminJobsPage() {
         loadJobs();
     }, [loadJobs]);
 
-    const hasActive = jobs.some((j) => j.status === 'queued' || j.status === 'processing');
+    const hasActive = jobs.some((job) => ['queued', 'processing'].includes(job.status))
+        || probes.some((probe) => ['pending', 'scanning'].includes(probe.probe_status));
 
-    useEffect(() => {
-        const intervalMs = hasActive ? 2000 : 5000;
-        const timer = setInterval(loadJobs, intervalMs);
-        return () => clearInterval(timer);
-    }, [hasActive, loadJobs]);
+    usePolling(loadJobs, hasActive ? 2000 : 5000);
+
+    const handleRetry = async (id, analysis = false) => {
+        setBusyId(analysis ? 'probe-' + id : id);
+        try {
+            const url = analysis ? '/admin/tracks/' + id + '/retry-analysis' : '/admin/jobs/' + id + '/retry';
+            const res = await api.post(url);
+            notify(res.message);
+            await loadJobs();
+        } catch (error) {
+            notify(error.message, 'error');
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const formatTime = (timestamp) => timestamp ? new Date(timestamp).toLocaleString('tr-TR') : '—';
+    const waitTime = (start, end = Date.now()) => {
+        const minutes = Math.max(0, Math.floor((new Date(end) - new Date(start)) / 60000));
+        return minutes < 1 ? '1 dakikadan az' : minutes + ' dk';
+    };
 
     const handleStop = async (job) => {
         setBusyId(job.id);
@@ -81,9 +104,37 @@ export default function AdminJobsPage() {
 
     return (
         <AdminLayout
-            title="FFmpeg Dönüştürme İşleri"
-            subtitle="Sunucu taraflı ses formatı dönüştürme kuyruğu ve komut geçmişi"
+            title="Ses İşleri"
+            subtitle="Yükleme, ses analizi ve dönüştürme durumları"
         >
+            {uploading && (
+                <div className="bg-[#161e24] border border-[#2a343c] p-4 rounded-[16px] text-[13px] text-[#f9f8ff]">
+                    {targetMedia?.title} • {statusText} • %{stats.percentLabel}
+                </div>
+            )}
+            <section className="bg-[#161e24] border border-[#2a343c] p-4 rounded-[16px]">
+                <h2 className="font-semibold text-[#f9f8ff] mb-3">Analiz ve depolamaya aktarım</h2>
+                {probes.length === 0 && <p className="text-[13px] text-[#959ca3]">Bekleyen veya hatalı analiz yok.</p>}
+                {probes.map((probe) => (
+                    <div key={probe.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#2a343c] py-2.5">
+                        <div className="min-w-0 text-[13px]">
+                            <Link to={'/admin/media?tracks=' + probe.media_item_id} className="text-[#f5c518] hover:underline">{probe.media_item?.title}</Link>
+                            <p className="break-all text-[#f9f8ff]">{probe.file_name}</p>
+                            <p className="text-[12px] text-[#959ca3]">
+                                {probe.probe_stage} • %{probe.probe_progress ?? 0} • Son güncelleme {formatTime(probe.updated_at)}
+                                {probe.probe_status === 'pending' && ' • Bekliyor: ' + waitTime(probe.probe_stage?.includes('tekrar') ? probe.updated_at : probe.created_at)}
+                            </p>
+                        </div>
+                        {['failed', 'cancelled'].includes(probe.probe_status) && (
+                            <button type="button" disabled={busyId === 'probe-' + probe.id} onClick={() => handleRetry(probe.id, true)}
+                                className="bg-[#263038] text-[#f9f8ff] rounded-[10px] px-3 py-1.5 text-[12px] cursor-pointer disabled:opacity-50">
+                                Analizi tekrar dene
+                            </button>
+                        )}
+                    </div>
+                ))}
+            </section>
+            <h2 className="font-semibold text-[#f9f8ff]">FFmpeg dönüştürmeleri</h2>
             <div className="flex flex-col gap-3">
                 {jobs.length === 0 && (
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-8 text-center text-[#959ca3] text-[13px]">
@@ -119,13 +170,23 @@ export default function AdminJobsPage() {
                                     </p>
                                     <p className="text-[12px] text-[#959ca3]">
                                         İsteyen: {job.user?.name || 'Misafir'} • FPS: {job.fps_sync} • Çıktı: {job.output_file}
-                                        {job.stage ? ` • ${job.stage}` : ''}
+                                        {job.stage ? ' • ' + job.stage : ''}
+                                    </p>
+                                    <p className="text-[12px] text-[#959ca3]">
+                                        Son güncelleme {formatTime(job.updated_at)}
+                                        {job.status === 'queued' && ' • Bekliyor: ' + waitTime(job.updated_at)}
                                     </p>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                     <span className={`px-3 py-1 rounded-[10px] text-[12px] font-bold ${badge.cls}`}>
                                         {badge.text}
                                     </span>
+                                    {job.status === 'failed' && (
+                                        <button type="button" disabled={isBusy} onClick={() => handleRetry(job.id)}
+                                            className="inline-flex items-center gap-1.5 bg-[#263038] text-[#f9f8ff] px-3 py-1 rounded-[10px] text-[12px] cursor-pointer disabled:opacity-50">
+                                            <RotateCcw className="size-3" /> Tekrar dene
+                                        </button>
+                                    )}
                                     {isActive && (
                                         <button
                                             type="button"

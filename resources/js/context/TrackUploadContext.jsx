@@ -81,6 +81,9 @@ export function TrackUploadProvider({ children }) {
                     if (options.episode_number) completePayload.episode_number = Number(options.episode_number);
 
                     const res = await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
+                    if (res.data.duplicate_file_name) {
+                        notify('Aynı içeriğe sahip ses dosyası: ' + res.data.duplicate_file_name, 'error');
+                    }
                     addedAll.push(res.data);
                     setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
@@ -153,6 +156,9 @@ export function TrackUploadProvider({ children }) {
 
                     const res = await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
                     activeUploadIdRef.current = null;
+                    if (res.data.duplicate_file_name) {
+                        notify('Aynı içeriğe sahip ses dosyası: ' + res.data.duplicate_file_name, 'error');
+                    }
                     addedAll.push(res.data);
                     setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));

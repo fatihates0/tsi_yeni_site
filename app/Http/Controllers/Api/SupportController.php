@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AudioTrack;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use Illuminate\Http\JsonResponse;
@@ -105,6 +106,32 @@ class SupportController extends Controller
         return response()->json(['count' => $total]);
     }
 
+    public function trackContext(Request $request, int $trackId): JsonResponse
+    {
+        abort_unless($request->user(), 401, 'Lütfen giriş yapın.');
+
+        return response()->json(['data' => $this->describeTrack($this->reportableTrack($trackId))]);
+    }
+
+    private function reportableTrack(int $id): AudioTrack
+    {
+        return AudioTrack::with('mediaItem')->whereKey($id)->where('probe_status', 'done')
+            ->whereHas('mediaItem', fn ($query) => $query->where('status', 'published'))
+            ->firstOrFail();
+    }
+
+    private function describeTrack(AudioTrack $track): array
+    {
+        return [
+            'media_id' => $track->media_item_id,
+            'media_title' => $track->mediaItem->title,
+            'file_name' => $track->file_name,
+            'episode' => $track->episode_code,
+            'codec' => $track->codec,
+            'fps' => $track->fps,
+        ];
+    }
+
     public function store(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -115,12 +142,15 @@ class SupportController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:255'],
             'description' => ['required', 'string', 'min:5', 'max:3000'],
+            'audio_track_id' => ['nullable', 'integer', 'min:1'],
+            'audio_issue' => ['required_with:audio_track_id', 'in:sync,wrong_episode,file_error,other'],
             'attachment' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp,gif,pdf,txt,log,zip,rar,7z,srt,ass,sub'],
         ], [
             'attachment.max' => 'Ek dosya boyutu en fazla 2 MB olabilir.',
             'attachment.mimes' => 'Bu dosya türü desteklenmiyor.',
         ]);
 
+        $track = isset($validated['audio_track_id']) ? $this->reportableTrack((int) $validated['audio_track_id']) : null;
         $attachmentData = $this->storeAttachment($request);
 
         $now = now();
@@ -128,7 +158,9 @@ class SupportController extends Controller
             'uuid' => (string) Str::uuid(),
             'request_no' => SupportRequest::generateRequestNo(),
             'user_id' => $user->id,
-            'type' => 'guide_question',
+            'type' => $track ? 'sync_issue' : 'guide_question',
+            'audio_track_id' => $track?->id,
+            'audio_track_context' => $track ? [...$this->describeTrack($track), 'issue' => $validated['audio_issue']] : null,
             'priority' => 'normal',
             'title' => trim($validated['title']),
             'description' => trim($validated['description']),

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\SupportController;
 use Illuminate\Support\Facades\Route;
@@ -15,13 +16,16 @@ use Illuminate\Support\Facades\Route;
 // Public & User SPA Endpoints
 Route::get('/media', [MediaController::class, 'index']);
 Route::get('/media/genres', [MediaController::class, 'genres']);
+Route::get('/media/track-filters', [MediaController::class, 'trackFilters']);
 Route::get('/media/{slugOrId}', [MediaController::class, 'show']);
 Route::get('/actors/{name}', [MediaController::class, 'actorProfile']);
 Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
 Route::post('/tracks/{trackId}/download', [MediaController::class, 'downloadTrack']);
-Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack']);
+Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack'])->name('tracks.stream');
 Route::get('/subtitles/{subtitleId}/stream', [MediaController::class, 'streamSubtitle']);
-Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip']);
+Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip'])->whereNumber(['mediaId', 'season'])->middleware('throttle:user-writes');
+Route::get('/season-archives/{uuid}', [MediaController::class, 'showSeasonArchive'])->whereUuid('uuid')->name('season-archives.show');
+Route::get('/season-archives/{uuid}/download', [MediaController::class, 'downloadSeasonArchive'])->whereUuid('uuid')->name('season-archives.download');
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
@@ -41,6 +45,7 @@ Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'downl
 
 Route::get('/support', [SupportController::class, 'index']);
 Route::get('/support/unread-count', [SupportController::class, 'unreadCount']);
+Route::get('/support/tracks/{trackId}', [SupportController::class, 'trackContext'])->whereNumber('trackId');
 Route::get('/support/messages/{messageId}/attachment', [SupportController::class, 'downloadAttachment']);
 Route::post('/support', [SupportController::class, 'store'])->middleware('throttle:user-writes');
 Route::get('/support/{uuid}', [SupportController::class, 'show']);
@@ -60,6 +65,10 @@ Route::put('/profile/preferences', [SettingsController::class, 'updatePreference
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
 
+Route::get('/notifications', [NotificationController::class, 'index']);
+Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->middleware('throttle:user-writes');
+Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereUuid('id')->middleware('throttle:user-writes');
+
 // Auth Endpoints
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
@@ -77,6 +86,8 @@ Route::get('/auth/me', [AuthController::class, 'me']);
 Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard']);
     Route::get('/media', [AdminController::class, 'mediaIndex']);
+    Route::post('/media/readiness', [AdminController::class, 'mediaReadiness']);
+    Route::post('/media/{mediaId}/fingerprints', [AdminController::class, 'mediaFingerprints'])->whereNumber('mediaId')->middleware('throttle:user-writes');
     Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster']);
     Route::post('/media/reorder', [AdminController::class, 'mediaReorder']);
     Route::post('/media', [AdminController::class, 'mediaStore']);
@@ -130,6 +141,10 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::delete('/audio-requests/{id}', [AudioRequestController::class, 'adminDestroy']);
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex']);
+    Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware('throttle:user-writes');
+    Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware('throttle:user-writes');
+    Route::get('/storage-audit', [AdminController::class, 'storageAudit']);
+    Route::post('/storage-audit', [AdminController::class, 'startStorageAudit'])->middleware('throttle:user-writes');
     Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop']);
     Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy']);
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);

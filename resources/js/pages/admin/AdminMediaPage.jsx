@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
+import SeasonCoverage from '../../components/SeasonCoverage';
+import { usePolling } from '../../lib/usePolling';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
@@ -42,6 +44,7 @@ const EMPTY_TRACK_OPTIONS = {
 
 const EMPTY_FORM = {
     title: '',
+    original_title: '',
     type: 'movie',
     release_year: '',
     duration_text: '',
@@ -93,6 +96,18 @@ function trackQualityScore(track) {
     return (codecScore * 1_000_000) + (chScore * 10_000) + brScore;
 }
 
+function parseSeasonCounts(text) {
+    const counts = {};
+    for (const entry of text.split(/[\n,]+/).map((line) => line.trim()).filter(Boolean)) {
+        const match = /^([1-9]\d{0,3})\s*:\s*([1-9]\d{0,3})$/.exec(entry);
+        if (!match || counts[match[1]]) {
+            throw new Error('Her sezonu bir kez, sezon:bölüm sayısı biçiminde girin. Örnek: 1:8, 2:10');
+        }
+        counts[match[1]] = Number(match[2]);
+    }
+    return counts;
+}
+
 export default function AdminMediaPage() {
     const { notify } = useApp();
     const {
@@ -123,8 +138,13 @@ export default function AdminMediaPage() {
         const found = items.find((it) => String(it.id) === String(tracksId));
         if (found) {
             setTracksModalItem(found);
+            const trackId = searchParams.get('track');
+            const track = trackId && found.tracks?.find((item) => String(item.id) === trackId);
+            setTrackSearch(track?.file_name || '');
+            setTrackSeasonFilter('all');
             const next = new URLSearchParams(searchParams);
             next.delete('tracks');
+            next.delete('track');
             setSearchParams(next, { replace: true });
         }
     }, [items, searchParams, setSearchParams]);
@@ -135,6 +155,11 @@ export default function AdminMediaPage() {
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
+    const [seasonCounts, setSeasonCounts] = useState('');
+    const [publishCheck, setPublishCheck] = useState(null);
+    const [publishCheckError, setPublishCheckError] = useState('');
+    const [trackCheck, setTrackCheck] = useState(null);
+    const [fingerprinting, setFingerprinting] = useState(false);
     const [imdbInput, setImdbInput] = useState('');
     const [fetchingImdb, setFetchingImdb] = useState(false);
     const [refreshingRatings, setRefreshingRatings] = useState(false);
@@ -337,20 +362,76 @@ export default function AdminMediaPage() {
         return () => clearInterval(timer);
     }, [tracksModalItem]);
 
+    useEffect(() => {
+        if (!modalOpen || form.status !== 'published') return;
+        let active = true;
+        setPublishCheck(null);
+        setPublishCheckError('');
+        const timer = setTimeout(async () => {
+            try {
+                const result = await api.post('/admin/media/readiness', {
+                    media_id: editingId,
+                    type: form.type,
+                    imdb_id: form.imdb_id || null,
+                    season_episode_counts: form.type === 'movie' ? null : parseSeasonCounts(seasonCounts),
+                });
+                if (active) setPublishCheck(result);
+            } catch (error) {
+                if (active) setPublishCheckError(error.message);
+            }
+        }, 300);
+        return () => { active = false; clearTimeout(timer); };
+    }, [modalOpen, form.status, form.type, form.imdb_id, editingId, seasonCounts]);
+
+    useEffect(() => {
+        setTrackCheck(null);
+    }, [tracksModalItem?.id]);
+
+    usePolling(async () => {
+        if (!tracksModalItem) return;
+        const item = tracksModalItem;
+        try {
+            const result = await api.post('/admin/media/readiness', {
+                media_id: item.id,
+                type: item.type,
+                imdb_id: item.imdb_id || null,
+                season_episode_counts: item.season_episode_counts,
+            });
+            setTrackCheck({ ...result, mediaId: item.id });
+        } catch {
+            // Keep the last successful result visible.
+        }
+    }, 3000, Boolean(tracksModalItem));
+
+    const queueFingerprints = async () => {
+        setFingerprinting(true);
+        try {
+            const result = await api.post('/admin/media/' + tracksModalItem.id + '/fingerprints');
+            notify(result.message);
+        } catch (error) {
+            notify(error.message, 'error');
+        } finally {
+            setFingerprinting(false);
+        }
+    };
+
     const openCreate = () => {
         setEditingId(null);
         setForm(EMPTY_FORM);
+        setSeasonCounts('');
         setImdbInput('');
         setModalOpen(true);
     };
 
     const openEdit = (item) => {
         setEditingId(item.id);
+        setSeasonCounts(Object.entries(item.season_episode_counts || {}).map(([season, episodes]) => season + ':' + episodes).join(', '));
         setImdbInput(item.imdb_id || '');
         setForm({
             ...EMPTY_FORM,
             ...item,
             imdb_id: item.imdb_id || '',
+            original_title: item.original_title || '',
             director_or_creators: item.director_or_creators || '',
             writers: item.writers || '',
             runtime_minutes: item.runtime_minutes || '',
@@ -374,6 +455,7 @@ export default function AdminMediaPage() {
                 ...prev,
                 imdb_id: d.imdb_id || prev.imdb_id,
                 title: d.title || prev.title,
+                original_title: d.original_title || prev.original_title,
                 type: d.type || prev.type,
                 release_year: d.release_year || prev.release_year,
                 duration_text: d.duration_text || prev.duration_text,
@@ -400,6 +482,7 @@ export default function AdminMediaPage() {
         try {
             const payload = {
                 ...form,
+                season_episode_counts: form.type === 'movie' ? null : parseSeasonCounts(seasonCounts),
                 imdb_rating: form.imdb_rating !== '' && form.imdb_rating !== null ? Number(form.imdb_rating) : 0,
                 runtime_minutes: form.runtime_minutes ? Number(form.runtime_minutes) : null,
             };
@@ -890,6 +973,12 @@ export default function AdminMediaPage() {
                                 />
                             </label>
                             <label className="flex flex-col gap-1">
+                                <span className="text-[11px] font-medium text-[#959ca3]">Orijinal ad</span>
+                                <input value={form.original_title} maxLength={255}
+                                    onChange={(event) => setForm({ ...form, original_title: event.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]" />
+                            </label>
+                            <label className="flex flex-col gap-1">
                                 <span className="text-[11px] font-medium text-[#959ca3]">Tür</span>
                                 <select
                                     value={form.type}
@@ -1081,6 +1170,31 @@ export default function AdminMediaPage() {
                             />
                         </label>
 
+                        {form.type !== 'movie' && (
+                            <label className="flex flex-col gap-1 text-[12px] text-[#959ca3]">
+                                Sezonlara göre toplam bölüm sayısı
+                                <input value={seasonCounts} onChange={(event) => setSeasonCounts(event.target.value)}
+                                    placeholder="1:8, 2:10"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff]" />
+                                <span>Örneğin 1:8, 2:10 girişi birinci sezonda 8, ikinci sezonda 10 bölüm olduğunu belirtir.</span>
+                            </label>
+                        )}
+                        {form.status === 'published' && (
+                            <section className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] p-3 text-[13px]">
+                                <h3 className="font-semibold text-[#f9f8ff] mb-1">Yayın öncesi kontrol</h3>
+                                {publishCheckError ? <p role="alert" className="text-red-300">{publishCheckError}</p>
+                                    : !publishCheck ? <p className="text-[#959ca3]">Kontrol ediliyor…</p>
+                                    : publishCheck.warnings.length === 0 ? <p className="text-emerald-300">Kontroller tamamlandı.</p>
+                                    : <ul className="text-amber-300 space-y-1">
+                                        {publishCheck.warnings.map((warning, index) => (
+                                            <li key={warning.code + index}>
+                                                {warning.message}
+                                                {warning.files?.length > 0 && <p className="text-[#959ca3] break-words">{warning.files.join(' · ')}</p>}
+                                            </li>
+                                        ))}
+                                    </ul>}
+                            </section>
+                        )}
                         <div className="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-[#2a343c] text-[13px]">
                             <label className="flex items-center gap-2">
                                 <span className="text-[12px] text-[#959ca3]">Durum:</span>
@@ -1212,6 +1326,30 @@ export default function AdminMediaPage() {
                                         <X className="size-5" />
                                     </button>
                                 </div>
+                            </div>
+
+                            <div className="shrink-0 max-h-36 overflow-y-auto bg-[#1f2830] rounded-[12px] p-3 text-[12px] text-[#959ca3]">
+                                <div className="flex gap-2 items-center justify-between flex-wrap">
+                                    <h4 className="font-semibold text-[#f9f8ff]">Bölüm kapsamı ve dosya kontrolü</h4>
+                                    <button type="button" onClick={queueFingerprints} disabled={fingerprinting}
+                                        className="text-[#f5c518] hover:underline cursor-pointer disabled:opacity-50">
+                                        Eksik dosya özetlerini hesapla
+                                    </button>
+                                </div>
+                                {trackCheck?.mediaId === tracksModalItem.id && (
+                                    <div className="mt-2 space-y-2">
+                                        {trackCheck.season_coverage.map((season) => <SeasonCoverage key={season.season} season={season} showMissingEpisodeCount />)}
+                                        {trackCheck.warnings.filter((warning) => ['duplicate', 'episode_number'].includes(warning.code)).map((warning, index) => (
+                                            <div key={index}>
+                                                <p className="text-amber-300">{warning.message}</p>
+                                                <p className="break-words">{warning.files.join(' · ')}</p>
+                                            </div>
+                                        ))}
+                                        {!trackCheck.season_coverage.length && !trackCheck.warnings.some((warning) => ['duplicate', 'episode_number'].includes(warning.code)) && (
+                                            <p>Bölüm kapsamı veya dosya eşleşmesiyle ilgili uyarı yok.</p>
+                                        )}
+                                    </div>
+                                )}
                             </div>
 
                             {/* Split Body */}

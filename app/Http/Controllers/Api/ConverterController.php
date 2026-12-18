@@ -6,12 +6,16 @@ use App\Http\Controllers\Controller;
 use App\Jobs\ConvertAudioTrackJob;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
+use App\Models\User;
 use App\Services\AudioConversionRules;
+use App\Services\AudioFileNamer;
 use App\Services\ExternalStorageService;
+use App\Services\MediaDownloadService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ConverterController extends Controller
@@ -49,11 +53,15 @@ class ConverterController extends Controller
         ]);
     }
 
-    public function createSession(Request $request): JsonResponse
+    public function createSession(Request $request, MediaDownloadService $downloads): JsonResponse
     {
+        abort_unless($request->user(), 401, 'Ses dönüştürmek için giriş yapın.');
         $validated = $request->validate([
             'audio_track_id' => ['required', 'integer', 'exists:audio_tracks,id'],
         ]);
+
+        $track = AudioTrack::with('mediaItem')->findOrFail($validated['audio_track_id']);
+        $downloads->authorize($request->user(), $track, $request->ip(), false);
 
         $uuid = (string) Str::uuid();
         $sessionData = [
@@ -64,7 +72,7 @@ class ConverterController extends Controller
         ];
 
         Cache::put(
-            self::SESSION_CACHE_PREFIX . $uuid,
+            self::SESSION_CACHE_PREFIX.$uuid,
             $sessionData,
             now()->addHours(self::SESSION_TTL_HOURS),
         );
@@ -92,17 +100,18 @@ class ConverterController extends Controller
 
         return response()->json([
             'uuid' => $uuid,
-            'track' => $track,
+            'track' => $track->makeHidden(['public_url', 'file_path', 'storage_server_id', 'content_sha256']),
             'rules' => $rules->buildOptionsForTrack($track),
             'vip_summary' => $user ? app(VipAccessService::class)->buildUserSummary($user) : null,
         ]);
     }
 
-    public function store(Request $request, AudioConversionRules $rules): JsonResponse
+    public function store(Request $request, AudioConversionRules $rules, MediaDownloadService $downloads): JsonResponse
     {
+        abort_unless($request->user(), 401, 'Ses dönüştürmek için giriş yapın.');
         $validated = $request->validate([
             'session_uuid' => ['required', 'string', 'uuid'],
-            'target_codec' => ['required', 'string', 'in:' . implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
+            'target_codec' => ['required', 'string', 'in:'.implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
             'channels' => ['required', 'string', 'max:30'],
             'bitrate' => ['required', 'integer', 'min:32', 'max:10000'],
             'sample_rate_hz' => ['nullable', 'integer', 'in:32000,44100,48000,96000'],
@@ -115,7 +124,9 @@ class ConverterController extends Controller
             return $session;
         }
 
-        $track = AudioTrack::with('mediaItem')->findOrFail($session['audio_track_id']);
+        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($session['audio_track_id']);
+        $downloads->authorize($request->user(), $track, $request->ip(), false);
+        abort_unless($track->file_path, 404, 'Dönüştürme için kaynak ses dosyası bulunamadı.');
         $check = $rules->validateSelection(
             $track,
             $validated['target_codec'],
@@ -129,23 +140,12 @@ class ConverterController extends Controller
             return response()->json(['message' => $check['error']], 422);
         }
 
-        // Server-side VIP authorization & quota enforcement (atomic check + blocked-attempt log)
         $user = $request->user();
-        if ($user) {
-            $vipError = app(VipAccessService::class)->checkCanConvert($user, $track, [
-                'target_codec' => $validated['target_codec'],
-                'channels' => $check['channel_label'],
-                'bitrate_kbps' => (int) $check['bitrate_kbps'],
-            ], $request->ip());
-            if ($vipError !== null) {
-                return response()->json(['message' => $vipError], 403);
-            }
-        }
 
         $cfg = $check['codec_config'];
         $source = $check['source'];
         $brLabel = "{$check['bitrate_kbps']} kbps";
-        $namer = app(\App\Services\AudioFileNamer::class);
+        $namer = app(AudioFileNamer::class);
         $rawName = $track->mediaItem
             ? $namer->build(
                 $track->mediaItem,
@@ -158,44 +158,67 @@ class ConverterController extends Controller
                 $cfg['ext'],
                 $track->edition,
             )
-            : (Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_') . '.' . $cfg['ext']);
+            : (Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_').'.'.$cfg['ext']);
         $outputFile = $namer->makeUniqueFileName('convert', $rawName);
 
         $queueName = $this->resolveQueueName($request);
-        $jobUuid = ConversionJob::where('uuid', $validated['session_uuid'])->exists()
-            ? (string) Str::uuid()
-            : $validated['session_uuid'];
+        $job = DB::transaction(function () use ($user, $track, $request, $validated, $check, $brLabel, $source, $queueName, $outputFile) {
+            if ($user) {
+                $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                $vipError = app(VipAccessService::class)->checkCanConvert($account, $track, [
+                    'target_codec' => $validated['target_codec'],
+                    'channels' => $check['channel_label'],
+                    'bitrate_kbps' => (int) $check['bitrate_kbps'],
+                ], $request->ip());
+                if ($vipError !== null) {
+                    return $vipError;
+                }
+            }
 
-        // Store placeholder internal metadata; actual FFmpeg command is built & executed strictly server-side by the job.
-        $job = ConversionJob::create([
-            'uuid' => $jobUuid,
-            'user_id' => $request->user()?->id,
-            'audio_track_id' => $track->id,
-            'source_title' => trim(($track->mediaItem?->title ? $track->mediaItem->title . ' — ' : '') . $track->title),
-            'source_file' => $track->file_name ?: $track->title,
-            'target_codec' => $validated['target_codec'],
-            'channels' => $check['channel_label'],
-            'bitrate' => $brLabel,
-            'sample_rate' => $check['sample_rate_label'],
-            'source_fps' => $source['fps_label'],
-            'fps_sync' => $check['target_fps'],
-            'delay_ms' => (int) $validated['delay_ms'],
-            'loudnorm' => false,
-            'center_boost_db' => 0,
-            'ffmpeg_command' => '',
-            'estimated_size' => '—',
-            'progress' => 0,
-            'status' => 'queued',
-            'queue_name' => $queueName,
-            'stage' => $queueName === 'admin_convert'
-                ? 'Yönetici öncelikli kuyruğunda bekleniyor...'
-                : ($queueName === 'vip_convert'
-                    ? 'VIP öncelikli kuyruğunda bekleniyor...'
-                    : 'Kuyrukta bekleniyor...'),
-            'output_file' => $outputFile,
-        ]);
+            $jobUuid = ConversionJob::where('uuid', $validated['session_uuid'])->exists()
+                ? (string) Str::uuid()
+                : $validated['session_uuid'];
 
-        ConvertAudioTrackJob::dispatch($job->id)->onQueue($queueName);
+            return ConversionJob::create([
+                'uuid' => $jobUuid,
+                'user_id' => $user?->id,
+                'audio_track_id' => $track->id,
+                'source_title' => trim(($track->mediaItem?->title ? $track->mediaItem->title.' — ' : '').$track->title),
+                'source_file' => $track->file_name ?: $track->title,
+                'target_codec' => $validated['target_codec'],
+                'channels' => $check['channel_label'],
+                'bitrate' => $brLabel,
+                'sample_rate' => $check['sample_rate_label'],
+                'source_fps' => $source['fps_label'],
+                'fps_sync' => $check['target_fps'],
+                'delay_ms' => (int) $validated['delay_ms'],
+                'loudnorm' => false,
+                'center_boost_db' => 0,
+                'ffmpeg_command' => '',
+                'estimated_size' => '—',
+                'progress' => 0,
+                'status' => 'queued',
+                'queue_name' => $queueName,
+                'stage' => 'Kuyrukta bekleniyor...',
+                'output_file' => $outputFile,
+            ]);
+        }, 3);
+
+        if (is_string($job)) {
+            return response()->json(['message' => $job], 403);
+        }
+
+        try {
+            ConvertAudioTrackJob::dispatch($job->id)->onQueue($queueName);
+        } catch (\Throwable $error) {
+            ConversionJob::whereKey($job->id)->where('status', 'queued')->update([
+                'status' => 'failed',
+                'error_message' => 'Dönüştürme işi kuyruğa alınamadı.',
+            ]);
+            report($error);
+
+            return response()->json(['message' => 'Dönüştürme işi kuyruğa alınamadı.'], 503);
+        }
 
         return response()->json([
             'message' => $queueName === 'admin_convert'
@@ -296,7 +319,7 @@ class ConverterController extends Controller
             return response()->json(['message' => 'Geçersiz dönüştürme bağlantısı.'], 404);
         }
 
-        $session = Cache::get(self::SESSION_CACHE_PREFIX . $uuid);
+        $session = Cache::get(self::SESSION_CACHE_PREFIX.$uuid);
         if (! is_array($session) || empty($session['audio_track_id'])) {
             return response()->json(['message' => 'Bu dönüştürme oturumu bulunamadı veya süresi doldu.'], 404);
         }

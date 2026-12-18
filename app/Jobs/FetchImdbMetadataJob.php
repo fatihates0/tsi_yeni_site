@@ -77,7 +77,7 @@ class FetchImdbMetadataJob implements ShouldQueue
             $placeholder = '/assets/figma/84c0ec94d6e945da.png';
             $updates = [];
 
-            foreach (['description', 'director_or_creators', 'writers', 'duration_text'] as $field) {
+            foreach (['description', 'director_or_creators', 'writers', 'duration_text', 'original_title'] as $field) {
                 if (empty($item->{$field}) && ! empty($meta[$field])) {
                     $updates[$field] = $meta[$field];
                 }

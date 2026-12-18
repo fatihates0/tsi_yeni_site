@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AudioRequestFulfillment;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -17,6 +18,18 @@ class AudioTrack extends Model
         'imdb_rating' => 'float',
         'download_count' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(function (AudioTrack $track) {
+            if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged(['probe_status', 'file_path', 'bitrate']))) {
+                $media = $track->mediaItem;
+                if ($media) {
+                    app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
+                }
+            }
+        });
+    }
 
     public function mediaItem(): BelongsTo
     {

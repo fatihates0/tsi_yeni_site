@@ -152,6 +152,7 @@ class VipAccessService
         if (! $model) {
             // Fallback: compare normalized name against allowed codec names.
             $needle = mb_strtolower(trim((string) $codec));
+
             return AudioCodec::whereIn('id', $allowedIds)
                 ->get(['id', 'name'])
                 ->contains(fn (AudioCodec $c) => mb_strtolower(trim($c->name)) === $needle);
@@ -198,7 +199,7 @@ class VipAccessService
                 $monthlyStart = $anchor->copy()->addMonthsNoOverflow(max(0, $monthsDiff - 1));
             }
             $monthlyEnd = $monthlyStart->copy()->addMonthNoOverflow()->subSecond();
-            $monthlyKey = 'anniv:' . $monthlyStart->format('Y-m-d');
+            $monthlyKey = 'anniv:'.$monthlyStart->format('Y-m-d');
         } else {
             $monthlyStart = $now->copy()->startOfMonth();
             $monthlyEnd = $now->copy()->endOfMonth();
@@ -242,14 +243,19 @@ class VipAccessService
             ->get()
             ->keyBy('period_type');
 
-        $buildMetric = function (string $period, string $usedCol, string $limitKey, int $bonus = 0) use ($counters, $periods) {
+        $activeConcurrent = ConversionJob::where('user_id', $user->id)
+            ->whereIn('status', ['queued', 'processing'])
+            ->count();
+
+        $buildMetric = function (string $period, string $usedCol, string $limitKey, int $bonus = 0) use ($counters, $periods, $limits, $activeConcurrent) {
             $row = $counters->get($period);
             $used = (int) ($row?->{$usedCol} ?? 0);
             $rollover = $period === 'monthly'
                 ? (int) ($usedCol === 'convert_used' ? ($row?->rollover_convert ?? 0) : ($usedCol === 'request_used' ? ($row?->rollover_request ?? 0) : 0))
                 : 0;
-            $baseLimit = $this->lastLimits[$limitKey] ?? null;
+            $baseLimit = $limits[$limitKey] ?? null;
             $effectiveMax = $baseLimit === null ? null : max(0, $baseLimit + $bonus + $rollover);
+            $reserved = $usedCol === 'convert_used' ? $activeConcurrent : 0;
 
             return [
                 'used' => $used,
@@ -257,17 +263,12 @@ class VipAccessService
                 'bonus' => $bonus,
                 'rollover' => $rollover,
                 'effective_limit' => $effectiveMax,
-                'remaining' => $effectiveMax === null ? null : max(0, $effectiveMax - $used),
+                'reserved' => $reserved,
+                'remaining' => $effectiveMax === null ? null : max(0, $effectiveMax - $used - $reserved),
                 'period_key' => $periods[$period]['key'],
                 'resets_at' => $periods[$period]['ends_at']->toIso8601String(),
             ];
         };
-
-        $this->lastLimits = $limits;
-
-        $activeConcurrent = ConversionJob::where('user_id', $user->id)
-            ->whereIn('status', ['queued', 'processing'])
-            ->count();
 
         return [
             'convert' => [
@@ -293,8 +294,6 @@ class VipAccessService
             ],
         ];
     }
-
-    private array $lastLimits = [];
 
     /**
      * Validate a conversion request against all active VIP rules.
@@ -330,7 +329,7 @@ class VipAccessService
                     'allowed' => $limits['allowed_channels'],
                 ], $ip);
 
-                return "VIP paketiniz {$channels} kanal sayısını desteklemiyor. İzin verilenler: " . implode(', ', $limits['allowed_channels']);
+                return "VIP paketiniz {$channels} kanal sayısını desteklemiyor. İzin verilenler: ".implode(', ', $limits['allowed_channels']);
             }
         }
 
@@ -406,7 +405,7 @@ class VipAccessService
         return null;
     }
 
-    public function checkCanDownload(User $user, AudioTrack $track, ?string $ip = null): ?string
+    public function checkCanDownload(User $user, AudioTrack $track, ?string $ip = null, bool $checkQuota = true): ?string
     {
         if ($user->role === 'admin') {
             return null;
@@ -421,6 +420,10 @@ class VipAccessService
             ], $ip);
 
             return "Mevcut VIP paketiniz {$track->codec} formatındaki ses dosyalarını indirme izni vermiyor.";
+        }
+
+        if (! $checkQuota) {
+            return null;
         }
 
         $usage = $this->getUsageSnapshot($user)['download'];

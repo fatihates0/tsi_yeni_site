@@ -23,12 +23,22 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
     public int $tries = 2;
 
+    public bool $failOnTimeout = true;
+
     public int $uniqueFor = 3600;
 
     public function __construct(
         public int $audioTrackId,
         public ?int $fileSizeBytes = null,
     ) {}
+
+    public function failed(?Throwable $error): void
+    {
+        AudioTrack::whereKey($this->audioTrackId)->whereIn('probe_status', ['pending', 'scanning'])->update([
+            'probe_status' => 'failed',
+            'probe_stage' => $error ? 'Analiz tamamlanamadı' : 'Kaynak dosya bulunamadı',
+        ]);
+    }
 
     public function uniqueId(): string
     {
@@ -69,6 +79,8 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
         $track = AudioTrack::with(['storageServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
+            $this->failed(null);
+
             return;
         }
 
@@ -256,7 +268,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             }
             $track->update([
                 'probe_status' => 'failed',
-                'probe_stage' => 'Tarama hatası',
+                'probe_stage' => 'Hata: '.mb_substr((string) $track->probe_stage, 0, 100),
             ]);
             report($e);
         } finally {

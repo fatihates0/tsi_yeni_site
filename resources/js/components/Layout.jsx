@@ -50,6 +50,7 @@ export default function Layout({ children }) {
     const [catMenuOpen, setCatMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+    const [inbox, setInbox] = useState({ data: [], unread_count: 0 });
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState([]);
     const [searchLoading, setSearchLoading] = useState(false);
@@ -109,6 +110,33 @@ export default function Layout({ children }) {
     }, [refreshSupportUnread, location.pathname]);
 
     usePolling(refreshSupportUnread, 15000, Boolean(user));
+
+    const refreshInbox = useCallback(async () => {
+        if (!user?.id) {
+            setInbox({ data: [], unread_count: 0 });
+            return;
+        }
+        try {
+            setInbox(await api.get('/notifications'));
+        } catch {
+            // Keep the last successful refresh visible.
+        }
+    }, [user?.id]);
+
+    useEffect(() => {
+        refreshInbox();
+    }, [refreshInbox]);
+
+    usePolling(refreshInbox, 15000, Boolean(user));
+
+    const readNotification = async (id = null) => {
+        try {
+            await api.post(id ? '/notifications/' + id + '/read' : '/notifications/read-all');
+            await refreshInbox();
+        } catch {
+            // The destination stays available if marking the notification fails.
+        }
+    };
 
     useEffect(() => {
         const onClickOutside = (e) => {
@@ -429,29 +457,57 @@ export default function Layout({ children }) {
                         )}
                     </div>
 
-                    {/* Notification Button */}
-                    <div className="relative shrink-0 ml-auto md:ml-0">
-                        <button
-                            onClick={() => setNotifOpen((v) => !v)}
-                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] transition-colors cursor-pointer relative"
-                        >
-                            <img src="/assets/figma/e94229b96cb30cd3.svg" alt="Bildirimler" className="size-[18px]" />
-                            <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />
-                        </button>
-                        {notifOpen && (
-                            <div className="absolute right-0 mt-2 w-72 bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
-                                <p className="font-semibold text-[13px] text-[#f9f8ff] mb-2">Bildirimler</p>
-                                <div className="flex flex-col gap-2 text-[12px] text-[#959ca3]">
-                                    <div className="bg-[#1f2830] p-2.5 rounded-[10px]">
-                                        <span className="text-[#f5c518] font-semibold">Yeni Paket:</span> How to Train Your Dragon (2025) EAC3 5.1 eklendi.
+                    {user && (
+                        <div className="relative shrink-0 ml-auto md:ml-0">
+                            <button
+                                onClick={() => {
+                                    setNotifOpen((open) => !open);
+                                    if (!notifOpen) refreshInbox();
+                                }}
+                                aria-label={inbox.unread_count ? 'Bildirimler, ' + inbox.unread_count + ' okunmamış' : 'Bildirimler'}
+                                aria-expanded={notifOpen}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] cursor-pointer relative"
+                            >
+                                <img src="/assets/figma/e94229b96cb30cd3.svg" alt="" className="size-[18px]" />
+                                {inbox.unread_count > 0 && <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />}
+                            </button>
+                            {notifOpen && (
+                                <div className="absolute right-0 mt-2 w-72 max-w-[85vw] bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
+                                    <div className="flex justify-between items-center gap-2 mb-2">
+                                        <p className="font-semibold text-[13px] text-[#f9f8ff]">Bildirimler</p>
+                                        {inbox.unread_count > 0 && (
+                                            <button onClick={() => readNotification()} className="text-[11px] text-[#f5c518] cursor-pointer">
+                                                Tümünü okundu işaretle
+                                            </button>
+                                        )}
                                     </div>
-                                    <div className="bg-[#1f2830] p-2.5 rounded-[10px]">
-                                        <span className="text-[#f5c518] font-semibold">FFmpeg:</span> Sunucu motoru v7.1 aktif.
+                                    <div className="flex flex-col gap-2 max-h-72 overflow-y-auto text-[12px] text-[#959ca3]">
+                                        {inbox.data.length === 0 && <p>Henüz bildiriminiz yok.</p>}
+                                        {inbox.data.map((item) => {
+                                            const expired = item.data.expires_at && Date.parse(item.data.expires_at) <= Date.now();
+                                            const open = () => {
+                                                if (!item.read_at) readNotification(item.id);
+                                                setNotifOpen(false);
+                                            };
+                                            const content = (
+                                                <>
+                                                    <span className={item.read_at ? 'text-[#f9f8ff]' : 'text-[#f5c518] font-semibold'}>{item.data.title}</span>
+                                                    <span className="block break-all">{item.data.message}</span>
+                                                </>
+                                            );
+                                            const itemClass = 'block bg-[#1f2830] p-2.5 rounded-[10px]';
+                                            if (expired) {
+                                                return <button type="button" key={item.id} onClick={() => readNotification(item.id)} className={itemClass + ' text-left'}>{content}<span>Paketin süresi doldu.</span></button>;
+                                            }
+                                            return item.data.url.startsWith('/api/')
+                                                ? <a key={item.id} className={itemClass} href={item.data.url} onClick={open}>{content}</a>
+                                                : <Link key={item.id} className={itemClass} to={item.data.url} onClick={open}>{content}</Link>;
+                                        })}
                                     </div>
                                 </div>
-                            </div>
-                        )}
-                    </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Profile Pill or Auth Buttons */}
                     {user ? (

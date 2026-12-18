@@ -6,15 +6,22 @@ import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { usePolling } from '../lib/usePolling';
 
 export default function MediaDetailPage() {
     const { slug } = useParams();
     const navigate = useNavigate();
-    const { notify, refreshRecentDownloads } = useApp();
+    const { user, authLoading, notify, refreshRecentDownloads } = useApp();
 
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
     const [selectedSeason, setSelectedSeason] = useState(1);
+    const [coverage, setCoverage] = useState([]);
+    const [seasonArchives, setSeasonArchives] = useState({});
+    const seasonKey = `${slug}:${selectedSeason}`;
+    const seasonArchive = seasonArchives[seasonKey];
+    const checkingArchive = ['queued', 'processing'].includes(seasonArchive?.status);
+    const startingArchive = seasonArchive?.status === 'starting';
     const [loading, setLoading] = useState(true);
     const [trailerOpen, setTrailerOpen] = useState(false);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
@@ -87,23 +94,46 @@ export default function MediaDetailPage() {
     };
 
     useEffect(() => {
+        if (authLoading) return;
+
+        let active = true;
         setLoading(true);
+        setMedia(null);
         api.get(`/media/${slug}`)
             .then((res) => {
+                if (!active) return;
                 setMedia(res.data);
                 setSimilar(res.similar || []);
-                const tracks = res.data?.tracks || [];
-                const docHasEpisodes = res.data?.type === 'documentary'
-                    && tracks.some((t) => t.season_number || /S\d{1,2}\s*E\d{1,2}/i.test(t.episode_code || t.file_name || ''));
-                if ((res.data?.type === 'series' || docHasEpisodes) && tracks.length) {
-                    const seasons = [...new Set(tracks.map((t) => t.season_number).filter(Boolean))];
-                    if (seasons.length > 0) {
-                        setSelectedSeason(Math.min(...seasons));
-                    }
-                }
+                const seasons = res.season_coverage || [];
+                setCoverage(seasons);
+                setSeasonArchives(Object.fromEntries((res.season_archives || []).flatMap((archive) => {
+                    const current = seasons.find((season) => season.season === archive.season)?.archive_track_ids || [];
+                    const prepared = new Set(archive.track_ids);
+                    return current.length === prepared.size && current.every((id) => prepared.has(id))
+                        ? [[slug + ':' + archive.season, archive]]
+                        : [];
+                })));
+                setSelectedSeason(seasons[0]?.season ?? 1);
             })
-            .finally(() => setLoading(false));
-    }, [slug]);
+            .catch((error) => { if (active) notify(error.message, 'error'); })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [authLoading, slug, user?.id, notify]);
+
+    usePolling(async () => {
+        try {
+            const archive = await api.get(seasonArchive.status_url.replace(/^\/api/, ''));
+            setSeasonArchives((previous) => ({
+                ...previous,
+                [seasonKey]: archive,
+            }));
+            if (archive.status === 'failed') notify('Sezon paketi hazırlanamadı. Tekrar deneyebilirsiniz.', 'error');
+        } catch (error) {
+            if (error.status === 404) {
+                setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'failed', stage: 'Paketin süresi doldu' } }));
+            }
+        }
+    }, 2500, Boolean(user && checkingArchive));
 
     if (loading) {
         return <div className="h-[400px] rounded-[22px] bg-[#161e24] animate-pulse w-full" />;
@@ -118,15 +148,14 @@ export default function MediaDetailPage() {
     }
 
     const tracks = media.tracks || [];
-    const docHasEpisodes = media.type === 'documentary'
-        && tracks.some((t) => t.season_number || /S\d{1,2}\s*E\d{1,2}/i.test(t.episode_code || t.file_name || ''));
-    const isSeries = media.type === 'series' || docHasEpisodes;
+    const isSeries = media.type === 'series' || coverage.length > 0;
     const castList = Array.isArray(media.cast_list) ? media.cast_list : [];
-    const seasons = isSeries
-        ? [...new Set(tracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b)
-        : [];
-    const visibleTracks = isSeries
-        ? tracks.filter((t) => t.season_number === selectedSeason)
+    const seasons = coverage;
+    const readyEpisodeCount = seasons.reduce((total, season) => total + season.ready_episodes.length, 0);
+    const currentCoverage = coverage.find((season) => season.season === selectedSeason);
+    const packageTracks = tracks.filter((track) => currentCoverage?.archive_track_ids.includes(track.id));
+    const visibleTracks = isSeries && seasons.length > 0
+        ? tracks.filter((track) => track.season_number === selectedSeason)
         : tracks;
 
     const totalBytes = tracks.reduce((sum, t) => {
@@ -156,7 +185,42 @@ export default function MediaDetailPage() {
         }
     };
 
+    const handleTrackDownload = async (track) => {
+        if (!user) {
+            navigate('/login');
+            return;
+        }
+        try {
+            const download = await api.post('/tracks/' + track.id + '/download');
+            window.location.assign(download.cdn_url);
+            notify(download.message);
+            setTimeout(refreshRecentDownloads, 800);
+        } catch (error) {
+            notify(error.message, 'error');
+        }
+    };
+
+    const handleSeasonArchive = async () => {
+        setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'starting' } }));
+        try {
+            const archive = await api.post('/media/' + media.id + '/seasons/' + selectedSeason + '/zip', {
+                track_ids: packageTracks.map((track) => track.id),
+            });
+            setSeasonArchives((previous) => ({
+                ...previous,
+                [seasonKey]: archive,
+            }));
+        } catch (error) {
+            setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'failed' } }));
+            notify(error.message, 'error');
+        }
+    };
+
     const handleConvertTrack = async (track) => {
+        if (!user) {
+            navigate('/login');
+            return;
+        }
         try {
             const res = await api.post('/converter/session', {
                 audio_track_id: track.id,
@@ -208,7 +272,7 @@ export default function MediaDetailPage() {
                     <div className="flex flex-wrap items-center gap-3">
                         <p className="font-medium text-[#f5c518] text-[13px]">
                             {isSeries
-                                ? `${media.release_year}  •  ${seasons.length || 2} Sezon  •  ${tracks.length || 18} Bölüm  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
+                                ? `${media.release_year}  •  ${seasons.length} sezon  •  ${readyEpisodeCount} hazır bölüm  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
                                 : `${media.release_year}  •  ${media.duration_text || '2s 05dk'}${media.runtime_minutes ? ` (${media.runtime_minutes} dk)` : ''}  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`}
                         </p>
                         {media.imdb_id && (
@@ -227,6 +291,9 @@ export default function MediaDetailPage() {
                     <h1 className="font-bold text-[#f9f8ff] text-[24px] md:text-[28px] leading-tight">
                         {media.title}
                     </h1>
+                    {media.original_title && media.original_title !== media.title && (
+                        <p className="text-[13px] text-[#d1d5db]">{media.original_title}</p>
+                    )}
                     <p className="text-[#d1d5db] text-[13px] leading-[20px] max-w-[650px]">
                         {media.description}
                     </p>
@@ -322,9 +389,9 @@ export default function MediaDetailPage() {
             {isSeries && seasons.length > 0 && (
                 <div className="flex flex-wrap gap-[10px] items-center justify-between w-full">
                     <div className="flex gap-[10px] items-center">
-                        {seasons.map((s) => {
+                        {seasons.map((season) => {
+                            const s = season.season;
                             const active = selectedSeason === s;
-                            const count = tracks.filter((t) => t.season_number === s).length;
                             return (
                                 <button
                                     key={s}
@@ -334,11 +401,44 @@ export default function MediaDetailPage() {
                                         : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                         }`}
                                 >
-                                    Sezon {s} ({count} Bölüm)
+                                    Sezon {s} ({season.ready_episodes.length} hazır)
                                 </button>
                             );
                         })}
                     </div>
+                    {user && packageTracks.length > 0 && (seasonArchive?.download_url ? (
+                        <a href={seasonArchive.download_url} className="bg-[#f5c518] px-4 py-2 rounded-[20px] text-[13px] font-bold text-[#0e1518]">
+                            Sezon ZIP dosyasını indir
+                        </a>
+                    ) : (
+                        <button
+                            type="button"
+                            onClick={handleSeasonArchive}
+                            disabled={checkingArchive || startingArchive}
+                            className="bg-[#1f2830] px-4 py-2 rounded-[20px] text-[13px] font-medium text-[#f9f8ff] cursor-pointer disabled:opacity-60"
+                        >
+                            {checkingArchive || startingArchive
+                                ? 'Sezon paketi hazırlanıyor…'
+                                : 'Sezon ZIP paketi hazırla'}
+                        </button>
+                    ))}
+                    {user && (checkingArchive || startingArchive) && (
+                        <div className="flex w-full flex-col gap-1.5">
+                            <p aria-live="polite" className="flex justify-between gap-2 text-[13px] text-[#f9f8ff]">
+                                <span>{seasonArchive.stage || 'Kuyruğa alınıyor'}</span>
+                                <span className="text-[#f5c518]">%{seasonArchive.progress ?? 0}</span>
+                            </p>
+                            <progress
+                                max={100}
+                                value={seasonArchive.progress ?? 0}
+                                aria-label="Sezon ZIP hazırlama ilerlemesi"
+                                className="h-2 w-full overflow-hidden rounded-full accent-[#f5c518]"
+                            />
+                        </div>
+                    )}
+                    {user && seasonArchive?.status === 'failed' && seasonArchive.stage && (
+                        <p role="status" className="w-full text-[13px] text-red-300">{seasonArchive.stage}</p>
+                    )}
                 </div>
             )}
 
@@ -387,6 +487,9 @@ export default function MediaDetailPage() {
                                             {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
                                             {track.codec || track.title}
                                         </span>
+                                        {track.matches_preferences && (
+                                            <span className="text-[#f5c518] text-[10px] font-semibold">Tercihlerinize uygun</span>
+                                        )}
                                         {track.audio_edition_ref?.image_url ? (
                                             <img
                                                 src={track.audio_edition_ref.image_url}
@@ -503,17 +606,18 @@ export default function MediaDetailPage() {
                                         >
                                             Format Dönüştür
                                         </button>
-                                        <a
-                                            href={`/api/tracks/${track.id}/stream`}
-                                            download={track.file_name || undefined}
-                                            onClick={() => {
-                                                notify(`${track.file_name || track.title} indiriliyor...`);
-                                                setTimeout(refreshRecentDownloads, 800);
-                                            }}
+                                        <button
+                                            type="button"
+                                            onClick={() => handleTrackDownload(track)}
                                             className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
                                         >
                                             İndir
-                                        </a>
+                                        </button>
+                                        {user && (
+                                            <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518]">
+                                                Sorun bildir
+                                            </Link>
+                                        )}
                                     </>
                                 )}
                                 </div>
@@ -550,9 +654,8 @@ export default function MediaDetailPage() {
                                                     </button>
                                                 ) : (
                                                     <a
-                                                        href={`/api/subtitles/${sub.id}/stream`}
-                                                        download={sub.file_name || undefined}
-                                                        onClick={() => notify(`${sub.file_name} indiriliyor...`)}
+                                                        href={user ? `/api/subtitles/${sub.id}/stream` : '/login'}
+                                                        download={user ? sub.file_name || undefined : undefined}
                                                         className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
                                                     >
                                                         Altyazı İndir

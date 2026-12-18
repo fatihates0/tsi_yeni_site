@@ -12,6 +12,7 @@ class SupportRequest extends Model
 
     protected $casts = [
         'last_reply_at' => 'datetime',
+        'audio_track_context' => 'array',
         'closed_at' => 'datetime',
         'user_last_read_at' => 'datetime',
         'admin_last_read_at' => 'datetime',
@@ -20,7 +21,7 @@ class SupportRequest extends Model
     public static function generateRequestNo(): string
     {
         do {
-            $candidate = 'DM-' . random_int(10000, 99999);
+            $candidate = 'DM-'.random_int(10000, 99999);
         } while (self::where('request_no', $candidate)->exists());
 
         return $candidate;

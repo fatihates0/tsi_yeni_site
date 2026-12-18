@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import TrackIssueContext, { TRACK_ISSUES } from '../components/TrackIssueContext';
 import {
     LifeBuoy,
     Plus,
@@ -37,6 +38,8 @@ export default function SupportCenterPage() {
     const { user, authLoading, notify } = useApp();
     const { uuid: routeUuid } = useParams();
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const trackId = searchParams.get('track');
     const [requests, setRequests] = useState([]);
     const [loading, setLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState('active');
@@ -54,6 +57,9 @@ export default function SupportCenterPage() {
     const [closing, setClosing] = useState(false);
 
     const [createOpen, setCreateOpen] = useState(false);
+    const [trackContext, setTrackContext] = useState(null);
+    const [trackLoading, setTrackLoading] = useState(false);
+    const [trackIssue, setTrackIssue] = useState('sync');
     const [form, setForm] = useState(EMPTY_FORM);
     const [createFile, setCreateFile] = useState(null);
     const [creating, setCreating] = useState(false);
@@ -61,6 +67,31 @@ export default function SupportCenterPage() {
     const messagesEndRef = useRef(null);
     const replyFileRef = useRef(null);
     const createFileRef = useRef(null);
+
+    useEffect(() => {
+        if (!user?.id || !trackId || routeUuid) {
+            setTrackContext(null);
+            setTrackLoading(false);
+            return;
+        }
+
+        let active = true;
+        setTrackContext(null);
+        setTrackLoading(true);
+        setTrackIssue('sync');
+        setCreateOpen(true);
+        api.get('/support/tracks/' + encodeURIComponent(trackId))
+            .then((response) => { if (active) setTrackContext(response.data); })
+            .catch((error) => { if (active) notify(error.message, 'error'); })
+            .finally(() => { if (active) setTrackLoading(false); });
+
+        return () => { active = false; };
+    }, [user?.id, trackId, routeUuid, notify]);
+
+    const closeCreate = () => {
+        setCreateOpen(false);
+        if (trackId) navigate('/support', { replace: true });
+    };
 
     const pickFile = (file, setter, inputRef) => {
         if (!file) return;
@@ -179,6 +210,11 @@ export default function SupportCenterPage() {
             const fd = new FormData();
             fd.append('title', form.title.trim());
             fd.append('description', form.description.trim());
+            if (trackId) {
+                if (!trackContext) return;
+                fd.append('audio_track_id', trackId);
+                fd.append('audio_issue', trackIssue);
+            }
             if (createFile) fd.append('attachment', createFile);
             const res = await api.upload('/support', fd);
             notify(res.message || 'Destek talebiniz oluşturuldu.');
@@ -306,6 +342,7 @@ export default function SupportCenterPage() {
                     </div>
 
                     <div className="p-6 flex flex-col gap-4 max-h-[540px] min-h-[300px] overflow-y-auto">
+                        <TrackIssueContext context={activeRequest.audio_track_context} />
                         {messages.map((msg) => {
                             const staff = msg.is_staff;
                             return (
@@ -596,7 +633,7 @@ export default function SupportCenterPage() {
                         <div className="flex items-center justify-between">
                             <h2 className="font-bold text-[18px] text-[#f9f8ff]">Yeni Destek Talebi</h2>
                             <button
-                                onClick={() => setCreateOpen(false)}
+                                onClick={closeCreate}
                                 className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
                             >
                                 <X className="size-5" />
@@ -604,6 +641,20 @@ export default function SupportCenterPage() {
                         </div>
 
                         <form onSubmit={handleCreate} className="flex flex-col gap-3.5">
+                            {trackLoading && <p className="text-[13px] text-[#959ca3]">Ses parçası yükleniyor…</p>}
+                            {trackId && !trackLoading && !trackContext && <p role="alert" className="text-[13px] text-red-300">Ses parçası bulunamadı.</p>}
+                            {trackContext && (
+                                <>
+                                    <TrackIssueContext context={trackContext} />
+                                    <label className="flex flex-col gap-1 text-[12px] text-[#959ca3]">
+                                        Sorun türü
+                                        <select value={trackIssue} onChange={(event) => setTrackIssue(event.target.value)}
+                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff]">
+                                            {Object.entries(TRACK_ISSUES).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                                        </select>
+                                    </label>
+                                </>
+                            )}
                             <div>
                                 <label className="text-[12px] text-[#959ca3] font-medium block mb-1">Konu</label>
                                 <input
@@ -667,14 +718,14 @@ export default function SupportCenterPage() {
                             <div className="flex justify-end gap-2 pt-1">
                                 <button
                                     type="button"
-                                    onClick={() => setCreateOpen(false)}
+                                    onClick={closeCreate}
                                     className="bg-[#1f2830] text-[#f9f8ff] text-[13px] font-medium px-4 py-2.5 rounded-[12px] cursor-pointer"
                                 >
                                     Vazgeç
                                 </button>
                                 <button
                                     type="submit"
-                                    disabled={creating}
+                                    disabled={creating || Boolean(trackId && !trackContext)}
                                     className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer disabled:opacity-60"
                                 >
                                     {creating ? 'Gönderiliyor...' : 'Talep Oluştur'}

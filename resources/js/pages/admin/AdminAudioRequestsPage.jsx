@@ -277,7 +277,7 @@ export default function AdminAudioRequestsPage() {
                                     <button
                                         type="button"
                                         onClick={() => handleFulfill(item)}
-                                        disabled={fulfillingId === item.id}
+                                        disabled={fulfillingId === item.id || item.status === 'completed' || item.status === 'rejected'}
                                         className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                                     >
                                         {fulfillingId === item.id ? (

@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\StorageServer;
+use Closure;
+use CurlHandle;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -13,24 +15,74 @@ class ExternalStorageService
         return StorageServer::where('is_active', true)->inRandomOrder()->first();
     }
 
+    /** @param list<int> $sourceServerIds */
+    public function pickArchiveServer(array $sourceServerIds): ?StorageServer
+    {
+        $sources = StorageServer::where('is_active', true)->whereIn('id', $sourceServerIds)->get()->keyBy('id');
+        foreach ($sourceServerIds as $serverId) {
+            if ($server = $sources->get($serverId)) {
+                return $server;
+            }
+        }
+
+        return $this->pickRandomActive();
+    }
+
+    private function hasPublicHttpUrl(StorageServer $server): bool
+    {
+        $parts = parse_url((string) $server->public_url);
+
+        return ! empty($parts['host']) && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true);
+    }
+
+    public function directArchiveUrl(StorageServer $server, string $storedPath, string $fileName): ?string
+    {
+        if ($server->driver === 's3' && filled($server->bucket)) {
+            return $this->presignGetUrl($server, $storedPath, 900, $fileName);
+        }
+
+        return $this->hasPublicHttpUrl($server) ? $this->buildPublicUrl($server, $storedPath) : null;
+    }
+
+    public function storedPath(StorageServer $server, string $remoteKey): string
+    {
+        return $this->normalizeKey($server->base_path, $remoteKey);
+    }
+
+    private function monitorUpload(CurlHandle $handle, ?Closure $onProgress): void
+    {
+        if (! $onProgress) {
+            return;
+        }
+
+        curl_setopt($handle, CURLOPT_NOPROGRESS, false);
+        curl_setopt($handle, CURLOPT_XFERINFOFUNCTION, function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress): int {
+            if ($uploadTotal > 0) {
+                $onProgress(min(1, $uploaded / $uploadTotal));
+            }
+
+            return 0;
+        });
+    }
+
     /**
      * Streams a local file directly to the external server without buffering it in memory.
      *
      * @return array{path: string, public_url: ?string}
      */
-    public function upload(StorageServer $server, string $localPath, string $remoteKey, ?string $mimeType = null): array
+    public function upload(StorageServer $server, string $localPath, string $remoteKey, ?string $mimeType = null, ?Closure $onProgress = null): array
     {
         if (! is_file($localPath)) {
             throw new RuntimeException('Yüklenecek yerel dosya bulunamadı.');
         }
 
-        $key = $this->normalizeKey($server->base_path, $remoteKey);
+        $key = $this->storedPath($server, $remoteKey);
         $mime = $mimeType ?: 'application/octet-stream';
 
         match ($server->driver) {
-            'ftp', 'ftps' => $this->uploadFtp($server, $localPath, $key),
-            'webdav' => $this->uploadWebDav($server, $localPath, $key, $mime),
-            's3' => $this->uploadS3($server, $localPath, $key, $mime),
+            'ftp', 'ftps' => $this->uploadFtp($server, $localPath, $key, $onProgress),
+            'webdav' => $this->uploadWebDav($server, $localPath, $key, $mime, $onProgress),
+            's3' => $this->uploadS3($server, $localPath, $key, $mime, $onProgress),
             default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
         };
 
@@ -97,8 +149,8 @@ class ExternalStorageService
         $ch = curl_init($url);
         try {
             $opts = [
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
-                CURLOPT_QUOTE => ['RNFR ' . $srcKey, 'RNTO ' . $dstKey],
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+                CURLOPT_QUOTE => ['RNFR '.$srcKey, 'RNTO '.$dstKey],
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_TIMEOUT => 30,
                 CURLOPT_RETURNTRANSFER => true,
@@ -134,8 +186,8 @@ class ExternalStorageService
             $current = $current === '' ? $segment : "{$current}/{$segment}";
             $ch = curl_init($this->buildFtpUrl($server, ''));
             $opts = [
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
-                CURLOPT_QUOTE => ['MKD ' . $current],
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+                CURLOPT_QUOTE => ['MKD '.$current],
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_TIMEOUT => 15,
                 CURLOPT_RETURNTRANSFER => true,
@@ -162,7 +214,7 @@ class ExternalStorageService
             curl_setopt_array($ch, [
                 CURLOPT_CUSTOMREQUEST => 'MOVE',
                 CURLOPT_HTTPHEADER => ["Destination: {$dstUrl}", 'Overwrite: T'],
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
                 CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
                 CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
                 CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
@@ -187,7 +239,7 @@ class ExternalStorageService
         }
 
         $target = $this->buildS3Target($server, $dstKey);
-        $copySource = '/' . $server->bucket . '/' . $this->encodePath($srcKey);
+        $copySource = '/'.$server->bucket.'/'.$this->encodePath($srcKey);
         $headers = $this->signS3Request($server, 'PUT', $target['host'], $target['canonical_uri'], [
             'x-amz-copy-source' => $copySource,
         ]);
@@ -256,7 +308,7 @@ class ExternalStorageService
             ];
 
             if (in_array($server->driver, ['ftp', 'ftps', 'webdav'], true)) {
-                $opts[CURLOPT_USERPWD] = ($server->username ?? '') . ':' . ($server->password ?? '');
+                $opts[CURLOPT_USERPWD] = ($server->username ?? '').':'.($server->password ?? '');
             }
             if ($server->driver === 'webdav') {
                 $opts[CURLOPT_HTTPAUTH] = CURLAUTH_BASIC;
@@ -317,7 +369,7 @@ class ExternalStorageService
             ];
 
             if (in_array($server->driver, ['ftp', 'ftps', 'webdav'], true)) {
-                $opts[CURLOPT_USERPWD] = ($server->username ?? '') . ':' . ($server->password ?? '');
+                $opts[CURLOPT_USERPWD] = ($server->username ?? '').':'.($server->password ?? '');
             }
             if ($server->driver === 'webdav') {
                 $opts[CURLOPT_HTTPAUTH] = CURLAUTH_BASIC;
@@ -333,6 +385,48 @@ class ExternalStorageService
         }
     }
 
+    public function fileExists(StorageServer $server, string $storedKey): bool
+    {
+        $key = ltrim(str_replace('\\', '/', $storedKey), '/');
+        $url = match ($server->driver) {
+            'ftp', 'ftps' => $this->buildFtpUrl($server, $key),
+            'webdav' => $this->buildWebDavUrl($server, $key),
+            's3' => $this->buildS3PresignedUrl($server, 'HEAD', $key, 60),
+        };
+
+        $options = [
+            CURLOPT_NOBODY => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+            CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+        ];
+        if ($server->driver !== 's3') {
+            $options[CURLOPT_USERPWD] = ($server->username ?? '').':'.($server->password ?? '');
+        }
+        if ($server->driver === 'ftps') {
+            $options[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+        }
+
+        $handle = curl_init($url);
+        try {
+            curl_setopt_array($handle, $options);
+            $result = curl_exec($handle);
+            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            if ($status === 404 || $status === 550) {
+                return false;
+            }
+            if ($result === false || $status < 200 || $status >= 300) {
+                throw new RuntimeException('Depolama sunucusundaki dosya doğrulanamadı.');
+            }
+
+            return true;
+        } finally {
+            curl_close($handle);
+        }
+    }
+
     public function testConnection(StorageServer $server): array
     {
         $tmpFile = tempnam(sys_get_temp_dir(), 'tsi_probe_');
@@ -340,8 +434,8 @@ class ExternalStorageService
             throw new RuntimeException('Geçici test dosyası oluşturulamadı.');
         }
 
-        $testKey = '.tsi_connection_test_' . Str::random(8) . '.txt';
-        file_put_contents($tmpFile, 'TSI storage connectivity test ' . now()->toIso8601String());
+        $testKey = '.tsi_connection_test_'.Str::random(8).'.txt';
+        file_put_contents($tmpFile, 'TSI storage connectivity test '.now()->toIso8601String());
 
         try {
             $result = $this->upload($server, $tmpFile, $testKey, 'text/plain');
@@ -361,7 +455,7 @@ class ExternalStorageService
         $encodedKey = $this->encodePath($key);
 
         if (! empty($server->public_url)) {
-            return rtrim($server->public_url, '/') . '/' . $encodedKey;
+            return rtrim($server->public_url, '/').'/'.$encodedKey;
         }
 
         if ($server->driver === 's3' && ! empty($server->bucket)) {
@@ -465,7 +559,7 @@ class ExternalStorageService
             hash('sha256', $canonicalRequest),
         ]);
 
-        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4' . $secretKey, true);
+        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4'.$secretKey, true);
         $kRegion = hash_hmac('sha256', $region, $kDate, true);
         $kService = hash_hmac('sha256', $service, $kRegion, true);
         $kSigning = hash_hmac('sha256', 'aws4_request', $kService, true);
@@ -474,7 +568,7 @@ class ExternalStorageService
         return "{$target['url']}?{$canonicalQuery}&X-Amz-Signature={$signature}";
     }
 
-    private function uploadFtp(StorageServer $server, string $localPath, string $key): void
+    private function uploadFtp(StorageServer $server, string $localPath, string $key, ?Closure $onProgress): void
     {
         $url = $this->buildFtpUrl($server, $key);
         $size = filesize($localPath);
@@ -490,7 +584,7 @@ class ExternalStorageService
                 CURLOPT_INFILE => $fh,
                 CURLOPT_INFILESIZE => $size,
                 CURLOPT_FTP_CREATE_MISSING_DIRS => CURLFTP_CREATE_MISSING_DIRS,
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
                 CURLOPT_CONNECTTIMEOUT => 15,
                 CURLOPT_TIMEOUT => 0,
                 CURLOPT_RETURNTRANSFER => true,
@@ -503,6 +597,7 @@ class ExternalStorageService
             }
 
             curl_setopt_array($ch, $opts);
+            $this->monitorUpload($ch, $onProgress);
             $ok = curl_exec($ch);
             $err = curl_error($ch);
             $code = curl_errno($ch);
@@ -522,8 +617,8 @@ class ExternalStorageService
         $ch = curl_init($url);
         try {
             $opts = [
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
-                CURLOPT_QUOTE => ['DELE ' . $key],
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+                CURLOPT_QUOTE => ['DELE '.$key],
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_TIMEOUT => 20,
                 CURLOPT_RETURNTRANSFER => true,
@@ -553,10 +648,10 @@ class ExternalStorageService
             $host = "{$host}:{$port}";
         }
 
-        return "{$scheme}://{$host}/" . ($key !== '' ? $this->encodePath($key) : '');
+        return "{$scheme}://{$host}/".($key !== '' ? $this->encodePath($key) : '');
     }
 
-    private function uploadWebDav(StorageServer $server, string $localPath, string $key, string $mime): void
+    private function uploadWebDav(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress): void
     {
         $this->ensureWebDavDirs($server, dirname($key));
 
@@ -574,7 +669,7 @@ class ExternalStorageService
                 CURLOPT_INFILE => $fh,
                 CURLOPT_INFILESIZE => $size,
                 CURLOPT_HTTPHEADER => ["Content-Type: {$mime}"],
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
                 CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
                 CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
                 CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
@@ -582,6 +677,7 @@ class ExternalStorageService
                 CURLOPT_TIMEOUT => 0,
                 CURLOPT_RETURNTRANSFER => true,
             ]);
+            $this->monitorUpload($ch, $onProgress);
 
             $body = curl_exec($ch);
             $err = curl_error($ch);
@@ -612,10 +708,10 @@ class ExternalStorageService
                 continue;
             }
             $current = $current === '' ? $segment : "{$current}/{$segment}";
-            $ch = curl_init($this->buildWebDavUrl($server, $current) . '/');
+            $ch = curl_init($this->buildWebDavUrl($server, $current).'/');
             curl_setopt_array($ch, [
                 CURLOPT_CUSTOMREQUEST => 'MKCOL',
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
                 CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
                 CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
                 CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
@@ -634,7 +730,7 @@ class ExternalStorageService
         try {
             curl_setopt_array($ch, [
                 CURLOPT_CUSTOMREQUEST => 'DELETE',
-                CURLOPT_USERPWD => ($server->username ?? '') . ':' . ($server->password ?? ''),
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
                 CURLOPT_HTTPAUTH => CURLAUTH_BASIC,
                 CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
                 CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
@@ -651,12 +747,12 @@ class ExternalStorageService
     private function buildWebDavUrl(StorageServer $server, string $key): string
     {
         [$scheme, $hostPort, $prefix] = $this->parseEndpoint($server->host, $server->port, 'https');
-        $base = "{$scheme}://{$hostPort}" . ($prefix !== '' ? "/{$prefix}" : '');
+        $base = "{$scheme}://{$hostPort}".($prefix !== '' ? "/{$prefix}" : '');
 
-        return rtrim($base, '/') . '/' . $this->encodePath($key);
+        return rtrim($base, '/').'/'.$this->encodePath($key);
     }
 
-    private function uploadS3(StorageServer $server, string $localPath, string $key, string $mime): void
+    private function uploadS3(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress): void
     {
         if (empty($server->bucket)) {
             throw new RuntimeException("S3/RustFS sunucusu '{$server->name}' için bucket adı tanımlı değil.");
@@ -686,6 +782,7 @@ class ExternalStorageService
                 CURLOPT_TIMEOUT => 0,
                 CURLOPT_RETURNTRANSFER => true,
             ]);
+            $this->monitorUpload($ch, $onProgress);
 
             $body = curl_exec($ch);
             $err = curl_error($ch);
@@ -696,7 +793,7 @@ class ExternalStorageService
             }
             if ($status < 200 || $status >= 300) {
                 $detail = trim(strip_tags(substr((string) $body, 0, 240)));
-                throw new RuntimeException("S3/RustFS yükleme hatası ({$server->name}): HTTP {$status}" . ($detail ? " — {$detail}" : ''));
+                throw new RuntimeException("S3/RustFS yükleme hatası ({$server->name}): HTTP {$status}".($detail ? " — {$detail}" : ''));
             }
         } finally {
             curl_close($ch);
@@ -748,26 +845,26 @@ class ExternalStorageService
         }
 
         $originXml = implode('', array_map(
-            fn (string $o) => '<AllowedOrigin>' . htmlspecialchars($o, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</AllowedOrigin>',
+            fn (string $o) => '<AllowedOrigin>'.htmlspecialchars($o, ENT_XML1 | ENT_QUOTES, 'UTF-8').'</AllowedOrigin>',
             $origins
         ));
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>'
-            . '<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
-            . '<CORSRule>'
-            . $originXml
-            . '<AllowedMethod>GET</AllowedMethod>'
-            . '<AllowedMethod>HEAD</AllowedMethod>'
-            . '<AllowedMethod>PUT</AllowedMethod>'
-            . '<AllowedMethod>POST</AllowedMethod>'
-            . '<AllowedHeader>*</AllowedHeader>'
-            . '<ExposeHeader>ETag</ExposeHeader>'
-            . '<ExposeHeader>Content-Length</ExposeHeader>'
-            . '<ExposeHeader>Content-Range</ExposeHeader>'
-            . '<ExposeHeader>Accept-Ranges</ExposeHeader>'
-            . '<MaxAgeSeconds>3600</MaxAgeSeconds>'
-            . '</CORSRule>'
-            . '</CORSConfiguration>';
+            .'<CORSConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+            .'<CORSRule>'
+            .$originXml
+            .'<AllowedMethod>GET</AllowedMethod>'
+            .'<AllowedMethod>HEAD</AllowedMethod>'
+            .'<AllowedMethod>PUT</AllowedMethod>'
+            .'<AllowedMethod>POST</AllowedMethod>'
+            .'<AllowedHeader>*</AllowedHeader>'
+            .'<ExposeHeader>ETag</ExposeHeader>'
+            .'<ExposeHeader>Content-Length</ExposeHeader>'
+            .'<ExposeHeader>Content-Range</ExposeHeader>'
+            .'<ExposeHeader>Accept-Ranges</ExposeHeader>'
+            .'<MaxAgeSeconds>3600</MaxAgeSeconds>'
+            .'</CORSRule>'
+            .'</CORSConfiguration>';
 
         $target = $this->buildS3Target($server, '');
         $canonicalQuery = 'cors=';
@@ -809,7 +906,7 @@ class ExternalStorageService
             }
             if ($status < 200 || $status >= 300) {
                 $detail = trim(strip_tags(substr((string) $body, 0, 240)));
-                throw new RuntimeException("S3/RustFS CORS hatası ({$server->name}): HTTP {$status}" . ($detail ? " — {$detail}" : ''));
+                throw new RuntimeException("S3/RustFS CORS hatası ({$server->name}): HTTP {$status}".($detail ? " — {$detail}" : ''));
             }
         } finally {
             curl_close($ch);
@@ -878,7 +975,7 @@ class ExternalStorageService
 
         $canonicalHeaders = '';
         foreach ($headers as $k => $v) {
-            $canonicalHeaders .= strtolower($k) . ':' . trim((string) $v) . "\n";
+            $canonicalHeaders .= strtolower($k).':'.trim((string) $v)."\n";
         }
         $signedHeaders = implode(';', array_map('strtolower', array_keys($headers)));
 
@@ -899,7 +996,7 @@ class ExternalStorageService
             hash('sha256', $canonicalRequest),
         ]);
 
-        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4' . $secretKey, true);
+        $kDate = hash_hmac('sha256', $dateStamp, 'AWS4'.$secretKey, true);
         $kRegion = hash_hmac('sha256', $region, $kDate, true);
         $kService = hash_hmac('sha256', $service, $kRegion, true);
         $kSigning = hash_hmac('sha256', 'aws4_request', $kService, true);
