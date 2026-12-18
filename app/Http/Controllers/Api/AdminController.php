@@ -7,6 +7,7 @@ use App\Jobs\AuditMediaStorage;
 use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\FetchImdbMetadataJob;
 use App\Jobs\RefreshImdbRatingsJob;
+use App\Jobs\RenameTrackFilesJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioCodec;
 use App\Models\AudioEdition;
@@ -1153,7 +1154,6 @@ class AdminController extends Controller
     public function trackUpdate(
         Request $request,
         int $trackId,
-        ExternalStorageService $storage,
         AudioFileNamer $namer,
         SiteSettingsService $siteSettings,
     ): JsonResponse {
@@ -1232,9 +1232,9 @@ class AdminController extends Controller
         $originalFilePath = $track->file_path;
         $track->update($validated);
         $track->refresh();
+        $track->load('audioSourceRef');
 
-        $renamedOnServer = false;
-        $renameError = null;
+        $renameQueued = false;
         if ($track->mediaItem && ! empty($originalFilePath)) {
             $ext = strtolower(pathinfo($originalFilePath, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
             if (! $siteSettings->isSubtitleExtension($ext)) {
@@ -1250,36 +1250,15 @@ class AdminController extends Controller
                     : $newRelKey;
 
                 if ($originalFilePath !== $expectedPath) {
-                    try {
-                        if ($track->storageServer) {
-                            $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
-                            $track->update([
-                                'file_name' => $canonical,
-                                'file_path' => $moved['path'],
-                                'public_url' => $moved['public_url'],
-                            ]);
-                            $renamedOnServer = true;
-                        } elseif (Storage::disk('local')->exists($originalFilePath)) {
-                            Storage::disk('local')->move($originalFilePath, $newRelKey);
-                            $track->update([
-                                'file_name' => $canonical,
-                                'file_path' => $newRelKey,
-                            ]);
-                            $renamedOnServer = true;
-                        }
-                    } catch (\Throwable $e) {
-                        $renameError = $e->getMessage();
-                        report($e);
-                    }
+                    RenameTrackFilesJob::dispatch($track->id);
+                    $renameQueued = true;
                 }
             }
         }
 
-        $message = $renameError
-            ? "Bilgiler güncellendi ancak sunucudaki dosya adı değiştirilemedi: {$renameError}"
-            : ($renamedOnServer
-                ? 'Ses sürümü ve sunucudaki dosya adı güncellendi.'
-                : 'Ses sürümü güncellendi.');
+        $message = $renameQueued
+            ? 'Ses sürümü güncellendi. Sunucudaki dosya adı arka planda güncelleniyor.'
+            : 'Ses sürümü güncellendi.';
 
         return response()->json([
             'message' => $message,
