@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\AudioFileNamer;
 use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
 use Illuminate\Database\Eloquent\Model;
@@ -32,11 +33,27 @@ class AudioTrack extends Model
                 && ! app(SiteSettingsService::class)->isSubtitleExtension($track->file_name)) {
                 DB::transaction(function () use ($track): void {
                     $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->first();
-                    $media?->pendingSubtitles()
+                    $subtitles = $media?->pendingSubtitles()
                         ->where('season_number', $track->season_number)
                         ->where('episode_number', $track->episode_number)
-                        ->update(['audio_track_id' => $track->id]);
+                        ->get();
+
+                    foreach ($subtitles ?? [] as $subtitle) {
+                        $subtitle->update([
+                            'audio_track_id' => $track->id,
+                            'file_name' => app(AudioFileNamer::class)->buildSubtitleNameForTrack($track, $media, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
+                        ]);
+                    }
                 });
+            }
+
+            if ($track->wasChanged('file_name') && $track->mediaItem?->type === 'series') {
+                $namer = app(AudioFileNamer::class);
+                foreach ($track->subtitles()->get() as $subtitle) {
+                    $subtitle->update([
+                        'file_name' => $namer->buildSubtitleNameForTrack($track, $track->mediaItem, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
+                    ]);
+                }
             }
 
             if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged(['probe_status', 'file_path', 'bitrate']))) {

@@ -30,6 +30,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
     public function __construct(
         public int $audioTrackId,
         public ?int $fileSizeBytes = null,
+        public bool $preserveFilePath = false,
     ) {}
 
     public function failed(?Throwable $error): void
@@ -211,7 +212,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             // Rename stored file to the canonical TSI naming standard under files/ BEFORE marking done.
             $track->refresh();
             $finalStage = 'Tamamlandı';
-            if ($track->mediaItem && ! empty($track->file_path)) {
+            if (! $this->preserveFilePath && $track->mediaItem && ! empty($track->file_path)) {
                 $extOverride = strtolower(pathinfo((string) $track->file_path, PATHINFO_EXTENSION) ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION));
                 $namer = app(AudioFileNamer::class);
                 $filesDir = $namer->filesDir($track->mediaItem);

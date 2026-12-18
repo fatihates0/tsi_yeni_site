@@ -50,6 +50,121 @@ class ExternalStorageService
         return $this->normalizeKey($server->base_path, $remoteKey);
     }
 
+    /** @return list<array{path: string, size: int}> */
+    public function filesUnder(StorageServer $server, string $relativeDirectory): array
+    {
+        $directory = rtrim($this->storedPath($server, $relativeDirectory), '/');
+        if ($server->driver === 's3') {
+            $files = [];
+            $token = null;
+            do {
+                $parameters = ['list-type' => '2', 'prefix' => $directory.'/'];
+                if ($token !== null) {
+                    $parameters['continuation-token'] = $token;
+                }
+                $xml = $this->storageXml($this->multipartRequest($server, '', 'GET', $parameters));
+                foreach ($xml->Contents as $object) {
+                    $path = (string) $object->Key;
+                    if (str_starts_with($path, $directory.'/') && ! str_ends_with($path, '/')) {
+                        $files[] = ['path' => $path, 'size' => (int) $object->Size];
+                    }
+                }
+                $token = (string) $xml->IsTruncated === 'true' ? (string) $xml->NextContinuationToken : null;
+                if ($token === '') {
+                    throw new RuntimeException('Depolama sunucusu geçersiz bir sayfalama yanıtı döndürdü.');
+                }
+            } while ($token !== null);
+
+            return $files;
+        }
+
+        return $this->directoryFiles($server, $directory);
+    }
+
+    /** @return list<array{path: string, size: int}> */
+    private function directoryFiles(StorageServer $server, string $directory): array
+    {
+        $isDav = $server->driver === 'webdav';
+        if (! $isDav && ! in_array($server->driver, ['ftp', 'ftps'], true)) {
+            throw new RuntimeException('Desteklenmeyen depolama sürücüsü.');
+        }
+        $url = $isDav ? $this->buildWebDavUrl($server, $directory).'/' : $this->buildFtpUrl($server, $directory).'/';
+        $handle = curl_init($url);
+        try {
+            $options = [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_USERPWD => ($server->username ?? '').':'.($server->password ?? ''),
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT => 120,
+                CURLOPT_SSL_VERIFYPEER => (bool) $server->verify_ssl,
+                CURLOPT_SSL_VERIFYHOST => $server->verify_ssl ? 2 : 0,
+                CURLOPT_CUSTOMREQUEST => $isDav ? 'PROPFIND' : 'MLSD',
+            ];
+            if ($isDav) {
+                $options[CURLOPT_HTTPHEADER] = ['Depth: 1'];
+            } elseif ($server->driver === 'ftps') {
+                $options[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+            }
+            curl_setopt_array($handle, $options);
+            $body = curl_exec($handle);
+            $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+            if (($isDav && $status === 404) || (! $isDav && $status === 550)) {
+                return [];
+            }
+            if ($body === false || $status < 200 || $status >= 300) {
+                throw new RuntimeException('Depolama klasörü listelenemedi.');
+            }
+        } finally {
+            curl_close($handle);
+        }
+
+        $files = [];
+        if ($isDav) {
+            $xml = $this->storageXml((string) $body);
+            $xml->registerXPathNamespace('d', 'DAV:');
+            $basePath = rawurldecode((string) parse_url($url, PHP_URL_PATH));
+            foreach ($xml->xpath('//d:response') ?: [] as $response) {
+                $response->registerXPathNamespace('d', 'DAV:');
+                $href = (string) (($response->xpath('./d:href') ?: [])[0] ?? '');
+                $path = rawurldecode((string) parse_url($href, PHP_URL_PATH));
+                if (! str_starts_with($path, $basePath)) {
+                    continue;
+                }
+                $name = trim(substr($path, strlen($basePath)), '/');
+                if ($name === '' || in_array($name, ['.', '..'], true) || str_contains($name, '/') || str_contains($name, '\\')) {
+                    continue;
+                }
+                $child = $directory.'/'.$name;
+                if ($response->xpath('.//d:resourcetype/d:collection')) {
+                    $files = array_merge($files, $this->directoryFiles($server, $child));
+                } else {
+                    $sizes = $response->xpath('.//d:getcontentlength');
+                    $files[] = ['path' => $child, 'size' => (int) ($sizes[0] ?? 0)];
+                }
+            }
+        } else {
+            foreach (preg_split('/\r?\n/', trim((string) $body)) as $line) {
+                if (! preg_match('/^([^ ]+) (.+)$/', $line, $matches)) {
+                    continue;
+                }
+                $facts = strtolower($matches[1]);
+                $name = $matches[2];
+                if (in_array($name, ['.', '..'], true) || str_contains($name, '/') || str_contains($name, '\\')) {
+                    continue;
+                }
+                $child = $directory.'/'.$name;
+                if (preg_match('/(?:^|;)type=dir;/', $facts)) {
+                    $files = array_merge($files, $this->directoryFiles($server, $child));
+                } elseif (preg_match('/(?:^|;)type=file;/', $facts)) {
+                    preg_match('/(?:^|;)size=(\d+);/', $facts, $size);
+                    $files[] = ['path' => $child, 'size' => (int) ($size[1] ?? 0)];
+                }
+            }
+        }
+
+        return $files;
+    }
+
     public function transferRoot(StorageServer $server): string
     {
         [, $host, $prefix] = $this->parseEndpoint($server->host, $server->port, 'https');

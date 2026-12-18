@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -148,6 +148,7 @@ export default function AdminMediaPage() {
     const [refreshingRatings, setRefreshingRatings] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
+    const [scanningDisk, setScanningDisk] = useState(false);
     const [deletingArchiveUuid, setDeletingArchiveUuid] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -337,6 +338,26 @@ export default function AdminMediaPage() {
     const loadMedia = () => {
         const params = search ? `?search=${encodeURIComponent(search)}` : '';
         api.get(`/admin/media${params}`).then((res) => setItems(res.data || []));
+    };
+
+    const handleScanDisk = async () => {
+        const media = tracksModalItem;
+        if (!media || scanningDisk) return;
+        setScanningDisk(true);
+        try {
+            const result = await api.post(`/admin/media/${media.id}/scan-disk`);
+            const response = await api.get(`/admin/media?search=${encodeURIComponent(media.title)}`);
+            const updated = (response.data || []).find((item) => item.id === media.id);
+            if (updated) {
+                setItems((previous) => previous.map((item) => item.id === media.id ? updated : item));
+                setTracksModalItem((previous) => previous?.id === media.id ? updated : previous);
+            }
+            notify(result.message);
+        } catch (error) {
+            notify(error.message || 'Disk taranamadı.', 'error');
+        } finally {
+            setScanningDisk(false);
+        }
     };
 
     useEffect(() => {
@@ -1279,6 +1300,15 @@ export default function AdminMediaPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={handleScanDisk}
+                                        disabled={scanningDisk}
+                                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                                    >
+                                        {scanningDisk ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
+                                        {scanningDisk ? 'Taranıyor...' : 'Disk Tara'}
+                                    </button>
                                     {uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id && (
                                         <button
                                             type="button"

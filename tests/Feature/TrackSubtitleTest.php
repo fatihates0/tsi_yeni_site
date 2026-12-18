@@ -39,15 +39,22 @@ class TrackSubtitleTest extends TestCase
         $this->assertDatabaseHas('track_subtitles', [
             'id' => $pending['id'],
             'audio_track_id' => $trackId,
+            'file_name' => 'Series.S01E01.Forced.srt',
         ]);
         AudioTrack::findOrFail($trackId)->update(['probe_status' => 'done']);
-        $this->get("/api/subtitles/{$pending['id']}/stream")->assertOk();
+        $this->get("/api/subtitles/{$pending['id']}/stream")
+            ->assertOk()->assertDownload('Series.S01E01.Forced.srt');
+        AudioTrack::findOrFail($trackId)->update(['file_name' => 'Episode.Matching.S01E01.640Kbps.TR.Audio.TSI.ac3']);
+        $this->get("/api/subtitles/{$pending['id']}/stream")
+            ->assertOk()->assertDownload('Episode.Matching.S01E01.Forced.640Kbps.TR.Audio.TSI.srt');
+        Storage::disk('local')->assertExists($pending['file_path']);
 
         $this->post($subtitleUrl, [
             'file' => UploadedFile::fake()->create('Turkish.ass'),
             'season_number' => 2,
             'episode_number' => 1,
-        ])->assertCreated()->assertJsonPath('data.audio_track_id', $otherSeason);
+        ])->assertCreated()->assertJsonPath('data.audio_track_id', $otherSeason)
+            ->assertJsonPath('data.file_name', 'Series.S02E01.ass');
 
         $this->getJson('/api/admin/media?search=Episode%20Matching')
             ->assertOk()->assertJsonCount(0, 'data.0.pending_subtitles');
@@ -144,6 +151,14 @@ class TrackSubtitleTest extends TestCase
             ->assertJsonPath('data.0.file_name', 'Breaking.Bad.S01E01.640Kbps.23Fps.6Ch.EAC3.BluRay.TR.Audio.TSI.ass')
             ->assertJsonPath('data.1.is_forced', true)
             ->assertJsonPath('data.1.file_name', 'Breaking.Bad.S01E01.Forced.640Kbps.23Fps.6Ch.EAC3.BluRay.TR.Audio.TSI.srt');
+
+        $track->update(['file_name' => 'Breaking.Bad.S01E01.768Kbps.TR.Audio.TSI.eac3']);
+        $this->assertDatabaseHas('track_subtitles', [
+            'audio_track_id' => $track->id,
+            'is_forced' => true,
+            'file_name' => 'Breaking.Bad.S01E01.Forced.768Kbps.TR.Audio.TSI.srt',
+        ]);
+        $track->update(['file_name' => 'Breaking.Bad.S01E01.640Kbps.23Fps.6Ch.EAC3.BluRay.TR.Audio.TSI.eac3']);
 
         $detailRes = $this->getJson("/api/media/{$series->slug}");
         $detailRes->assertOk()

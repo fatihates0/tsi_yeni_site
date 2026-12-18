@@ -28,6 +28,7 @@ use App\Services\AudioProbeService;
 use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
+use App\Services\MediaDiskScanner;
 use App\Services\MediaDownloadService;
 use App\Services\SettingsBackupService;
 use App\Services\SiteSettingsService;
@@ -360,6 +361,21 @@ class AdminController extends Controller
         MediaItem::findOrFail($id)->delete();
 
         return response()->json(['message' => 'Ses paketi silindi.']);
+    }
+
+    public function mediaScanDisk(int $mediaId, MediaDiskScanner $scanner): JsonResponse
+    {
+        $media = MediaItem::findOrFail($mediaId);
+        try {
+            $result = $scanner->scan($media);
+        } catch (\RuntimeException $error) {
+            return response()->json(['message' => $error->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => "Tarama tamamlandı: {$result['audio']} ses, {$result['subtitles']} altyazı eklendi; {$result['skipped']} dosya atlandı.",
+            'data' => $result,
+        ]);
     }
 
     public function trackPresign(
@@ -1312,7 +1328,7 @@ class AdminController extends Controller
             return response()->json(['message' => $e->getMessage()], 502);
         }
 
-        $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $uploaded, $extension, $isForced, $probe, $file): TrackSubtitle {
+        $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $uploaded, $extension, $isForced, $probe, $file, $namer): TrackSubtitle {
             $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
             $track = $lockedMedia->tracks()
                 ->where('season_number', $season)
@@ -1327,7 +1343,7 @@ class AdminController extends Controller
                 'season_number' => $season,
                 'episode_number' => $episode,
                 'storage_server_id' => $server?->id,
-                'file_name' => $fileName,
+                'file_name' => $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fileName,
                 'original_file_name' => Str::limit($originalName, 255, ''),
                 'file_path' => $uploaded['path'],
                 'public_url' => $uploaded['public_url'],

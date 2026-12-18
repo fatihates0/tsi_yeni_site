@@ -101,6 +101,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish']);
     Route::delete('/media/{mediaId}/tracks/chunk/{uploadId}', [AdminController::class, 'trackChunkCancel']);
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
+    Route::post('/media/{mediaId}/scan-disk', [AdminController::class, 'mediaScanDisk'])->middleware('throttle:user-writes');
     Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy']);
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
     Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore']);
