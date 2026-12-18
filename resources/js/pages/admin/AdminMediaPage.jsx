@@ -475,6 +475,24 @@ export default function AdminMediaPage() {
         loadMedia();
     }, [search]);
 
+    const hasRenamingTrack = Boolean(tracksModalItem?.tracks?.some((t) => t.is_renaming));
+    useEffect(() => {
+        if (!tracksModalItem?.id || !hasRenamingTrack) return;
+        const timer = setInterval(async () => {
+            try {
+                const res = await api.get(`/admin/media?search=${encodeURIComponent(tracksModalItem.title || '')}`);
+                const updated = (res.data || []).find((item) => item.id === tracksModalItem.id);
+                if (updated) {
+                    setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+                    setTracksModalItem((prev) => (prev?.id === updated.id ? updated : prev));
+                }
+            } catch {
+                // ignore background polling error
+            }
+        }, 3000);
+        return () => clearInterval(timer);
+    }, [tracksModalItem?.id, tracksModalItem?.title, hasRenamingTrack]);
+
     useEffect(() => {
         api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => { });
         api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => { });
@@ -810,7 +828,7 @@ export default function AdminMediaPage() {
     };
 
     const toggleAllTracksSelection = () => {
-        const allIds = (tracksModalItem?.tracks || []).map((t) => t.id);
+        const allIds = (tracksModalItem?.tracks || []).filter((t) => !t.is_renaming).map((t) => t.id);
         setSelectedTrackIds((prev) => (prev.length === allIds.length && allIds.length > 0 ? [] : allIds));
     };
 
@@ -1886,8 +1904,8 @@ export default function AdminMediaPage() {
                                                         type="checkbox"
                                                         checked={selectedTrackIds.includes(t.id)}
                                                         onChange={() => toggleTrackSelection(t.id)}
-                                                        disabled={bulkDeletingTracks || deletingTrackId === t.id}
-                                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer"
+                                                        disabled={bulkDeletingTracks || deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                                     />
                                                     <div className="min-w-0 flex-1">
                                                         <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
@@ -1943,6 +1961,12 @@ export default function AdminMediaPage() {
                                                                     {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})
                                                                 </span>
                                                             )}
+                                                            {t.is_renaming && (
+                                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-sans font-semibold shrink-0 inline-flex items-center gap-1">
+                                                                    <Loader2 className="size-2.5 animate-spin" />
+                                                                    Dosya güncelleniyor...
+                                                                </span>
+                                                            )}
                                                             {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
                                                                 <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
                                                                     <Loader2 className="size-2.5 animate-spin" />
@@ -1986,9 +2010,9 @@ export default function AdminMediaPage() {
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => handleDeleteSubtitle(t.id, sub.id)}
-                                                                            disabled={deletingSubtitleId === sub.id}
-                                                                            title="Altyazıyı Sil"
-                                                                            className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-50"
+                                                                            disabled={deletingSubtitleId === sub.id || Boolean(t.is_renaming)}
+                                                                            title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Altyazıyı Sil'}
+                                                                            className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
                                                                         >
                                                                             {deletingSubtitleId === sub.id ? (
                                                                                 <Loader2 className="size-3 animate-spin" />
@@ -2004,8 +2028,8 @@ export default function AdminMediaPage() {
                                                     <div className="flex items-center gap-1.5 shrink-0">
                                                         {t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
                                                             <label
-                                                                title="Bu ses dosyasına altyazı yükle"
-                                                                className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id ? 'opacity-60 pointer-events-none' : ''}`}
+                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Bu ses dosyasına altyazı yükle'}
+                                                                className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id || t.is_renaming ? 'opacity-40 pointer-events-none' : ''}`}
                                                             >
                                                                 {uploadingSubtitleTrackId === t.id ? (
                                                                     <Loader2 className="size-3.5 animate-spin" />
@@ -2046,18 +2070,18 @@ export default function AdminMediaPage() {
                                                             <button
                                                                 type="button"
                                                                 onClick={() => openTrackEdit(t)}
-                                                                disabled={deletingTrackId === t.id}
-                                                                className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer"
-                                                                title="Düzenle"
+                                                                disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Düzenle'}
                                                             >
                                                                 <Pencil className="size-3.5" />
                                                             </button>
                                                         )}
                                                         <button
                                                             onClick={() => handleDeleteTrack(t.id)}
-                                                            disabled={deletingTrackId === t.id}
-                                                            className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:cursor-wait"
-                                                            title="Sil"
+                                                            disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                            className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                            title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sil'}
                                                         >
                                                             {deletingTrackId === t.id ? (
                                                                 <Loader2 className="size-3.5 animate-spin" />

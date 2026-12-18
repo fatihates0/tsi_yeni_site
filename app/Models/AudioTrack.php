@@ -9,6 +9,7 @@ use App\Services\SubtitleStorageService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class AudioTrack extends Model
@@ -16,6 +17,8 @@ class AudioTrack extends Model
     protected $guarded = [];
 
     protected $hidden = ['content_sha256'];
+
+    protected $appends = ['is_renaming'];
 
     protected $casts = [
         'season_number' => 'integer',
@@ -82,6 +85,21 @@ class AudioTrack extends Model
                 }
             }
         });
+    }
+
+    public function getIsRenamingAttribute(): bool
+    {
+        return $this->isRenaming();
+    }
+
+    public function isRenaming(): bool
+    {
+        return $this->id ? Cache::has(self::renamingCacheKey($this->id)) : false;
+    }
+
+    public static function renamingCacheKey(int $trackId): string
+    {
+        return "track_renaming:{$trackId}";
     }
 
     public function mediaItem(): BelongsTo

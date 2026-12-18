@@ -1159,6 +1159,8 @@ class AdminController extends Controller
     ): JsonResponse {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
+        abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
+
         if (in_array($track->probe_status, ['pending', 'scanning'], true)) {
             return response()->json([
                 'message' => 'Analiz tamamlanmadan bu ses sürümü düzenlenemez.',
@@ -1250,6 +1252,7 @@ class AdminController extends Controller
                     : $newRelKey;
 
                 if ($originalFilePath !== $expectedPath) {
+                    Cache::put(AudioTrack::renamingCacheKey($track->id), true, now()->addMinutes(10));
                     RenameTrackFilesJob::dispatch($track->id);
                     $renameQueued = true;
                 }
@@ -1282,6 +1285,7 @@ class AdminController extends Controller
         SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
 
         $uploadedFiles = $request->file('files');
         if (! $uploadedFiles && $request->hasFile('file')) {
@@ -1412,7 +1416,8 @@ class AdminController extends Controller
 
     public function trackSubtitleDestroy(int $subtitleId, ExternalStorageService $storage): JsonResponse
     {
-        $subtitle = TrackSubtitle::with('storageServer')->findOrFail($subtitleId);
+        $subtitle = TrackSubtitle::with(['storageServer', 'audioTrack'])->findOrFail($subtitleId);
+        abort_if((bool) $subtitle->audioTrack?->isRenaming(), 409, 'Bağlı ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
 
         if ($subtitle->file_path) {
             if ($subtitle->storageServer) {
@@ -1464,6 +1469,11 @@ class AdminController extends Controller
         $failed = [];
 
         foreach ($tracks as $track) {
+            if ($track->isRenaming()) {
+                $failed[] = $track->file_name;
+
+                continue;
+            }
             try {
                 foreach ($track->subtitles as $subtitle) {
                     if ($subtitle->file_path) {
@@ -1503,6 +1513,7 @@ class AdminController extends Controller
     public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
     {
         $track = AudioTrack::with(['storageServer', 'subtitles.storageServer'])->findOrFail($trackId);
+        abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
         foreach ($track->subtitles as $subtitle) {
             if ($subtitle->file_path) {
                 if ($subtitle->storageServer) {

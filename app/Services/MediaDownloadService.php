@@ -22,6 +22,7 @@ class MediaDownloadService
     public function authorize(?User $user, AudioTrack $track, ?string $ip, bool $checkQuota = true): void
     {
         abort_unless($user, 401, 'Dosya indirmek için giriş yapın.');
+        abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
         abort_unless($track->probe_status === 'done' && $track->mediaItem?->status === 'published', 404, 'Ses dosyası indirmeye hazır değil.');
 
         $error = $this->vip->checkCanDownload($user, $track, $ip, $checkQuota);
