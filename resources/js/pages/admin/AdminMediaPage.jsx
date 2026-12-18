@@ -754,7 +754,7 @@ export default function AdminMediaPage() {
 
     const handleSaveTrackEdit = async (e) => {
         e.preventDefault();
-        if (!editingTrackId) return;
+        if (!editingTrackId || savingTrack) return;
         setSavingTrack(true);
         try {
             const payload = {
@@ -1855,6 +1855,7 @@ export default function AdminMediaPage() {
                                                             onClick={() => {
                                                                 setEditingTrackId(null);
                                                                 setTrackEditForm({});
+                                                                setSavingTrack(false);
                                                             }}
                                                             className="px-3 py-1.5 rounded-[8px] bg-[#263038] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
                                                         >

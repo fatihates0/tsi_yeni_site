@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext';
 
 const EMPTY_FORM = {
     name: '',
+    file_label: '',
     matching_keys: '',
     sort_order: 0,
     is_active: true,
@@ -75,6 +76,7 @@ export default function AdminSourcesPage() {
         setEditingItem(item);
         setForm({
             name: item.name || '',
+            file_label: item.file_label || '',
             matching_keys: Array.isArray(item.matching_keys) ? item.matching_keys.join(', ') : '',
             sort_order: item.sort_order ?? 0,
             is_active: item.is_active !== false,
@@ -108,7 +110,10 @@ export default function AdminSourcesPage() {
             fd.append('is_active', form.is_active ? '1' : '0');
             if (form.remove_image) fd.append('remove_image', '1');
             if (form.image) fd.append('image', form.image);
-            if (isSources) fd.append('bg_color', (form.bg_color || '').trim());
+            if (isSources) {
+                fd.append('bg_color', (form.bg_color || '').trim());
+                fd.append('file_label', (form.file_label || '').trim());
+            }
             if (editingItem) fd.append('_method', 'PUT');
 
             const url = editingItem ? `${endpoint}/${editingItem.id}` : endpoint;
@@ -340,6 +345,23 @@ export default function AdminSourcesPage() {
                                 className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                             />
                         </label>
+
+                        {isSources && (
+                            <label className="flex flex-col gap-1 text-[13px]">
+                                <span className="text-[11px] font-medium text-[#959ca3]">
+                                    Dosya İsmi (boş bırakılırsa kaynak adı kullanılır)
+                                </span>
+                                <input
+                                    value={form.file_label}
+                                    onChange={(e) => setForm({ ...form, file_label: e.target.value })}
+                                    placeholder="Örn: TVPlus"
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                />
+                                <span className="text-[10px] text-[#6b7280]">
+                                    Sunucuya ve indirilen dosya adına bu değer yazılır (+ gibi özel karakter içermeyen ad yazabilirsiniz).
+                                </span>
+                            </label>
+                        )}
 
                         <label className="flex flex-col gap-1 text-[13px]">
                             <span className="text-[11px] font-medium text-[#959ca3]">

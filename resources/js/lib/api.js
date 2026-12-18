@@ -13,6 +13,7 @@ const syncCsrfToken = (token) => {
 
 export async function apiRequest(url, options = {}) {
     const isFormData = options.body instanceof FormData;
+    const timeoutMs = options.timeoutMs !== undefined ? options.timeoutMs : (isFormData ? 0 : 45000);
     const headers = {
         Accept: 'application/json',
         'X-CSRF-TOKEN': getCsrfToken(),
@@ -20,12 +21,28 @@ export async function apiRequest(url, options = {}) {
         ...(options.headers || {}),
     };
 
-    const res = await fetch(`/api${url}`, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        ...options,
-        headers,
-    });
+    const controller = timeoutMs > 0 && !options.signal ? new AbortController() : null;
+    const timeoutId = controller
+        ? setTimeout(() => controller.abort(), timeoutMs)
+        : null;
+
+    let res;
+    try {
+        res = await fetch(`/api${url}`, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            ...options,
+            signal: options.signal || controller?.signal,
+            headers,
+        });
+    } catch (err) {
+        if (err?.name === 'AbortError') {
+            throw new Error('İstek zaman aşımına uğradı. Değişiklikler arka planda işlenmiş olabilir, sayfayı yenileyip kontrol edin.');
+        }
+        throw err;
+    } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+    }
 
     const data = await res.json().catch(() => ({}));
     if (data?.csrf_token) {

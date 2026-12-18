@@ -225,7 +225,7 @@ export default function HomePage() {
                             className="hero-peek-enter hidden lg:block absolute right-0 top-[40px] bottom-[40px] w-[188px] rounded-[18px] overflow-hidden cursor-pointer group z-0 transition-transform duration-300 hover:-translate-x-1"
                         >
                             <img
-                                src={thirdHero.backdrop_url || thirdHero.poster_url}
+                                src={thirdHero.poster_url || thirdHero.backdrop_url}
                                 alt={thirdHero.title}
                                 draggable={false}
                                 className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -246,7 +246,7 @@ export default function HomePage() {
                             }`}
                         >
                             <img
-                                src={nextHero.backdrop_url || nextHero.poster_url}
+                                src={nextHero.poster_url || nextHero.backdrop_url}
                                 alt={nextHero.title}
                                 draggable={false}
                                 className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"

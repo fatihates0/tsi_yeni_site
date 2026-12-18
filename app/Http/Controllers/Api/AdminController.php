@@ -2405,6 +2405,7 @@ class AdminController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:'.($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
+            'file_label' => ['nullable', 'string', 'max:80'],
             'matching_keys' => ['nullable'],
             'is_active' => ['nullable'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
@@ -2423,6 +2424,10 @@ class AdminController extends Controller
         if ($table === 'audio_sources' && $request->has('bg_color')) {
             $bg = trim((string) $request->input('bg_color', ''));
             $data['bg_color'] = $bg !== '' ? $bg : null;
+        }
+        if ($table === 'audio_sources' && $request->has('file_label')) {
+            $fileLabel = trim((string) $request->input('file_label', ''));
+            $data['file_label'] = $fileLabel !== '' ? $fileLabel : null;
         }
 
         if ($request->boolean('remove_image') && $existing?->image_path) {

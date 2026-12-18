@@ -88,7 +88,7 @@ class AudioFileNamer
             $track->fps,
             $track->channels,
             $track->codec,
-            $track->audio_source ?: $track->source_release,
+            $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
             $ext,
             $track->edition,
         );

@@ -154,7 +154,7 @@ class ConverterController extends Controller
                 $check['target_fps'],
                 $check['channel_label'],
                 $validated['target_codec'],
-                $track->audio_source ?: $track->source_release,
+                $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
                 $cfg['ext'],
                 $track->edition,
             )
