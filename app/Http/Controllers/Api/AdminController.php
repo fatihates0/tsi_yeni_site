@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Jobs\AuditMediaStorage;
 use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\FetchImdbMetadataJob;
-use App\Jobs\FingerprintAudioTrack;
 use App\Jobs\RefreshImdbRatingsJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioCodec;
@@ -44,7 +43,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 class AdminController extends Controller
 {
@@ -170,56 +168,18 @@ class AdminController extends Controller
             'media_id' => ['nullable', 'integer', 'exists:media_items,id'],
             'type' => ['required', 'in:movie,series,documentary'],
             'imdb_id' => ['nullable', 'string', 'max:20'],
-            'season_episode_counts' => ['nullable', 'array'],
-            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
         ]);
-        $this->validateSeasonKeys($input['season_episode_counts'] ?? []);
 
         $media = isset($input['media_id']) ? MediaItem::findOrFail($input['media_id']) : new MediaItem;
         $media->fill([
             'type' => $input['type'],
             'imdb_id' => $input['imdb_id'] ?? null,
-            'season_episode_counts' => $input['season_episode_counts'] ?? [],
         ]);
         $tracks = $media->exists ? $media->tracks()->get() : new Collection;
 
         return response()->json([
             'warnings' => $readiness->checks($media, $tracks),
-            'season_coverage' => $readiness->seasons($media, $tracks),
         ]);
-    }
-
-    public function mediaFingerprints(int $mediaId): JsonResponse
-    {
-        $media = MediaItem::findOrFail($mediaId);
-        $media->tracks()->where('probe_status', 'done')->whereNull('content_sha256')
-            ->whereNotNull('file_path')->where('file_path', '!=', '')
-            ->reorder()->eachById(fn (AudioTrack $track) => FingerprintAudioTrack::dispatch($track->id)->onQueue('analiz'));
-
-        return response()->json(['message' => 'Özeti eksik olan ses dosyaları kontrol kuyruğuna alındı.'], 202);
-    }
-
-    private function markDuplicate(AudioTrack $track): void
-    {
-        if (! $track->content_sha256) {
-            return;
-        }
-
-        $duplicate = AudioTrack::where('media_item_id', $track->media_item_id)
-            ->where('content_sha256', $track->content_sha256)
-            ->where('id', '<', $track->id)->oldest('id')->first(['id', 'file_name']);
-        if ($duplicate) {
-            $track->setAttribute('duplicate_file_name', $duplicate->file_name);
-        }
-    }
-
-    private function validateSeasonKeys(array $counts): void
-    {
-        foreach (array_keys($counts) as $season) {
-            if (! is_int($season) || $season < 1 || $season > 9999) {
-                throw ValidationException::withMessages(['season_episode_counts' => 'Sezon numarası 1 ile 9999 arasında olmalı.']);
-            }
-        }
     }
 
     public function mediaStore(Request $request): JsonResponse
@@ -227,8 +187,6 @@ class AdminController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'original_title' => ['nullable', 'string', 'max:255'],
-            'season_episode_counts' => ['nullable', 'array'],
-            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
             'type' => ['required', 'in:movie,series,documentary'],
             'release_year' => ['required', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
@@ -252,8 +210,6 @@ class AdminController extends Controller
             'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
-
-        $this->validateSeasonKeys($validated['season_episode_counts'] ?? []);
 
         if (! empty($validated['imdb_id'])) {
             $imdbId = strtolower(trim($validated['imdb_id']));
@@ -300,8 +256,6 @@ class AdminController extends Controller
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
             'original_title' => ['nullable', 'string', 'max:255'],
-            'season_episode_counts' => ['nullable', 'array'],
-            'season_episode_counts.*' => ['required', 'integer', 'min:1', 'max:9999'],
             'type' => ['sometimes', 'in:movie,series,documentary'],
             'release_year' => ['sometimes', 'string', 'max:20'],
             'duration_text' => ['nullable', 'string', 'max:60'],
@@ -325,8 +279,6 @@ class AdminController extends Controller
             'backdrop_position_y' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'release_badge' => ['nullable', 'string', 'max:120'],
         ]);
-
-        $this->validateSeasonKeys($validated['season_episode_counts'] ?? []);
 
         foreach (['fps', 'primary_format', 'file_size_text', 'dubbing_studio', 'compatible_releases'] as $col) {
             if (array_key_exists($col, $validated) && $validated[$col] === null) {
@@ -525,12 +477,7 @@ class AdminController extends Controller
         ]);
 
         if ($shouldScanFull) {
-            Bus::chain([
-                (new ScanAudioTrackMetadataJob($track->id, $validated['file_size_bytes'] ?? null))->onQueue('analiz'),
-                (new FingerprintAudioTrack($track->id))->onQueue('analiz'),
-            ])->onQueue('analiz')->dispatch();
-        } else {
-            FingerprintAudioTrack::dispatch($track->id)->onQueue('analiz');
+            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
         }
 
         $track->load([
@@ -645,8 +592,6 @@ class AdminController extends Controller
 
         $originalName = $validated['file_name'];
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
-        $fingerprint = hash_file('sha256', $partPath);
-        abort_unless($fingerprint, 500, 'Yüklenen dosya doğrulanamadı.');
         $fileSize = (int) (filesize($partPath) ?: ($validated['file_size_bytes'] ?? 0));
         $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
 
@@ -723,7 +668,6 @@ class AdminController extends Controller
             'duration_text' => null,
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $originalName,
-            'content_sha256' => $fingerprint,
             'file_path' => $storedPath,
             'storage_server_id' => $server?->id,
             'public_url' => $publicUrl,
@@ -875,7 +819,6 @@ class AdminController extends Controller
         }
 
         $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
-        $this->markDuplicate($track);
 
         return response()->json([
             'message' => $server
@@ -939,8 +882,6 @@ class AdminController extends Controller
 
                 $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
                 $tempPath = $file->getRealPath();
-                $fingerprint = hash_file('sha256', $tempPath);
-                abort_unless($fingerprint, 500, 'Yüklenen dosya doğrulanamadı.');
                 $fileSize = (int) ($file->getSize() ?: 0);
                 $hints = $probe->parseFileNameHints($originalName);
                 $meta = [
@@ -1008,7 +949,6 @@ class AdminController extends Controller
                     'duration_text' => $meta['duration_text'] ?? null,
                     'file_size_text' => $meta['file_size_text'],
                     'file_name' => $canonicalName,
-                    'content_sha256' => $fingerprint,
                     'file_path' => $storedPath,
                     'storage_server_id' => $server?->id,
                     'public_url' => $publicUrl,
@@ -1025,7 +965,6 @@ class AdminController extends Controller
                 }
 
                 $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
-                $this->markDuplicate($track);
                 $created[] = $track;
             }
 

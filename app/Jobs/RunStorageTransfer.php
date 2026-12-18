@@ -34,7 +34,6 @@ class RunStorageTransfer implements ShouldBeUnique, ShouldQueue
     public static function dispatchDue(): void
     {
         StorageTransfer::whereIn('status', StorageTransfer::ACTIVE_STATUSES)
-            ->where(fn ($query) => $query->where('status', '!=', 'retained')->orWhere('cleanup_at', '<=', now()))
             ->select('id')->eachById(fn (StorageTransfer $transfer) => self::dispatch($transfer->id));
     }
 

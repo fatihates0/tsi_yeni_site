@@ -11,6 +11,8 @@ class AudioTrack extends Model
 {
     protected $guarded = [];
 
+    protected $hidden = ['content_sha256'];
+
     protected $casts = [
         'season_number' => 'integer',
         'episode_number' => 'integer',

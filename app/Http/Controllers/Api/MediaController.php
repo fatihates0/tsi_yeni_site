@@ -287,7 +287,7 @@ class MediaController extends Controller
         }
 
         foreach ($item->tracks as $track) {
-            $track->makeHidden(['public_url', 'file_path', 'storage_server_id', 'content_sha256']);
+            $track->makeHidden(['public_url', 'file_path', 'storage_server_id']);
             foreach ($track->subtitles as $subtitle) {
                 $subtitle->makeHidden(['public_url', 'file_path', 'storage_server_id']);
             }
@@ -342,7 +342,7 @@ class MediaController extends Controller
         return response()->json([
             'data' => $item,
             'similar' => $similar,
-            'season_coverage' => $item->type === 'movie' ? [] : $readiness->seasons($item, $item->tracks()->get()),
+            'seasons' => $readiness->archiveSeasons($item),
             'season_archives' => $user && $item->type !== 'movie'
                 ? SeasonArchive::availableTo($user->id)->where('media_item_id', $item->id)
                     ->whereIn('status', ['queued', 'processing', 'ready'])->unexpired()->latest('id')

@@ -18,38 +18,20 @@ class CatalogReadiness
             ->values();
     }
 
-    public function seasons(MediaItem $media, Collection $tracks): array
+    public function archiveSeasons(MediaItem $media): array
     {
         if ($media->type === 'movie') {
             return [];
         }
 
-        $expected = $media->season_episode_counts ?? [];
-        $bySeason = $tracks->filter(fn (AudioTrack $track) => $track->season_number > 0)->groupBy('season_number');
-        $numbers = collect(array_keys($expected))->merge($bySeason->keys())->map(fn ($value) => (int) $value)->unique()->sort();
-
-        return $numbers->map(function (int $season) use ($bySeason, $expected) {
-            $tracks = $bySeason->get($season, collect());
-            $stored = $tracks->filter(fn (AudioTrack $track) => $this->hasStoredAudio($track))->keyBy('id');
-            $storedIds = $stored->pluck('id')->values();
-            $ready = $tracks->filter(fn (AudioTrack $track) => $stored->has($track->getKey()) || $this->hasExternalAudio($track));
-            $known = $tracks->pluck('episode_number')->filter()->map(fn ($value) => (int) $value);
-            $readyEpisodes = $ready->pluck('episode_number')->filter()->unique()->sort()->values();
-            $pendingEpisodes = $tracks->whereIn('probe_status', ['pending', 'scanning'])->pluck('episode_number')
-                ->filter()->unique()->diff($readyEpisodes)->sort()->values();
-            $expectedCount = isset($expected[$season]) ? (int) $expected[$season] : null;
-            $limit = $expectedCount ?? (int) $known->max();
-            $missing = $this->missingRanges($readyEpisodes->merge($pendingEpisodes)->unique()->sort(), $limit);
-
-            return [
+        return $media->tracks->filter(fn (AudioTrack $track) => $track->season_number > 0)
+            ->groupBy('season_number')
+            ->sortKeys(SORT_NUMERIC)
+            ->map(fn (Collection $tracks, int $season) => [
                 'season' => $season,
-                'expected_episodes' => $expectedCount,
-                'ready_episodes' => $readyEpisodes->all(),
-                'pending_episodes' => $pendingEpisodes->all(),
-                'missing_ranges' => $missing,
-                'archive_track_ids' => $storedIds->all(),
-            ];
-        })->values()->all();
+                'archive_track_ids' => $tracks->filter(fn (AudioTrack $track) => $this->hasStoredAudio($track))
+                    ->pluck('id')->values()->all(),
+            ])->values()->all();
     }
 
     public function checks(MediaItem $media, Collection $tracks): array
@@ -62,9 +44,8 @@ class CatalogReadiness
             $warnings[] = ['code' => 'no_ready_audio', 'message' => 'İndirilebilir ses parçası bulunamadı.'];
         }
 
-        $counts = $media->season_episode_counts ?? [];
-        $episodic = $media->type === 'series' || ($media->type === 'documentary' && ($counts || $tracks->contains(fn (AudioTrack $track) => $track->season_number || $track->episode_number)));
-        $invalid = $tracks->filter(function (AudioTrack $track) use ($media, $counts, $episodic) {
+        $episodic = $media->type === 'series' || ($media->type === 'documentary' && $tracks->contains(fn (AudioTrack $track) => $track->season_number || $track->episode_number));
+        $invalid = $tracks->filter(function (AudioTrack $track) use ($media, $episodic) {
             if ($media->type === 'movie') {
                 return $track->season_number || $track->episode_number;
             }
@@ -74,7 +55,7 @@ class CatalogReadiness
 
             $season = $track->season_number;
             $episode = $track->episode_number;
-            if ($season < 1 || $episode < 1 || (isset($counts[$season]) && $episode > $counts[$season])) {
+            if ($season < 1 || $episode < 1) {
                 return true;
             }
 
@@ -90,16 +71,6 @@ class CatalogReadiness
             ];
         }
 
-        foreach ($tracks->whereNotNull('content_sha256')->groupBy('content_sha256') as $files) {
-            if ($files->count() > 1) {
-                $warnings[] = [
-                    'code' => 'duplicate',
-                    'message' => 'Aşağıdaki kayıtların dosya içeriği aynı.',
-                    'files' => $files->pluck('file_name')->values()->all(),
-                ];
-            }
-        }
-
         return $warnings;
     }
 
@@ -112,19 +83,5 @@ class CatalogReadiness
     private function hasExternalAudio(AudioTrack $track): bool
     {
         return $track->probe_status === 'done' && ! $track->file_path && (bool) $track->public_url;
-    }
-
-    private function missingRanges(Collection $present, int $limit): array
-    {
-        $missing = [];
-        $next = 1;
-        foreach ($present->filter(fn (int $episode) => $episode >= 1 && $episode <= $limit)->push($limit + 1) as $episode) {
-            if ($episode > $next) {
-                $missing[] = $episode === $next + 1 ? (string) $next : $next.'–'.($episode - 1);
-            }
-            $next = $episode + 1;
-        }
-
-        return $missing;
     }
 }

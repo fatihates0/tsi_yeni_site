@@ -12,8 +12,6 @@ use Throwable;
 
 class StorageTransferService
 {
-    private const RETENTION_HOURS = 24;
-
     private const REFERENCES = [
         ['audio_tracks', 'file_path', 'public_url', 'probe_status', ['pending', 'scanning']],
         ['track_subtitles', 'file_path', 'public_url', null, []],
@@ -39,9 +37,8 @@ class StorageTransferService
             $continue = match ($transfer->status) {
                 'queued' => $this->initialize($transfer, $source, $target),
                 'inventory' => $this->inventory($transfer, $source),
-                'copying' => $this->copyBatch($transfer, $source, $target, $deadline),
-                'retained' => $this->beginCleanup($transfer),
-                'cleaning' => $this->cleanBatch($transfer, $source, $target, $deadline),
+                'copying' => $this->moveBatch($transfer, $source, $target, $deadline),
+                'retained', 'cleaning' => $this->inventory($transfer, $source),
                 default => false,
             };
         } while ($continue && microtime(true) < $deadline);
@@ -66,24 +63,21 @@ class StorageTransferService
 
     private function inventory(StorageTransfer $transfer, StorageServer $source): bool
     {
-        $added = 0;
         foreach ($this->storage->listTransferFiles($source) as $path) {
-            $added += $this->registerFile($transfer, $path);
+            $this->registerFile($transfer, $path);
         }
 
         foreach (self::REFERENCES as [$table, $pathColumn]) {
             DB::table($table)->where('storage_server_id', $source->id)
                 ->whereNotNull($pathColumn)->where($pathColumn, '!=', '')
                 ->select('id', $pathColumn)
-                ->eachById(function (stdClass $record) use ($transfer, $pathColumn, &$added) {
-                    $added += $this->registerFile($transfer, $record->{$pathColumn});
-                });
+                ->eachById(fn (stdClass $record) => $this->registerFile($transfer, $record->{$pathColumn}));
         }
 
         $transfer->update([
             'status' => 'copying',
-            'cleanup_at' => $added > 0 ? null : $transfer->cleanup_at,
-            'message' => 'Dosyalar kopyalanıp doğrulanıyor.',
+            'cleanup_at' => null,
+            'message' => 'Dosyalar doğrulanarak taşınıyor.',
         ]);
 
         return true;
@@ -103,16 +97,28 @@ class StorageTransferService
             ->update(['status' => 'pending', 'checksum' => null, 'error' => null]);
     }
 
-    private function copyBatch(StorageTransfer $transfer, StorageServer $source, StorageServer $target, float $deadline): bool
+    private function moveBatch(StorageTransfer $transfer, StorageServer $source, StorageServer $target, float $deadline): bool
     {
-        $files = $this->files($transfer)->where('status', 'pending')->orderBy('id')->limit(20)->get();
+        $statuses = $this->hasUnresolvedLinks($source->id) ? ['pending'] : ['pending', 'copied'];
+        $files = $this->files($transfer)->whereIn('status', $statuses)->orderBy('id')->limit(20)->get();
+        $attempted = false;
+
         foreach ($files as $file) {
             if ($this->sourceIsBusy($source, $file->source_path)) {
                 continue;
             }
+
+            $attempted = true;
             $transfer->update(['current_path' => $file->source_path]);
             try {
-                $this->copyFile($transfer, $source, $target, $file);
+                if ($file->status === 'pending' || $this->hasReferences($source, $file->source_path)) {
+                    $this->copyFile($transfer, $source, $target, $file);
+                }
+
+                $copied = $this->files($transfer)->where('id', $file->id)->where('status', 'copied')->first();
+                if ($copied && ! $this->hasUnresolvedLinks($source->id)) {
+                    $this->cleanFile($transfer, $source, $target, $copied);
+                }
             } catch (Throwable $error) {
                 $this->failFile($transfer, $file, $error);
             }
@@ -125,29 +131,28 @@ class StorageTransferService
             return false;
         }
         if ($this->files($transfer)->where('status', 'failed')->exists()) {
-            $this->pause($transfer, 'copying', 'Bazı dosyalar aktarılamadı. Ayrıntıları kontrol edip yeniden deneyin.');
+            $this->pause($transfer, 'copying', 'Bazı dosyalar taşınamadı. Ayrıntıları kontrol edip yeniden deneyin.');
 
             return false;
         }
-
         if ($this->hasUnresolvedLinks($source->id)) {
             $this->pause($transfer, 'inventory', 'Kaynakta dosya yolu doğrulanamayan eski bağlantılar var. Kaynak dosyalar korundu.');
 
             return false;
         }
-
-        if ($transfer->cleanup_at) {
-            $transfer->update(['status' => 'cleaning', 'message' => 'Doğrulanan kaynak kopyaları temizleniyor.']);
-
-            return true;
+        if ($this->files($transfer)->where('status', 'copied')->exists()) {
+            return $attempted;
         }
 
-        $transfer->update([
-            'status' => 'retained',
-            'message' => 'Aktarım tamamlandı. Önceden açılmış indirmeler için kaynak kopyalar bekletiliyor.',
-            'current_path' => null,
-            'cleanup_at' => now()->addHours(self::RETENTION_HOURS),
-        ]);
+        foreach ($this->storage->listTransferFiles($source) as $path) {
+            if ($this->registerFile($transfer, $path)) {
+                $transfer->update(['status' => 'inventory', 'message' => 'Kaynağa sonradan eklenen dosyalar listeleniyor.']);
+
+                return true;
+            }
+        }
+
+        $transfer->update(['status' => 'completed', 'current_path' => null, 'message' => 'Depolama transferi tamamlandı.']);
 
         return false;
     }
@@ -201,59 +206,6 @@ class StorageTransferService
                 $this->files($transfer)->where('id', $file->id)->update(['status' => 'copied', 'checksum' => $checksum]);
             }
         }, 3);
-    }
-
-    private function beginCleanup(StorageTransfer $transfer): bool
-    {
-        if ($transfer->cleanup_at?->isFuture()) {
-            return false;
-        }
-
-        $transfer->update(['status' => 'inventory', 'message' => 'Kaynak son kez taranıyor.']);
-
-        return true;
-    }
-
-    private function cleanBatch(StorageTransfer $transfer, StorageServer $source, StorageServer $target, float $deadline): bool
-    {
-        $files = $this->files($transfer)->where('status', 'copied')->orderBy('id')->limit(20)->get();
-        foreach ($files as $file) {
-            $transfer->update(['current_path' => $file->source_path]);
-            try {
-                if ($this->hasReferences($source, $file->source_path)) {
-                    $this->files($transfer)->where('id', $file->id)->update(['status' => 'pending']);
-                    $transfer->update(['status' => 'copying', 'cleanup_at' => null]);
-
-                    return true;
-                }
-                $this->cleanFile($transfer, $source, $target, $file);
-            } catch (Throwable $error) {
-                $this->failFile($transfer, $file, $error);
-            }
-            if (microtime(true) >= $deadline) {
-                return false;
-            }
-        }
-
-        if ($this->files($transfer)->where('status', 'copied')->exists()) {
-            return false;
-        }
-        if ($this->files($transfer)->where('status', 'failed')->exists()) {
-            $this->pause($transfer, 'inventory', 'Bazı kaynak kopyaları güvenle silinemedi. Kaynak dosyalar korundu.');
-
-            return false;
-        }
-
-        foreach ($this->storage->listTransferFiles($source) as $path) {
-            if ($this->registerFile($transfer, $path)) {
-                $transfer->update(['status' => 'inventory', 'cleanup_at' => null]);
-
-                return true;
-            }
-        }
-        $transfer->update(['status' => 'completed', 'current_path' => null, 'message' => 'Depolama transferi tamamlandı.']);
-
-        return false;
     }
 
     private function cleanFile(StorageTransfer $transfer, StorageServer $source, StorageServer $target, stdClass $file): void

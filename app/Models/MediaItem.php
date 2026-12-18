@@ -10,9 +10,10 @@ class MediaItem extends Model
 {
     protected $guarded = [];
 
+    protected $hidden = ['season_episode_counts'];
+
     protected $casts = [
         'genres' => 'array',
-        'season_episode_counts' => 'array',
         'cast_list' => 'array',
         'imdb_rating' => 'float',
         'runtime_minutes' => 'integer',

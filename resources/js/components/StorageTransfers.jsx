@@ -8,7 +8,7 @@ const STATUS = {
     queued: 'Kuyrukta',
     inventory: 'Dosyalar listeleniyor',
     copying: 'Aktarılıyor',
-    retained: 'Temizlik bekleniyor',
+    retained: 'Kaynak kontrol ediliyor',
     cleaning: 'Kaynak temizleniyor',
     completed: 'Tamamlandı',
     failed: 'İşlem gerekiyor',
@@ -54,7 +54,7 @@ export default function StorageTransfers({ servers, refreshServers }) {
         if (!selectedSource || !selectedTarget || source === target || busy.has(source) || busy.has(target)) return;
         if (!window.confirm(
             selectedSource.name + ' → ' + selectedTarget.name +
-            '\nKaynak konumdaki dosyalar hedefe taşınacak. Doğrulanan kaynak kopyalar 24 saatlik bekleme süresinden sonra silinecek. Devam edilsin mi?'
+            '\nKaynak konumdaki dosyalar hedefe taşınacak. Her dosya hedefte doğrulanıp kaydı taşındığında kaynak kopyası silinecek. Devam edilsin mi?'
         )) return;
 
         setSubmitting(true);
@@ -137,9 +137,6 @@ export default function StorageTransfers({ servers, refreshServers }) {
                             {transfer.moved_files}/{transfer.total_files} dosya aktarıldı · {transfer.cleaned_files} kaynak kopya temizlendi
                             {transfer.failed_files > 0 && ' · ' + transfer.failed_files + ' hata'}
                         </p>
-                    )}
-                    {transfer.status === 'retained' && transfer.cleanup_at && (
-                        <p className="text-[#959ca3]">Kaynak temizliği {new Date(transfer.cleanup_at).toLocaleString('tr-TR')} sonrasında başlayacak.</p>
                     )}
                     {transfer.current_path && ACTIVE.includes(transfer.status) && (
                         <p className="break-all text-[#959ca3]">{transfer.current_path}</p>

@@ -88,7 +88,6 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard']);
     Route::get('/media', [AdminController::class, 'mediaIndex']);
     Route::post('/media/readiness', [AdminController::class, 'mediaReadiness']);
-    Route::post('/media/{mediaId}/fingerprints', [AdminController::class, 'mediaFingerprints'])->whereNumber('mediaId')->middleware('throttle:user-writes');
     Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster']);
     Route::post('/media/reorder', [AdminController::class, 'mediaReorder']);
     Route::post('/media', [AdminController::class, 'mediaStore']);

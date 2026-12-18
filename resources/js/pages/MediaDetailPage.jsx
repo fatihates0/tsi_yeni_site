@@ -16,7 +16,7 @@ export default function MediaDetailPage() {
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
     const [selectedSeason, setSelectedSeason] = useState(1);
-    const [coverage, setCoverage] = useState([]);
+    const [seasons, setSeasons] = useState([]);
     const [seasonArchives, setSeasonArchives] = useState({});
     const seasonKey = `${slug}:${selectedSeason}`;
     const seasonArchive = seasonArchives[seasonKey];
@@ -104,8 +104,8 @@ export default function MediaDetailPage() {
                 if (!active) return;
                 setMedia(res.data);
                 setSimilar(res.similar || []);
-                const seasons = res.season_coverage || [];
-                setCoverage(seasons);
+                const seasons = res.seasons || [];
+                setSeasons(seasons);
                 setSeasonArchives(Object.fromEntries((res.season_archives || []).flatMap((archive) => {
                     const current = seasons.find((season) => season.season === archive.season)?.archive_track_ids || [];
                     const prepared = new Set(archive.track_ids);
@@ -148,12 +148,9 @@ export default function MediaDetailPage() {
     }
 
     const tracks = media.tracks || [];
-    const isSeries = media.type === 'series' || coverage.length > 0;
+    const isSeries = media.type === 'series' || seasons.length > 0;
     const castList = Array.isArray(media.cast_list) ? media.cast_list : [];
-    const seasons = coverage;
-    const readyEpisodeCount = seasons.reduce((total, season) => total + season.ready_episodes.length, 0);
-    const currentCoverage = coverage.find((season) => season.season === selectedSeason);
-    const packageTracks = tracks.filter((track) => currentCoverage?.archive_track_ids.includes(track.id));
+    const packageTrackIds = seasons.find((season) => season.season === selectedSeason)?.archive_track_ids || [];
     const visibleTracks = isSeries && seasons.length > 0
         ? tracks.filter((track) => track.season_number === selectedSeason)
         : tracks;
@@ -204,7 +201,7 @@ export default function MediaDetailPage() {
         setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'starting' } }));
         try {
             const archive = await api.post('/media/' + media.id + '/seasons/' + selectedSeason + '/zip', {
-                track_ids: packageTracks.map((track) => track.id),
+                track_ids: packageTrackIds,
             });
             setSeasonArchives((previous) => ({
                 ...previous,
@@ -272,7 +269,7 @@ export default function MediaDetailPage() {
                     <div className="flex flex-wrap items-center gap-3">
                         <p className="font-medium text-[#f5c518] text-[13px]">
                             {isSeries
-                                ? `${media.release_year}  •  ${seasons.length} sezon  •  ${readyEpisodeCount} hazır bölüm  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
+                                ? `${media.release_year}  •  ${seasons.length} sezon   •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
                                 : `${media.release_year}  •  ${media.duration_text || '2s 05dk'}${media.runtime_minutes ? ` (${media.runtime_minutes} dk)` : ''}  •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`}
                         </p>
                         {media.imdb_id && (
@@ -401,12 +398,12 @@ export default function MediaDetailPage() {
                                         : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                         }`}
                                 >
-                                    Sezon {s} ({season.ready_episodes.length} hazır)
+                                    Sezon {s}
                                 </button>
                             );
                         })}
                     </div>
-                    {user && packageTracks.length > 0 && (seasonArchive?.download_url ? (
+                    {user && packageTrackIds.length > 0 && (seasonArchive?.download_url ? (
                         <a href={seasonArchive.download_url} className="bg-[#f5c518] px-4 py-2 rounded-[20px] text-[13px] font-bold text-[#0e1518]">
                             Sezon ZIP dosyasını indir
                         </a>

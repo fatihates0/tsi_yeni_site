@@ -100,7 +100,7 @@ class ConverterController extends Controller
 
         return response()->json([
             'uuid' => $uuid,
-            'track' => $track->makeHidden(['public_url', 'file_path', 'storage_server_id', 'content_sha256']),
+            'track' => $track->makeHidden(['public_url', 'file_path', 'storage_server_id']),
             'rules' => $rules->buildOptionsForTrack($track),
             'vip_summary' => $user ? app(VipAccessService::class)->buildUserSummary($user) : null,
         ]);

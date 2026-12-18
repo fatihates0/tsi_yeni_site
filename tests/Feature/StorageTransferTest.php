@@ -13,6 +13,7 @@ use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\ExternalStorageService;
 use App\Services\StorageTransferService;
+use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -23,7 +24,7 @@ class StorageTransferTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_verified_files_switch_to_the_target_and_source_is_cleaned_after_the_grace_period(): void
+    public function test_verified_files_switch_to_the_target_before_the_source_is_deleted_in_the_same_run(): void
     {
         Queue::fake([RunStorageTransfer::class]);
         [$source, $target] = $this->servers();
@@ -67,7 +68,14 @@ class StorageTransferTest extends TestCase
             ],
             $target->id => [],
         ];
-        $this->mockStorage($objects, $target);
+        $sourcePath = $track->file_path;
+        $this->mockStorage($objects, $target, function (StorageServer $server, string $path) use ($track, $target, $sourcePath, &$objects) {
+            if ($path === $sourcePath) {
+                $this->assertSame($target->id, $track->fresh()->storage_server_id);
+                $this->assertSame('audio', $objects[$target->id]['new/files/film.ac3']);
+                $objects[$server->id]['old/extra/late.txt'] = 'late upload';
+            }
+        });
         $admin = User::factory()->create(['role' => 'admin']);
         $data = $this->actingAs($admin)->postJson('/api/admin/storage-transfers', [
             'source_server_id' => $source->id,
@@ -77,7 +85,7 @@ class StorageTransferTest extends TestCase
         Queue::assertPushedOn('depo_tasi', RunStorageTransfer::class, fn ($job) => $job->transferId === $transfer->id);
 
         $this->runJob($transfer);
-        $this->assertSame('retained', $transfer->fresh()->status);
+        $this->assertSame('completed', $transfer->fresh()->status);
         $this->assertFalse($source->fresh()->is_active);
         $this->assertTrue($target->fresh()->is_active);
         $this->assertSame($target->id, $track->fresh()->storage_server_id);
@@ -88,22 +96,10 @@ class StorageTransferTest extends TestCase
         $this->assertSame('new/convert/result.ac3', $conversion->fresh()->output_path);
         $this->assertSame('new/compress/tt1234567/season.zip', $archive->fresh()->file_path);
         $this->assertSame('unlinked file', $objects[$target->id]['new/extra/info.txt']);
-        $this->assertCount(6, $objects[$source->id]);
-
-        $this->getJson('/api/admin/storage-transfers')->assertOk()->assertJsonPath('data.0.moved_files', 6);
-        $this->runJob($transfer);
-        $this->assertCount(6, $objects[$source->id]);
-
-        $objects[$source->id]['old/extra/late.txt'] = 'late upload';
-        $this->travel(25)->hours();
-        $this->runJob($transfer);
-        $this->assertSame('retained', $transfer->fresh()->status);
+        $this->getJson('/api/admin/storage-transfers')->assertOk()
+            ->assertJsonPath('data.0.moved_files', 7)
+            ->assertJsonPath('data.0.cleaned_files', 7);
         $this->assertSame('late upload', $objects[$target->id]['new/extra/late.txt']);
-        $this->assertCount(7, $objects[$source->id]);
-
-        $this->travel(25)->hours();
-        $this->runJob($transfer);
-        $this->assertSame('completed', $transfer->fresh()->status);
         $this->assertSame([], $objects[$source->id]);
         $this->assertCount(7, $objects[$target->id]);
         $this->assertSame($target->id, $track->fresh()->storage_server_id);
@@ -132,9 +128,20 @@ class StorageTransferTest extends TestCase
         unset($objects[$target->id]['new/files/film.ac3']);
         $this->postJson("/api/admin/storage-transfers/{$transfer->id}/retry")->assertAccepted();
         $this->runJob($transfer);
-        $this->assertSame('retained', $transfer->fresh()->status);
+        $this->assertSame('completed', $transfer->fresh()->status);
+        $this->assertSame([], $objects[$source->id]);
         $this->assertSame($target->id, $track->fresh()->storage_server_id);
         $this->assertSame('source audio', $objects[$target->id]['new/files/film.ac3']);
+    }
+
+    public function test_previously_retained_transfers_are_scheduled_without_waiting_for_the_old_deadline(): void
+    {
+        Queue::fake([RunStorageTransfer::class]);
+        $transfer = StorageTransfer::factory()->create(['status' => 'retained', 'cleanup_at' => now()->addHours(24)]);
+
+        RunStorageTransfer::dispatchDue();
+
+        Queue::assertPushedOn('depo_tasi', RunStorageTransfer::class, fn ($job) => $job->transferId === $transfer->id);
     }
 
     public function test_overlapping_roots_and_servers_in_an_active_transfer_are_rejected(): void
@@ -187,9 +194,9 @@ class StorageTransferTest extends TestCase
         ]);
     }
 
-    private function mockStorage(array &$objects, StorageServer $target): void
+    private function mockStorage(array &$objects, StorageServer $target, ?Closure $onDelete = null): void
     {
-        $this->partialMock(ExternalStorageService::class, function (MockInterface $mock) use (&$objects, $target) {
+        $this->partialMock(ExternalStorageService::class, function (MockInterface $mock) use (&$objects, $target, $onDelete) {
             $mock->shouldReceive('testConnection')->once()->withArgs(fn (StorageServer $server) => $server->id === $target->id)->andReturn(['ok' => true]);
             $mock->shouldReceive('listTransferFiles')->andReturnUsing(function (StorageServer $server) use (&$objects) {
                 yield from array_keys($objects[$server->id]);
@@ -209,7 +216,10 @@ class StorageTransferTest extends TestCase
 
                 return ['path' => $key, 'public_url' => null];
             });
-            $mock->shouldReceive('delete')->andReturnUsing(function (StorageServer $server, string $path) use (&$objects) {
+            $mock->shouldReceive('delete')->andReturnUsing(function (StorageServer $server, string $path) use (&$objects, $onDelete) {
+                if ($onDelete) {
+                    $onDelete($server, $path);
+                }
                 unset($objects[$server->id][$path]);
             });
         });
