@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { useMediaCache } from '../../context/MediaCacheContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
 
 const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
@@ -149,6 +150,8 @@ export default function AdminMediaPage() {
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
     const [scanningDisk, setScanningDisk] = useState(false);
+    const [bumpingMedia, setBumpingMedia] = useState(false);
+    const { refreshAll: refreshMediaCache } = useMediaCache() || {};
     const [deletingArchiveUuid, setDeletingArchiveUuid] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -338,6 +341,22 @@ export default function AdminMediaPage() {
     const loadMedia = () => {
         const params = search ? `?search=${encodeURIComponent(search)}` : '';
         api.get(`/admin/media${params}`).then((res) => setItems(res.data || []));
+    };
+
+    const handleBumpMedia = async () => {
+        const media = tracksModalItem;
+        if (!media || bumpingMedia) return;
+        setBumpingMedia(true);
+        try {
+            const result = await api.post(`/admin/media/${media.id}/bump`);
+            loadMedia();
+            refreshMediaCache?.({ silent: true });
+            notify(result.message || 'İçerik listenin en üstüne taşındı.');
+        } catch (error) {
+            notify(error.message || 'İçerik taşınamadı.', 'error');
+        } finally {
+            setBumpingMedia(false);
+        }
     };
 
     const handleScanDisk = async () => {
@@ -1300,6 +1319,15 @@ export default function AdminMediaPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={handleBumpMedia}
+                                        disabled={bumpingMedia}
+                                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] hover:text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait transition-colors"
+                                    >
+                                        {bumpingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpToLine className="size-3.5" />}
+                                        {bumpingMedia ? 'Taşınıyor...' : 'Listenin üstüne taşı'}
+                                    </button>
                                     <button
                                         type="button"
                                         onClick={handleScanDisk}

@@ -92,6 +92,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/reorder', [AdminController::class, 'mediaReorder']);
     Route::post('/media', [AdminController::class, 'mediaStore']);
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
+    Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump']);
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
     Route::get('/season-archives/{uuid}/download', [AdminController::class, 'seasonArchiveDownload'])->whereUuid('uuid');
     Route::delete('/season-archives/{uuid}', [AdminController::class, 'seasonArchiveDestroy'])->whereUuid('uuid');

@@ -208,12 +208,12 @@ export default function HomePage() {
     };
 
     return (
-        <div className="flex flex-col gap-[24px] w-full">
+        <div className="flex flex-col gap-4 lg:gap-5 w-full">
             {/* Hero Carousel */}
             {hero && carouselVersion === 'v2' && (
                 <div
                     {...dragProps}
-                    className="relative h-[270px] sm:h-[340px] lg:h-[360px] xl:h-[400px] 2xl:h-[460px] w-full select-none cursor-grab active:cursor-grabbing"
+                    className="relative h-[260px] sm:h-[300px] md:h-[clamp(220px,33vh,330px)] xl:h-[clamp(240px,35vh,370px)] 2xl:h-[clamp(270px,38vh,420px)] w-full select-none cursor-grab active:cursor-grabbing"
                 >
                     {/* Slide 3 (Peek) — Figma 36:237 */}
                     {thirdHero && (
@@ -365,11 +365,11 @@ export default function HomePage() {
             {hero && carouselVersion === 'v1' && (
                 <div
                     {...dragProps}
-                    className="flex gap-[20px] items-start w-full select-none cursor-grab active:cursor-grabbing"
+                    className="flex gap-[20px] items-stretch w-full select-none cursor-grab active:cursor-grabbing"
                 >
                     <div
                         style={dragStyle}
-                        className="relative h-[280px] sm:h-[340px] lg:h-[360px] xl:h-[400px] 2xl:h-[460px] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
+                        className="relative h-[260px] sm:h-[300px] md:h-[clamp(220px,33vh,330px)] xl:h-[clamp(240px,35vh,370px)] 2xl:h-[clamp(270px,38vh,420px)] flex-1 rounded-[22px] overflow-hidden bg-[#161e24] border border-[#2a343c]/50"
                     >
                         <img
                             key={`v1-bg-${hero.id}`}
@@ -449,7 +449,7 @@ export default function HomePage() {
                         <button
                             key={`v1-next-${nextHero.id}`}
                             onClick={() => setHeroIdx((i) => (i + 1) % featuredList.length)}
-                            className="hero-peek-enter hidden xl:block relative h-[360px] xl:h-[400px] 2xl:h-[460px] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
+                            className="hero-peek-enter hidden xl:block relative h-[clamp(240px,35vh,370px)] 2xl:h-[clamp(270px,38vh,420px)] w-[220px] 2xl:w-[260px] rounded-[20px] overflow-hidden shrink-0 group cursor-pointer border border-[#2a343c]/50"
                             title={`Sonraki: ${nextHero.title}`}
                         >
                             <img

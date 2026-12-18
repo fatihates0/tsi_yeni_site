@@ -545,9 +545,8 @@ class AdminController extends Controller
                 'fps' => $track->fps,
                 'file_size_text' => $track->file_size_text,
             ]);
+            $media->save();
         }
-        $media->created_at = now();
-        $media->save();
 
         return response()->json([
             'message' => $shouldScanFull
@@ -730,9 +729,6 @@ class AdminController extends Controller
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
         ]);
-
-        $media->created_at = now();
-        $media->save();
 
         if ($server) {
             $trackId = $track->id;
@@ -1021,10 +1017,6 @@ class AdminController extends Controller
             }
 
             $count = count($created);
-            if ($count > 0) {
-                $media->created_at = now();
-                $media->save();
-            }
 
             return response()->json([
                 'message' => $count > 1 ? "{$count} ses sürümü analiz edilip eklendi." : 'Ses sürümü analiz edilip eklendi.',
@@ -1058,11 +1050,22 @@ class AdminController extends Controller
                 'fps' => $track->fps,
                 'file_size_text' => $track->file_size_text,
             ]);
+            $media->save();
         }
+
+        return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
+    }
+
+    public function mediaBump(int $id): JsonResponse
+    {
+        $media = MediaItem::findOrFail($id);
         $media->created_at = now();
         $media->save();
 
-        return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
+        return response()->json([
+            'message' => 'İçerik listenin en üstüne taşındı.',
+            'data' => $media,
+        ]);
     }
 
     public function trackUpdate(

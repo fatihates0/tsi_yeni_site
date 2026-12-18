@@ -330,7 +330,7 @@ export default function Layout({ children }) {
             )}
 
             {/* Main Content */}
-            <main className="flex-1 min-w-0 w-full overflow-x-clip flex flex-col gap-4 sm:gap-[24px] px-3.5 sm:px-[16px] lg:pl-[20px] lg:pr-[32px] py-4 sm:py-[24px]">
+            <main className="flex-1 min-w-0 w-full overflow-x-clip flex flex-col gap-4 lg:gap-5 px-3.5 sm:px-[16px] lg:pl-[20px] lg:pr-[32px] py-4 lg:py-5">
                 {/* TopBar */}
                 <header className="flex flex-wrap md:flex-nowrap gap-2 md:gap-[16px] min-h-[46px] items-center w-full relative z-30">
                     <button
