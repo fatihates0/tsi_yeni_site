@@ -39,6 +39,7 @@ export async function apiRequest(url, options = {}) {
                 : data.message || 'Bir hata oluştu.';
         const error = new Error(message);
         error.status = res.status;
+        error.data = data;
         throw error;
     }
 

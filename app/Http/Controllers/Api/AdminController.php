@@ -222,6 +222,17 @@ class AdminController extends Controller
             $validated['imdb_id'] = $imdbId;
             $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
             if ($existing) {
+                $existing->load([
+                    'tracks.storageServer:id,name,driver',
+                    'tracks.audioSourceRef:id,name,image_path,bg_color',
+                    'tracks.fpsProfileRef:id,name,image_path',
+                    'tracks.audioEditionRef:id,name,image_path',
+                    'tracks.subtitles',
+                    'pendingSubtitles',
+                    'seasonArchives' => fn ($archives) => $archives->where('status', 'ready')->whereNotNull('file_path')
+                        ->orderBy('season')->orderBy('archive_name')->select('media_item_id', 'uuid', 'season', 'archive_name'),
+                ]);
+
                 $statusLabel = match ($existing->status) {
                     'published' => 'Yayında',
                     'coming_soon' => 'Yakında',
@@ -230,6 +241,7 @@ class AdminController extends Controller
 
                 return response()->json([
                     'message' => "Bu IMDb ID ile kayıtlı bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
+                    'existing_media' => $existing,
                 ], 422);
             }
         }
@@ -318,6 +330,10 @@ class AdminController extends Controller
             && ($validated['status'] ?? null) === 'published';
 
         $item->fill($validated);
+        $baseSlug = Str::slug($item->title) ?: 'media';
+        if ($item->isDirty(['title', 'imdb_id']) || ! Str::startsWith((string) $item->slug, "{$baseSlug}-")) {
+            $item->slug = "{$baseSlug}-".Str::random(4);
+        }
         if ($publishingFromComingSoon) {
             $item->created_at = now();
         }

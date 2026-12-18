@@ -509,6 +509,12 @@ export default function AdminMediaPage() {
             setModalOpen(false);
             loadMedia();
         } catch (err) {
+            if (!editingId && err.data?.existing_media) {
+                setModalOpen(false);
+                setTracksModalItem(err.data.existing_media);
+                notify(`${err.data.existing_media.title} zaten kayıtlı, dosya yönetimi açıldı.`);
+                return;
+            }
             notify(err.message, 'error');
         }
     };

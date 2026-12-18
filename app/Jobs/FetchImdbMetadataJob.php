@@ -11,6 +11,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class FetchImdbMetadataJob implements ShouldQueue
 {
@@ -102,6 +103,11 @@ class FetchImdbMetadataJob implements ShouldQueue
             }
             if (empty($item->trailer_url) && ! empty($meta['trailer_url'])) {
                 $updates['trailer_url'] = $meta['trailer_url'];
+            }
+
+            $baseSlug = Str::slug((string) ($updates['title'] ?? $item->title)) ?: 'media';
+            if (isset($updates['title']) || ! Str::startsWith((string) $item->slug, "{$baseSlug}-")) {
+                $updates['slug'] = "{$baseSlug}-".Str::random(4);
             }
 
             if (! empty($updates)) {
