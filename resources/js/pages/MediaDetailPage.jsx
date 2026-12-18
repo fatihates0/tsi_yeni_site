@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, Subtitles, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -92,6 +92,23 @@ export default function MediaDetailPage() {
         if (!castScrollRef.current) return;
         castScrollRef.current.scrollBy({ left: dir * 460, behavior: 'smooth' });
     };
+
+    const hasRenamingTrack = Boolean(
+        media?.tracks?.some((t) => t.is_renaming) ||
+        seasons.some((s) => (s.tracks || []).some((t) => t.is_renaming))
+    );
+
+    usePolling(async () => {
+        try {
+            const res = await api.get(`/media/${slug}`);
+            if (res.data) {
+                setMedia(res.data);
+                setSeasons(res.data.seasons || []);
+            }
+        } catch {
+            // ignore transient polling error
+        }
+    }, 3000, hasRenamingTrack);
 
     useEffect(() => {
         if (authLoading) return;
@@ -569,7 +586,14 @@ export default function MediaDetailPage() {
                                     </p>
                                     </div>
                                     </div>
-                                    {track.can_download === false ? (
+                                    {track.is_renaming ? (
+                                        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#38bdf8]/15 border border-[#38bdf8]/30 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap">
+                                                <Loader2 className="size-3 animate-spin" />
+                                                Dosya güncelleniyor...
+                                            </span>
+                                        </div>
+                                    ) : track.can_download === false ? (
                                         <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
                                             <div className="flex items-center justify-end gap-2">
                                                 <button
@@ -642,13 +666,13 @@ export default function MediaDetailPage() {
                                                         </span>
                                                     )}
                                                 </div>
-                                                {track.can_download === false ? (
+                                                {track.can_download === false || track.is_renaming ? (
                                                     <button
                                                         type="button"
                                                         disabled
                                                         className="bg-[#2a343c]/60 px-2.5 py-1 rounded-[8px] font-semibold text-[#6c757d] text-[10.5px] cursor-not-allowed opacity-70 shrink-0"
                                                     >
-                                                        Altyazı İndir
+                                                        {track.is_renaming ? 'Güncelleniyor...' : 'Altyazı İndir'}
                                                     </button>
                                                 ) : (
                                                     <a
