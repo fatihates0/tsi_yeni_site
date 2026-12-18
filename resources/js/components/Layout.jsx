@@ -458,7 +458,7 @@ export default function Layout({ children }) {
                     </div>
 
                     {user && (
-                        <div className="relative shrink-0 ml-auto md:ml-0">
+                        <div className="static sm:relative shrink-0 ml-auto md:ml-0">
                             <button
                                 onClick={() => {
                                     setNotifOpen((open) => !open);
@@ -472,7 +472,7 @@ export default function Layout({ children }) {
                                 {inbox.unread_count > 0 && <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />}
                             </button>
                             {notifOpen && (
-                                <div className="absolute right-0 mt-2 w-72 max-w-[85vw] bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
+                                <div className="absolute left-0 right-0 top-[50px] sm:top-auto sm:left-auto sm:right-0 sm:mt-2 w-full sm:w-80 bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
                                     <div className="flex justify-between items-center gap-2 mb-2">
                                         <p className="font-semibold text-[13px] text-[#f9f8ff]">Bildirimler</p>
                                         {inbox.unread_count > 0 && (
@@ -492,7 +492,7 @@ export default function Layout({ children }) {
                                             const content = (
                                                 <>
                                                     <span className={item.read_at ? 'text-[#f9f8ff]' : 'text-[#f5c518] font-semibold'}>{item.data.title}</span>
-                                                    <span className="block break-all">{item.data.message}</span>
+                                                    <span className="block break-words [overflow-wrap:anywhere] mt-0.5">{item.data.message}</span>
                                                 </>
                                             );
                                             const itemClass = 'block bg-[#1f2830] p-2.5 rounded-[10px]';

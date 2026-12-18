@@ -255,15 +255,16 @@ export default function ConverterPage() {
             {uuid && !loadingSource && sourceTrack && rules && (
                 <>
                     {/* Source Audio Card */}
-                    <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-wrap sm:flex-nowrap gap-[18px] items-center px-[20px] py-[18px] rounded-[18px] w-full">
-                        {sourceTrack.media_item?.poster_url && (
-                            <img
-                                src={sourceTrack.media_item.poster_url}
-                                alt=""
-                                className="h-[80px] w-[56px] rounded-[10px] object-cover shrink-0"
-                            />
-                        )}
-                        <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
+                    <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-col sm:flex-row gap-4 sm:gap-[18px] items-stretch sm:items-center p-4 sm:px-[20px] sm:py-[18px] rounded-[18px] w-full">
+                        <div className="flex items-start sm:items-center gap-3.5 sm:gap-[18px] flex-1 min-w-0">
+                            {sourceTrack.media_item?.poster_url && (
+                                <img
+                                    src={sourceTrack.media_item.poster_url}
+                                    alt=""
+                                    className="h-[80px] w-[56px] rounded-[10px] object-cover shrink-0"
+                                />
+                            )}
+                            <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
                             <span className="font-medium text-[#959ca3] text-[11px]">
                                 SEÇİLİ KAYNAK SES DOSYASI (ORİJİNAL DOSYA DEĞİŞTİRİLMEZ)
                             </span>
@@ -319,11 +320,12 @@ export default function ConverterPage() {
                                 {sourceTrack.duration_text ? ` • ${sourceTrack.duration_text}` : ''} •{' '}
                                 {sourceTrack.file_size_text}
                             </p>
+                            </div>
                         </div>
                         {sourceTrack.media_item?.slug && (
                             <Link
                                 to={`/${sourceTrack.media_item.type === 'series' ? 'series' : 'movie'}/${sourceTrack.media_item.slug}`}
-                                className="bg-[#1f2830] hover:bg-[#263038] px-[16px] py-[10px] rounded-[12px] font-semibold text-[#f9f8ff] text-[13px] shrink-0 transition-colors"
+                                className="bg-[#1f2830] hover:bg-[#263038] px-[16px] py-[10px] rounded-[12px] font-semibold text-[#f9f8ff] text-[13px] shrink-0 text-center w-full sm:w-auto transition-colors"
                             >
                                 İçeriğe Dön
                             </Link>

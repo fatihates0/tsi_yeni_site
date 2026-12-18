@@ -442,23 +442,24 @@ export default function MediaDetailPage() {
             {/* Detail Columns */}
             <div className="flex flex-col lg:flex-row gap-[20px] items-start w-full">
                 {/* Left Column: Audio Tracks or Episodes */}
-                <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-[20px] rounded-[18px]">
+                <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-3 sm:p-[20px] rounded-[18px]">
                     <div className="flex flex-col gap-[12px] max-h-[760px] overflow-y-auto pr-1">
 
                         {visibleTracks.map((track) => (
                             <div
                                 key={track.id}
-                                className="bg-[#1f2830] flex flex-col gap-2.5 px-[14px] py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
+                                className="bg-[#1f2830] flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
                             >
-                                <div className="flex flex-wrap sm:flex-nowrap gap-[12px] items-center w-full">
-                                {isSeries && track.episode_code && (
-                                    <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0">
-                                        <span className="font-bold text-[#f5c518] text-[11px]">
-                                            {track.episode_code}
-                                        </span>
-                                    </div>
-                                )}
-                                <div className="flex-1 min-w-0 flex flex-col gap-[3px]">
+                                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
+                                    <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                                        {isSeries && track.episode_code && (
+                                            <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0 mt-0.5 sm:mt-0">
+                                                <span className="font-bold text-[#f5c518] text-[11px]">
+                                                    {track.episode_code}
+                                                </span>
+                                            </div>
+                                        )}
+                                        <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
                                     <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
                                         {track.audio_source_ref?.image_url && (
                                             track.audio_source_ref.bg_color ? (
@@ -566,54 +567,57 @@ export default function MediaDetailPage() {
                                             </>
                                         )}
                                     </p>
-                                </div>
-                                {track.can_download === false ? (
-                                    <div className="flex flex-col items-end gap-1 shrink-0">
-                                        <div className="flex items-center gap-2">
-                                            <button
-                                                type="button"
-                                                disabled
-                                                className="bg-[#2a343c]/60 px-[12px] py-[6px] rounded-[10px] font-medium text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
-                                            >
-                                                Format Dönüştür
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled
-                                                className="bg-[#2a343c]/60 px-[14px] py-[6px] rounded-[10px] font-bold text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
-                                            >
-                                                İndir
-                                            </button>
-                                        </div>
-                                        <Link
-                                            to="/vip"
-                                            className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap"
-                                        >
-                                            Lütfen VIP üyelik alınız
-                                        </Link>
                                     </div>
-                                ) : (
-                                    <>
-                                        <button
-                                            onClick={() => handleConvertTrack(track)}
-                                            className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
-                                        >
-                                            Format Dönüştür
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => handleTrackDownload(track)}
-                                            className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
-                                        >
-                                            İndir
-                                        </button>
-                                        {user && (
-                                            <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518]">
-                                                Sorun bildir
+                                    </div>
+                                    {track.can_download === false ? (
+                                        <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                            <div className="flex items-center justify-end gap-2">
+                                                <button
+                                                    type="button"
+                                                    disabled
+                                                    className="bg-[#2a343c]/60 px-[12px] py-[6px] rounded-[10px] font-medium text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
+                                                >
+                                                    Format Dönüştür
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled
+                                                    className="bg-[#2a343c]/60 px-[14px] py-[6px] rounded-[10px] font-bold text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
+                                                >
+                                                    İndir
+                                                </button>
+                                            </div>
+                                            <Link
+                                                to="/vip"
+                                                className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap text-right"
+                                            >
+                                                Lütfen VIP üyelik alınız
                                             </Link>
-                                        )}
-                                    </>
-                                )}
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                            {user ? (
+                                                <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518] sm:order-last">
+                                                    Sorun bildir
+                                                </Link>
+                                            ) : <span className="sm:hidden" />}
+                                            <div className="flex items-center gap-2 ml-auto sm:ml-0">
+                                                <button
+                                                    onClick={() => handleConvertTrack(track)}
+                                                    className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
+                                                >
+                                                    Format Dönüştür
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleTrackDownload(track)}
+                                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
+                                                >
+                                                    İndir
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                                 {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
                                     <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
