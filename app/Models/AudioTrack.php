@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\AudioFileNamer;
 use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
+use App\Services\SubtitleStorageService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -39,21 +40,39 @@ class AudioTrack extends Model
                         ->get();
 
                     foreach ($subtitles ?? [] as $subtitle) {
-                        $subtitle->update([
-                            'audio_track_id' => $track->id,
-                            'file_name' => app(AudioFileNamer::class)->buildSubtitleNameForTrack($track, $media, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
-                        ]);
+                        $subtitle->update(['audio_track_id' => $track->id]);
+                        try {
+                            app(SubtitleStorageService::class)->rename(
+                                $subtitle,
+                                $media,
+                                app(AudioFileNamer::class)->buildSubtitleNameForTrack($track, $media, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
+                            );
+                        } catch (\Throwable $error) {
+                            report($error);
+                        }
                     }
                 });
             }
 
-            if ($track->wasChanged('file_name') && $track->mediaItem?->type === 'series') {
-                $namer = app(AudioFileNamer::class);
-                foreach ($track->subtitles()->get() as $subtitle) {
-                    $subtitle->update([
-                        'file_name' => $namer->buildSubtitleNameForTrack($track, $track->mediaItem, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
-                    ]);
-                }
+            if ($track->wasChanged('file_name') && $track->mediaItem) {
+                DB::transaction(function () use ($track): void {
+                    $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->first();
+                    if (! $media) {
+                        return;
+                    }
+                    $namer = app(AudioFileNamer::class);
+                    foreach ($track->subtitles()->get() as $subtitle) {
+                        try {
+                            app(SubtitleStorageService::class)->rename(
+                                $subtitle,
+                                $media,
+                                $namer->buildSubtitleNameForTrack($track, $media, ($subtitle->is_forced ? 'forced' : 'subtitle').'.'.$subtitle->extension),
+                            );
+                        } catch (\Throwable $error) {
+                            report($error);
+                        }
+                    }
+                });
             }
 
             if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged(['probe_status', 'file_path', 'bitrate']))) {

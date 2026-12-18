@@ -32,6 +32,7 @@ use App\Services\MediaDiskScanner;
 use App\Services\MediaDownloadService;
 use App\Services\SettingsBackupService;
 use App\Services\SiteSettingsService;
+use App\Services\SubtitleStorageService;
 use App\Services\SystemDiagnosticsService;
 use App\Services\TrackTaxonomyMatcher;
 use App\Services\VipAccessService;
@@ -1214,6 +1215,7 @@ class AdminController extends Controller
         AudioFileNamer $namer,
         AudioProbeService $probe,
         SiteSettingsService $siteSettings,
+        SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
         $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
 
@@ -1233,7 +1235,6 @@ class AdminController extends Controller
         }
 
         $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedSubtitleExt);
-        $filesDir = $track->mediaItem ? $namer->filesDir($track->mediaItem) : 'files';
         $server = $track->storageServer?->is_active ? $track->storageServer : $storage->pickRandomActive();
         $created = [];
 
@@ -1252,33 +1253,23 @@ class AdminController extends Controller
 
             $targetName = $namer->buildSubtitleNameForTrack($track, $track->mediaItem, $originalName);
             $isForced = $namer->isForcedSubtitleName($originalName);
-            $remoteKey = $filesDir.'/'.$targetName;
-            $publicUrl = null;
-            $storedPath = $remoteKey;
+            try {
+                $created[] = DB::transaction(function () use ($track, $server, $file, $targetName, $subtitleStorage, $originalName, $ext, $isForced, $probe): TrackSubtitle {
+                    $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->firstOrFail();
+                    $uploaded = $subtitleStorage->upload($media, $server, $file, $targetName);
 
-            if ($server) {
-                try {
-                    $uploaded = $storage->upload($server, $file->getRealPath(), $remoteKey, $file->getMimeType());
-                    $storedPath = $uploaded['path'];
-                    $publicUrl = $uploaded['public_url'];
-                } catch (\RuntimeException $e) {
-                    return response()->json(['message' => $e->getMessage()], 502);
-                }
-            } else {
-                $storedPath = $file->storeAs($filesDir, $targetName, 'local');
+                    return TrackSubtitle::create(array_merge($uploaded, [
+                        'audio_track_id' => $track->id,
+                        'storage_server_id' => $server?->id,
+                        'original_file_name' => $originalName,
+                        'extension' => $ext,
+                        'is_forced' => $isForced,
+                        'file_size_text' => $probe->formatBytes((int) ($file->getSize() ?: 0)),
+                    ]));
+                });
+            } catch (\RuntimeException $e) {
+                return response()->json(['message' => $e->getMessage()], 502);
             }
-
-            $created[] = TrackSubtitle::create([
-                'audio_track_id' => $track->id,
-                'storage_server_id' => $server?->id,
-                'file_name' => $targetName,
-                'original_file_name' => $originalName,
-                'file_path' => $storedPath,
-                'public_url' => $publicUrl,
-                'extension' => $ext,
-                'is_forced' => $isForced,
-                'file_size_text' => $probe->formatBytes((int) ($file->getSize() ?: 0)),
-            ]);
         }
 
         $count = count($created);
@@ -1296,6 +1287,7 @@ class AdminController extends Controller
         AudioFileNamer $namer,
         AudioProbeService $probe,
         SiteSettingsService $siteSettings,
+        SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
         $media = MediaItem::where('type', 'series')->findOrFail($mediaId);
         $validated = $request->validate([
@@ -1316,42 +1308,35 @@ class AdminController extends Controller
 
         $isForced = $namer->isForcedSubtitleName($originalName);
         $fileName = sprintf('S%02dE%02d%s.%s', $season, $episode, $isForced ? '.Forced' : '', $extension);
-        $directory = $namer->filesDir($media).'/subtitles/'.Str::uuid();
         $server = $storage->pickRandomActive();
 
         try {
-            $uploaded = $server
-                ? $storage->upload($server, $file->getRealPath(), $directory.'/'.$fileName, $file->getMimeType())
-                : ['path' => $file->storeAs($directory, $fileName, 'local'), 'public_url' => null];
-            abort_unless($uploaded['path'], 502, 'Altyazı kaydedilemedi.');
+            $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
+                $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
+                $track = $lockedMedia->tracks()
+                    ->where('season_number', $season)
+                    ->where('episode_number', $episode)
+                    ->whereNotNull('file_path')
+                    ->get()
+                    ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
+                $targetName = $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fileName;
+                $uploaded = $subtitleStorage->upload($lockedMedia, $server, $file, $targetName);
+
+                return TrackSubtitle::create(array_merge($uploaded, [
+                    'audio_track_id' => $track?->id,
+                    'media_item_id' => $media->id,
+                    'season_number' => $season,
+                    'episode_number' => $episode,
+                    'storage_server_id' => $server?->id,
+                    'original_file_name' => Str::limit($originalName, 255, ''),
+                    'extension' => $extension,
+                    'is_forced' => $isForced,
+                    'file_size_text' => $probe->formatBytes((int) $file->getSize()),
+                ]));
+            });
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
-
-        $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $uploaded, $extension, $isForced, $probe, $file, $namer): TrackSubtitle {
-            $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
-            $track = $lockedMedia->tracks()
-                ->where('season_number', $season)
-                ->where('episode_number', $episode)
-                ->whereNotNull('file_path')
-                ->get()
-                ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
-
-            return TrackSubtitle::create([
-                'audio_track_id' => $track?->id,
-                'media_item_id' => $media->id,
-                'season_number' => $season,
-                'episode_number' => $episode,
-                'storage_server_id' => $server?->id,
-                'file_name' => $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fileName,
-                'original_file_name' => Str::limit($originalName, 255, ''),
-                'file_path' => $uploaded['path'],
-                'public_url' => $uploaded['public_url'],
-                'extension' => $extension,
-                'is_forced' => $isForced,
-                'file_size_text' => $probe->formatBytes((int) $file->getSize()),
-            ]);
-        });
 
         return response()->json([
             'message' => $subtitle->audio_track_id

@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\AudioTrack;
 use App\Models\MediaItem;
+use App\Models\StorageServer;
+use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Services\ExternalStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -29,6 +32,7 @@ class TrackSubtitleTest extends TestCase
 
         $pending = $this->post($subtitleUrl, ['file' => UploadedFile::fake()->create('Series.S01E01.Forced.srt')])
             ->assertCreated()->assertJsonPath('data.audio_track_id', null)->json('data');
+        $this->assertSame("files/media-{$series->id}/subtitles/S01E01.Forced.srt", $pending['file_path']);
         Storage::disk('local')->assertExists($pending['file_path']);
         $this->getJson('/api/admin/media?search=Episode%20Matching')
             ->assertOk()->assertJsonPath('data.0.pending_subtitles.0.id', $pending['id']);
@@ -40,21 +44,25 @@ class TrackSubtitleTest extends TestCase
             'id' => $pending['id'],
             'audio_track_id' => $trackId,
             'file_name' => 'Series.S01E01.Forced.srt',
+            'file_path' => "files/media-{$series->id}/subtitles/Series.S01E01.Forced.srt",
         ]);
+        Storage::disk('local')->assertMissing($pending['file_path']);
+        Storage::disk('local')->assertExists("files/media-{$series->id}/subtitles/Series.S01E01.Forced.srt");
         AudioTrack::findOrFail($trackId)->update(['probe_status' => 'done']);
         $this->get("/api/subtitles/{$pending['id']}/stream")
             ->assertOk()->assertDownload('Series.S01E01.Forced.srt');
         AudioTrack::findOrFail($trackId)->update(['file_name' => 'Episode.Matching.S01E01.640Kbps.TR.Audio.TSI.ac3']);
         $this->get("/api/subtitles/{$pending['id']}/stream")
             ->assertOk()->assertDownload('Episode.Matching.S01E01.Forced.640Kbps.TR.Audio.TSI.srt');
-        Storage::disk('local')->assertExists($pending['file_path']);
+        Storage::disk('local')->assertExists("files/media-{$series->id}/subtitles/Episode.Matching.S01E01.Forced.640Kbps.TR.Audio.TSI.srt");
 
         $this->post($subtitleUrl, [
             'file' => UploadedFile::fake()->create('Turkish.ass'),
             'season_number' => 2,
             'episode_number' => 1,
         ])->assertCreated()->assertJsonPath('data.audio_track_id', $otherSeason)
-            ->assertJsonPath('data.file_name', 'Series.S02E01.ass');
+            ->assertJsonPath('data.file_name', 'Series.S02E01.ass')
+            ->assertJsonPath('data.file_path', "files/media-{$series->id}/subtitles/Series.S02E01.ass");
 
         $this->getJson('/api/admin/media?search=Episode%20Matching')
             ->assertOk()->assertJsonCount(0, 'data.0.pending_subtitles');
@@ -96,6 +104,7 @@ class TrackSubtitleTest extends TestCase
         ]);
         $normalRes->assertCreated()
             ->assertJsonPath('data.0.is_forced', false)
+            ->assertJsonPath('data.0.file_path', "files/media-{$movie->id}/subtitles/Blade.Runner.2049.2017.640Kbps.23Fps.6Ch.EAC3.BluRay.TR.Audio.TSI.srt")
             ->assertJsonPath('data.0.file_name', 'Blade.Runner.2049.2017.640Kbps.23Fps.6Ch.EAC3.BluRay.TR.Audio.TSI.srt');
 
         $forcedRes = $this->actingAs($admin)->post("/api/admin/tracks/{$track->id}/subtitles", [
@@ -168,6 +177,104 @@ class TrackSubtitleTest extends TestCase
 
         $subId = $detailRes->json('data.tracks.0.subtitles.0.id');
         $this->get("/api/subtitles/{$subId}/stream")->assertOk();
+    }
+
+    public function test_subtitle_uploads_do_not_overwrite_files_with_the_same_name(): void
+    {
+        Storage::fake('local');
+        $series = MediaItem::create(['slug' => 'series-collisions', 'type' => 'series', 'title' => 'Series', 'imdb_id' => 'tt0903747']);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $url = "/api/admin/media/{$series->id}/subtitles";
+
+        $first = $this->post($url, ['file' => UploadedFile::fake()->createWithContent('Series.S02E01.srt', 'first')])->assertCreated()->json('data');
+        $second = $this->post($url, ['file' => UploadedFile::fake()->createWithContent('Series.S02E01.srt', 'second')])->assertCreated()->json('data');
+
+        $this->assertSame('files/tt0903747/subtitles/S02E01.srt', $first['file_path']);
+        $this->assertSame('files/tt0903747/subtitles/S02E01.2.srt', $second['file_path']);
+        $this->assertSame('S02E01.2.srt', $second['file_name']);
+        $this->assertSame('first', Storage::disk('local')->get($first['file_path']));
+        $this->assertSame('second', Storage::disk('local')->get($second['file_path']));
+    }
+
+    public function test_pending_subtitle_is_renamed_on_its_remote_server_when_audio_is_matched(): void
+    {
+        Storage::fake('local');
+        $series = MediaItem::create(['slug' => 'remote-series', 'type' => 'series', 'title' => 'Series', 'imdb_id' => 'tt0903747']);
+        $server = StorageServer::create(['name' => 'Disk', 'driver' => 's3', 'host' => 'https://example.test', 'bucket' => 'media', 'base_path' => 'root', 'is_active' => true]);
+        $oldPath = 'root/files/tt0903747/subtitles/S02E01.Forced.srt';
+        $newPath = 'root/files/tt0903747/subtitles/Series.S02E01.Forced.srt';
+        $storage = $this->partialMock(ExternalStorageService::class);
+        $storage->shouldReceive('fileExists')->twice()->andReturnFalse();
+        $storage->shouldReceive('upload')->once()->withArgs(fn ($target, $temp, $key) => $target->id === $server->id && $key === 'files/tt0903747/subtitles/S02E01.Forced.srt')
+            ->andReturn(['path' => $oldPath, 'public_url' => 'https://example.test/old']);
+        $storage->shouldReceive('rename')->once()->withArgs(fn ($target, $source, $destination) => $target->id === $server->id && $source === $oldPath && $destination === 'files/tt0903747/subtitles/Series.S02E01.Forced.srt')
+            ->andReturn(['path' => $newPath, 'public_url' => 'https://example.test/new']);
+
+        $subtitle = $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post("/api/admin/media/{$series->id}/subtitles", ['file' => UploadedFile::fake()->create('Series.S02E01.Forced.srt')])
+            ->assertCreated()->json('data');
+        $track = AudioTrack::create([
+            'media_item_id' => $series->id,
+            'title' => 'Series S02E01', 'codec' => 'AC3', 'channels' => '2.0', 'bitrate' => '224 kbps', 'sample_rate' => '48 kHz',
+            'file_name' => 'Series.S02E01.ac3', 'file_path' => 'files/tt0903747/Series.S02E01.ac3',
+            'season_number' => 2, 'episode_number' => 1, 'episode_code' => 'S02E01', 'probe_status' => 'pending',
+        ]);
+
+        $this->assertDatabaseHas('track_subtitles', [
+            'id' => $subtitle['id'], 'audio_track_id' => $track->id, 'file_name' => 'Series.S02E01.Forced.srt',
+            'file_path' => $newPath, 'public_url' => 'https://example.test/new',
+        ]);
+    }
+
+    public function test_failed_remote_rename_preserves_the_original_subtitle_path_and_name(): void
+    {
+        Storage::fake('local');
+        $series = MediaItem::create(['slug' => 'remote-error', 'type' => 'series', 'title' => 'Series', 'imdb_id' => 'tt0903747']);
+        $server = StorageServer::create(['name' => 'Disk', 'driver' => 's3', 'host' => 'https://example.test', 'bucket' => 'media', 'is_active' => true]);
+        $subtitle = TrackSubtitle::create([
+            'media_item_id' => $series->id, 'storage_server_id' => $server->id, 'season_number' => 2, 'episode_number' => 1,
+            'file_name' => 'S02E01.srt', 'original_file_name' => 'S02E01.srt', 'file_path' => 'files/tt0903747/subtitles/S02E01.srt',
+            'extension' => 'srt', 'is_forced' => false,
+        ]);
+        $storage = $this->partialMock(ExternalStorageService::class);
+        $storage->shouldReceive('fileExists')->once()->andReturnFalse();
+        $storage->shouldReceive('rename')->once()->andThrow(new \RuntimeException('Rename failed'));
+
+        $track = AudioTrack::create([
+            'media_item_id' => $series->id,
+            'title' => 'Series S02E01', 'codec' => 'AC3', 'channels' => '2.0', 'bitrate' => '224 kbps', 'sample_rate' => '48 kHz',
+            'file_name' => 'Series.S02E01.ac3', 'file_path' => 'files/tt0903747/Series.S02E01.ac3',
+            'season_number' => 2, 'episode_number' => 1, 'episode_code' => 'S02E01', 'probe_status' => 'pending',
+        ]);
+
+        $this->assertDatabaseHas('track_subtitles', [
+            'id' => $subtitle->id, 'audio_track_id' => $track->id, 'file_name' => 'S02E01.srt', 'file_path' => 'files/tt0903747/subtitles/S02E01.srt',
+        ]);
+    }
+
+    public function test_renaming_audio_does_not_move_a_subtitle_file_shared_by_another_record(): void
+    {
+        Storage::fake('local');
+        $movie = MediaItem::create(['slug' => 'shared-subtitle', 'type' => 'movie', 'title' => 'Movie', 'imdb_id' => 'tt1234567']);
+        $track = AudioTrack::create([
+            'media_item_id' => $movie->id, 'title' => 'Movie', 'codec' => 'AC3', 'channels' => '2.0',
+            'bitrate' => '224 kbps', 'sample_rate' => '48 kHz', 'file_name' => 'Movie.ac3', 'file_path' => 'files/tt1234567/Movie.ac3',
+        ]);
+        $path = 'files/tt1234567/subtitles/Movie.srt';
+        Storage::disk('local')->put($path, 'subtitle');
+        $data = [
+            'audio_track_id' => $track->id, 'file_name' => 'Movie.srt', 'original_file_name' => 'Movie.srt',
+            'file_path' => $path, 'extension' => 'srt', 'is_forced' => false,
+        ];
+        $first = TrackSubtitle::create($data);
+        $second = TrackSubtitle::create($data);
+
+        $track->update(['file_name' => 'Movie.New.ac3']);
+
+        Storage::disk('local')->assertExists($path);
+        Storage::disk('local')->assertMissing('files/tt1234567/subtitles/Movie.New.srt');
+        $this->assertSame($path, $first->fresh()->file_path);
+        $this->assertSame($path, $second->fresh()->file_path);
     }
 
     public function test_subtitle_upload_rejects_disallowed_extensions(): void
