@@ -29,6 +29,9 @@ const EMPTY_PLAN = {
     monthly_request_limit: '',
     daily_download_limit: '',
     monthly_download_limit: '',
+    monthly_zip_limit: '',
+    daily_zip_download_limit: '',
+    monthly_zip_download_limit: '',
     concurrent_convert_limit: '',
     max_file_size_mb: '',
     min_bitrate_kbps: '',
@@ -120,6 +123,9 @@ export default function AdminVipPage() {
             monthly_request_limit: plan.monthly_request_limit ?? '',
             daily_download_limit: plan.daily_download_limit ?? '',
             monthly_download_limit: plan.monthly_download_limit ?? '',
+            monthly_zip_limit: plan.monthly_zip_limit ?? '',
+            daily_zip_download_limit: plan.daily_zip_download_limit ?? '',
+            monthly_zip_download_limit: plan.monthly_zip_download_limit ?? '',
             concurrent_convert_limit: plan.concurrent_convert_limit ?? '',
             max_file_size_mb: plan.max_file_size_mb ?? '',
             min_bitrate_kbps: plan.min_bitrate_kbps ?? '',
@@ -163,6 +169,9 @@ export default function AdminVipPage() {
                 monthly_request_limit: nullIfEmpty(form.monthly_request_limit),
                 daily_download_limit: nullIfEmpty(form.daily_download_limit),
                 monthly_download_limit: nullIfEmpty(form.monthly_download_limit),
+                monthly_zip_limit: nullIfEmpty(form.monthly_zip_limit),
+                daily_zip_download_limit: nullIfEmpty(form.daily_zip_download_limit),
+                monthly_zip_download_limit: nullIfEmpty(form.monthly_zip_download_limit),
                 concurrent_convert_limit: nullIfEmpty(form.concurrent_convert_limit),
                 max_file_size_mb: nullIfEmpty(form.max_file_size_mb),
                 min_bitrate_kbps: nullIfEmpty(form.min_bitrate_kbps),
@@ -255,6 +264,19 @@ export default function AdminVipPage() {
         }
         if (form.monthly_download_limit !== '' && Number(form.monthly_download_limit) > 0) {
             items.push(`Aylık ${form.monthly_download_limit} ses indirme hakkı`);
+        }
+        if (form.monthly_zip_limit === '') {
+            items.push('Sınırsız aylık sezon ZIP paketi');
+        } else if (Number(form.monthly_zip_limit) > 0) {
+            items.push(`Aylık ${form.monthly_zip_limit} sezon ZIP paketi hakkı`);
+        }
+        if (form.monthly_zip_download_limit === '') {
+            items.push('Sınırsız aylık sezon ZIP indirme');
+        } else if (Number(form.monthly_zip_download_limit) > 0) {
+            items.push(`Aylık ${form.monthly_zip_download_limit} sezon ZIP indirme hakkı`);
+        }
+        if (form.daily_zip_download_limit !== '' && Number(form.daily_zip_download_limit) > 0 && form.monthly_zip_download_limit !== '0') {
+            items.push(`Günlük maks. ${form.daily_zip_download_limit} sezon ZIP indirme`);
         }
         if (hasConvertAccess && form.concurrent_convert_limit !== '' && Number(form.concurrent_convert_limit) > 0) {
             items.push(`Eşzamanlı ${form.concurrent_convert_limit} dönüştürme işlemi`);
@@ -385,6 +407,8 @@ export default function AdminVipPage() {
                             <div className="grid grid-cols-2 gap-2 text-[12px] bg-[#0e1518]/70 rounded-[12px] p-3">
                                 <div><span className="text-[#959ca3]">Aylık Dönüştürme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Aylık Talep:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_request_limit)}</strong></div>
+                                <div><span className="text-[#959ca3]">Aylık ZIP:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_limit)}</strong></div>
+                                <div><span className="text-[#959ca3]">ZIP İndirme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_download_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Eşzamanlı İş:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.concurrent_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Maks. Boyut:</span> <strong className="text-[#f9f8ff]">{p.max_file_size_mb ? `${p.max_file_size_mb} MB` : 'Sınırsız'}</strong></div>
                                 <div><span className="text-[#959ca3]">Kuyruk:</span> <strong className="text-[#f9f8ff]">{p.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}</strong></div>
@@ -693,6 +717,9 @@ export default function AdminVipPage() {
                                 <Field label="Maks. Boyut (MB)"><input type="number" min="1" value={form.max_file_size_mb} onChange={(e) => setForm({ ...form, max_file_size_mb: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
                                 <Field label="Günlük İndirme"><input type="number" min="0" value={form.daily_download_limit} onChange={(e) => setForm({ ...form, daily_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
                                 <Field label="Aylık İndirme"><input type="number" min="0" value={form.monthly_download_limit} onChange={(e) => setForm({ ...form, monthly_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
+                                <Field label="Aylık Sezon ZIP"><input type="number" min="0" value={form.monthly_zip_limit} onChange={(e) => setForm({ ...form, monthly_zip_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
+                                <Field label="Günlük ZIP İndirme"><input type="number" min="0" value={form.daily_zip_download_limit} onChange={(e) => setForm({ ...form, daily_zip_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız (0=Kapalı)" /></Field>
+                                <Field label="Aylık ZIP İndirme"><input type="number" min="0" value={form.monthly_zip_download_limit} onChange={(e) => setForm({ ...form, monthly_zip_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız (0=Kapalı)" /></Field>
                                 <Field label="Min. Bitrate (kbps)"><input type="number" min="16" value={form.min_bitrate_kbps} onChange={(e) => setForm({ ...form, min_bitrate_kbps: e.target.value })} className={inputCls} placeholder="Yok" /></Field>
                                 <Field label="Maks. Bitrate (kbps)"><input type="number" min="16" value={form.max_bitrate_kbps} onChange={(e) => setForm({ ...form, max_bitrate_kbps: e.target.value })} className={inputCls} placeholder="Yok" /></Field>
                             </div>

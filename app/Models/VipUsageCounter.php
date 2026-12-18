@@ -13,6 +13,8 @@ class VipUsageCounter extends Model
         'convert_used' => 'integer',
         'request_used' => 'integer',
         'download_used' => 'integer',
+        'zip_used' => 'integer',
+        'zip_download_used' => 'integer',
         'rollover_convert' => 'integer',
         'rollover_request' => 'integer',
         'period_starts_at' => 'datetime',

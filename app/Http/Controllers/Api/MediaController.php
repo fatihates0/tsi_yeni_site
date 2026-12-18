@@ -454,6 +454,7 @@ class MediaController extends Controller
         MediaDownloadService $downloads,
         CatalogReadiness $readiness,
         ExternalStorageService $storage,
+        VipAccessService $vip,
     ): JsonResponse {
         $user = $request->user();
         abort_unless($user, 401, 'Sezon paketi indirmek için giriş yapın.');
@@ -480,7 +481,7 @@ class MediaController extends Controller
         $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
         $sourceServerIds = $tracks->pluck('storage_server_id')->filter()->countBy()->sortDesc()->keys()->all();
 
-        [$archive, $enqueue] = DB::transaction(function () use ($user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds): array {
+        [$archive, $enqueue] = DB::transaction(function () use ($request, $user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds, $vip): array {
             $archive = SeasonArchive::where('destination_key', $destination)->lockForUpdate()->first();
             $active = $archive && in_array($archive->status, ['queued', 'processing'], true);
             $ready = $archive?->status === 'ready' && $archive->expires_at?->isFuture();
@@ -492,6 +493,13 @@ class MediaController extends Controller
             }
 
             abort_if($active, 409, 'Sezonun önceki paketi hazırlanıyor. Tamamlandığında tekrar deneyin.');
+
+            if ($denial = $vip->checkCanCreateSeasonArchive($user, $request->ip())) {
+                abort(429, $denial);
+            }
+            if ($denial = $vip->checkCanDownloadSeasonArchive($user, $request->ip())) {
+                abort(429, $denial);
+            }
 
             $server = $archive?->file_path ? $archive->storageServer : $storage->pickArchiveServer($sourceServerIds);
 
@@ -526,6 +534,7 @@ class MediaController extends Controller
                 $job->failed($error);
                 throw $error;
             }
+            $vip->incrementUsageAtomic($user, 'zip');
             $archive->refresh();
         }
 
@@ -539,11 +548,11 @@ class MediaController extends Controller
         return response()->json($archive->clientStatus());
     }
 
-    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads): Response
+    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads, VipAccessService $vip): Response
     {
         abort_unless($request->isMethod('GET'), 405);
 
-        return DB::transaction(function () use ($request, $uuid, $downloads): Response {
+        return DB::transaction(function () use ($request, $uuid, $downloads, $vip): Response {
             $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->firstOrFail();
             abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
             abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
@@ -552,13 +561,19 @@ class MediaController extends Controller
                 ->whereIn('id', $archive->track_ids)->get();
             abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
             $user = $request->user();
+            if ($denial = $vip->checkCanDownloadSeasonArchive($user, $request->ip())) {
+                abort(429, $denial);
+            }
             foreach ($tracks as $track) {
                 $downloads->authorize($user, $track, $request->ip());
             }
 
             $response = $downloads->seasonArchiveResponse($archive);
 
-            $downloads->record($user, $tracks, $request->ip(), function () use ($user, $archive, $tracks) {
+            $downloads->record($user, $tracks, $request->ip(), function () use ($user, $archive, $tracks, $vip) {
+                if ($user->role !== 'admin') {
+                    $vip->incrementUsageAtomic($user, 'zip_download');
+                }
                 $downloadedAt = now();
                 $archive->update(['last_download_at' => $downloadedAt, 'expires_at' => $downloadedAt->copy()->addDays(3)]);
                 $media = $tracks->first()->mediaItem;

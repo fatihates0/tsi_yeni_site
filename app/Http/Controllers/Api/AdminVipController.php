@@ -42,7 +42,7 @@ class AdminVipController extends Controller
             ? Str::slug($validated['slug'])
             : Str::slug($validated['name']);
         if (VipPlan::where('slug', $validated['slug'])->exists()) {
-            $validated['slug'] .= '-' . Str::lower(Str::random(4));
+            $validated['slug'] .= '-'.Str::lower(Str::random(4));
         }
 
         $plan = DB::transaction(function () use ($validated, $codecIds) {
@@ -180,7 +180,7 @@ class AdminVipController extends Controller
         return response()->json([
             'message' => $validated['days'] >= 0
                 ? "VIP süresi {$validated['days']} gün uzatıldı."
-                : 'VIP süresi ' . abs((int) $validated['days']) . ' gün kısaltıldı.',
+                : 'VIP süresi '.abs((int) $validated['days']).' gün kısaltıldı.',
             'data' => $updated,
             'vip_summary' => $vip->buildUserSummary($updated),
         ]);
@@ -370,6 +370,9 @@ class AdminVipController extends Controller
             'monthly_request_limit' => ['nullable', 'integer', 'min:0'],
             'daily_download_limit' => ['nullable', 'integer', 'min:0'],
             'monthly_download_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_zip_limit' => ['nullable', 'integer', 'min:0'],
+            'daily_zip_download_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_zip_download_limit' => ['nullable', 'integer', 'min:0'],
             'concurrent_convert_limit' => ['nullable', 'integer', 'min:1', 'max:100'],
             'max_file_size_mb' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'min_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],

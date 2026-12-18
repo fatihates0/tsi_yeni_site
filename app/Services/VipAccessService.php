@@ -25,6 +25,9 @@ class VipAccessService
         'monthly_request_limit',
         'daily_download_limit',
         'monthly_download_limit',
+        'monthly_zip_limit',
+        'daily_zip_download_limit',
+        'monthly_zip_download_limit',
         'concurrent_convert_limit',
         'max_file_size_mb',
         'min_bitrate_kbps',
@@ -292,6 +295,13 @@ class VipAccessService
                 'daily' => $buildMetric('daily', 'download_used', 'daily_download_limit'),
                 'monthly' => $buildMetric('monthly', 'download_used', 'monthly_download_limit', (int) $user->vip_bonus_download),
             ],
+            'zip' => [
+                'monthly' => $buildMetric('monthly', 'zip_used', 'monthly_zip_limit'),
+            ],
+            'zip_download' => [
+                'daily' => $buildMetric('daily', 'zip_download_used', 'daily_zip_download_limit'),
+                'monthly' => $buildMetric('monthly', 'zip_download_used', 'monthly_zip_download_limit'),
+            ],
         ];
     }
 
@@ -438,6 +448,56 @@ class VipAccessService
         return null;
     }
 
+    public function checkCanCreateSeasonArchive(User $user, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        $monthly = $this->getUsageSnapshot($user)['zip']['monthly'];
+
+        if ($monthly['effective_limit'] !== null && $monthly['effective_limit'] <= 0) {
+            $this->logDenied($user, $plan, 'zip', 'zip_disabled_for_plan', $monthly, $ip);
+
+            return 'Mevcut paketinizde sezon ZIP oluşturma hakkı bulunmuyor.';
+        }
+
+        if ($monthly['remaining'] !== null && $monthly['remaining'] <= 0) {
+            $this->logDenied($user, $plan, 'zip', 'monthly_zip_limit_reached', $monthly, $ip);
+
+            return "Bu aylık dönemdeki sezon ZIP oluşturma limitiniz ({$monthly['effective_limit']}) dolmuştur.";
+        }
+
+        return null;
+    }
+
+    public function checkCanDownloadSeasonArchive(User $user, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveActivePlan($user);
+        $usage = $this->getUsageSnapshot($user)['zip_download'];
+
+        foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
+            if ($usage[$p]['effective_limit'] !== null && $usage[$p]['effective_limit'] <= 0) {
+                $this->logDenied($user, $plan, 'zip_download', 'zip_download_disabled_for_plan', $usage[$p], $ip);
+
+                return 'Mevcut paketinizde sezon ZIP indirme yetkisi bulunmuyor.';
+            }
+
+            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                $this->logDenied($user, $plan, 'zip_download', "{$p}_zip_download_limit_reached", $usage[$p], $ip);
+
+                return "Bu {$label} dönemdeki sezon ZIP indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Atomically increment usage across daily, weekly, and monthly counters.
      * Call ONLY after the underlying operation has succeeded.
@@ -448,6 +508,8 @@ class VipAccessService
             'convert' => 'convert_used',
             'request' => 'request_used',
             'download' => 'download_used',
+            'zip' => 'zip_used',
+            'zip_download' => 'zip_download_used',
             default => throw new RuntimeException("Unknown VIP usage metric: {$metric}"),
         };
 
@@ -472,6 +534,8 @@ class VipAccessService
                         'convert_used' => 0,
                         'request_used' => 0,
                         'download_used' => 0,
+                        'zip_used' => 0,
+                        'zip_download_used' => 0,
                     ]);
                 }
 

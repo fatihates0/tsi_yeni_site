@@ -30,6 +30,9 @@ class VipPlan extends Model
         'monthly_request_limit' => 'integer',
         'daily_download_limit' => 'integer',
         'monthly_download_limit' => 'integer',
+        'monthly_zip_limit' => 'integer',
+        'daily_zip_download_limit' => 'integer',
+        'monthly_zip_download_limit' => 'integer',
         'concurrent_convert_limit' => 'integer',
         'max_file_size_mb' => 'integer',
         'min_bitrate_kbps' => 'integer',
@@ -88,6 +91,21 @@ class VipPlan extends Model
             $items[] = "Aylık {$this->monthly_download_limit} ses indirme hakkı";
         }
 
+        if ($this->monthly_zip_limit === null) {
+            $items[] = 'Sınırsız aylık sezon ZIP paketi';
+        } elseif ($this->monthly_zip_limit > 0) {
+            $items[] = "Aylık {$this->monthly_zip_limit} sezon ZIP paketi hakkı";
+        }
+
+        if ($this->monthly_zip_download_limit === null) {
+            $items[] = 'Sınırsız aylık sezon ZIP indirme';
+        } elseif ($this->monthly_zip_download_limit > 0) {
+            $items[] = "Aylık {$this->monthly_zip_download_limit} sezon ZIP indirme hakkı";
+        }
+        if ($this->daily_zip_download_limit !== null && $this->daily_zip_download_limit > 0 && $this->monthly_zip_download_limit !== 0) {
+            $items[] = "Günlük maks. {$this->daily_zip_download_limit} sezon ZIP indirme";
+        }
+
         if ($hasConvertAccess && $this->concurrent_convert_limit !== null && $this->concurrent_convert_limit > 0) {
             $items[] = "Eşzamanlı {$this->concurrent_convert_limit} dönüştürme işlemi";
         }
@@ -111,7 +129,7 @@ class VipPlan extends Model
         }
 
         if (is_array($this->allowed_channels) && count($this->allowed_channels) > 0) {
-            $items[] = 'İzinli kanallar: ' . implode(', ', $this->allowed_channels);
+            $items[] = 'İzinli kanallar: '.implode(', ', $this->allowed_channels);
         }
 
         if ($this->all_codecs_allowed) {
@@ -122,7 +140,7 @@ class VipPlan extends Model
                 : $this->audioCodecs()->pluck('name')->all();
             if (count($codecNames) > 0) {
                 $preview = implode(', ', array_slice($codecNames, 0, 5));
-                $extra = count($codecNames) > 5 ? ' +' . (count($codecNames) - 5) . ' format' : '';
+                $extra = count($codecNames) > 5 ? ' +'.(count($codecNames) - 5).' format' : '';
                 $items[] = "Codec erişimi: {$preview}{$extra}";
             }
         }

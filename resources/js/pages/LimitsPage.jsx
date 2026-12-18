@@ -277,6 +277,25 @@ export default function LimitsPage() {
         isAdmin
     );
 
+    const zipRows = buildPeriodRows(
+        usage.zip,
+        {
+            monthly: 'Aylık Sezon ZIP Oluşturma',
+            unlimited: 'Sezon ZIP Oluşturma',
+        },
+        isAdmin
+    );
+
+    const zipDownloadRows = buildPeriodRows(
+        usage.zip_download,
+        {
+            daily: 'Günlük ZIP İndirme',
+            monthly: 'Aylık ZIP İndirme',
+            unlimited: 'ZIP İndirme Hakkı',
+        },
+        isAdmin
+    );
+
     const requestRows = buildPeriodRows(
         usage.request,
         {
@@ -346,10 +365,10 @@ export default function LimitsPage() {
                     <section className="flex flex-col gap-3">
                         <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
                             <Download className="size-4 text-[#f5c518]" />
-                            Dosya İndirme
+                            Dosya İndirme & Sezon ZIP
                         </h2>
-                        <div className={gridClass(downloadRows.length)}>
-                            {downloadRows.map((row) => (
+                        <div className={gridClass(downloadRows.length + zipRows.length + zipDownloadRows.length)}>
+                            {[...downloadRows, ...zipRows, ...zipDownloadRows].map((row) => (
                                 <LimitCard key={row.key} row={row} />
                             ))}
                         </div>
