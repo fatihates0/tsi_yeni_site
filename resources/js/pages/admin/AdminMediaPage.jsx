@@ -635,7 +635,7 @@ export default function AdminMediaPage() {
                 tracks: (prev.tracks || []).filter((t) => t.id !== trackId),
             }));
             setSelectedTrackIds((prev) => prev.filter((id) => id !== trackId));
-            notify('Ses sürümü silindi.');
+            notify('Dosya silindi.');
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');
@@ -671,7 +671,7 @@ export default function AdminMediaPage() {
                     : prev,
             );
             setSelectedTrackIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
-            notify(res.message || `${deletedIds.length} ses sürümü silindi.`);
+            notify(res.message || `${deletedIds.length} Dosya silindi.`);
             loadMedia();
         } catch (err) {
             notify(err.message, 'error');

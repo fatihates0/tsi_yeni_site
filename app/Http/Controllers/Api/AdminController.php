@@ -1392,8 +1392,8 @@ class AdminController extends Controller
 
         $count = count($deletedIds);
         $message = $failed
-            ? "{$count} ses sürümü silindi, ".count($failed).' dosya silinemedi.'
-            : "{$count} ses sürümü silindi.";
+            ? "{$count} Dosya silindi, ".count($failed).' dosya silinemedi.'
+            : "{$count} Dosya silindi.";
 
         return response()->json([
             'message' => $message,
@@ -1422,7 +1422,7 @@ class AdminController extends Controller
         }
         $track->delete();
 
-        return response()->json(['message' => 'Ses sürümü silindi.']);
+        return response()->json(['message' => 'Dosya silindi.']);
     }
 
     public function storageServersIndex(): JsonResponse
