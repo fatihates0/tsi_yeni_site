@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import { useMediaCache } from '../context/MediaCacheContext';
 import { api } from '../lib/api';
 
 const FILTER_LABELS = { codec: 'Codec', channels: 'Kanal', source: 'Kaynak', fps: 'FPS' };
@@ -19,15 +20,23 @@ function getGridColumns() {
 }
 
 export default function CatalogPage({ type }) {
-    const [items, setItems] = useState([]);
+    const { catalogs, trackFilters, initialLoading, queryCache, setCachedQuery } = useMediaCache();
+    const [filteredItems, setFilteredItems] = useState([]);
     const [activeGenre, setActiveGenre] = useState('Tümü');
-    const [loading, setLoading] = useState(true);
+    const [filterLoading, setFilterLoading] = useState(false);
     const [cols, setCols] = useState(getGridColumns);
     const [page, setPage] = useState(1);
     const [search, setSearch] = useState('');
     const [filters, setFilters] = useState({});
-    const [filterOptions, setFilterOptions] = useState({});
     const [loadError, setLoadError] = useState('');
+
+    const filterOptions = trackFilters[type] || {};
+    const hasActiveFilter =
+        activeGenre !== 'Tümü' ||
+        search.trim() !== '' ||
+        Object.values(filters).some(Boolean);
+    const catalogCacheKey = `catalog:${type}:${activeGenre}:${search.trim()}:${JSON.stringify(filters)}`;
+    const cachedCatalog = queryCache[catalogCacheKey];
 
     const isSeries = type === 'series';
     const isDocumentary = type === 'documentary';
@@ -54,18 +63,32 @@ export default function CatalogPage({ type }) {
     }, [type, activeGenre, search, filters]);
 
     useEffect(() => {
-        let active = true;
         setFilters({});
-        setFilterOptions({});
-        api.get('/media/track-filters?type=' + encodeURIComponent(type))
-            .then((res) => { if (active) setFilterOptions(res.data || {}); })
-            .catch(() => {});
-        return () => { active = false; };
+        setActiveGenre('Tümü');
+        setSearch('');
+        setLoadError('');
     }, [type]);
 
     useEffect(() => {
+        if (!hasActiveFilter) {
+            setFilterLoading(false);
+            setLoadError('');
+            return;
+        }
+
         let mounted = true;
-        setLoading(true);
+        if (cachedCatalog) {
+            setFilteredItems(cachedCatalog.data);
+            setFilterLoading(false);
+            if (Date.now() - cachedCatalog.updatedAt < 60_000) {
+                return () => {
+                    mounted = false;
+                };
+            }
+        } else {
+            setFilterLoading(true);
+        }
+
         const params = new URLSearchParams({
             status: 'published',
             type,
@@ -78,16 +101,24 @@ export default function CatalogPage({ type }) {
         setLoadError('');
         const timer = setTimeout(() => {
             api.get('/media?' + params.toString())
-                .then((res) => { if (mounted) setItems(res.data || []); })
+                .then((res) => {
+                    if (!mounted) return;
+                    const data = res.data || [];
+                    setFilteredItems(data);
+                    setCachedQuery(catalogCacheKey, data);
+                })
                 .catch((error) => { if (mounted) setLoadError(error.message); })
-                .finally(() => { if (mounted) setLoading(false); });
+                .finally(() => { if (mounted) setFilterLoading(false); });
         }, 250);
 
         return () => {
             mounted = false;
             clearTimeout(timer);
         };
-    }, [type, activeGenre, search, filters]);
+    }, [type, activeGenre, search, filters, hasActiveFilter, catalogCacheKey, cachedCatalog, setCachedQuery]);
+
+    const items = hasActiveFilter ? (cachedCatalog ? cachedCatalog.data : filteredItems) : (catalogs[type] || []);
+    const loading = hasActiveFilter ? filterLoading : Boolean(initialLoading[type]);
 
     const pageSize = cols * 3;
     const totalPages = Math.max(1, Math.ceil(items.length / pageSize));

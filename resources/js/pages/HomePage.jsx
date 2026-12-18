@@ -4,19 +4,27 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
+import { useMediaCache } from '../context/MediaCacheContext';
 import { api } from '../lib/api';
 
 export default function HomePage() {
-    const { categoryFilter, notify, refreshRecentDownloads } = useApp();
-    const [items, setItems] = useState([]);
-    const [genres, setGenres] = useState(['Karışık']);
-    const [featuredList, setFeaturedList] = useState([]);
+    const { categoryFilter, notify } = useApp();
+    const {
+        genres,
+        featuredList,
+        carouselVersion,
+        homeItemsLimit,
+        homeItems,
+        initialLoading,
+        queryCache,
+        setCachedQuery,
+        updateFeaturedItem,
+    } = useMediaCache();
+    const [filteredItems, setFilteredItems] = useState([]);
     const [heroIdx, setHeroIdx] = useState(0);
     const [activeGenre, setActiveGenre] = useState('Karışık');
-    const [loading, setLoading] = useState(true);
+    const [filterLoading, setFilterLoading] = useState(false);
     const [trailerMedia, setTrailerMedia] = useState(null);
-    const [carouselVersion, setCarouselVersion] = useState('v1');
-    const [homeItemsLimit, setHomeItemsLimit] = useState(null);
     const [dragOffset, setDragOffset] = useState(0);
     const [isHeroHovered, setIsHeroHovered] = useState(false);
     const dragStartXRef = useRef(null);
@@ -115,7 +123,7 @@ export default function HomePage() {
                 const res = await api.get(`/media/${item.slug}`);
                 if (res.data?.trailer_url) {
                     setTrailerMedia(res.data);
-                    setFeaturedList((prev) => prev.map((m) => (m.id === item.id ? { ...m, trailer_url: res.data.trailer_url } : m)));
+                    updateFeaturedItem(item.id, (m) => ({ ...m, trailer_url: res.data.trailer_url }));
                 }
             } catch {
                 // Keep fallback preview modal open
@@ -123,16 +131,29 @@ export default function HomePage() {
         }
     };
 
-    useEffect(() => {
-        api.get('/media/genres').then((res) => {
-            setGenres(['Karışık', ...(res.data || [])]);
-        });
-    }, []);
+    const isDefaultHome = categoryFilter === 'all' && activeGenre === 'Karışık';
+    const homeCacheKey = `home:${categoryFilter}:${activeGenre}:${homeItemsLimit}`;
+    const cachedHome = queryCache[homeCacheKey];
 
     useEffect(() => {
-        if (homeItemsLimit === null) return;
+        if (isDefaultHome) {
+            setFilterLoading(false);
+            return;
+        }
+
         let mounted = true;
-        setLoading(true);
+        if (cachedHome) {
+            setFilteredItems(cachedHome.data);
+            setFilterLoading(false);
+            if (Date.now() - cachedHome.updatedAt < 60_000) {
+                return () => {
+                    mounted = false;
+                };
+            }
+        } else {
+            setFilterLoading(true);
+        }
+
         const params = new URLSearchParams({
             status: 'published',
             limit: String(homeItemsLimit),
@@ -147,31 +168,19 @@ export default function HomePage() {
         api.get(`/media?${params.toString()}`)
             .then((res) => {
                 if (!mounted) return;
-                setItems(res.data || []);
+                const data = res.data || [];
+                setFilteredItems(data);
+                setCachedQuery(homeCacheKey, data);
             })
-            .finally(() => mounted && setLoading(false));
+            .finally(() => mounted && setFilterLoading(false));
 
         return () => {
             mounted = false;
         };
-    }, [categoryFilter, activeGenre, homeItemsLimit]);
+    }, [categoryFilter, activeGenre, homeItemsLimit, isDefaultHome, homeCacheKey, cachedHome, setCachedQuery]);
 
-    useEffect(() => {
-        api.get('/media?status=published&featured=1').then((res) => {
-            setFeaturedList((res.data || []).slice(0, 10));
-        });
-        api.get('/settings/site')
-            .then((res) => {
-                if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
-                    setCarouselVersion(res.data.carousel_version);
-                }
-                const limit = Number(res.data?.home_items_limit);
-                setHomeItemsLimit(limit >= 1 && limit <= 100 ? limit : 16);
-            })
-            .catch(() => {
-                setHomeItemsLimit(16);
-            });
-    }, []);
+    const items = isDefaultHome ? homeItems : (cachedHome ? cachedHome.data : filteredItems);
+    const loading = isDefaultHome ? initialLoading.home : filterLoading;
 
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
     const nextHero = featuredList.length > 1 ? featuredList[(heroIdx + 1) % featuredList.length] : null;
@@ -191,9 +200,7 @@ export default function HomePage() {
         if (!item) return;
         try {
             const res = await api.post(`/favorites/${item.id}/toggle`);
-            setFeaturedList((prev) =>
-                prev.map((f) => (f.id === item.id ? { ...f, is_favorited: res.favorited } : f))
-            );
+            updateFeaturedItem(item.id, (f) => ({ ...f, is_favorited: res.favorited }));
             notify(res.message);
         } catch (err) {
             notify(err.message, 'error');
