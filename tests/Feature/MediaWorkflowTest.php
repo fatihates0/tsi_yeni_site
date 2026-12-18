@@ -209,6 +209,33 @@ class MediaWorkflowTest extends TestCase
         $this->get($downloadUrl)->assertDownload('test-yapimi_S01_TR_Pack.zip')->assertStreamedContent('ZIP bytes');
     }
 
+    public function test_admin_can_list_download_and_delete_ready_season_archives(): void
+    {
+        Storage::fake('local');
+        $track = $this->createTrack();
+        $media = $track->mediaItem;
+        $archive = SeasonArchive::factory()->ready()->create(['media_item_id' => $media->id]);
+        SeasonArchive::factory()->create(['media_item_id' => $media->id]);
+        Storage::disk('local')->put($archive->file_path, 'ZIP');
+        $url = "/api/admin/season-archives/{$archive->uuid}";
+
+        $this->actingAs(User::factory()->create())->getJson($url.'/download')->assertForbidden();
+        $this->deleteJson($url)->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->getJson('/api/admin/media')
+            ->assertOk()
+            ->assertJsonCount(1, 'data.0.season_archives')
+            ->assertJsonPath('data.0.season_archives.0.uuid', $archive->uuid);
+        $this->get($url.'/download')->assertOk()->assertDownload($archive->archive_name);
+        $this->deleteJson($url)->assertOk();
+
+        Storage::disk('local')->assertMissing($archive->file_path);
+        $this->assertModelMissing($archive);
+        $this->assertModelExists($track);
+        $this->getJson($url.'/download')->assertNotFound();
+    }
+
     public function test_cleanup_removes_only_expired_season_archives_and_retains_failed_deletions(): void
     {
         Storage::fake('local');

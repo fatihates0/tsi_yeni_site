@@ -148,6 +148,7 @@ export default function AdminMediaPage() {
     const [refreshingRatings, setRefreshingRatings] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
+    const [deletingArchiveUuid, setDeletingArchiveUuid] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [uploadingPoster, setUploadingPoster] = useState(false);
@@ -235,6 +236,26 @@ export default function AdminMediaPage() {
             notify(err.message || 'Altyazı silinemedi.', 'error');
         } finally {
             setDeletingSubtitleId(null);
+        }
+    };
+
+    const handleDeleteSeasonArchive = async (mediaId, archive) => {
+        if (!confirm(`"${archive.archive_name}" sezon ZIP dosyasını silmek istediğinize emin misiniz?`)) return;
+
+        setDeletingArchiveUuid(archive.uuid);
+        try {
+            const response = await api.delete(`/admin/season-archives/${archive.uuid}`);
+            const removeArchive = (item) => item?.id === mediaId ? {
+                ...item,
+                season_archives: (item.season_archives || []).filter(({ uuid }) => uuid !== archive.uuid),
+            } : item;
+            setTracksModalItem(removeArchive);
+            setItems((previous) => previous.map(removeArchive));
+            notify(response.message);
+        } catch (err) {
+            notify(err.message || 'Sezon ZIP dosyası silinemedi.', 'error');
+        } finally {
+            setDeletingArchiveUuid(null);
         }
     };
 
@@ -1286,6 +1307,33 @@ export default function AdminMediaPage() {
                             <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5">
                                 {/* Left: Searchable & Filterable Track List */}
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+                                    {isSeries && tracksModalItem.season_archives?.length > 0 && (
+                                        <div className="max-h-40 shrink-0 overflow-y-auto rounded-[10px] border border-[#2a343c] p-3 text-[12px]">
+                                            <p className="mb-1 font-semibold text-[#f9f8ff]">Sezon ZIP dosyaları</p>
+                                            {tracksModalItem.season_archives.map((archive) => (
+                                                <div key={archive.uuid} className="flex items-center gap-2 py-1 text-[#d1d5db]">
+                                                    <span className="shrink-0">{archive.season}. Sezon</span>
+                                                    <span className="min-w-0 flex-1 truncate" title={archive.archive_name}>{archive.archive_name}</span>
+                                                    <a
+                                                        href={`/api/admin/season-archives/${archive.uuid}/download`}
+                                                        aria-label={`${archive.archive_name} dosyasını indir`}
+                                                        className="flex shrink-0 items-center gap-1 text-[#f5c518] hover:underline"
+                                                    >
+                                                        <DownloadCloud className="size-3.5" /> İndir
+                                                    </a>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`${archive.archive_name} dosyasını sil`}
+                                                        disabled={deletingArchiveUuid !== null}
+                                                        onClick={() => handleDeleteSeasonArchive(tracksModalItem.id, archive)}
+                                                        className="flex shrink-0 cursor-pointer items-center gap-1 text-[#f87171] hover:underline disabled:opacity-60"
+                                                    >
+                                                        <Trash2 className="size-3.5" /> {deletingArchiveUuid === archive.uuid ? 'Siliniyor' : 'Sil'}
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                     {tracksModalItem.pending_subtitles?.length > 0 && (
                                         <div className="max-h-40 overflow-y-auto rounded-[10px] border border-[#2a343c] p-3 text-[12px]">
                                             <p className="mb-1 font-semibold text-[#f9f8ff]">Ses bekleyen altyazılar</p>

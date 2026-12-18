@@ -572,11 +572,11 @@ class MediaController extends Controller
         return response()->json($archive->clientStatus());
     }
 
-    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads, ExternalStorageService $storage): Response
+    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads): Response
     {
         abort_unless($request->isMethod('GET'), 405);
 
-        return DB::transaction(function () use ($request, $uuid, $downloads, $storage): Response {
+        return DB::transaction(function () use ($request, $uuid, $downloads): Response {
             $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->firstOrFail();
             abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
             abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
@@ -589,20 +589,7 @@ class MediaController extends Controller
                 $downloads->authorize($user, $track, $request->ip());
             }
 
-            $server = $archive->storageServer;
-            $downloads->assertFileExists($server, $archive->file_path);
-            $url = $server ? $storage->directArchiveUrl($server, $archive->file_path, $archive->archive_name) : null;
-            $headers = ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store'];
-            if ($url) {
-                $response = redirect()->away($url)->header('Cache-Control', 'private, no-store');
-            } elseif ($server) {
-                $response = response()->streamDownload(function () use ($storage, $server, $archive) {
-                    @set_time_limit(0);
-                    $storage->streamToOutput($server, $archive->file_path);
-                }, $archive->archive_name, $headers);
-            } else {
-                $response = response()->download(Storage::disk('local')->path($archive->file_path), $archive->archive_name, $headers);
-            }
+            $response = $downloads->seasonArchiveResponse($archive);
 
             $downloads->record($user, $tracks, $request->ip(), function () use ($user, $archive, $tracks) {
                 $downloadedAt = now();

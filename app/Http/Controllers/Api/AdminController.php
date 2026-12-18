@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\Response;
 
 class AdminController extends Controller
 {
@@ -99,6 +100,8 @@ class AdminController extends Controller
             'tracks.audioEditionRef:id,name,image_path',
             'tracks.subtitles',
             'pendingSubtitles',
+            'seasonArchives' => fn ($archives) => $archives->where('status', 'ready')->whereNotNull('file_path')
+                ->orderBy('season')->orderBy('archive_name')->select('media_item_id', 'uuid', 'season', 'archive_name'),
         ]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
@@ -319,6 +322,37 @@ class AdminController extends Controller
         $item->save();
 
         return response()->json(['message' => 'Ses paketi güncellendi.', 'data' => $item->fresh('tracks')]);
+    }
+
+    public function seasonArchiveDownload(Request $request, string $uuid, MediaDownloadService $downloads): Response
+    {
+        abort_unless($request->isMethod('GET'), 405);
+
+        return DB::transaction(function () use ($uuid, $downloads): Response {
+            $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
+                ->with('storageServer')->lockForUpdate()->firstOrFail();
+
+            return $downloads->seasonArchiveResponse($archive);
+        });
+    }
+
+    public function seasonArchiveDestroy(string $uuid, ExternalStorageService $storage): JsonResponse
+    {
+        DB::transaction(function () use ($uuid, $storage): void {
+            $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
+                ->lockForUpdate()->firstOrFail();
+
+            try {
+                $archive->deleteStoredFile($storage);
+            } catch (\RuntimeException $error) {
+                report($error);
+                abort(502, 'Sezon ZIP dosyası depolamadan silinemedi.');
+            }
+
+            $archive->delete();
+        });
+
+        return response()->json(['message' => 'Sezon ZIP dosyası silindi.']);
     }
 
     public function mediaDestroy(int $id): JsonResponse

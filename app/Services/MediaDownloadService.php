@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Models\AudioTrack;
+use App\Models\SeasonArchive;
 use App\Models\StorageServer;
 use App\Models\User;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\Response;
 
 class MediaDownloadService
 {
@@ -44,6 +46,27 @@ class MediaDownloadService
         }
 
         abort_unless($exists, 404, 'Dosya depolamada bulunamadı.');
+    }
+
+    public function seasonArchiveResponse(SeasonArchive $archive): Response
+    {
+        $server = $archive->storageServer;
+        $this->assertFileExists($server, $archive->file_path);
+        $url = $server ? $this->storage->directArchiveUrl($server, $archive->file_path, $archive->archive_name) : null;
+        $headers = ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store'];
+
+        if ($url) {
+            return redirect()->away($url)->header('Cache-Control', 'private, no-store');
+        }
+
+        if ($server) {
+            return response()->streamDownload(function () use ($server, $archive) {
+                @set_time_limit(0);
+                $this->storage->streamToOutput($server, $archive->file_path);
+            }, $archive->archive_name, $headers);
+        }
+
+        return response()->download(Storage::disk('local')->path($archive->file_path), $archive->archive_name, $headers);
     }
 
     /** @param iterable<AudioTrack> $tracks */

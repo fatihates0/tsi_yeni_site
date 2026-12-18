@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Services\ExternalStorageService;
 use Database\Factories\SeasonArchiveFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 class SeasonArchive extends Model
 {
@@ -48,6 +51,26 @@ class SeasonArchive extends Model
     public static function destinationPath(string $imdbId, string $archiveName): string
     {
         return "compress/{$imdbId}/{$archiveName}";
+    }
+
+    public function deleteStoredFile(ExternalStorageService $storage): void
+    {
+        if (! $this->file_path) {
+            return;
+        }
+
+        if ($server = $this->storageServer) {
+            $storage->delete($server, $this->file_path);
+            $remains = $storage->fileExists($server, $this->file_path);
+        } else {
+            $disk = Storage::disk('local');
+            $disk->delete($this->file_path);
+            $remains = $disk->exists($this->file_path);
+        }
+
+        if ($remains) {
+            throw new RuntimeException('Sezon ZIP dosyası depolamadan silinemedi.');
+        }
     }
 
     public function clientStatus(): array

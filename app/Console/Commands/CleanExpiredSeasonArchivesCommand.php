@@ -6,8 +6,6 @@ use App\Models\SeasonArchive;
 use App\Services\ExternalStorageService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use RuntimeException;
 use Throwable;
 
 class CleanExpiredSeasonArchivesCommand extends Command
@@ -32,20 +30,7 @@ class CleanExpiredSeasonArchivesCommand extends Command
                             return false;
                         }
 
-                        if ($archive->file_path) {
-                            $server = $archive->storageServer;
-                            if ($server) {
-                                $storage->delete($server, $archive->file_path);
-                                $remains = $storage->fileExists($server, $archive->file_path);
-                            } else {
-                                $disk = Storage::disk('local');
-                                $disk->delete($archive->file_path);
-                                $remains = $disk->exists($archive->file_path);
-                            }
-                            if ($remains) {
-                                throw new RuntimeException('Süresi dolan ZIP depolamadan silinemedi.');
-                            }
-                        }
+                        $archive->deleteStoredFile($storage);
 
                         return (bool) $archive->delete();
                     });
