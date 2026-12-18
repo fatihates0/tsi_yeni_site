@@ -7,12 +7,53 @@ use App\Models\MediaItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TrackSubtitleTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_series_uploads_match_subtitles_to_audio_in_either_order(): void
+    {
+        Storage::fake('local');
+        Queue::fake();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $series = MediaItem::create(['slug' => 'episode-matching', 'type' => 'series', 'title' => 'Episode Matching', 'status' => 'published']);
+        $audioUrl = "/api/admin/media/{$series->id}/tracks";
+        $subtitleUrl = "/api/admin/media/{$series->id}/subtitles";
+
+        $otherSeason = $this->post($audioUrl, ['file' => UploadedFile::fake()->create('Series.S02E01.ac3')])
+            ->assertCreated()->json('data.0.id');
+
+        $pending = $this->post($subtitleUrl, ['file' => UploadedFile::fake()->create('Series.S01E01.Forced.srt')])
+            ->assertCreated()->assertJsonPath('data.audio_track_id', null)->json('data');
+        Storage::disk('local')->assertExists($pending['file_path']);
+        $this->getJson('/api/admin/media?search=Episode%20Matching')
+            ->assertOk()->assertJsonPath('data.0.pending_subtitles.0.id', $pending['id']);
+        $this->get("/api/subtitles/{$pending['id']}/stream")->assertNotFound();
+
+        $trackId = $this->post($audioUrl, ['file' => UploadedFile::fake()->create('Series.S01E01.ac3')])
+            ->assertCreated()->json('data.0.id');
+        $this->assertDatabaseHas('track_subtitles', [
+            'id' => $pending['id'],
+            'audio_track_id' => $trackId,
+        ]);
+        AudioTrack::findOrFail($trackId)->update(['probe_status' => 'done']);
+        $this->get("/api/subtitles/{$pending['id']}/stream")->assertOk();
+
+        $this->post($subtitleUrl, [
+            'file' => UploadedFile::fake()->create('Turkish.ass'),
+            'season_number' => 2,
+            'episode_number' => 1,
+        ])->assertCreated()->assertJsonPath('data.audio_track_id', $otherSeason);
+
+        $this->getJson('/api/admin/media?search=Episode%20Matching')
+            ->assertOk()->assertJsonCount(0, 'data.0.pending_subtitles');
+        $this->post($subtitleUrl, ['file' => UploadedFile::fake()->create('Turkish.srt')])
+            ->assertUnprocessable();
+    }
 
     public function test_movie_subtitle_naming_without_and_with_forced(): void
     {

@@ -15,8 +15,6 @@ class StorageTransferService
     private const REFERENCES = [
         ['audio_tracks', 'file_path', 'public_url', 'probe_status', ['pending', 'scanning']],
         ['track_subtitles', 'file_path', 'public_url', null, []],
-        ['conversion_jobs', 'output_path', 'output_public_url', 'status', ['queued', 'processing']],
-        ['season_archives', 'file_path', null, 'status', ['queued', 'processing']],
     ];
 
     public function __construct(private readonly ExternalStorageService $storage) {}
@@ -32,69 +30,77 @@ class StorageTransferService
             throw new RuntimeException('Kaynak veya hedef depolama konumu değişti.');
         }
 
+        if ($transfer->status === 'copying' && ! $this->files($transfer)->exists()) {
+            $transfer->update(['status' => 'inventory']);
+        }
+
         $deadline = microtime(true) + 60;
         do {
             $continue = match ($transfer->status) {
-                'queued' => $this->initialize($transfer, $source, $target),
-                'inventory' => $this->inventory($transfer, $source),
+                'queued', 'inventory', 'retained', 'cleaning' => $this->inventory($transfer, $source),
                 'copying' => $this->moveBatch($transfer, $source, $target, $deadline),
-                'retained', 'cleaning' => $this->inventory($transfer, $source),
                 default => false,
             };
         } while ($continue && microtime(true) < $deadline);
     }
 
-    private function initialize(StorageTransfer $transfer, StorageServer $source, StorageServer $target): bool
+    private function inventory(StorageTransfer $transfer, StorageServer $source): bool
     {
-        $connection = $this->storage->testConnection($target);
-        if (! ($connection['ok'] ?? false)) {
-            throw new RuntimeException('Hedef depolama sunucusuna yazılamadı.');
-        }
-
-        DB::transaction(function () use ($transfer, $source, $target) {
-            StorageServer::whereIn('id', [$source->id, $target->id])->orderBy('id')->lockForUpdate()->get();
-            $target->update(['is_active' => true]);
-            $source->update(['is_active' => false]);
-            $transfer->update(['status' => 'inventory', 'message' => 'Kaynak dosyalar listeleniyor.']);
-        }, 3);
+        $transfer->update(['status' => 'inventory', 'message' => 'İçeriklere bağlı dosyalar listeleniyor.']);
+        $this->discoverFiles($transfer, $source);
+        $transfer->update([
+            'status' => 'copying',
+            'cleanup_at' => null,
+            'message' => 'İçerik dosyaları doğrulanarak taşınıyor.',
+        ]);
 
         return true;
     }
 
-    private function inventory(StorageTransfer $transfer, StorageServer $source): bool
+    private function discoverFiles(StorageTransfer $transfer, StorageServer $source): bool
     {
-        foreach ($this->storage->listTransferFiles($source) as $path) {
-            $this->registerFile($transfer, $path);
-        }
-
-        foreach (self::REFERENCES as [$table, $pathColumn]) {
+        $changed = false;
+        foreach (self::REFERENCES as [$table, $pathColumn, $urlColumn]) {
             DB::table($table)->where('storage_server_id', $source->id)
-                ->whereNotNull($pathColumn)->where($pathColumn, '!=', '')
-                ->select('id', $pathColumn)
-                ->eachById(fn (stdClass $record) => $this->registerFile($transfer, $record->{$pathColumn}));
+                ->select('id', $pathColumn, $urlColumn)
+                ->eachById(function (stdClass $record) use ($transfer, $source, $pathColumn, $urlColumn, &$changed) {
+                    $path = $record->{$pathColumn} ?: $this->pathFromPublicUrl($source, $record->{$urlColumn});
+                    if ($path && $this->registerFile($transfer, $path)) {
+                        $changed = true;
+                    }
+                });
         }
 
-        $transfer->update([
-            'status' => 'copying',
-            'cleanup_at' => null,
-            'message' => 'Dosyalar doğrulanarak taşınıyor.',
-        ]);
+        return $changed;
+    }
 
-        return true;
+    private function pathFromPublicUrl(StorageServer $source, ?string $url): ?string
+    {
+        $prefix = $this->storage->buildPublicUrl($source, '');
+        if (! $url || ! $prefix || ! str_starts_with($url, $prefix)) {
+            return null;
+        }
+
+        $path = rawurldecode(substr($url, strlen($prefix)));
+
+        return $path !== '' && $this->storage->buildPublicUrl($source, $path) === $url ? $path : null;
     }
 
     private function registerFile(StorageTransfer $transfer, string $path): int
     {
         $hash = hash('sha256', $path);
-        $inserted = $this->files($transfer)->insertOrIgnore([
+        $registered = DB::table('storage_transfer_files')->where('storage_transfer_id', $transfer->id);
+        $inserted = $registered->insertOrIgnore([
             'storage_transfer_id' => $transfer->id,
             'source_path' => $path,
             'path_hash' => $hash,
             'status' => 'pending',
+            'catalog_file' => true,
         ]);
 
-        return $inserted ?: $this->files($transfer)->where('path_hash', $hash)->where('status', 'cleaned')
-            ->update(['status' => 'pending', 'checksum' => null, 'error' => null]);
+        return $inserted ?: $registered->where('path_hash', $hash)
+            ->where(fn (Builder $file) => $file->where('catalog_file', false)->orWhereIn('status', ['cleaned', 'skipped', 'preserved']))
+            ->update(['catalog_file' => true, 'status' => 'pending', 'progress' => 0, 'stage' => null, 'checksum' => null, 'error' => null]);
     }
 
     private function moveBatch(StorageTransfer $transfer, StorageServer $source, StorageServer $target, float $deadline): bool
@@ -111,7 +117,13 @@ class StorageTransferService
             $attempted = true;
             $transfer->update(['current_path' => $file->source_path]);
             try {
-                if ($file->status === 'pending' || $this->hasReferences($source, $file->source_path)) {
+                $hasReferences = $this->hasReferences($source, $file->source_path);
+                if ($file->status === 'pending' && ! $hasReferences) {
+                    $this->files($transfer)->where('id', $file->id)->update(['status' => 'skipped', 'stage' => null]);
+
+                    continue;
+                }
+                if ($hasReferences) {
                     $this->copyFile($transfer, $source, $target, $file);
                 }
 
@@ -144,12 +156,8 @@ class StorageTransferService
             return $attempted;
         }
 
-        foreach ($this->storage->listTransferFiles($source) as $path) {
-            if ($this->registerFile($transfer, $path)) {
-                $transfer->update(['status' => 'inventory', 'message' => 'Kaynağa sonradan eklenen dosyalar listeleniyor.']);
-
-                return true;
-            }
+        if ($this->discoverFiles($transfer, $source)) {
+            return true;
         }
 
         $transfer->update(['status' => 'completed', 'current_path' => null, 'message' => 'Depolama transferi tamamlandı.']);
@@ -164,20 +172,45 @@ class StorageTransferService
             if ($this->hasReferences($source, $path)) {
                 throw new RuntimeException('Kayıtlı kaynak dosya bulunamadı.');
             }
-            $this->files($transfer)->where('id', $file->id)->update(['status' => 'cleaned']);
+            $this->files($transfer)->where('id', $file->id)->update(['status' => 'cleaned', 'progress' => 100, 'stage' => null]);
 
             return;
         }
 
         $relative = $this->storage->relativeTransferPath($source, $path);
         $destination = $this->storage->storedPath($target, $relative);
+        if ($this->hasProtectedReferences($target, $destination)) {
+            throw new RuntimeException('Hedefteki yol bir sezon paketi veya dönüştürme çıktısı tarafından kullanılıyor.');
+        }
+        $fileQuery = $this->files($transfer)->where('id', $file->id);
+        $fileQuery->update(['progress' => 0, 'stage' => 'reading']);
         $temporary = $this->storage->downloadToTemp($source, $path);
         try {
             $checksum = $this->checksum($temporary);
-            if (! $this->storage->fileExists($target, $destination)) {
-                $mime = mime_content_type($temporary) ?: 'application/octet-stream';
-                $this->storage->upload($target, $temporary, $relative, $mime);
+            $destinationExists = $this->storage->fileExists($target, $destination);
+            if ($destinationExists && ! $file->checksum && ! $this->hasReferences($target, $destination)) {
+                throw new RuntimeException('Hedefte bu içeriğe ait olmayan bir dosya var. Dosya korundu.');
             }
+            if (! $destinationExists) {
+                $mime = mime_content_type($temporary) ?: 'application/octet-stream';
+                $fileQuery->update(['stage' => 'uploading', 'checksum' => $checksum]);
+                $lastProgress = 0;
+                $lastUpdate = 0.0;
+                $this->storage->upload($target, $temporary, $relative, $mime,
+                    function (float $fraction) use ($fileQuery, &$lastProgress, &$lastUpdate): void {
+                        $progress = min(99, (int) floor($fraction * 100));
+                        $now = microtime(true);
+                        if ($progress <= $lastProgress || ($progress < 99 && $now - $lastUpdate < 0.3)) {
+                            return;
+                        }
+
+                        $fileQuery->update(['progress' => $progress]);
+                        $lastProgress = $progress;
+                        $lastUpdate = $now;
+                    }
+                );
+            }
+            $fileQuery->update(['progress' => 99, 'stage' => 'verifying']);
             if ($this->remoteChecksum($target, $destination) !== $checksum) {
                 throw new RuntimeException('Hedefte aynı adlı farklı bir dosya var veya kopya doğrulanamadı.');
             }
@@ -203,13 +236,20 @@ class StorageTransferService
             }
 
             if (! $this->hasReferences($source, $path)) {
-                $this->files($transfer)->where('id', $file->id)->update(['status' => 'copied', 'checksum' => $checksum]);
+                $this->files($transfer)->where('id', $file->id)->update(['status' => 'copied', 'stage' => null, 'checksum' => $checksum]);
             }
         }, 3);
     }
 
     private function cleanFile(StorageTransfer $transfer, StorageServer $source, StorageServer $target, stdClass $file): void
     {
+        if ($this->hasProtectedReferences($source, $file->source_path)) {
+            $this->files($transfer)->where('id', $file->id)->update(['status' => 'preserved', 'progress' => 100, 'stage' => null]);
+
+            return;
+        }
+
+        $this->files($transfer)->where('id', $file->id)->update(['progress' => 99, 'stage' => 'cleaning']);
         $path = $file->source_path;
         if ($this->storage->fileExists($source, $path)) {
             $destination = $this->storage->storedPath($target, $this->storage->relativeTransferPath($source, $path));
@@ -218,7 +258,7 @@ class StorageTransferService
                 || $this->remoteChecksum($source, $path) !== $file->checksum) {
                 throw new RuntimeException('Kaynak veya hedef kopya değişti. Kaynak dosya korundu.');
             }
-            if ($this->hasReferences($source, $path)) {
+            if ($this->hasReferences($source, $path) || $this->hasProtectedReferences($source, $path)) {
                 throw new RuntimeException('Kaynak dosya halen uygulama tarafından kullanılıyor.');
             }
 
@@ -228,7 +268,7 @@ class StorageTransferService
             }
         }
 
-        $this->files($transfer)->where('id', $file->id)->update(['status' => 'cleaned']);
+        $this->files($transfer)->where('id', $file->id)->update(['status' => 'cleaned', 'progress' => 100, 'stage' => null]);
     }
 
     private function failFile(StorageTransfer $transfer, stdClass $file, Throwable $error): void
@@ -295,6 +335,12 @@ class StorageTransferService
         return false;
     }
 
+    private function hasProtectedReferences(StorageServer $server, string $path): bool
+    {
+        return $this->references('conversion_jobs', 'output_path', 'output_public_url', $server, $path)->exists()
+            || $this->references('season_archives', 'file_path', null, $server, $path)->exists();
+    }
+
     private function hasUnresolvedLinks(int $serverId): bool
     {
         foreach (self::REFERENCES as [$table, $pathColumn, $urlColumn]) {
@@ -326,6 +372,6 @@ class StorageTransferService
 
     private function files(StorageTransfer $transfer): Builder
     {
-        return DB::table('storage_transfer_files')->where('storage_transfer_id', $transfer->id);
+        return DB::table('storage_transfer_files')->where('storage_transfer_id', $transfer->id)->where('catalog_file', true);
     }
 }

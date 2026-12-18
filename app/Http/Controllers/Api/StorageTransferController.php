@@ -13,10 +13,13 @@ use Illuminate\Support\Facades\DB;
 
 class StorageTransferController extends Controller
 {
+    private const FILE_FIELDS = ['id', 'source_path', 'status', 'progress', 'stage', 'error'];
+
     public function index(): JsonResponse
     {
-        $transfers = StorageTransfer::latest('id')->limit(20)->get();
-        $counts = DB::table('storage_transfer_files')->whereIn('storage_transfer_id', $transfers->modelKeys())
+        $transfers = StorageTransfer::whereIn('status', StorageTransfer::ACTIVE_STATUSES)->latest('id')->get()
+            ->concat(StorageTransfer::whereNotIn('status', StorageTransfer::ACTIVE_STATUSES)->latest('id')->limit(20)->get());
+        $counts = DB::table('storage_transfer_files')->where('catalog_file', true)->whereIn('storage_transfer_id', $transfers->modelKeys())
             ->selectRaw('storage_transfer_id, status, COUNT(*) AS total')
             ->groupBy('storage_transfer_id', 'status')->get()->groupBy('storage_transfer_id');
 
@@ -26,15 +29,31 @@ class StorageTransferController extends Controller
             return [
                 ...$transfer->toArray(),
                 'total_files' => (int) $statuses->sum(),
-                'moved_files' => (int) ($statuses['copied'] ?? 0) + (int) ($statuses['cleaned'] ?? 0),
+                'moved_files' => (int) ($statuses['copied'] ?? 0) + (int) ($statuses['cleaned'] ?? 0) + (int) ($statuses['preserved'] ?? 0),
                 'cleaned_files' => (int) ($statuses['cleaned'] ?? 0),
                 'failed_files' => (int) ($statuses['failed'] ?? 0),
+                'current_file' => $transfer->current_path
+                    ? DB::table('storage_transfer_files')->where('catalog_file', true)->where('storage_transfer_id', $transfer->id)
+                        ->where('path_hash', hash('sha256', $transfer->current_path))->first(self::FILE_FIELDS)
+                    : null,
                 'errors' => $statuses->has('failed')
-                    ? DB::table('storage_transfer_files')->where('storage_transfer_id', $transfer->id)
+                    ? DB::table('storage_transfer_files')->where('catalog_file', true)->where('storage_transfer_id', $transfer->id)
                         ->where('status', 'failed')->orderBy('id')->limit(10)->get(['source_path', 'error'])
                     : [],
             ];
         })]);
+    }
+
+    public function files(StorageTransfer $transfer): JsonResponse
+    {
+        $files = DB::table('storage_transfer_files')->where('catalog_file', true)->where('storage_transfer_id', $transfer->id)
+            ->orderBy('id')->paginate(20, self::FILE_FIELDS);
+
+        return response()->json([
+            'data' => $files->items(),
+            'page' => $files->currentPage(),
+            'last_page' => $files->lastPage(),
+        ]);
     }
 
     public function store(Request $request, ExternalStorageService $storage): JsonResponse
@@ -85,17 +104,13 @@ class StorageTransferController extends Controller
                 422, 'Transferin kayıtlı kaynak ve hedef konumlarıyla devam edin.');
 
             DB::table('storage_transfer_files')->where('storage_transfer_id', $locked->id)->where('status', 'failed')
-                ->update(['status' => 'pending', 'error' => null]);
+                ->update(['status' => 'pending', 'progress' => 0, 'stage' => null, 'error' => null]);
             $locked->update([
                 'status' => $locked->resume_status ?: 'inventory',
                 'resume_status' => null,
                 'cleanup_at' => null,
                 'message' => 'Transfer yeniden kuyruğa alındı.',
             ]);
-            if ($locked->status !== 'queued') {
-                $source->update(['is_active' => false]);
-                $target->update(['is_active' => true]);
-            }
         }, 3);
 
         RunStorageTransfer::dispatch($transfer->id);

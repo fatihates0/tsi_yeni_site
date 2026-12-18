@@ -461,7 +461,9 @@ class MediaController extends Controller
 
     public function streamSubtitle(Request $request, int $subtitleId, ExternalStorageService $storage, MediaDownloadService $downloads): mixed
     {
-        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])->findOrFail($subtitleId);
+        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])
+            ->whereNotNull('audio_track_id')
+            ->findOrFail($subtitleId);
         $downloads->authorize($request->user(), $subtitle->audioTrack, $request->ip(), false);
 
         $server = $subtitle->storageServer;

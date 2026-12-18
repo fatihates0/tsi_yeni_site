@@ -98,6 +98,7 @@ class AdminController extends Controller
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
             'tracks.subtitles',
+            'pendingSubtitles',
         ]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
@@ -1235,6 +1236,78 @@ class AdminController extends Controller
         return response()->json([
             'message' => $count > 1 ? "{$count} altyazı dosyası eklendi." : 'Altyazı dosyası eklendi.',
             'data' => $created,
+        ], 201);
+    }
+
+    public function seriesSubtitleStore(
+        Request $request,
+        int $mediaId,
+        ExternalStorageService $storage,
+        AudioFileNamer $namer,
+        AudioProbeService $probe,
+        SiteSettingsService $siteSettings,
+    ): JsonResponse {
+        $media = MediaItem::where('type', 'series')->findOrFail($mediaId);
+        $validated = $request->validate([
+            'file' => ['required', 'file'],
+            'season_number' => ['nullable', 'integer', 'between:1,65535'],
+            'episode_number' => ['nullable', 'integer', 'between:1,65535'],
+        ]);
+
+        $file = $validated['file'];
+        $originalName = $file->getClientOriginalName();
+        $extension = strtolower($file->getClientOriginalExtension());
+        abort_unless($siteSettings->isSubtitleExtension($extension), 422, 'Desteklenmeyen altyazı uzantısı.');
+
+        $hints = $probe->parseFileNameHints($originalName);
+        $season = $validated['season_number'] ?? $hints['season_number'];
+        $episode = $validated['episode_number'] ?? $hints['episode_number'];
+        abort_unless($season && $episode, 422, 'Altyazı dosya adında S01E01 biçiminde bölüm kodu kullanın veya sezon ve bölüm numaralarını girin.');
+
+        $isForced = $namer->isForcedSubtitleName($originalName);
+        $fileName = sprintf('S%02dE%02d%s.%s', $season, $episode, $isForced ? '.Forced' : '', $extension);
+        $directory = $namer->filesDir($media).'/subtitles/'.Str::uuid();
+        $server = $storage->pickRandomActive();
+
+        try {
+            $uploaded = $server
+                ? $storage->upload($server, $file->getRealPath(), $directory.'/'.$fileName, $file->getMimeType())
+                : ['path' => $file->storeAs($directory, $fileName, 'local'), 'public_url' => null];
+            abort_unless($uploaded['path'], 502, 'Altyazı kaydedilemedi.');
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
+
+        $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $uploaded, $extension, $isForced, $probe, $file): TrackSubtitle {
+            $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
+            $track = $lockedMedia->tracks()
+                ->where('season_number', $season)
+                ->where('episode_number', $episode)
+                ->whereNotNull('file_path')
+                ->get()
+                ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
+
+            return TrackSubtitle::create([
+                'audio_track_id' => $track?->id,
+                'media_item_id' => $media->id,
+                'season_number' => $season,
+                'episode_number' => $episode,
+                'storage_server_id' => $server?->id,
+                'file_name' => $fileName,
+                'original_file_name' => Str::limit($originalName, 255, ''),
+                'file_path' => $uploaded['path'],
+                'public_url' => $uploaded['public_url'],
+                'extension' => $extension,
+                'is_forced' => $isForced,
+                'file_size_text' => $probe->formatBytes((int) $file->getSize()),
+            ]);
+        });
+
+        return response()->json([
+            'message' => $subtitle->audio_track_id
+                ? 'Altyazı bölümün ses dosyasıyla eşleştirildi.'
+                : 'Altyazı kaydedildi. Bölümün sesi yüklendiğinde eşleştirilecek.',
+            'data' => $subtitle,
         ], 201);
     }
 

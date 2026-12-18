@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server, ShieldCheck } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, PlugZap, Loader2, Server, ShieldCheck, ArrowRightLeft } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import StorageTransfers from '../../components/StorageTransfers';
 import { api } from '../../lib/api';
@@ -39,6 +39,7 @@ export default function AdminStoragePage() {
     const [audit, setAudit] = useState(null);
     const [auditStarting, setAuditStarting] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
+    const [transferOpen, setTransferOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [editingHasPassword, setEditingHasPassword] = useState(false);
     const [form, setForm] = useState(EMPTY_FORM);
@@ -189,16 +190,27 @@ export default function AdminStoragePage() {
                         </span>
                     )}
                 </div>
-                <button
-                    onClick={openCreate}
-                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                >
-                    <Plus className="size-4" />
-                    Yeni Sunucu Ekle
-                </button>
+                <div className="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        onClick={() => setTransferOpen(true)}
+                        className="flex items-center gap-2 rounded-[14px] bg-[#263038] px-4 py-2.5 text-[13px] font-semibold text-[#f9f8ff] hover:bg-[#35424c] cursor-pointer"
+                    >
+                        <ArrowRightLeft className="size-4" />
+                        Depolama Transferi
+                    </button>
+                    <button
+                        type="button"
+                        onClick={openCreate}
+                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                    >
+                        <Plus className="size-4" />
+                        Yeni Sunucu Ekle
+                    </button>
+                </div>
             </div>
 
-            <StorageTransfers servers={servers} refreshServers={loadServers} />
+            <StorageTransfers servers={servers} refreshServers={loadServers} open={transferOpen} onClose={() => setTransferOpen(false)} />
 
             <section className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5">
                 <div className="flex flex-wrap justify-between items-center gap-3">

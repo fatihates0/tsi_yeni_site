@@ -102,6 +102,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy']);
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
     Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore']);
+    Route::post('/media/{mediaId}/subtitles', [AdminController::class, 'seriesSubtitleStore']);
     Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy']);
     Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis']);
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
@@ -153,6 +154,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/storage-transfers', [StorageTransferController::class, 'index']);
     Route::post('/storage-transfers', [StorageTransferController::class, 'store'])->middleware('throttle:user-writes');
+    Route::get('/storage-transfers/{transfer}/files', [StorageTransferController::class, 'files'])->whereNumber('transfer');
     Route::post('/storage-transfers/{transfer}/retry', [StorageTransferController::class, 'retry'])->whereNumber('transfer')->middleware('throttle:user-writes');
 
     Route::get('/storage-servers', [AdminController::class, 'storageServersIndex']);

@@ -223,8 +223,13 @@ export default function AdminMediaPage() {
                         : t
                 );
 
-            setTracksModalItem((prev) => (prev ? { ...prev, tracks: removeFromTracks(prev.tracks) } : prev));
-            setItems((prev) => prev.map((item) => ({ ...item, tracks: removeFromTracks(item.tracks) })));
+            const removeSubtitle = (item) => ({
+                ...item,
+                tracks: removeFromTracks(item.tracks),
+                pending_subtitles: (item.pending_subtitles || []).filter((subtitle) => subtitle.id !== subtitleId),
+            });
+            setTracksModalItem((prev) => (prev ? removeSubtitle(prev) : prev));
+            setItems((prev) => prev.map(removeSubtitle));
             notify('Altyazı dosyası silindi.');
         } catch (err) {
             notify(err.message || 'Altyazı silinemedi.', 'error');
@@ -473,12 +478,18 @@ export default function AdminMediaPage() {
 
     useEffect(() => {
         if (!lastCompleted) return;
-        loadMedia();
-        setTracksModalItem((prev) =>
-            prev && prev.id === lastCompleted.mediaId
-                ? { ...prev, tracks: [...(prev.tracks || []), ...lastCompleted.tracks] }
-                : prev
-        );
+        let active = true;
+        const { mediaId, title } = lastCompleted;
+        api.get(`/admin/media?search=${encodeURIComponent(title)}`).then((res) => {
+            if (!active) return;
+            const updated = (res.data || []).find((item) => item.id === mediaId);
+            if (!updated) return;
+            setItems((prev) => prev.map((item) => item.id === mediaId ? updated : item));
+            setTracksModalItem((prev) => prev?.id === mediaId ? updated : prev);
+        }).catch((error) => {
+            if (active) notify(error.message, 'error');
+        });
+        return () => { active = false; };
     }, [lastCompleted]);
 
     // If user navigated back to /admin/media from the minimized floating upload card, reopen its modal
@@ -509,13 +520,14 @@ export default function AdminMediaPage() {
         e.preventDefault();
         if (!tracksModalItem) return;
         if (!selectedFiles.length) {
-            notify('Lütfen en az bir ses dosyası seçin.', 'error');
+            notify('Lütfen en az bir dosya seçin.', 'error');
             return;
         }
         const ok = await startUpload({
             media: tracksModalItem,
             files: selectedFiles,
             options: trackOptions,
+            subtitleExtensions,
         });
         if (ok) {
             setSelectedFiles([]);
@@ -1172,6 +1184,10 @@ export default function AdminMediaPage() {
             {/* Tracks / Episodes Modal */}
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
                 const allTracks = tracksModalItem.tracks || [];
+                const isSeries = tracksModalItem.type === 'series';
+                const uploadExtensions = isSeries
+                    ? [...new Set([...allowedExtensions, ...subtitleExtensions])]
+                    : allowedExtensions;
                 const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
                 const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
                 const q = trackSearch.trim().toLowerCase();
@@ -1270,6 +1286,26 @@ export default function AdminMediaPage() {
                             <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5">
                                 {/* Left: Searchable & Filterable Track List */}
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+                                    {tracksModalItem.pending_subtitles?.length > 0 && (
+                                        <div className="max-h-40 overflow-y-auto rounded-[10px] border border-[#2a343c] p-3 text-[12px]">
+                                            <p className="mb-1 font-semibold text-[#f9f8ff]">Ses bekleyen altyazılar</p>
+                                            {tracksModalItem.pending_subtitles.map((subtitle) => (
+                                                <div key={subtitle.id} className="flex items-center gap-2 py-1 text-[#d1d5db]">
+                                                    <span className="shrink-0">S{String(subtitle.season_number).padStart(2, '0')}E{String(subtitle.episode_number).padStart(2, '0')}</span>
+                                                    <span className="min-w-0 flex-1 truncate" title={subtitle.original_file_name}>{subtitle.original_file_name}</span>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={`${subtitle.original_file_name} altyazısını sil`}
+                                                        disabled={deletingSubtitleId === subtitle.id}
+                                                        onClick={() => handleDeleteSubtitle(null, subtitle.id)}
+                                                        className="cursor-pointer text-[#f87171] disabled:opacity-60"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                     {allTracks.length > 0 && (
                                         <div className="flex flex-col gap-2 shrink-0">
                                             <div className="flex flex-wrap items-center gap-2">
@@ -1826,11 +1862,32 @@ export default function AdminMediaPage() {
                                 {/* Right: Always-Visible Upload Panel */}
                                 <form onSubmit={handleAddTrack} className="lg:w-[330px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#2a343c] pt-4 lg:pt-0 lg:pl-5 flex flex-col gap-3 min-h-0">
                                     <div className="shrink-0">
-                                        <p className="font-semibold text-[13px] text-[#f5c518]">Ses Dosyası Yükle</p>
+                                        <p className="font-semibold text-[13px] text-[#f5c518]">{isSeries ? 'Ses ve Altyazı Yükle' : 'Ses Dosyası Yükle'}</p>
                                         <p className="text-[11px] text-[#959ca3] mt-0.5 leading-relaxed">
-                                            Çoklu sürüm destekli; codec, kanal, bitrate, örnekleme, süre ve boyut otomatik algılanır.
+                                            {isSeries
+                                                ? 'Dosya adındaki S01E01 kodu kullanılır. Aşağıya numara girerseniz kuyruktaki tüm dosyalara uygulanır.'
+                                                : 'Codec, kanal, bitrate, örnekleme, süre ve boyut otomatik algılanır.'}
                                         </p>
                                     </div>
+
+                                    {isSeries && (
+                                        <div className="grid grid-cols-2 gap-2 text-[11px] text-[#d1d5db]">
+                                            {[['season_number', 'Sezon'], ['episode_number', 'Bölüm']].map(([field, label]) => (
+                                                <label key={field} className="flex flex-col gap-1">
+                                                    {label}
+                                                    <input
+                                                        type="number"
+                                                        min="1"
+                                                        max="65535"
+                                                        value={trackOptions[field]}
+                                                        disabled={uploadingTracks}
+                                                        onChange={(e) => setTrackOptions((prev) => ({ ...prev, [field]: e.target.value }))}
+                                                        className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1.5 text-[#f9f8ff]"
+                                                    />
+                                                </label>
+                                            ))}
+                                        </div>
+                                    )}
 
                                     <label
                                         onDragEnter={(e) => {
@@ -1875,12 +1932,12 @@ export default function AdminMediaPage() {
                                                     : 'Dosyaları sürükleyin veya tıklayın'}
                                         </span>
                                         <span className="text-[10.5px] text-[#959ca3] leading-snug">
-                                            {allowedExtensions.map((ext) => `.${ext}`).join(', ')}
+                                            {uploadExtensions.map((ext) => `.${ext}`).join(', ')}
                                         </span>
                                         <input
                                             type="file"
                                             multiple
-                                            accept={allowedExtensions.map((ext) => `.${ext}`).join(',')}
+                                            accept={uploadExtensions.map((ext) => `.${ext}`).join(',')}
                                             onChange={(e) => {
                                                 const picked = Array.from(e.target.files || []);
                                                 if (picked.length > 0) {

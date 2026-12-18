@@ -13,13 +13,13 @@ export function TrackUploadProvider({ children }) {
     const [progress, setProgress] = useState(0);
     const [stats, setStats] = useState({ percentLabel: '0.0', loadedMB: 0, totalMB: 0, speedText: '', etaText: '' });
     const [statusText, setStatusText] = useState('');
-    const [lastCompleted, setLastCompleted] = useState(null); // { mediaId, tracks, ts }
+    const [lastCompleted, setLastCompleted] = useState(null);
 
     const abortRef = useRef(null);
     const activeUploadIdRef = useRef(null);
     const activeMediaIdRef = useRef(null);
 
-    const startUpload = useCallback(async ({ media, files, options }) => {
+    const startUpload = useCallback(async ({ media, files, options, subtitleExtensions }) => {
         if (!media || !files?.length || uploading) return false;
 
         const applyProgress = (p) => {
@@ -52,11 +52,28 @@ export function TrackUploadProvider({ children }) {
 
         let succeeded = false;
         try {
-            const addedAll = [];
+            let audioCount = 0;
             for (let i = 0; i < files.length; i++) {
                 if (controller.signal.aborted) break;
                 const file = files[i];
                 const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
+                const extension = file.name.split('.').pop().toLowerCase();
+
+                if (media.type === 'series' && subtitleExtensions.includes(extension)) {
+                    setProgress(0);
+                    setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
+                    setStatusText(`${prefix}${file.name}`);
+                    const formData = new FormData();
+                    formData.append('file', file);
+                    if (options.season_number) formData.append('season_number', options.season_number);
+                    if (options.episode_number) formData.append('episode_number', options.episode_number);
+
+                    const res = await api.upload(`/admin/media/${media.id}/subtitles`, formData, applyProgress, file.size, controller.signal);
+                    succeeded = true;
+                    setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
+                    notify(res.message);
+                    continue;
+                }
 
                 const presign = await api.post(`/admin/media/${media.id}/tracks/presign`, {
                     file_name: file.name,
@@ -80,9 +97,9 @@ export function TrackUploadProvider({ children }) {
                     if (options.season_number) completePayload.season_number = Number(options.season_number);
                     if (options.episode_number) completePayload.episode_number = Number(options.episode_number);
 
-                    const res = await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
-                    addedAll.push(res.data);
-                    setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
+                    await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
+                    audioCount++;
+                    setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
                 } else {
                     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
@@ -151,19 +168,19 @@ export function TrackUploadProvider({ children }) {
                     if (options.season_number) finishPayload.season_number = Number(options.season_number);
                     if (options.episode_number) finishPayload.episode_number = Number(options.episode_number);
 
-                    const res = await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
+                    await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
                     activeUploadIdRef.current = null;
-                    addedAll.push(res.data);
-                    setLastCompleted({ mediaId: media.id, tracks: [res.data], ts: Date.now() });
+                    audioCount++;
+                    setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
                 }
             }
 
-            if (addedAll.length > 0) {
+            if (audioCount > 0) {
                 succeeded = true;
                 notify(
-                    addedAll.length > 1
-                        ? `${addedAll.length} ses sürümü eklendi.`
+                    audioCount > 1
+                        ? `${audioCount} ses sürümü eklendi.`
                         : 'Ses sürümü eklendi.'
                 );
             }

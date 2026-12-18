@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use App\Services\AudioRequestFulfillment;
+use App\Services\SiteSettingsService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class AudioTrack extends Model
 {
@@ -24,6 +26,19 @@ class AudioTrack extends Model
     protected static function booted(): void
     {
         static::saved(function (AudioTrack $track) {
+            if ($track->file_path && $track->season_number && $track->episode_number
+                && ($track->wasRecentlyCreated || $track->wasChanged(['season_number', 'episode_number', 'file_path']))
+                && $track->mediaItem?->type === 'series'
+                && ! app(SiteSettingsService::class)->isSubtitleExtension($track->file_name)) {
+                DB::transaction(function () use ($track): void {
+                    $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->first();
+                    $media?->pendingSubtitles()
+                        ->where('season_number', $track->season_number)
+                        ->where('episode_number', $track->episode_number)
+                        ->update(['audio_track_id' => $track->id]);
+                });
+            }
+
             if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged(['probe_status', 'file_path', 'bitrate']))) {
                 $media = $track->mediaItem;
                 if ($media) {

@@ -15,6 +15,7 @@ use App\Services\ExternalStorageService;
 use App\Services\StorageTransferService;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Mockery\MockInterface;
@@ -24,7 +25,7 @@ class StorageTransferTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_verified_files_switch_to_the_target_before_the_source_is_deleted_in_the_same_run(): void
+    public function test_only_catalogue_files_move_and_report_progress_before_their_sources_are_deleted(): void
     {
         Queue::fake([RunStorageTransfer::class]);
         [$source, $target] = $this->servers();
@@ -73,7 +74,15 @@ class StorageTransferTest extends TestCase
             if ($path === $sourcePath) {
                 $this->assertSame($target->id, $track->fresh()->storage_server_id);
                 $this->assertSame('audio', $objects[$target->id]['new/files/film.ac3']);
-                $objects[$server->id]['old/extra/late.txt'] = 'late upload';
+                $objects[$server->id]['old/files/late.ac3'] = 'late catalogue upload';
+                $objects[$server->id]['old/extra/late.txt'] = 'late external upload';
+                $track->mediaItem->tracks()->create([
+                    'title' => 'Geç kaydedilen ses',
+                    'file_name' => 'late.ac3',
+                    'storage_server_id' => $server->id,
+                    'file_path' => 'old/files/late.ac3',
+                    'probe_status' => 'done',
+                ]);
             }
         });
         $admin = User::factory()->create(['role' => 'admin']);
@@ -84,24 +93,37 @@ class StorageTransferTest extends TestCase
         $transfer = StorageTransfer::findOrFail($data->json('data.id'));
         Queue::assertPushedOn('depo_tasi', RunStorageTransfer::class, fn ($job) => $job->transferId === $transfer->id);
 
+        $transfer->update(['status' => 'copying']);
+        DB::table('storage_transfer_files')->insert([
+            'storage_transfer_id' => $transfer->id,
+            'source_path' => 'old/extra/info.txt',
+            'path_hash' => hash('sha256', 'old/extra/info.txt'),
+            'status' => 'pending',
+        ]);
+
         $this->runJob($transfer);
         $this->assertSame('completed', $transfer->fresh()->status);
-        $this->assertFalse($source->fresh()->is_active);
-        $this->assertTrue($target->fresh()->is_active);
+        $this->assertTrue($source->fresh()->is_active);
+        $this->assertFalse($target->fresh()->is_active);
         $this->assertSame($target->id, $track->fresh()->storage_server_id);
         $this->assertSame('new/files/film.ac3', $track->fresh()->file_path);
         $this->assertSame('https://downloads.example.test/new/files/film.ac3', $track->fresh()->public_url);
         $this->assertSame('new/files/legacy.ac3', $legacy->fresh()->file_path);
         $this->assertSame('new/files/film.srt', $subtitle->fresh()->file_path);
-        $this->assertSame('new/convert/result.ac3', $conversion->fresh()->output_path);
-        $this->assertSame('new/compress/tt1234567/season.zip', $archive->fresh()->file_path);
-        $this->assertSame('unlinked file', $objects[$target->id]['new/extra/info.txt']);
+        $this->assertSame('old/convert/result.ac3', $conversion->fresh()->output_path);
+        $this->assertSame('old/compress/tt1234567/season.zip', $archive->fresh()->file_path);
+        $this->assertSame('unlinked file', $objects[$source->id]['old/extra/info.txt']);
         $this->getJson('/api/admin/storage-transfers')->assertOk()
-            ->assertJsonPath('data.0.moved_files', 7)
-            ->assertJsonPath('data.0.cleaned_files', 7);
-        $this->assertSame('late upload', $objects[$target->id]['new/extra/late.txt']);
-        $this->assertSame([], $objects[$source->id]);
-        $this->assertCount(7, $objects[$target->id]);
+            ->assertJsonPath('data.0.moved_files', 4)
+            ->assertJsonPath('data.0.cleaned_files', 4);
+        $this->getJson("/api/admin/storage-transfers/{$transfer->id}/files")->assertOk()
+            ->assertJsonCount(4, 'data')->assertJsonPath('data.0.progress', 100);
+        $this->assertSame('late catalogue upload', $objects[$target->id]['new/files/late.ac3']);
+        $this->assertSame('late external upload', $objects[$source->id]['old/extra/late.txt']);
+        $this->assertArrayNotHasKey($sourcePath, $objects[$source->id]);
+        $this->assertSame('conversion', $objects[$source->id]['old/convert/result.ac3']);
+        $this->assertSame('archive', $objects[$source->id]['old/compress/tt1234567/season.zip']);
+        $this->assertCount(4, $objects[$target->id]);
         $this->assertSame($target->id, $track->fresh()->storage_server_id);
     }
 
@@ -197,10 +219,7 @@ class StorageTransferTest extends TestCase
     private function mockStorage(array &$objects, StorageServer $target, ?Closure $onDelete = null): void
     {
         $this->partialMock(ExternalStorageService::class, function (MockInterface $mock) use (&$objects, $target, $onDelete) {
-            $mock->shouldReceive('testConnection')->once()->withArgs(fn (StorageServer $server) => $server->id === $target->id)->andReturn(['ok' => true]);
-            $mock->shouldReceive('listTransferFiles')->andReturnUsing(function (StorageServer $server) use (&$objects) {
-                yield from array_keys($objects[$server->id]);
-            });
+            $mock->shouldNotReceive('testConnection');
             $mock->shouldReceive('fileExists')->andReturnUsing(function (StorageServer $server, string $path) use (&$objects) {
                 return isset($objects[$server->id][$path]);
             });
@@ -210,7 +229,12 @@ class StorageTransferTest extends TestCase
 
                 return $temporary;
             });
-            $mock->shouldReceive('upload')->andReturnUsing(function (StorageServer $server, string $temporary, string $path) use (&$objects) {
+            $mock->shouldReceive('upload')->andReturnUsing(function (StorageServer $server, string $temporary, string $path, string $mime, Closure $progress) use (&$objects, $target) {
+                $this->assertSame($target->id, $server->id);
+                $progress(0.42);
+                $this->getJson('/api/admin/storage-transfers')->assertOk()
+                    ->assertJsonPath('data.0.current_file.progress', 42)
+                    ->assertJsonPath('data.0.current_file.stage', 'uploading');
                 $key = $server->base_path.'/'.$path;
                 $objects[$server->id][$key] = file_get_contents($temporary);
 
