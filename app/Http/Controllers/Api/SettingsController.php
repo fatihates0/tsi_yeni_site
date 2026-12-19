@@ -189,6 +189,7 @@ class SettingsController extends Controller
             ->map(function (VipPlan $plan) {
                 $data = $plan->toArray();
                 $data['features'] = $plan->buildDynamicFeatures();
+                $data['pricing_options'] = $plan->resolvedPricingOptions();
 
                 return $data;
             });

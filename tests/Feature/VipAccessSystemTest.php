@@ -574,4 +574,165 @@ class VipAccessSystemTest extends TestCase
             'note' => 'Admin tarafından kaldırıldı',
         ]);
     }
+
+    public function test_admin_can_create_and_update_vip_plan_with_pricing_options(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $createPayload = [
+            'name' => 'Diamond VIP',
+            'description' => 'Multi-cycle VIP plan',
+            'currency' => 'TRY',
+            'is_active' => true,
+            'pricing_options' => [
+                '1' => 120,
+                '3' => 330,
+                '6' => 600,
+                '12' => 1100,
+                'lifetime' => 3000,
+            ],
+        ];
+
+        $createRes = $this->actingAs($admin)
+            ->postJson('/api/admin/vip-plans', $createPayload)
+            ->assertCreated();
+
+        $planId = $createRes->json('data.id');
+        $createRes->assertJsonPath('data.monthly_price', 120)
+            ->assertJsonPath('data.yearly_price', 1100)
+            ->assertJsonPath('data.pricing_options.1', 120)
+            ->assertJsonPath('data.pricing_options.3', 330)
+            ->assertJsonPath('data.pricing_options.6', 600)
+            ->assertJsonPath('data.pricing_options.12', 1100)
+            ->assertJsonPath('data.pricing_options.lifetime', 3000);
+
+        $updateRes = $this->actingAs($admin)
+            ->putJson("/api/admin/vip-plans/{$planId}", [
+                'name' => 'Diamond VIP',
+                'is_active' => true,
+                'pricing_options' => [
+                    '1' => 150,
+                    '3' => 400,
+                    '6' => null,
+                    '12' => 1400,
+                    'lifetime' => 3500,
+                ],
+            ])
+            ->assertOk();
+
+        $updateRes->assertJsonPath('data.monthly_price', 150)
+            ->assertJsonPath('data.yearly_price', 1400)
+            ->assertJsonPath('data.pricing_options.1', 150)
+            ->assertJsonPath('data.pricing_options.3', 400)
+            ->assertJsonPath('data.pricing_options.6', null)
+            ->assertJsonPath('data.pricing_options.12', 1400)
+            ->assertJsonPath('data.pricing_options.lifetime', 3500);
+
+        // Legacy plan without pricing_options should still expose resolved pricing_options on GET endpoints.
+        $legacy = VipPlan::create([
+            'name' => 'Legacy VIP',
+            'slug' => 'legacy-vip',
+            'description' => 'Legacy plan',
+            'features' => [],
+            'monthly_price' => 80,
+            'yearly_price' => 800,
+            'is_lifetime' => false,
+            'is_active' => true,
+        ]);
+
+        $publicRes = $this->getJson('/api/vip-plans')->assertOk();
+        $legacyRow = collect($publicRes->json('data'))->firstWhere('id', $legacy->id);
+        $this->assertNotNull($legacyRow);
+        $this->assertSame([
+            '1' => 80,
+            '3' => null,
+            '6' => null,
+            '12' => 800,
+            'lifetime' => null,
+        ], $legacyRow['pricing_options']);
+
+        $diamondRow = collect($publicRes->json('data'))->firstWhere('id', $planId);
+        $this->assertSame([
+            '1' => 150,
+            '3' => 400,
+            '6' => null,
+            '12' => 1400,
+            'lifetime' => 3500,
+        ], $diamondRow['pricing_options']);
+    }
+
+    public function test_admin_can_assign_vip_with_billing_cycles_and_lifetime(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $plan = VipPlan::create([
+            'name' => 'Ultra VIP',
+            'slug' => 'ultra-vip',
+            'description' => 'Ultra VIP plan',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 900,
+            'currency' => 'TRY',
+            'is_lifetime' => false,
+            'is_active' => true,
+            'pricing_options' => [
+                '1' => 100,
+                '3' => 270,
+                '6' => 500,
+                '12' => 900,
+                'lifetime' => 2500,
+            ],
+        ]);
+
+        $startsAt = now()->startOfSecond();
+
+        foreach ([1, 3, 6, 12] as $months) {
+            $user = User::factory()->create();
+            $cycle = (string) $months;
+
+            $res = $this->actingAs($admin)
+                ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                    'vip_plan_id' => $plan->id,
+                    'billing_cycle' => $cycle,
+                    'starts_at' => $startsAt->toIso8601String(),
+                ])
+                ->assertOk();
+
+            $fresh = $user->fresh();
+            $this->assertSame('active', $fresh->vip_status);
+            $this->assertNotNull($fresh->vip_expires_at);
+            $this->assertSame(
+                $startsAt->copy()->addMonths($months)->toIso8601String(),
+                $fresh->vip_expires_at->toIso8601String(),
+                "Cycle {$cycle} should add {$months} months"
+            );
+            $res->assertJsonPath('vip_summary.is_lifetime', false);
+
+            $history = VipSubscriptionHistory::where('user_id', $user->id)->latest('id')->first();
+            $this->assertNotNull($history);
+            $this->assertSame($cycle, $history->meta['billing_cycle'] ?? null);
+            $this->assertSame($plan->pricing_options[$cycle], $history->meta['price'] ?? null);
+            $this->assertSame('TRY', $history->meta['currency'] ?? null);
+        }
+
+        // Lifetime cycle sets vip_expires_at = null.
+        $lifetimeUser = User::factory()->create();
+        $lifetimeRes = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$lifetimeUser->id}/vip/assign", [
+                'vip_plan_id' => $plan->id,
+                'billing_cycle' => 'lifetime',
+                'starts_at' => $startsAt->toIso8601String(),
+            ])
+            ->assertOk();
+
+        $freshLifetime = $lifetimeUser->fresh();
+        $this->assertSame('active', $freshLifetime->vip_status);
+        $this->assertNull($freshLifetime->vip_expires_at);
+        $lifetimeRes->assertJsonPath('vip_summary.is_lifetime', true)
+            ->assertJsonPath('vip_summary.days_remaining', null);
+
+        $lifetimeHistory = VipSubscriptionHistory::where('user_id', $lifetimeUser->id)->latest('id')->first();
+        $this->assertNotNull($lifetimeHistory);
+        $this->assertSame('lifetime', $lifetimeHistory->meta['billing_cycle'] ?? null);
+        $this->assertSame(2500, $lifetimeHistory->meta['price'] ?? null);
+    }
 }

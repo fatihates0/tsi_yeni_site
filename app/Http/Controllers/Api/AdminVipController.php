@@ -26,7 +26,10 @@ class AdminVipController extends Controller
             ->withCount('users')
             ->orderBy('sort_order')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->each(function (VipPlan $plan): void {
+                $plan->setAttribute('pricing_options', $plan->resolvedPricingOptions());
+            });
 
         return response()->json([
             'data' => $plans,
@@ -200,6 +203,7 @@ class AdminVipController extends Controller
 
         $validated = $request->validate([
             'vip_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
+            'billing_cycle' => ['nullable', Rule::in(VipPlan::PRICING_CYCLES)],
             'starts_at' => ['nullable', 'date'],
             'expires_at' => ['nullable', 'date'],
             'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
@@ -442,8 +446,14 @@ class AdminVipController extends Controller
             'slug' => $slugRule,
             'badge' => ['nullable', 'string', 'max:60'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'monthly_price' => ['required', 'integer', 'min:0'],
-            'yearly_price' => ['required', 'integer', 'min:0'],
+            'monthly_price' => ['required_without:pricing_options', 'nullable', 'integer', 'min:0'],
+            'yearly_price' => ['required_without:pricing_options', 'nullable', 'integer', 'min:0'],
+            'pricing_options' => ['nullable', 'array'],
+            'pricing_options.1' => ['nullable', 'integer', 'min:0'],
+            'pricing_options.3' => ['nullable', 'integer', 'min:0'],
+            'pricing_options.6' => ['nullable', 'integer', 'min:0'],
+            'pricing_options.12' => ['nullable', 'integer', 'min:0'],
+            'pricing_options.lifetime' => ['nullable', 'integer', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10'],
             'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'is_lifetime' => ['boolean'],
@@ -475,6 +485,20 @@ class AdminVipController extends Controller
             'audio_codec_ids' => ['nullable', 'array'],
             'audio_codec_ids.*' => ['integer', 'exists:audio_codecs,id'],
         ]);
+
+        if (array_key_exists('pricing_options', $data) && is_array($data['pricing_options'])) {
+            $normalized = [];
+            foreach (VipPlan::PRICING_CYCLES as $cycle) {
+                $val = $data['pricing_options'][$cycle] ?? null;
+                $normalized[$cycle] = ($val === null || $val === '') ? null : (int) $val;
+            }
+            $data['pricing_options'] = $normalized;
+            $data['monthly_price'] = $normalized['1'] ?? 0;
+            $data['yearly_price'] = $normalized['12'] ?? 0;
+        } else {
+            $data['monthly_price'] = (int) ($data['monthly_price'] ?? 0);
+            $data['yearly_price'] = (int) ($data['yearly_price'] ?? 0);
+        }
 
         $data['description'] = $data['description'] ?? '';
         $data['features'] = $data['features'] ?? [];

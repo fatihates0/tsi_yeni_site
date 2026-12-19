@@ -8,11 +8,14 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class VipPlan extends Model
 {
+    public const PRICING_CYCLES = ['1', '3', '6', '12', 'lifetime'];
+
     protected $guarded = [];
 
     protected $casts = [
         'features' => 'array',
         'allowed_channels' => 'array',
+        'pricing_options' => 'array',
         'is_popular' => 'boolean',
         'is_active' => 'boolean',
         'is_lifetime' => 'boolean',
@@ -43,8 +46,8 @@ class VipPlan extends Model
     public function audioCodecs(): BelongsToMany
     {
         return $this->belongsToMany(AudioCodec::class, 'vip_plan_audio_codec')
-            ->orderBy('sort_order')
-            ->orderBy('id');
+            ->orderBy('audio_codecs.sort_order')
+            ->orderBy('audio_codecs.id');
     }
 
     public function users(): HasMany
@@ -55,6 +58,46 @@ class VipPlan extends Model
     public function subscriptionHistories(): HasMany
     {
         return $this->hasMany(VipSubscriptionHistory::class, 'vip_plan_id');
+    }
+
+    /**
+     * Resolve per-cycle pricing options (`1`, `3`, `6`, `12`, `lifetime`),
+     * falling back to legacy `monthly_price`, `yearly_price`, and `is_lifetime` columns.
+     *
+     * @return array<string, int|null>
+     */
+    public function resolvedPricingOptions(): array
+    {
+        $raw = $this->pricing_options;
+        if (is_array($raw) && count($raw) > 0) {
+            $resolved = [];
+            foreach (self::PRICING_CYCLES as $cycle) {
+                $val = $raw[$cycle] ?? null;
+                $resolved[$cycle] = ($val === null || $val === '') ? null : (int) $val;
+            }
+
+            return $resolved;
+        }
+
+        return [
+            '1' => $this->monthly_price !== null ? (int) $this->monthly_price : null,
+            '3' => null,
+            '6' => null,
+            '12' => $this->yearly_price !== null ? (int) $this->yearly_price : null,
+            'lifetime' => $this->is_lifetime
+                ? (int) ($this->yearly_price ?: $this->monthly_price ?: 0)
+                : null,
+        ];
+    }
+
+    /**
+     * Resolve the configured price for a given billing cycle, or null if not offered.
+     */
+    public function priceForCycle(string $cycle): ?int
+    {
+        $options = $this->resolvedPricingOptions();
+
+        return $options[$cycle] ?? null;
     }
 
     /**

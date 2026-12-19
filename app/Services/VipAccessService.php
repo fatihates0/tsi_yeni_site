@@ -717,6 +717,11 @@ class VipAccessService
             if ($plan !== null) {
                 if (! empty($options['expires_at'])) {
                     $expiresAt = Carbon::parse($options['expires_at']);
+                } elseif (! empty($options['billing_cycle'])) {
+                    $cycle = (string) $options['billing_cycle'];
+                    $expiresAt = $cycle === 'lifetime'
+                        ? null
+                        : $startsAt->copy()->addMonths((int) $cycle);
                 } elseif ($plan->is_lifetime && empty($options['duration_days'])) {
                     $expiresAt = null;
                 } elseif (! empty($options['duration_days'])) {
@@ -772,6 +777,14 @@ class VipAccessService
                 'vip_status' => $plan ? ($expiresAt && $expiresAt->isPast() ? 'expired' : 'active') : 'revoked',
             ]);
 
+            $meta = is_array($options['meta'] ?? null) ? $options['meta'] : [];
+            if ($plan !== null && ! empty($options['billing_cycle'])) {
+                $cycle = (string) $options['billing_cycle'];
+                $meta['billing_cycle'] = $cycle;
+                $meta['price'] = $plan->priceForCycle($cycle);
+                $meta['currency'] = $plan->currency ?? 'TRY';
+            }
+
             VipSubscriptionHistory::create([
                 'user_id' => $locked->id,
                 'vip_plan_id' => $plan?->id,
@@ -783,7 +796,7 @@ class VipAccessService
                 'expires_at' => $plan ? $expiresAt : null,
                 'previous_expires_at' => $previousExpiresAt,
                 'note' => $options['note'] ?? null,
-                'meta' => $options['meta'] ?? null,
+                'meta' => ! empty($meta) ? $meta : null,
             ]);
 
             return $locked->fresh('vipPlanRef.audioCodecs');
@@ -977,10 +990,10 @@ class VipAccessService
             ] : null,
             'starts_at' => $user->vip_starts_at?->toIso8601String(),
             'expires_at' => $user->vip_expires_at?->toIso8601String(),
-            'is_lifetime' => (bool) ($plan?->is_lifetime && $user->vip_expires_at === null),
+            'is_lifetime' => (bool) ($plan !== null && $user->vip_status === 'active' && $user->vip_expires_at === null),
             'days_remaining' => $user->vip_expires_at && $user->vip_expires_at->isFuture()
                 ? (int) now()->diffInDays($user->vip_expires_at, false)
-                : ($plan?->is_lifetime && $user->vip_expires_at === null ? null : 0),
+                : ($plan !== null && $user->vip_status === 'active' && $user->vip_expires_at === null ? null : 0),
             'allowed_codec_ids' => $allowedIds,
             'limits' => $this->effectiveLimits($user),
             'usage' => $this->getUsageSnapshot($user),
