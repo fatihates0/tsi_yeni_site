@@ -67,6 +67,18 @@ export default function AdminVipPage() {
     const [form, setForm] = useState(EMPTY_PLAN);
     const [saving, setSaving] = useState(false);
     const [codecFilter, setCodecFilter] = useState('');
+    const [slugTouched, setSlugTouched] = useState(false);
+
+    const toSlug = (text) => {
+        const trMap = { ğ: 'g', Ğ: 'g', ü: 'u', Ü: 'u', ş: 's', Ş: 's', ı: 'i', İ: 'i', ö: 'o', Ö: 'o', ç: 'c', Ç: 'c' };
+        return String(text || '')
+            .replace(/[ğĞüÜşŞıİöÖçÇ]/g, (ch) => trMap[ch] || ch)
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '');
+    };
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [forceDeleteInfo, setForceDeleteInfo] = useState(null);
     const [deleting, setDeleting] = useState(false);
@@ -97,12 +109,14 @@ export default function AdminVipPage() {
     const openCreate = () => {
         setEditingId(null);
         setForm({ ...EMPTY_PLAN });
+        setSlugTouched(false);
         setCodecFilter('');
         setModalOpen(true);
     };
 
     const openEdit = (plan) => {
         setEditingId(plan.id);
+        setSlugTouched(false);
         setForm({
             name: plan.name || '',
             slug: plan.slug || '',
@@ -657,10 +671,39 @@ export default function AdminVipPage() {
 
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
                             <Field label="Paket Adı *">
-                                <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputCls} placeholder="Örn: VIP Ultra" />
+                                <input
+                                    required
+                                    value={form.name}
+                                    onChange={(e) => {
+                                        const name = e.target.value;
+                                        setSlugTouched(false);
+                                        setForm((prev) => ({
+                                            ...prev,
+                                            name,
+                                            slug: toSlug(name),
+                                        }));
+                                    }}
+                                    className={inputCls}
+                                    placeholder="Örn: VIP Ultra"
+                                />
                             </Field>
                             <Field label="Slug (opsiyonel)">
-                                <input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} className={inputCls} placeholder="otomatik oluşturulur" />
+                                <input
+                                    value={form.slug}
+                                    onChange={(e) => {
+                                        const slug = e.target.value;
+                                        setSlugTouched(slug.trim() !== '');
+                                        setForm((prev) => ({ ...prev, slug }));
+                                    }}
+                                    onBlur={() => {
+                                        if (!form.slug.trim() && form.name.trim()) {
+                                            setSlugTouched(false);
+                                            setForm((prev) => ({ ...prev, slug: toSlug(prev.name) }));
+                                        }
+                                    }}
+                                    className={inputCls}
+                                    placeholder="otomatik oluşturulur"
+                                />
                             </Field>
                             <Field label="Rozet">
                                 <input value={form.badge} onChange={(e) => setForm({ ...form, badge: e.target.value })} className={inputCls} placeholder="En Popüler" />

@@ -67,7 +67,9 @@ class AdminVipController extends Controller
         $codecIds = $validated['audio_codec_ids'] ?? null;
         unset($validated['audio_codec_ids']);
 
-        if (isset($validated['slug'])) {
+        if (empty($validated['slug'])) {
+            $validated['slug'] = Str::slug($validated['name']);
+        } else {
             $validated['slug'] = Str::slug($validated['slug']);
         }
 

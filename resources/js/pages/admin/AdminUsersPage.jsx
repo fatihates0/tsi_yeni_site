@@ -296,15 +296,24 @@ export default function AdminUsersPage() {
         }
     };
 
-    const handleExtend = async (days) => {
-        if (!selectedUser) return;
-        try {
-            const res = await api.post(`/admin/users/${selectedUser.id}/vip/extend`, { days });
-            notify(res.message);
-            await refreshModal(selectedUser.id);
-        } catch (err) {
-            notify(err.message, 'error');
-        }
+    const handleExtend = (days) => {
+        setAssignForm((prev) => {
+            const parseLocalDate = (str) => {
+                if (!str) return null;
+                const [y, m, d] = str.split('-').map(Number);
+                return y && m && d ? new Date(y, m - 1, d) : null;
+            };
+            const base = parseLocalDate(prev.expires_at) || new Date();
+            base.setDate(base.getDate() + days);
+            const minDate = parseLocalDate(prev.starts_at);
+            if (minDate && base < minDate) {
+                base.setTime(minDate.getTime());
+            }
+            const yyyy = base.getFullYear();
+            const mm = String(base.getMonth() + 1).padStart(2, '0');
+            const dd = String(base.getDate()).padStart(2, '0');
+            return { ...prev, expires_at: `${yyyy}-${mm}-${dd}` };
+        });
     };
 
     const handleOverrides = async (e) => {
@@ -881,6 +890,7 @@ export default function AdminUsersPage() {
                                                         <input
                                                             type="date"
                                                             value={assignForm.expires_at}
+                                                            min={assignForm.starts_at || undefined}
                                                             onChange={(e) => setAssignForm({ ...assignForm, expires_at: e.target.value })}
                                                             className={inputCls}
                                                         />
