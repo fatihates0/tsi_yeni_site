@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\AudioCodec;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\User;
@@ -181,23 +182,37 @@ class SettingsController extends Controller
 
     public function vipPlans(): JsonResponse
     {
+        $codecNamesById = AudioCodec::orderBy('sort_order')
+            ->orderBy('id')
+            ->pluck('name', 'id');
+
         $plans = VipPlan::with('audioCodecs:id,name,image_path')
             ->where('is_active', true)
             ->where('slug', '!=', 'standart-uye')
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()
-            ->map(function (VipPlan $plan) {
+            ->map(function (VipPlan $plan) use ($codecNamesById) {
                 $data = $plan->toArray();
                 $data['features'] = $plan->buildDynamicFeatures();
                 $data['pricing_options'] = $plan->resolvedPricingOptions();
                 $data['cycle_overrides'] = $plan->cycle_overrides ?? [];
 
                 $cycleFeatures = [];
+                $cycleCodecNames = [];
                 foreach (VipPlan::PRICING_CYCLES as $cycle) {
                     $cycleFeatures[$cycle] = $plan->buildDynamicFeatures($cycle);
+                    $cfg = $plan->effectiveConfigForCycle($cycle);
+                    if (! $cfg['all_codecs_allowed'] && is_array($cfg['audio_codec_ids'])) {
+                        $cycleCodecNames[$cycle] = collect($cfg['audio_codec_ids'])
+                            ->map(fn ($id) => $codecNamesById[$id] ?? null)
+                            ->filter()
+                            ->values()
+                            ->all();
+                    }
                 }
                 $data['cycle_features'] = $cycleFeatures;
+                $data['cycle_codec_names'] = $cycleCodecNames;
 
                 return $data;
             });

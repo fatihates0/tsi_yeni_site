@@ -399,12 +399,19 @@ export default function VipPlansPage() {
                                     },
                                     {
                                         label: 'Ses Codec Erişimi',
-                                        render: (cfg, plan) => {
+                                        render: (cfg, plan, cycleKey) => {
                                             if (cfg.all_codecs_allowed) {
-                                                return { text: 'Tüm Formatlar (Atmos / DTS-HD)', tone: 'unlimited' };
+                                                return { text: 'Tüm Formatlar', tone: 'unlimited' };
                                             }
-                                            const count = plan.audio_codecs?.length || 0;
-                                            return { text: count > 0 ? `Seçili ${count} Format` : 'Temel Formatlar', tone: 'limited' };
+                                            const names = Array.isArray(plan.cycle_codec_names?.[cycleKey])
+                                                ? plan.cycle_codec_names[cycleKey]
+                                                : (plan.audio_codecs || []).map((c) => c.name);
+                                            if (names.length === 0) {
+                                                return { text: 'Codec Seçilmedi', tone: 'off' };
+                                            }
+                                            const preview = names.slice(0, 3).join(', ');
+                                            const extra = names.length > 3 ? ` +${names.length - 3}` : '';
+                                            return { text: `${preview}${extra}`, tone: 'limited' };
                                         },
                                     },
                                     {
@@ -421,7 +428,7 @@ export default function VipPlansPage() {
                                         {plans.map((plan) => {
                                             const ap = getPlanPricing(plan);
                                             const cfg = getEffectivePlanConfig(plan, ap.key);
-                                            const cell = row.render(cfg, plan);
+                                            const cell = row.render(cfg, plan, ap.key);
                                             const cls =
                                                 cell.tone === 'unlimited'
                                                     ? 'text-emerald-400 font-semibold'
