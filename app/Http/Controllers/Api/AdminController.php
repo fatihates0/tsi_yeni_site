@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\AuditMediaStorage;
+use App\Jobs\BuildSeasonArchive;
 use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\FetchImdbMetadataJob;
 use App\Jobs\RefreshImdbRatingsJob;
@@ -105,6 +106,8 @@ class AdminController extends Controller
             'pendingSubtitles',
             'seasonArchives' => fn ($archives) => $archives->where('status', 'ready')->whereNotNull('file_path')
                 ->orderBy('season')->orderBy('archive_name')->select('media_item_id', 'uuid', 'season', 'archive_name'),
+            'activeSeasonArchives' => fn ($archives) => $archives->whereIn('status', ['queued', 'processing'])
+                ->orderBy('season')->orderBy('archive_name')->select('media_item_id', 'uuid', 'season', 'archive_name', 'status', 'progress', 'stage', 'updated_at'),
         ]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
@@ -343,30 +346,33 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi güncellendi.', 'data' => $item->fresh('tracks')]);
     }
 
+    public function mediaSeasonArchives(int $mediaId): JsonResponse
+    {
+        MediaItem::findOrFail($mediaId);
+
+        $archives = SeasonArchive::with('storageServer:id,name,driver')
+            ->where('media_item_id', $mediaId)
+            ->orderBy('season')
+            ->orderBy('archive_name')
+            ->orderByDesc('updated_at')
+            ->get()
+            ->map(fn (SeasonArchive $archive): array => $this->formatAdminSeasonArchive($archive));
+
+        return response()->json(['data' => $archives]);
+    }
+
     public function seasonArchivesIndex(): JsonResponse
     {
         $archives = SeasonArchive::with([
             'mediaItem:id,title,poster_url',
-            'storageServer:id,name',
+            'storageServer:id,name,driver',
         ])
             ->latest()
             ->get()
-            ->map(fn (SeasonArchive $archive): array => [
-                'uuid' => $archive->uuid,
-                'media_item_id' => $archive->media_item_id,
-                'media_item' => $archive->mediaItem,
-                'storage_server' => $archive->storageServer,
-                'season' => $archive->season,
-                'archive_name' => $archive->archive_name,
-                'status' => $archive->status,
-                'progress' => $archive->progress,
-                'stage' => $archive->stage,
-                'expires_at' => $archive->expires_at?->toIso8601String(),
-                'created_at' => $archive->created_at?->toIso8601String(),
-                'download_url' => $archive->status === 'ready' && $archive->file_path
-                    ? "/api/admin/season-archives/{$archive->uuid}/download"
-                    : null,
-            ]);
+            ->map(fn (SeasonArchive $archive): array => array_merge(
+                $this->formatAdminSeasonArchive($archive),
+                ['media_item' => $archive->mediaItem]
+            ));
 
         return response()->json(['data' => $archives]);
     }
@@ -383,10 +389,64 @@ class AdminController extends Controller
         });
     }
 
+    public function seasonArchiveCancel(string $uuid, ExternalStorageService $storage): JsonResponse
+    {
+        $cancelled = DB::transaction(function () use ($uuid, $storage): ?SeasonArchive {
+            $archive = SeasonArchive::with('storageServer')->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+
+            if (! $archive->isActive()) {
+                return null;
+            }
+
+            Cache::put(BuildSeasonArchive::cancelCacheKey($archive->uuid), true, now()->addHours(2));
+            $this->deletePendingSeasonArchiveJobs($archive->uuid);
+            SeasonArchive::cleanupLocalTempFiles($archive->uuid);
+
+            if ($archive->storageServer) {
+                $remotePath = $archive->file_path ?: ($archive->destination_key
+                    ? $storage->storedPath($archive->storageServer, $archive->destination_key)
+                    : null);
+                if ($remotePath) {
+                    $storage->delete($archive->storageServer, $remotePath);
+                }
+            } elseif ($archive->file_path) {
+                Storage::disk('local')->delete($archive->file_path);
+            }
+
+            $archive->update([
+                'status' => 'cancelled',
+                'progress' => 0,
+                'stage' => 'İptal edildi',
+                'file_path' => null,
+                'expires_at' => now(),
+            ]);
+            $archive->requesters()->detach();
+
+            return $archive->fresh(['storageServer:id,name,driver']);
+        }, 3);
+
+        if (! $cancelled) {
+            return response()->json([
+                'message' => 'Yalnızca kuyruktaki veya devam eden sezon paketleme işlemleri iptal edilebilir.',
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'Sezon paketleme işlemi iptal edildi.',
+            'data' => $this->formatAdminSeasonArchive($cancelled),
+        ]);
+    }
+
     public function seasonArchiveDestroy(string $uuid, ExternalStorageService $storage): JsonResponse
     {
         DB::transaction(function () use ($uuid, $storage): void {
             $archive = SeasonArchive::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+
+            if ($archive->isActive()) {
+                Cache::put(BuildSeasonArchive::cancelCacheKey($archive->uuid), true, now()->addHours(2));
+                $this->deletePendingSeasonArchiveJobs($archive->uuid);
+            }
+            SeasonArchive::cleanupLocalTempFiles($archive->uuid);
 
             if ($archive->file_path) {
                 try {
@@ -401,6 +461,41 @@ class AdminController extends Controller
         });
 
         return response()->json(['message' => 'Sezon ZIP dosyası silindi.']);
+    }
+
+    /** @return array<string, mixed> */
+    private function formatAdminSeasonArchive(SeasonArchive $archive): array
+    {
+        return [
+            'uuid' => $archive->uuid,
+            'media_item_id' => $archive->media_item_id,
+            'storage_server' => $archive->storageServer,
+            'season' => $archive->season,
+            'archive_name' => $archive->archive_name,
+            'status' => $archive->status,
+            'progress' => $archive->progress,
+            'stage' => $archive->stage,
+            'is_stuck' => $archive->isStuck(),
+            'expires_at' => $archive->expires_at?->toIso8601String(),
+            'created_at' => $archive->created_at?->toIso8601String(),
+            'updated_at' => $archive->updated_at?->toIso8601String(),
+            'download_url' => $archive->status === 'ready' && $archive->file_path
+                ? "/api/admin/season-archives/{$archive->uuid}/download"
+                : null,
+        ];
+    }
+
+    private function deletePendingSeasonArchiveJobs(string $uuid): void
+    {
+        if (! Schema::hasTable('jobs')) {
+            return;
+        }
+
+        DB::table('jobs')
+            ->where('queue', BuildSeasonArchive::QUEUE)
+            ->whereNull('reserved_at')
+            ->where('payload', 'like', "%{$uuid}%")
+            ->delete();
     }
 
     public function seasonArchiveBulkDestroy(Request $request, ExternalStorageService $storage): JsonResponse

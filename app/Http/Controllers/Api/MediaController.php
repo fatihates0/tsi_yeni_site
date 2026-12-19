@@ -19,6 +19,7 @@ use App\Services\VipAccessService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -503,7 +504,7 @@ class MediaController extends Controller
 
             $server = $archive?->file_path ? $archive->storageServer : $storage->pickArchiveServer($sourceServerIds);
 
-            $expired = $archive?->expires_at?->isPast();
+            $expired = $archive?->expires_at?->isPast() || in_array($archive?->status, ['failed', 'cancelled'], true);
             $archive ??= new SeasonArchive(['uuid' => (string) Str::uuid(), 'destination_key' => $destination]);
             $archive->fill([
                 'media_item_id' => $media->id,
@@ -527,6 +528,7 @@ class MediaController extends Controller
         }, 3);
 
         if ($enqueue) {
+            Cache::forget(BuildSeasonArchive::cancelCacheKey($archive->uuid));
             $job = new BuildSeasonArchive($archive->uuid);
             try {
                 dispatch($job);

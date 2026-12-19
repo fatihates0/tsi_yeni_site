@@ -94,9 +94,11 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
     Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump']);
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
+    Route::get('/media/{mediaId}/season-archives', [AdminController::class, 'mediaSeasonArchives'])->whereNumber('mediaId');
     Route::get('/season-archives', [AdminController::class, 'seasonArchivesIndex']);
     Route::post('/season-archives/bulk-delete', [AdminController::class, 'seasonArchiveBulkDestroy']);
     Route::get('/season-archives/{uuid}/download', [AdminController::class, 'seasonArchiveDownload'])->whereUuid('uuid');
+    Route::post('/season-archives/{uuid}/cancel', [AdminController::class, 'seasonArchiveCancel'])->whereUuid('uuid');
     Route::delete('/season-archives/{uuid}', [AdminController::class, 'seasonArchiveDestroy'])->whereUuid('uuid');
     Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign']);
     Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete']);

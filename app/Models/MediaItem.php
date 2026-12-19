@@ -51,6 +51,11 @@ class MediaItem extends Model
         return $this->hasMany(SeasonArchive::class);
     }
 
+    public function activeSeasonArchives(): HasMany
+    {
+        return $this->hasMany(SeasonArchive::class)->whereIn('status', ['queued', 'processing']);
+    }
+
     public function comments(): HasMany
     {
         return $this->hasMany(Comment::class)->latest();

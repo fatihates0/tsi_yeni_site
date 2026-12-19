@@ -225,15 +225,19 @@ class ExternalStorageService
         }
     }
 
-    private function monitorUpload(CurlHandle $handle, ?Closure $onProgress): void
+    private function monitorUpload(CurlHandle $handle, ?Closure $onProgress, ?Closure $shouldCancel = null): void
     {
-        if (! $onProgress) {
+        if (! $onProgress && ! $shouldCancel) {
             return;
         }
 
         curl_setopt($handle, CURLOPT_NOPROGRESS, false);
-        curl_setopt($handle, CURLOPT_XFERINFOFUNCTION, function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress): int {
-            if ($uploadTotal > 0) {
+        curl_setopt($handle, CURLOPT_XFERINFOFUNCTION, function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress, $shouldCancel): int {
+            if ($shouldCancel && $shouldCancel()) {
+                return 1;
+            }
+
+            if ($onProgress && $uploadTotal > 0) {
                 $onProgress(min(1, $uploaded / $uploadTotal));
             }
 
@@ -246,7 +250,7 @@ class ExternalStorageService
      *
      * @return array{path: string, public_url: ?string}
      */
-    public function upload(StorageServer $server, string $localPath, string $remoteKey, ?string $mimeType = null, ?Closure $onProgress = null): array
+    public function upload(StorageServer $server, string $localPath, string $remoteKey, ?string $mimeType = null, ?Closure $onProgress = null, ?Closure $shouldCancel = null): array
     {
         if (! is_file($localPath)) {
             throw new RuntimeException('Yüklenecek yerel dosya bulunamadı.');
@@ -256,9 +260,9 @@ class ExternalStorageService
         $mime = $mimeType ?: 'application/octet-stream';
 
         match ($server->driver) {
-            'ftp', 'ftps' => $this->uploadFtp($server, $localPath, $key, $onProgress),
-            'webdav' => $this->uploadWebDav($server, $localPath, $key, $mime, $onProgress),
-            's3' => $this->uploadS3($server, $localPath, $key, $mime, $onProgress),
+            'ftp', 'ftps' => $this->uploadFtp($server, $localPath, $key, $onProgress, $shouldCancel),
+            'webdav' => $this->uploadWebDav($server, $localPath, $key, $mime, $onProgress, $shouldCancel),
+            's3' => $this->uploadS3($server, $localPath, $key, $mime, $onProgress, $shouldCancel),
             default => throw new RuntimeException("Desteklenmeyen depolama sürücüsü: {$server->driver}"),
         };
 
@@ -451,7 +455,7 @@ class ExternalStorageService
     /**
      * Streams a remote FTP/FTPS/WebDAV object to a temporary local file for full-file ffprobe scanning.
      */
-    public function downloadToTemp(StorageServer $server, string $remoteKey): string
+    public function downloadToTemp(StorageServer $server, string $remoteKey, ?Closure $shouldCancel = null): string
     {
         $key = ltrim(str_replace('\\', '/', $remoteKey), '/');
         $tmpFile = tempnam(sys_get_temp_dir(), 'tsi_scan_');
@@ -491,6 +495,10 @@ class ExternalStorageService
             }
             if ($server->driver === 'ftps') {
                 $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+            }
+            if ($shouldCancel) {
+                $opts[CURLOPT_NOPROGRESS] = false;
+                $opts[CURLOPT_XFERINFOFUNCTION] = static fn (): int => $shouldCancel() ? 1 : 0;
             }
 
             curl_setopt_array($ch, $opts);
@@ -552,6 +560,10 @@ class ExternalStorageService
             }
             if ($server->driver === 'ftps') {
                 $opts[CURLOPT_USE_SSL] = CURLUSESSL_ALL;
+            }
+            if ($shouldCancel) {
+                $opts[CURLOPT_NOPROGRESS] = false;
+                $opts[CURLOPT_XFERINFOFUNCTION] = static fn (): int => $shouldCancel() ? 1 : 0;
             }
 
             curl_setopt_array($ch, $opts);
@@ -744,7 +756,7 @@ class ExternalStorageService
         return "{$target['url']}?{$canonicalQuery}&X-Amz-Signature={$signature}";
     }
 
-    private function uploadFtp(StorageServer $server, string $localPath, string $key, ?Closure $onProgress): void
+    private function uploadFtp(StorageServer $server, string $localPath, string $key, ?Closure $onProgress, ?Closure $shouldCancel = null): void
     {
         $url = $this->buildFtpUrl($server, $key);
         $size = filesize($localPath);
@@ -773,7 +785,7 @@ class ExternalStorageService
             }
 
             curl_setopt_array($ch, $opts);
-            $this->monitorUpload($ch, $onProgress);
+            $this->monitorUpload($ch, $onProgress, $shouldCancel);
             $ok = curl_exec($ch);
             $err = curl_error($ch);
             $code = curl_errno($ch);
@@ -827,7 +839,7 @@ class ExternalStorageService
         return "{$scheme}://{$host}/".($key !== '' ? $this->encodePath($key) : '');
     }
 
-    private function uploadWebDav(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress): void
+    private function uploadWebDav(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress, ?Closure $shouldCancel = null): void
     {
         $this->ensureWebDavDirs($server, dirname($key));
 
@@ -853,7 +865,7 @@ class ExternalStorageService
                 CURLOPT_TIMEOUT => 0,
                 CURLOPT_RETURNTRANSFER => true,
             ]);
-            $this->monitorUpload($ch, $onProgress);
+            $this->monitorUpload($ch, $onProgress, $shouldCancel);
 
             $body = curl_exec($ch);
             $err = curl_error($ch);
@@ -928,7 +940,7 @@ class ExternalStorageService
         return rtrim($base, '/').'/'.$this->encodePath($key);
     }
 
-    private function uploadS3(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress): void
+    private function uploadS3(StorageServer $server, string $localPath, string $key, string $mime, ?Closure $onProgress, ?Closure $shouldCancel = null): void
     {
         if (empty($server->bucket)) {
             throw new RuntimeException("S3/RustFS sunucusu '{$server->name}' için bucket adı tanımlı değil.");
@@ -939,7 +951,7 @@ class ExternalStorageService
             throw new RuntimeException('Yüklenecek dosyanın boyutu okunamadı.');
         }
         if ($size >= 4 * 1024 ** 3) {
-            $this->uploadS3Parts($server, $localPath, $key, $mime, $size, $onProgress);
+            $this->uploadS3Parts($server, $localPath, $key, $mime, $size, $onProgress, $shouldCancel);
 
             return;
         }
@@ -966,7 +978,7 @@ class ExternalStorageService
                 CURLOPT_TIMEOUT => 0,
                 CURLOPT_RETURNTRANSFER => true,
             ]);
-            $this->monitorUpload($ch, $onProgress);
+            $this->monitorUpload($ch, $onProgress, $shouldCancel);
 
             $body = curl_exec($ch);
             $err = curl_error($ch);
@@ -985,7 +997,7 @@ class ExternalStorageService
         }
     }
 
-    private function uploadS3Parts(StorageServer $server, string $localPath, string $key, string $mime, int $size, ?Closure $onProgress): void
+    private function uploadS3Parts(StorageServer $server, string $localPath, string $key, string $mime, int $size, ?Closure $onProgress, ?Closure $shouldCancel = null): void
     {
         $stream = fopen($localPath, 'rb');
         if (! $stream) {
@@ -1004,6 +1016,9 @@ class ExternalStorageService
             $parts = '';
             $partSize = max(32 * 1024 ** 2, (int) ceil($size / 10000));
             for ($position = 0, $number = 1; $position < $size; $position += $partSize, $number++) {
+                if ($shouldCancel && $shouldCancel()) {
+                    throw new RuntimeException('Yükleme iptal edildi.');
+                }
                 $length = min($partSize, $size - $position);
                 $remaining = $length;
                 $etag = '';
@@ -1029,10 +1044,16 @@ class ExternalStorageService
                         return strlen($header);
                     },
                 ];
-                if ($onProgress) {
+                if ($onProgress || $shouldCancel) {
                     $options[CURLOPT_NOPROGRESS] = false;
-                    $options[CURLOPT_XFERINFOFUNCTION] = function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress, $position, $size): int {
-                        $onProgress(min(1, ($position + $uploaded) / $size));
+                    $options[CURLOPT_XFERINFOFUNCTION] = function (CurlHandle $handle, float $downloadTotal, float $downloaded, float $uploadTotal, float $uploaded) use ($onProgress, $shouldCancel, $position, $size): int {
+                        if ($shouldCancel && $shouldCancel()) {
+                            return 1;
+                        }
+
+                        if ($onProgress) {
+                            $onProgress(min(1, ($position + $uploaded) / $size));
+                        }
 
                         return 0;
                     };

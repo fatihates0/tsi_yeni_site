@@ -17,6 +17,8 @@ class SeasonArchive extends Model
     /** @use HasFactory<SeasonArchiveFactory> */
     use HasFactory;
 
+    public const STUCK_MINUTES = 30;
+
     protected $guarded = [];
 
     protected $casts = [
@@ -56,6 +58,31 @@ class SeasonArchive extends Model
     public static function destinationPath(string $imdbId, string $archiveName): string
     {
         return "compress/{$imdbId}/{$archiveName}";
+    }
+
+    public static function cleanupLocalTempFiles(string $uuid): void
+    {
+        $disk = Storage::disk('local');
+        $disk->delete("season-archives/{$uuid}.zip.part");
+
+        $dir = $disk->path('season-archives');
+        if (is_dir($dir)) {
+            foreach (glob($dir.DIRECTORY_SEPARATOR."{$uuid}.zip*") ?: [] as $file) {
+                if (is_file($file)) {
+                    @unlink($file);
+                }
+            }
+        }
+    }
+
+    public function isActive(): bool
+    {
+        return in_array($this->status, ['queued', 'processing'], true);
+    }
+
+    public function isStuck(): bool
+    {
+        return $this->isActive() && $this->updated_at !== null && $this->updated_at->lt(now()->subMinutes(self::STUCK_MINUTES));
     }
 
     public function deleteStoredFile(ExternalStorageService $storage): void
