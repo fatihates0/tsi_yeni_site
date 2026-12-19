@@ -130,6 +130,7 @@ const EMPTY_PLAN = {
     sort_order: 0,
     audio_codec_ids: [],
     cycle_overrides: {},
+    installment_options: [],
 };
 
 const ACTION_LABELS = {
@@ -304,6 +305,14 @@ export default function AdminVipPage() {
             sort_order: plan.sort_order ?? 0,
             audio_codec_ids: (plan.audio_codecs || []).map((c) => c.id),
             cycle_overrides: normalizeCycleOverrides(plan.cycle_overrides),
+            installment_options: Array.isArray(plan.installment_options)
+                ? plan.installment_options.map((opt) => ({
+                    cycle: opt?.cycle || '',
+                    installment_count: opt?.installment_count ?? '',
+                    monthly_amount: opt?.monthly_amount ?? '',
+                    note: opt?.note || '',
+                }))
+                : [],
         });
         setCodecFilter('');
         setModalOpen(true);
@@ -377,6 +386,15 @@ export default function AdminVipPage() {
                 }
             }
 
+            const installmentOptionsPayload = (form.installment_options || [])
+                .filter((opt) => Number(opt.installment_count) >= 2 && Number(opt.monthly_amount) >= 1)
+                .map((opt) => ({
+                    cycle: opt.cycle || null,
+                    installment_count: Number(opt.installment_count),
+                    monthly_amount: Number(opt.monthly_amount),
+                    note: opt.note?.trim() || null,
+                }));
+
             const payload = {
                 name: form.name.trim(),
                 slug: form.slug.trim() || undefined,
@@ -384,6 +402,7 @@ export default function AdminVipPage() {
                 description: form.description.trim(),
                 pricing_options: pricingOptionsPayload,
                 cycle_overrides: cycleOverridesPayload,
+                installment_options: installmentOptionsPayload,
                 currency: form.currency || 'TRY',
                 duration_days: onlyLifetime ? null : (nullIfEmpty(form.duration_days) ?? 30),
                 is_lifetime: onlyLifetime,
@@ -1253,6 +1272,119 @@ export default function AdminVipPage() {
                                     );
                                 })}
                             </div>
+                        </div>
+
+                        {/* Installment Options */}
+                        <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <h3 className="font-bold text-[14px] text-[#f5c518]">Pakete Özel Taksit Seçenekleri</h3>
+                                    <p className="text-[11px] text-[#959ca3]">
+                                        Bu pakete özel taksit planı tanımlayın (ör. Aylık ₺1.000 × 5 Taksit).
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        setForm((prev) => ({
+                                            ...prev,
+                                            installment_options: [
+                                                ...(prev.installment_options || []),
+                                                { cycle: activeCycle || '', installment_count: '4', monthly_amount: '', note: '' },
+                                            ],
+                                        }))
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[9px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[12px] font-semibold cursor-pointer"
+                                >
+                                    <Plus className="size-3.5" /> Taksit Seçeneği Ekle
+                                </button>
+                            </div>
+                            {(form.installment_options || []).length > 0 && (
+                                <div className="flex flex-col gap-2">
+                                    {(form.installment_options || []).map((inst, idx) => {
+                                        const total = (Number(inst.installment_count) || 0) * (Number(inst.monthly_amount) || 0);
+                                        const updateInst = (patch) =>
+                                            setForm((prev) => ({
+                                                ...prev,
+                                                installment_options: prev.installment_options.map((item, i) =>
+                                                    i === idx ? { ...item, ...patch } : item
+                                                ),
+                                            }));
+                                        return (
+                                            <div
+                                                key={idx}
+                                                className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3"
+                                            >
+                                                <div className="md:col-span-3">
+                                                    <Field label="Dönem">
+                                                        <select
+                                                            value={inst.cycle || ''}
+                                                            onChange={(e) => updateInst({ cycle: e.target.value })}
+                                                            className={inputCls}
+                                                        >
+                                                            <option value="">Tümü / Genel</option>
+                                                            {PRICING_CYCLE_OPTIONS.map((o) => (
+                                                                <option key={o.key} value={o.key}>{o.label}</option>
+                                                            ))}
+                                                        </select>
+                                                    </Field>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <Field label="Taksit Sayısı">
+                                                        <input
+                                                            type="number"
+                                                            min="2"
+                                                            max="36"
+                                                            value={inst.installment_count}
+                                                            onChange={(e) => updateInst({ installment_count: e.target.value })}
+                                                            className={inputCls}
+                                                            placeholder="5"
+                                                        />
+                                                    </Field>
+                                                </div>
+                                                <div className="md:col-span-2">
+                                                    <Field label="Aylık Tutar (₺)">
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            value={inst.monthly_amount}
+                                                            onChange={(e) => updateInst({ monthly_amount: e.target.value })}
+                                                            className={inputCls}
+                                                            placeholder="1000"
+                                                        />
+                                                    </Field>
+                                                </div>
+                                                <div className="md:col-span-4">
+                                                    <Field label={`Not / Koşul${total > 0 ? ` (Toplam: ₺${total})` : ''}`}>
+                                                        <input
+                                                            type="text"
+                                                            value={inst.note || ''}
+                                                            onChange={(e) => updateInst({ note: e.target.value })}
+                                                            className={inputCls}
+                                                            placeholder="Örn: 48 saatte 5 mesaj sınırı"
+                                                        />
+                                                    </Field>
+                                                </div>
+                                                <div className="md:col-span-1 flex justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                installment_options: prev.installment_options.filter((_, i) => i !== idx),
+                                                            }))
+                                                        }
+                                                        className="p-2 rounded-[9px] bg-[#1f2830] hover:bg-red-500/20 text-red-400 cursor-pointer"
+                                                        title="Kaldır"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
                         </div>
 
                         <Field label="Açıklama">

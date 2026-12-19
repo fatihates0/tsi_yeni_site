@@ -236,6 +236,10 @@ export default function VipPlansPage() {
                         !['expired', 'revoked'].includes(vipSummary?.status)
                     );
 
+                    const cardInstallments = Array.isArray(plan.installment_options)
+                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
+                        : [];
+
                     return (
                         <div
                             key={plan.id}
@@ -264,7 +268,11 @@ export default function VipPlansPage() {
                                 <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1 rounded-[12px]">
                                     {pricingList.map((opt) => {
                                         const active = opt.key === activePricing.key;
-                                        return (
+                                        const cardInstallments = Array.isArray(plan.installment_options)
+                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
+                        : [];
+
+                    return (
                                             <button
                                                 key={opt.key}
                                                 type="button"
@@ -296,6 +304,27 @@ export default function VipPlansPage() {
                             </div>
 
                             <p className="text-[#959ca3] text-[13px] min-h-[38px]">{plan.description}</p>
+
+                            {cardInstallments.length > 0 && (
+                                <div className="flex flex-col gap-1.5 bg-[#0e1518] border border-[#f5c518]/30 rounded-[12px] px-3 py-2.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5c518]">
+                                        Taksit İmkanı
+                                    </span>
+                                    {cardInstallments.map((inst, idx) => (
+                                        <div key={idx} className="text-[12px] text-[#f9f8ff] leading-snug">
+                                            <span className="font-semibold">
+                                                Aylık ₺{inst.monthly_amount} × {inst.installment_count} Taksit
+                                            </span>
+                                            <span className="text-[#959ca3]">
+                                                {' '}(₺{Number(inst.monthly_amount) * Number(inst.installment_count)})
+                                            </span>
+                                            {inst.note && (
+                                                <div className="text-[11px] text-[#f5c518]/90 mt-0.5">{inst.note}</div>
+                                            )}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
 
                             <div className="bg-[#2a343c] h-px w-full" />
 
@@ -348,7 +377,11 @@ export default function VipPlansPage() {
                                     <th className="py-3.5 px-5 text-[12px] font-semibold text-[#959ca3] w-[220px]">Özellik</th>
                                     {plans.map((plan) => {
                                         const ap = getPlanPricing(plan);
-                                        return (
+                                        const cardInstallments = Array.isArray(plan.installment_options)
+                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
+                        : [];
+
+                    return (
                                             <th key={plan.id} className="py-3.5 px-4 text-center">
                                                 <div className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</div>
                                                 <div className="text-[11px] font-semibold text-[#f5c518] mt-0.5">
@@ -422,6 +455,21 @@ export default function VipPlansPage() {
                                                 : { text: 'Tümü (2.0 / 5.1 / 7.1)', tone: 'unlimited' }
                                         ),
                                     },
+                                    {
+                                        label: 'Taksit Seçeneği',
+                                        render: (_cfg, plan, cycleKey) => {
+                                            const opts = Array.isArray(plan.installment_options)
+                                                ? plan.installment_options.filter((o) => !o.cycle || o.cycle === cycleKey)
+                                                : [];
+                                            if (opts.length === 0) {
+                                                return { text: 'Peşin', tone: 'limited' };
+                                            }
+                                            return {
+                                                text: opts.map((o) => `₺${o.monthly_amount} × ${o.installment_count} Ay`).join(' / '),
+                                                tone: 'unlimited',
+                                            };
+                                        },
+                                    },
                                 ].map((row) => (
                                     <tr key={row.label} className="hover:bg-[#1b242b]/40 transition-colors">
                                         <td className="py-3 px-5 font-semibold text-[#f9f8ff]">{row.label}</td>
@@ -435,7 +483,11 @@ export default function VipPlansPage() {
                                                     : cell.tone === 'off'
                                                         ? 'text-red-400/90 font-semibold'
                                                         : 'text-[#f9f8ff]';
-                                            return (
+                                            const cardInstallments = Array.isArray(plan.installment_options)
+                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
+                        : [];
+
+                    return (
                                                 <td key={plan.id} className={`py-3 px-4 text-center ${cls}`}>
                                                     {cell.text}
                                                 </td>

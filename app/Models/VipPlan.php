@@ -18,6 +18,7 @@ class VipPlan extends Model
         'allowed_channels' => 'array',
         'pricing_options' => 'array',
         'cycle_overrides' => 'array',
+        'installment_options' => 'array',
         'is_popular' => 'boolean',
         'is_active' => 'boolean',
         'is_lifetime' => 'boolean',
