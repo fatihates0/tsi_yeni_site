@@ -3,25 +3,65 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
+const PRICING_CYCLE_OPTIONS = [
+    { key: '1', shortLabel: '1 Ay', periodLabel: '/ ay', billingLabel: '1 Aylık' },
+    { key: '3', shortLabel: '3 Ay', periodLabel: '/ 3 ay', billingLabel: '3 Aylık' },
+    { key: '6', shortLabel: '6 Ay', periodLabel: '/ 6 ay', billingLabel: '6 Aylık' },
+    { key: '12', shortLabel: '12 Ay', periodLabel: '/ yıl', billingLabel: '12 Aylık' },
+    { key: 'lifetime', shortLabel: 'Süresiz', periodLabel: '/ süresiz', billingLabel: 'Lifetime (Süresiz)' },
+];
+
+const getPlanPricingList = (plan) => {
+    const raw = plan?.pricing_options && typeof plan.pricing_options === 'object' ? plan.pricing_options : null;
+    if (raw) {
+        return PRICING_CYCLE_OPTIONS
+            .filter((opt) => raw[opt.key] !== null && raw[opt.key] !== undefined)
+            .map((opt) => ({ ...opt, price: Number(raw[opt.key]) }));
+    }
+    const fallback = [];
+    if (plan?.monthly_price !== null && plan?.monthly_price !== undefined) {
+        fallback.push({ ...PRICING_CYCLE_OPTIONS[0], price: Number(plan.monthly_price) });
+    }
+    if (plan?.yearly_price !== null && plan?.yearly_price !== undefined && Number(plan.yearly_price) > 0) {
+        fallback.push({ ...PRICING_CYCLE_OPTIONS[3], price: Number(plan.yearly_price) });
+    }
+    if (plan?.is_lifetime) {
+        fallback.push({ ...PRICING_CYCLE_OPTIONS[4], price: Number(plan.yearly_price ?? 0) });
+    }
+    return fallback;
+};
+
 export default function VipPlansPage() {
     const navigate = useNavigate();
     const { user, notify } = useApp();
     const [plans, setPlans] = useState([]);
+    const [selectedCycles, setSelectedCycles] = useState({});
     const [vipSummary, setVipSummary] = useState(null);
     const [loadingSlug, setLoadingSlug] = useState(null);
 
     const getPlanPricing = (plan) => {
-        if (plan.is_lifetime) {
-            return { price: plan.yearly_price, periodLabel: '/ süresiz', billingLabel: 'Süresiz (Lifetime)' };
+        const list = getPlanPricingList(plan);
+        const chosenKey = selectedCycles[plan.id];
+        const chosen = list.find((o) => o.key === chosenKey) || list[0];
+        if (chosen) {
+            return chosen;
         }
-        const isYearly = Number(plan.duration_days) >= 365;
-        return isYearly
-            ? { price: plan.yearly_price, periodLabel: '/ yıl', billingLabel: 'Yıllık' }
-            : { price: plan.monthly_price, periodLabel: '/ ay', billingLabel: 'Aylık' };
+        return { key: '1', shortLabel: '1 Ay', price: plan.monthly_price ?? 0, periodLabel: '/ ay', billingLabel: '1 Aylık' };
     };
 
     useEffect(() => {
-        api.get('/vip-plans').then((res) => setPlans(res.data || []));
+        api.get('/vip-plans').then((res) => {
+            const loaded = res.data || [];
+            setPlans(loaded);
+            const defaults = {};
+            for (const p of loaded) {
+                const list = getPlanPricingList(p);
+                if (list.length > 0) {
+                    defaults[p.id] = list[0].key;
+                }
+            }
+            setSelectedCycles(defaults);
+        });
         if (user) {
             api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => {});
         }
@@ -106,7 +146,9 @@ export default function VipPlansPage() {
             {/* VIP Pricing Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">
                 {plans.map((plan) => {
-                    const { price, periodLabel } = getPlanPricing(plan);
+                    const pricingList = getPlanPricingList(plan);
+                    const activePricing = getPlanPricing(plan);
+                    const { price, periodLabel } = activePricing;
                     const isCurrent = Boolean(
                         vipSummary?.plan?.id === plan.id &&
                         !['expired', 'revoked'].includes(vipSummary?.status)
@@ -135,6 +177,28 @@ export default function VipPlansPage() {
                                     </span>
                                 )}
                             </div>
+
+                            {pricingList.length > 1 && (
+                                <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1 rounded-[12px]">
+                                    {pricingList.map((opt) => {
+                                        const active = opt.key === activePricing.key;
+                                        return (
+                                            <button
+                                                key={opt.key}
+                                                type="button"
+                                                onClick={() => setSelectedCycles((prev) => ({ ...prev, [plan.id]: opt.key }))}
+                                                className={`flex-1 min-w-[54px] px-2.5 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                                                    active
+                                                        ? 'bg-[#f5c518] text-[#0e1518]'
+                                                        : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                {opt.shortLabel}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
 
                             <div className="flex items-end gap-[6px]">
                                 <span

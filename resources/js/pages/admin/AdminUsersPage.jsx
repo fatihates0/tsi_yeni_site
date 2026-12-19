@@ -11,6 +11,50 @@ const STATUS_BADGE = {
     none: { label: 'Paketsiz', cls: 'bg-[#1f2830] text-[#959ca3]' },
 };
 
+const PRICING_CYCLE_OPTIONS = [
+    { key: '1', label: '1 Aylık', months: 1 },
+    { key: '3', label: '3 Aylık', months: 3 },
+    { key: '6', label: '6 Aylık', months: 6 },
+    { key: '12', label: '12 Aylık', months: 12 },
+    { key: 'lifetime', label: 'Lifetime (Süresiz)', months: null },
+];
+
+const getPlanPricingCycles = (plan) => {
+    if (!plan) return [];
+    const raw = plan.pricing_options && typeof plan.pricing_options === 'object' ? plan.pricing_options : null;
+    if (raw) {
+        return PRICING_CYCLE_OPTIONS
+            .filter((opt) => raw[opt.key] !== null && raw[opt.key] !== undefined)
+            .map((opt) => ({ ...opt, price: Number(raw[opt.key]) }));
+    }
+    const fallback = [];
+    if (plan.monthly_price !== null && plan.monthly_price !== undefined) {
+        fallback.push({ key: '1', label: '1 Aylık', months: 1, price: Number(plan.monthly_price) });
+    }
+    if (plan.yearly_price !== null && plan.yearly_price !== undefined && Number(plan.yearly_price) > 0) {
+        fallback.push({ key: '12', label: '12 Aylık', months: 12, price: Number(plan.yearly_price) });
+    }
+    if (plan.is_lifetime) {
+        fallback.push({ key: 'lifetime', label: 'Lifetime (Süresiz)', months: null, price: Number(plan.yearly_price ?? 0) });
+    }
+    return fallback;
+};
+
+const addMonthsToDateStr = (startStr, months) => {
+    const parts = startStr ? startStr.split('-').map(Number) : null;
+    const d = parts && parts.length === 3 ? new Date(parts[0], parts[1] - 1, parts[2]) : new Date();
+    const targetMonth = d.getMonth() + months;
+    const day = d.getDate();
+    d.setDate(1);
+    d.setMonth(targetMonth);
+    const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    d.setDate(Math.min(day, maxDay));
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+};
+
 const HISTORY_ACTION_LABELS = {
     assigned: 'Paket Atandı',
     upgraded: 'Paket Yükseltildi',
@@ -88,6 +132,7 @@ export default function AdminUsersPage() {
     const [confirmRemoveVip, setConfirmRemoveVip] = useState(false);
     const [assignForm, setAssignForm] = useState({
         vip_plan_id: '',
+        billing_cycle: '',
         starts_at: '',
         expires_at: '',
         transfer_mode: 'keep_usage',
@@ -210,6 +255,7 @@ export default function AdminUsersPage() {
         const custom = usr.vip_custom_limits || {};
         setAssignForm({
             vip_plan_id: usr.vip_plan_id || '',
+            billing_cycle: '',
             starts_at: usr.vip_starts_at ? usr.vip_starts_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
             expires_at: usr.vip_expires_at ? usr.vip_expires_at.slice(0, 10) : '',
             transfer_mode: 'keep_usage',
@@ -282,8 +328,9 @@ export default function AdminUsersPage() {
         try {
             const res = await api.post(`/admin/users/${selectedUser.id}/vip/assign`, {
                 vip_plan_id: assignForm.vip_plan_id ? Number(assignForm.vip_plan_id) : null,
+                billing_cycle: assignForm.billing_cycle || null,
                 starts_at: assignForm.starts_at || null,
-                expires_at: assignForm.expires_at || null,
+                expires_at: assignForm.billing_cycle === 'lifetime' ? null : (assignForm.expires_at || null),
                 transfer_mode: assignForm.transfer_mode,
                 note: assignForm.note || null,
             });
@@ -312,7 +359,7 @@ export default function AdminUsersPage() {
             const yyyy = base.getFullYear();
             const mm = String(base.getMonth() + 1).padStart(2, '0');
             const dd = String(base.getDate()).padStart(2, '0');
-            return { ...prev, expires_at: `${yyyy}-${mm}-${dd}` };
+            return { ...prev, billing_cycle: '', expires_at: `${yyyy}-${mm}-${dd}` };
         });
     };
 
@@ -847,74 +894,175 @@ export default function AdminUsersPage() {
                                         </div>
 
                                         {/* Tab 1: Paket & Süre */}
-                                        {vipTab === 'plan' && (
-                                            <form onSubmit={handleAssign} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-4">
-                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[#959ca3]">VIP Paket</span>
-                                                        <select
-                                                            value={assignForm.vip_plan_id}
-                                                            onChange={(e) => setAssignForm({ ...assignForm, vip_plan_id: e.target.value })}
-                                                            className={inputCls}
-                                                        >
-                                                            <option value="">Paketsiz / Sonlandır</option>
-                                                            {plans.map((p) => (
-                                                                <option key={p.id} value={p.id}>
-                                                                    {p.name} {!p.is_active ? '(Pasif)' : ''}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </label>
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[#959ca3]">Kullanım Aktarımı</span>
-                                                        <select
-                                                            value={assignForm.transfer_mode}
-                                                            onChange={(e) => setAssignForm({ ...assignForm, transfer_mode: e.target.value })}
-                                                            className={inputCls}
-                                                        >
-                                                            <option value="keep_usage">Mevcut kullanımı koru</option>
-                                                            <option value="reset">Sayaçları sıfırla</option>
-                                                        </select>
-                                                    </label>
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[#959ca3]">Başlangıç Tarihi</span>
-                                                        <input
-                                                            type="date"
-                                                            value={assignForm.starts_at}
-                                                            onChange={(e) => setAssignForm({ ...assignForm, starts_at: e.target.value })}
-                                                            className={inputCls}
-                                                        />
-                                                    </label>
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[#959ca3]">Bitiş Tarihi</span>
-                                                        <input
-                                                            type="date"
-                                                            value={assignForm.expires_at}
-                                                            min={assignForm.starts_at || undefined}
-                                                            onChange={(e) => setAssignForm({ ...assignForm, expires_at: e.target.value })}
-                                                            className={inputCls}
-                                                        />
-                                                    </label>
-                                                </div>
+                                        {vipTab === 'plan' && (() => {
+                                            const selectedPlanObj = plans.find((p) => String(p.id) === String(assignForm.vip_plan_id));
+                                            const availableCycles = getPlanPricingCycles(selectedPlanObj);
+                                            const isLifetimeCycle = assignForm.billing_cycle === 'lifetime';
 
-                                                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#2a343c]/60">
-                                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                                        <span className="text-[#959ca3] mr-1">Hızlı Süre:</span>
-                                                        <button type="button" onClick={() => handleExtend(7)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+7 Gün</button>
-                                                        <button type="button" onClick={() => handleExtend(30)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+30 Gün</button>
-                                                        <button type="button" onClick={() => handleExtend(90)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+90 Gün</button>
-                                                        <button type="button" onClick={() => handleExtend(-7)} className="px-2.5 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-[8px] font-semibold cursor-pointer">-7 Gün</button>
+                                            const handlePlanChange = (newPlanId) => {
+                                                const nextPlan = plans.find((p) => String(p.id) === String(newPlanId));
+                                                const nextCycles = getPlanPricingCycles(nextPlan);
+                                                if (!newPlanId || nextCycles.length === 0) {
+                                                    setAssignForm((prev) => ({
+                                                        ...prev,
+                                                        vip_plan_id: newPlanId,
+                                                        billing_cycle: '',
+                                                        expires_at: newPlanId ? prev.expires_at : '',
+                                                    }));
+                                                    return;
+                                                }
+                                                const first = nextCycles[0];
+                                                setAssignForm((prev) => ({
+                                                    ...prev,
+                                                    vip_plan_id: newPlanId,
+                                                    billing_cycle: first.key,
+                                                    expires_at:
+                                                        first.key === 'lifetime'
+                                                            ? ''
+                                                            : addMonthsToDateStr(prev.starts_at, first.months),
+                                                }));
+                                            };
+
+                                            const handleCycleChange = (cycleKey) => {
+                                                if (!cycleKey) {
+                                                    setAssignForm((prev) => ({ ...prev, billing_cycle: '' }));
+                                                    return;
+                                                }
+                                                const cycleObj = availableCycles.find((c) => c.key === cycleKey);
+                                                setAssignForm((prev) => ({
+                                                    ...prev,
+                                                    billing_cycle: cycleKey,
+                                                    expires_at:
+                                                        cycleKey === 'lifetime'
+                                                            ? ''
+                                                            : addMonthsToDateStr(prev.starts_at, cycleObj?.months || Number(cycleKey)),
+                                                }));
+                                            };
+
+                                            const handleStartsAtChange = (newStartsAt) => {
+                                                setAssignForm((prev) => {
+                                                    if (prev.billing_cycle && prev.billing_cycle !== 'lifetime') {
+                                                        const cycleObj = availableCycles.find((c) => c.key === prev.billing_cycle);
+                                                        const months = cycleObj?.months || Number(prev.billing_cycle);
+                                                        return {
+                                                            ...prev,
+                                                            starts_at: newStartsAt,
+                                                            expires_at: months ? addMonthsToDateStr(newStartsAt, months) : prev.expires_at,
+                                                        };
+                                                    }
+                                                    return { ...prev, starts_at: newStartsAt };
+                                                });
+                                            };
+
+                                            return (
+                                                <form onSubmit={handleAssign} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-4">
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">VIP Paket</span>
+                                                            <select
+                                                                value={assignForm.vip_plan_id}
+                                                                onChange={(e) => handlePlanChange(e.target.value)}
+                                                                className={inputCls}
+                                                            >
+                                                                <option value="">Paketsiz / Sonlandır</option>
+                                                                {plans.map((p) => (
+                                                                    <option key={p.id} value={p.id}>
+                                                                        {p.name} {!p.is_active ? '(Pasif)' : ''}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">Paket Döngüsü</span>
+                                                            <select
+                                                                disabled={!assignForm.vip_plan_id || availableCycles.length === 0}
+                                                                value={assignForm.billing_cycle}
+                                                                onChange={(e) => handleCycleChange(e.target.value)}
+                                                                className={`${inputCls} ${(!assignForm.vip_plan_id || availableCycles.length === 0) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                            >
+                                                                <option value="">
+                                                                    {!assignForm.vip_plan_id
+                                                                        ? 'Önce paket seçin'
+                                                                        : availableCycles.length === 0
+                                                                          ? 'Tanımlı döngü yok (Manuel)'
+                                                                          : 'Özel / Manuel Tarih'}
+                                                                </option>
+                                                                {availableCycles.map((c) => (
+                                                                    <option key={c.key} value={c.key}>
+                                                                        {c.label} — ₺{c.price}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">Başlangıç Tarihi</span>
+                                                            <input
+                                                                type="date"
+                                                                value={assignForm.starts_at}
+                                                                onChange={(e) => handleStartsAtChange(e.target.value)}
+                                                                className={inputCls}
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3] flex items-center justify-between">
+                                                                <span>Bitiş Tarihi</span>
+                                                                {isLifetimeCycle && (
+                                                                    <span className="text-emerald-400 font-semibold text-[11px]">Süresiz (Lifetime)</span>
+                                                                )}
+                                                            </span>
+                                                            {isLifetimeCycle ? (
+                                                                <div className={`${inputCls} flex items-center justify-between text-emerald-400 font-semibold bg-emerald-500/10 border-emerald-500/30`}>
+                                                                    <span>Süresiz (Lifetime)</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleCycleChange('')}
+                                                                        className="text-[11px] text-[#959ca3] hover:text-white underline cursor-pointer"
+                                                                    >
+                                                                        Tarih Gir
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <input
+                                                                    type="date"
+                                                                    value={assignForm.expires_at}
+                                                                    min={assignForm.starts_at || undefined}
+                                                                    onChange={(e) => setAssignForm({ ...assignForm, billing_cycle: '', expires_at: e.target.value })}
+                                                                    className={inputCls}
+                                                                />
+                                                            )}
+                                                        </label>
+                                                        <label className="flex flex-col gap-1 md:col-span-2">
+                                                            <span className="text-[#959ca3]">Kullanım Aktarımı</span>
+                                                            <select
+                                                                value={assignForm.transfer_mode}
+                                                                onChange={(e) => setAssignForm({ ...assignForm, transfer_mode: e.target.value })}
+                                                                className={inputCls}
+                                                            >
+                                                                <option value="keep_usage">Mevcut kullanımı koru</option>
+                                                                <option value="reset">Sayaçları sıfırla</option>
+                                                            </select>
+                                                        </label>
                                                     </div>
-                                                    <button
-                                                        type="submit"
-                                                        disabled={saving}
-                                                        className="px-5 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 disabled:opacity-50 cursor-pointer"
-                                                    >
-                                                        {saving ? 'Kaydediliyor...' : 'Kaydet & Uygula'}
-                                                    </button>
-                                                </div>
-                                            </form>
-                                        )}
+
+                                                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#2a343c]/60">
+                                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                            <span className="text-[#959ca3] mr-1">Hızlı Süre:</span>
+                                                            <button type="button" onClick={() => handleExtend(7)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+7 Gün</button>
+                                                            <button type="button" onClick={() => handleExtend(30)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+30 Gün</button>
+                                                            <button type="button" onClick={() => handleExtend(90)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+90 Gün</button>
+                                                            <button type="button" onClick={() => handleExtend(-7)} className="px-2.5 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-[8px] font-semibold cursor-pointer">-7 Gün</button>
+                                                        </div>
+                                                        <button
+                                                            type="submit"
+                                                            disabled={saving}
+                                                            className="px-5 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                                                        >
+                                                            {saving ? 'Kaydediliyor...' : 'Kaydet & Uygula'}
+                                                        </button>
+                                                    </div>
+                                                </form>
+                                            );
+                                        })()}
 
                                         {/* Tab 2: Bonus & Özel Limitler */}
                                         {vipTab === 'limits' && (

@@ -6,13 +6,48 @@ import { useApp } from '../../context/AppContext';
 
 const CHANNEL_OPTIONS = ['2.0', '5.1', '7.1'];
 
+const PRICING_CYCLE_OPTIONS = [
+    { key: '1', label: '1 Aylık', shortLabel: '1 Ay' },
+    { key: '3', label: '3 Aylık', shortLabel: '3 Ay' },
+    { key: '6', label: '6 Aylık', shortLabel: '6 Ay' },
+    { key: '12', label: '12 Aylık', shortLabel: '12 Ay' },
+    { key: 'lifetime', label: 'Lifetime (Süresiz)', shortLabel: 'Süresiz' },
+];
+
+const EMPTY_PRICING_OPTIONS = {
+    '1': '0',
+    '3': null,
+    '6': null,
+    '12': null,
+    lifetime: null,
+};
+
+const resolvePlanPricingOptions = (plan) => {
+    const raw = plan?.pricing_options && typeof plan.pricing_options === 'object' ? plan.pricing_options : null;
+    if (raw) {
+        return {
+            '1': raw['1'] !== null && raw['1'] !== undefined ? String(raw['1']) : null,
+            '3': raw['3'] !== null && raw['3'] !== undefined ? String(raw['3']) : null,
+            '6': raw['6'] !== null && raw['6'] !== undefined ? String(raw['6']) : null,
+            '12': raw['12'] !== null && raw['12'] !== undefined ? String(raw['12']) : null,
+            lifetime: raw.lifetime !== null && raw.lifetime !== undefined ? String(raw.lifetime) : null,
+        };
+    }
+    return {
+        '1': plan?.monthly_price !== null && plan?.monthly_price !== undefined ? String(plan.monthly_price) : null,
+        '3': null,
+        '6': null,
+        '12': plan?.yearly_price !== null && plan?.yearly_price !== undefined && Number(plan.yearly_price) > 0 ? String(plan.yearly_price) : null,
+        lifetime: plan?.is_lifetime ? String(plan?.yearly_price ?? 0) : null,
+    };
+};
+
 const EMPTY_PLAN = {
     name: '',
     slug: '',
     badge: '',
     description: '',
-    monthly_price: 0,
-    yearly_price: 0,
+    pricing_options: { ...EMPTY_PRICING_OPTIONS },
     currency: 'TRY',
     duration_days: 30,
     is_lifetime: false,
@@ -108,7 +143,7 @@ export default function AdminVipPage() {
 
     const openCreate = () => {
         setEditingId(null);
-        setForm({ ...EMPTY_PLAN });
+        setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS } });
         setSlugTouched(false);
         setCodecFilter('');
         setModalOpen(true);
@@ -117,13 +152,13 @@ export default function AdminVipPage() {
     const openEdit = (plan) => {
         setEditingId(plan.id);
         setSlugTouched(false);
+        const resolvedPricing = resolvePlanPricingOptions(plan);
         setForm({
             name: plan.name || '',
             slug: plan.slug || '',
             badge: plan.badge || '',
             description: plan.description || '',
-            monthly_price: plan.monthly_price ?? 0,
-            yearly_price: plan.yearly_price ?? 0,
+            pricing_options: resolvedPricing,
             currency: plan.currency || 'TRY',
             duration_days: plan.is_lifetime ? '' : (plan.duration_days ?? ''),
             is_lifetime: !!plan.is_lifetime,
@@ -161,18 +196,38 @@ export default function AdminVipPage() {
 
     const handleSave = async (e) => {
         e.preventDefault();
+        const hasAnyPricing = PRICING_CYCLE_OPTIONS.some(
+            (opt) => form.pricing_options[opt.key] !== null && form.pricing_options[opt.key] !== undefined
+        );
+        if (!hasAnyPricing) {
+            notify('En az bir fiyatlandırma seçeneği aktif olmalıdır.', 'error');
+            return;
+        }
         setSaving(true);
         try {
+            const pricingOptionsPayload = {};
+            for (const opt of PRICING_CYCLE_OPTIONS) {
+                const rawVal = form.pricing_options[opt.key];
+                pricingOptionsPayload[opt.key] =
+                    rawVal === null || rawVal === undefined
+                        ? null
+                        : rawVal === ''
+                          ? 0
+                          : Math.max(0, Math.round(Number(rawVal)));
+            }
+            const onlyLifetime =
+                pricingOptionsPayload.lifetime !== null &&
+                ['1', '3', '6', '12'].every((k) => pricingOptionsPayload[k] === null);
+
             const payload = {
                 name: form.name.trim(),
                 slug: form.slug.trim() || undefined,
                 badge: form.badge.trim() || null,
                 description: form.description.trim(),
-                monthly_price: Number(form.monthly_price) || 0,
-                yearly_price: Number(form.yearly_price) || 0,
+                pricing_options: pricingOptionsPayload,
                 currency: form.currency || 'TRY',
-                duration_days: form.is_lifetime ? null : nullIfEmpty(form.duration_days),
-                is_lifetime: !!form.is_lifetime,
+                duration_days: onlyLifetime ? null : (nullIfEmpty(form.duration_days) ?? 30),
+                is_lifetime: onlyLifetime,
                 billing_cycle_mode: form.billing_cycle_mode,
                 allow_rollover: !!form.allow_rollover,
                 priority_level: Number(form.priority_level) || 0,
@@ -284,8 +339,8 @@ export default function AdminVipPage() {
 
     const previewFeatures = (() => {
         const items = [];
-        if (form.is_lifetime) {
-            items.push('Süresiz (Lifetime) üyelik');
+        if (form.pricing_options?.lifetime !== null && form.pricing_options?.lifetime !== undefined) {
+            items.push('Süresiz (Lifetime) üyelik seçeneği');
         }
         const hasConvertAccess = form.monthly_convert_limit === '' || Number(form.monthly_convert_limit) > 0;
         if (form.monthly_convert_limit === '') {
@@ -427,24 +482,44 @@ export default function AdminVipPage() {
                                     <p className="text-[12px] text-[#959ca3] mt-1">{p.description || '—'}</p>
                                 </div>
                                 <div className="text-right shrink-0">
-                                    {p.is_lifetime ? (
-                                        <>
-                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.yearly_price}</div>
-                                            <div className="text-[11px] text-[#959ca3]">Süresiz</div>
-                                        </>
-                                    ) : Number(p.duration_days) >= 365 ? (
-                                        <>
-                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.yearly_price}</div>
-                                            <div className="text-[11px] text-[#959ca3]">Yıllık</div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div className="font-bold text-[20px] text-[#f5c518]">₺{p.monthly_price}</div>
-                                            <div className="text-[11px] text-[#959ca3]">Aylık</div>
-                                        </>
-                                    )}
+                                    {(() => {
+                                        const opts = resolvePlanPricingOptions(p);
+                                        const activeOpts = PRICING_CYCLE_OPTIONS.filter((o) => opts[o.key] !== null);
+                                        const primary = activeOpts[0];
+                                        return primary ? (
+                                            <>
+                                                <div className="font-bold text-[20px] text-[#f5c518]">₺{opts[primary.key]}</div>
+                                                <div className="text-[11px] text-[#959ca3]">{primary.shortLabel}</div>
+                                            </>
+                                        ) : (
+                                            <div className="text-[12px] text-[#959ca3]">Fiyat yok</div>
+                                        );
+                                    })()}
                                 </div>
                             </div>
+
+                            {(() => {
+                                const opts = resolvePlanPricingOptions(p);
+                                const activeOpts = PRICING_CYCLE_OPTIONS.filter((o) => opts[o.key] !== null);
+                                if (activeOpts.length === 0) return null;
+                                return (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {activeOpts.map((o) => (
+                                            <span
+                                                key={o.key}
+                                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[11px] font-semibold border ${
+                                                    o.key === 'lifetime'
+                                                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                                                        : 'bg-[#0e1518]/80 border-[#2a343c] text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <span className="text-[#959ca3]">{o.shortLabel}:</span>
+                                                <span className="text-[#f5c518]">₺{opts[o.key]}</span>
+                                            </span>
+                                        ))}
+                                    </div>
+                                );
+                            })()}
 
                             <div className="grid grid-cols-2 gap-2 text-[12px] bg-[#0e1518]/70 rounded-[12px] p-3">
                                 <div><span className="text-[#959ca3]">Aylık Dönüştürme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_convert_limit)}</strong></div>
@@ -708,29 +783,6 @@ export default function AdminVipPage() {
                             <Field label="Rozet">
                                 <input value={form.badge} onChange={(e) => setForm({ ...form, badge: e.target.value })} className={inputCls} placeholder="En Popüler" />
                             </Field>
-                            <Field label="Aylık Fiyat (₺)">
-                                <input type="number" min="0" value={form.monthly_price} onChange={(e) => setForm({ ...form, monthly_price: e.target.value })} className={inputCls} />
-                            </Field>
-                            <Field label="Yıllık Fiyat (₺)">
-                                <input type="number" min="0" value={form.yearly_price} onChange={(e) => setForm({ ...form, yearly_price: e.target.value })} className={inputCls} />
-                            </Field>
-                            <Field label="Varsayılan Süre">
-                                <select
-                                    disabled={form.is_lifetime}
-                                    value={form.is_lifetime ? '' : (Number(form.duration_days) >= 365 ? '365' : '30')}
-                                    onChange={(e) => setForm({ ...form, duration_days: Number(e.target.value) })}
-                                    className={`${inputCls} ${form.is_lifetime ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                >
-                                    {form.is_lifetime ? (
-                                        <option value="">Süresiz (Lifetime)</option>
-                                    ) : (
-                                        <>
-                                            <option value="30">Ay</option>
-                                            <option value="365">Yıl</option>
-                                        </>
-                                    )}
-                                </select>
-                            </Field>
                             <Field label="Aylık Döngü Tipi">
                                 <select value={form.billing_cycle_mode} onChange={(e) => setForm({ ...form, billing_cycle_mode: e.target.value })} className={inputCls}>
                                     <option value="anniversary">VIP Başlangıç Tarihine Göre</option>
@@ -751,6 +803,67 @@ export default function AdminVipPage() {
                             </Field>
                         </div>
 
+                        {/* Pricing Options */}
+                        <div className="border-t border-[#2a343c] pt-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <h3 className="font-bold text-[14px] text-[#f5c518]">Fiyatlandırma Seçenekleri</h3>
+                                <span className="text-[11px] text-[#959ca3]">Aktif etmek istediğiniz süreleri seçip fiyat (₺) belirleyin</span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                                {PRICING_CYCLE_OPTIONS.map((opt) => {
+                                    const rawVal = form.pricing_options?.[opt.key];
+                                    const enabled = rawVal !== null && rawVal !== undefined;
+                                    return (
+                                        <div
+                                            key={opt.key}
+                                            className={`rounded-[12px] border p-3 flex flex-col gap-2.5 transition-colors ${
+                                                enabled
+                                                    ? 'bg-[#0e1518] border-[#f5c518]/60'
+                                                    : 'bg-[#0e1518]/40 border-[#2a343c] opacity-70'
+                                            }`}
+                                        >
+                                            <label className="flex items-center justify-between gap-2 cursor-pointer">
+                                                <span className="text-[12px] font-semibold text-[#f9f8ff]">{opt.label}</span>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={enabled}
+                                                    onChange={(e) =>
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            pricing_options: {
+                                                                ...prev.pricing_options,
+                                                                [opt.key]: e.target.checked ? (prev.pricing_options?.[opt.key] ?? '0') : null,
+                                                            },
+                                                        }))
+                                                    }
+                                                />
+                                            </label>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-[#959ca3]">₺</span>
+                                                <input
+                                                    type="number"
+                                                    min="0"
+                                                    disabled={!enabled}
+                                                    value={enabled ? rawVal : ''}
+                                                    placeholder={enabled ? '0' : 'Kapalı'}
+                                                    onChange={(e) =>
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            pricing_options: {
+                                                                ...prev.pricing_options,
+                                                                [opt.key]: e.target.value,
+                                                            },
+                                                        }))
+                                                    }
+                                                    className={`${inputCls} pl-7 ${!enabled ? 'cursor-not-allowed opacity-50' : ''}`}
+                                                />
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
                         <Field label="Açıklama">
                             <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} />
                         </Field>
@@ -761,14 +874,6 @@ export default function AdminVipPage() {
                             </label>
                             <label className="flex items-center gap-2 cursor-pointer">
                                 <input type="checkbox" checked={form.is_popular} onChange={(e) => setForm({ ...form, is_popular: e.target.checked })} /> Popüler olarak vurgula
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input
-                                    type="checkbox"
-                                    checked={form.is_lifetime}
-                                    onChange={(e) => setForm({ ...form, is_lifetime: e.target.checked, duration_days: e.target.checked ? '' : (Number(form.duration_days) >= 365 ? 365 : 30) })}
-                                />
-                                Süresiz (Lifetime) paket
                             </label>
                             <label className="flex items-center gap-2 cursor-pointer">
                                 <input type="checkbox" checked={form.allow_rollover} onChange={(e) => setForm({ ...form, allow_rollover: e.target.checked })} /> Kullanılmayan hakları devret
