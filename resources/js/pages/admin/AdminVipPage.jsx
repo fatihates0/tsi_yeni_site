@@ -108,7 +108,7 @@ export default function AdminVipPage() {
             monthly_price: plan.monthly_price ?? 0,
             yearly_price: plan.yearly_price ?? 0,
             currency: plan.currency || 'TRY',
-            duration_days: plan.is_lifetime ? '' : (Number(plan.duration_days) >= 365 ? 365 : 30),
+            duration_days: plan.is_lifetime ? '' : (plan.duration_days ?? ''),
             is_lifetime: !!plan.is_lifetime,
             billing_cycle_mode: plan.billing_cycle_mode || 'anniversary',
             allow_rollover: !!plan.allow_rollover,

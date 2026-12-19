@@ -26,17 +26,43 @@ export default function ConverterPage() {
     const [activeQueueCount, setActiveQueueCount] = useState(0);
     const [vipSummary, setVipSummary] = useState(null);
 
+    const isAdmin = vipSummary?.status === 'admin';
+    const allowedChannels = vipSummary?.limits?.allowed_channels;
+    const minBitrate = vipSummary?.limits?.min_bitrate_kbps;
+    const maxBitrate = vipSummary?.limits?.max_bitrate_kbps;
+
+    const isCodecAllowed = useCallback((codecObj) => {
+        if (isAdmin) return true;
+        return codecObj?.vip_allowed !== false;
+    }, [isAdmin]);
+
+    const isChannelAllowed = useCallback((channelVal) => {
+        if (isAdmin || !Array.isArray(allowedChannels)) return true;
+        return allowedChannels.includes(channelVal);
+    }, [isAdmin, allowedChannels]);
+
+    const isBitrateAllowed = useCallback((br) => {
+        if (isAdmin) return true;
+        if (minBitrate !== null && minBitrate !== undefined && Number(br) < Number(minBitrate)) return false;
+        if (maxBitrate !== null && maxBitrate !== undefined && Number(br) > Number(maxBitrate)) return false;
+        return true;
+    }, [isAdmin, minBitrate, maxBitrate]);
+
     const applyCodecDefaults = useCallback((codecObj, preferredSampleRateHz = null) => {
         if (!codecObj) return;
         setTargetCodec(codecObj.codec);
-        const defaultBr = codecObj.bitrates[codecObj.bitrates.length - 1];
-        const defaultCh = codecObj.channels[codecObj.channels.length - 1]?.value || '2.0';
+        const allowedBitrates = (codecObj.bitrates || []).filter(isBitrateAllowed);
+        const brPool = allowedBitrates.length > 0 ? allowedBitrates : (codecObj.bitrates || []);
+        const defaultBr = brPool[brPool.length - 1];
+        const allowedChs = (codecObj.channels || []).filter((ch) => isChannelAllowed(ch.value));
+        const chPool = allowedChs.length > 0 ? allowedChs : (codecObj.channels || []);
+        const defaultCh = chPool[chPool.length - 1]?.value || '2.0';
         const srList = codecObj.sample_rates || [];
         const matchedSr = preferredSampleRateHz && srList.find((s) => s.hz === preferredSampleRateHz);
         setBitrate(defaultBr);
         setChannels(defaultCh);
         setSampleRateHz(matchedSr ? matchedSr.hz : (srList[srList.length - 1]?.hz || 48000));
-    }, []);
+    }, [isBitrateAllowed, isChannelAllowed]);
 
     const fetchJobs = useCallback(async () => {
         try {
@@ -69,7 +95,8 @@ export default function ConverterPage() {
                 setSourceTrack(res.track);
                 setRules(res.rules);
                 if (res.rules?.codecs?.length) {
-                    applyCodecDefaults(res.rules.codecs[0], res.rules?.source?.sample_rate_hz);
+                    const firstAllowed = res.rules.codecs.find((c) => c.vip_allowed !== false) || res.rules.codecs[0];
+                    applyCodecDefaults(firstAllowed, res.rules?.source?.sample_rate_hz);
                 }
                 const origFps = res.rules?.source?.fps_label || '23.976';
                 setFpsSync(origFps);
@@ -124,12 +151,17 @@ export default function ConverterPage() {
     }, [rules, targetCodec]);
 
     const handleSelectCodec = (codecObj) => {
+        if (!isCodecAllowed(codecObj)) return;
         setTargetCodec(codecObj.codec);
-        if (!codecObj.bitrates.includes(bitrate)) {
-            setBitrate(codecObj.bitrates[codecObj.bitrates.length - 1]);
+        if (!codecObj.bitrates.includes(bitrate) || !isBitrateAllowed(bitrate)) {
+            const allowedBitrates = (codecObj.bitrates || []).filter(isBitrateAllowed);
+            const brPool = allowedBitrates.length > 0 ? allowedBitrates : (codecObj.bitrates || []);
+            setBitrate(brPool[brPool.length - 1]);
         }
-        if (!codecObj.channels.some((ch) => ch.value === channels)) {
-            setChannels(codecObj.channels[codecObj.channels.length - 1]?.value || '2.0');
+        if (!codecObj.channels.some((ch) => ch.value === channels) || !isChannelAllowed(channels)) {
+            const allowedChs = (codecObj.channels || []).filter((ch) => isChannelAllowed(ch.value));
+            const chPool = allowedChs.length > 0 ? allowedChs : (codecObj.channels || []);
+            setChannels(chPool[chPool.length - 1]?.value || '2.0');
         }
         const srList = codecObj.sample_rates || [];
         if (srList.length > 0 && !srList.some((s) => s.hz === sampleRateHz)) {
@@ -179,37 +211,80 @@ export default function ConverterPage() {
         return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
     };
 
+    const dailyConvert = vipSummary?.usage?.convert?.daily || null;
+    const weeklyConvert = vipSummary?.usage?.convert?.weekly || null;
     const monthlyConvert = vipSummary?.usage?.convert?.monthly || null;
-    const isUnlimitedConvert = vipSummary?.status === 'admin' || monthlyConvert?.remaining === null;
+    const concurrentConvert = vipSummary?.usage?.convert?.concurrent || null;
     const resetDateLabel = formatResetDate(monthlyConvert?.resets_at);
+
+    const quotaBadges = useMemo(() => {
+        if (!vipSummary) return [];
+        if (isAdmin) {
+            return [{ key: 'admin', text: 'Sınırsız Dönüştürme (Yönetici)', exhausted: false }];
+        }
+        const items = [];
+        if (dailyConvert && dailyConvert.effective_limit !== null && dailyConvert.effective_limit !== undefined) {
+            items.push({
+                key: 'daily',
+                text: `Günlük: ${dailyConvert.remaining} / ${dailyConvert.effective_limit}`,
+                exhausted: dailyConvert.remaining === 0,
+            });
+        }
+        if (weeklyConvert && weeklyConvert.effective_limit !== null && weeklyConvert.effective_limit !== undefined) {
+            items.push({
+                key: 'weekly',
+                text: `Haftalık: ${weeklyConvert.remaining} / ${weeklyConvert.effective_limit}`,
+                exhausted: weeklyConvert.remaining === 0,
+            });
+        }
+        if (monthlyConvert && monthlyConvert.effective_limit !== null && monthlyConvert.effective_limit !== undefined) {
+            items.push({
+                key: 'monthly',
+                text: `Aylık: ${monthlyConvert.remaining} / ${monthlyConvert.effective_limit}${resetDateLabel ? ` • Yenileme: ${resetDateLabel}` : ''}`,
+                exhausted: monthlyConvert.remaining === 0,
+            });
+        }
+        if (concurrentConvert && concurrentConvert.limit !== null && concurrentConvert.limit !== undefined) {
+            items.push({
+                key: 'concurrent',
+                text: `Eşzamanlı: ${concurrentConvert.active ?? 0} / ${concurrentConvert.limit}`,
+                exhausted: concurrentConvert.remaining === 0,
+            });
+        }
+        if (items.length === 0) {
+            items.push({ key: 'unlimited', text: 'Sınırsız Dönüştürme', exhausted: false });
+        }
+        return items;
+    }, [vipSummary, isAdmin, dailyConvert, weeklyConvert, monthlyConvert, concurrentConvert, resetDateLabel]);
+
+    const isQuotaExhausted = !isAdmin && quotaBadges.some((b) => b.exhausted);
+    const hasDisallowedSelection =
+        !currentCodecConfig ||
+        !isCodecAllowed(currentCodecConfig) ||
+        !isChannelAllowed(channels) ||
+        !isBitrateAllowed(bitrate);
 
     return (
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex flex-wrap gap-[14px] items-center justify-between">
-                <div className="flex flex-wrap gap-[14px] items-center">
+                <div className="flex flex-wrap gap-[10px] items-center">
                     <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Ses Format Dönüştürücü</h1>
-                    {vipSummary && monthlyConvert && (
+                    {quotaBadges.map((b) => (
                         <div
+                            key={b.key}
                             className={`bg-[#1f2830] px-[12px] py-[5px] rounded-[12px] border ${
-                                !isUnlimitedConvert && monthlyConvert.remaining === 0
-                                    ? 'border-[#ef4444]/40'
-                                    : 'border-[#2a343c]'
+                                b.exhausted ? 'border-[#ef4444]/40' : 'border-[#2a343c]'
                             }`}
                         >
                             <span
                                 className={`font-semibold text-[12px] ${
-                                    !isUnlimitedConvert && monthlyConvert.remaining === 0
-                                        ? 'text-[#f87171]'
-                                        : 'text-[#f5c518]'
+                                    b.exhausted ? 'text-[#f87171]' : 'text-[#f5c518]'
                                 }`}
                             >
-                                {isUnlimitedConvert
-                                    ? 'Bu Ay: Sınırsız Dönüştürme'
-                                    : `Bu Ay Kalan: ${monthlyConvert.remaining} / ${monthlyConvert.effective_limit}`}
-                                {resetDateLabel && !isUnlimitedConvert ? ` • Yenileme: ${resetDateLabel}` : ''}
+                                {b.text}
                             </span>
                         </div>
-                    )}
+                    ))}
                 </div>
                 {activeQueueCount > 0 && (
                     <div className="bg-[#1f2830] border border-[#f5c518]/30 px-[12px] py-[6px] rounded-[12px] flex items-center gap-2 text-[12px] text-[#f5c518] font-semibold">
@@ -339,19 +414,27 @@ export default function ConverterPage() {
                             <div className="flex flex-col gap-[8px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[14px]">Hedef Ses Formatı</p>
                                 <div className="flex flex-wrap gap-[8px]">
-                                    {rules.codecs.map((c) => (
-                                        <button
-                                            key={c.codec}
-                                            type="button"
-                                            onClick={() => handleSelectCodec(c)}
-                                            className={`px-[20px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${currentCodecConfig?.codec === c.codec
-                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                    {rules.codecs.map((c) => {
+                                        const allowed = isCodecAllowed(c);
+                                        return (
+                                            <button
+                                                key={c.codec}
+                                                type="button"
+                                                disabled={!allowed}
+                                                title={!allowed ? 'Mevcut VIP paketinizde bu format desteklenmiyor' : undefined}
+                                                onClick={() => handleSelectCodec(c)}
+                                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
+                                                    !allowed
+                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                        : currentCodecConfig?.codec === c.codec
+                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
                                                 }`}
-                                        >
-                                            {c.label}
-                                        </button>
-                                    ))}
+                                            >
+                                                {c.label}{!allowed ? ' (VIP)' : ''}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                                 <p className="text-[11px] text-[#959ca3]">
                                     Yalnızca kaynak sesin teknik olarak desteklediği hedef formatlar listelenir.
@@ -361,38 +444,54 @@ export default function ConverterPage() {
                             <div className="flex flex-col gap-[8px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[14px]">Kanal Sayısı</p>
                                 <div className="flex flex-wrap gap-[8px]">
-                                    {(currentCodecConfig?.channels || []).map((ch) => (
-                                        <button
-                                            key={ch.value}
-                                            type="button"
-                                            onClick={() => setChannels(ch.value)}
-                                            className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${channels === ch.value
-                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                    {(currentCodecConfig?.channels || []).map((ch) => {
+                                        const allowed = isChannelAllowed(ch.value);
+                                        return (
+                                            <button
+                                                key={ch.value}
+                                                type="button"
+                                                disabled={!allowed}
+                                                title={!allowed ? 'Mevcut VIP paketinizde bu kanal desteklenmiyor' : undefined}
+                                                onClick={() => setChannels(ch.value)}
+                                                className={`px-[18px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
+                                                    !allowed
+                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                        : channels === ch.value
+                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
                                                 }`}
-                                        >
-                                            {ch.label}
-                                        </button>
-                                    ))}
+                                            >
+                                                {ch.label}{!allowed ? ' (VIP)' : ''}
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
                             <div className="flex flex-col gap-[8px]">
                                 <p className="font-semibold text-[#f9f8ff] text-[14px]">Bitrate</p>
                                 <div className="flex flex-wrap gap-[8px]">
-                                    {(currentCodecConfig?.bitrates || []).map((br) => (
-                                        <button
-                                            key={br}
-                                            type="button"
-                                            onClick={() => setBitrate(br)}
-                                            className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${bitrate === br
-                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                    {(currentCodecConfig?.bitrates || []).map((br) => {
+                                        const allowed = isBitrateAllowed(br);
+                                        return (
+                                            <button
+                                                key={br}
+                                                type="button"
+                                                disabled={!allowed}
+                                                title={!allowed ? 'Mevcut VIP paketinizin bitrate sınırı dışında' : undefined}
+                                                onClick={() => setBitrate(br)}
+                                                className={`px-[16px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
+                                                    !allowed
+                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                        : bitrate === br
+                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
                                                 }`}
-                                        >
-                                            {br} kbps
-                                        </button>
-                                    ))}
+                                            >
+                                                {br} kbps
+                                            </button>
+                                        );
+                                    })}
                                 </div>
                             </div>
 
@@ -480,11 +579,11 @@ export default function ConverterPage() {
                                 </div>
                                 <button
                                     type="button"
-                                    disabled={submitting || !currentCodecConfig}
+                                    disabled={submitting || hasDisallowedSelection || isQuotaExhausted}
                                     onClick={handleConvert}
-                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 px-[24px] py-[12px] rounded-[14px] font-bold text-[#0e1518] text-[14px] whitespace-nowrap cursor-pointer shrink-0 transition-all"
+                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed px-[24px] py-[12px] rounded-[14px] font-bold text-[#0e1518] text-[14px] whitespace-nowrap cursor-pointer shrink-0 transition-all"
                                 >
-                                    {submitting ? 'Kuyruğa Ekleniyor...' : 'Dönüştürmeyi Başlat'}
+                                    {submitting ? 'Kuyruğa Ekleniyor...' : isQuotaExhausted ? 'Kota Doldu' : 'Dönüştürmeyi Başlat'}
                                 </button>
                             </div>
                         </div>

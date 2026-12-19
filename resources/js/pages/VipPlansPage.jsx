@@ -107,9 +107,10 @@ export default function VipPlansPage() {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">
                 {plans.map((plan) => {
                     const { price, periodLabel } = getPlanPricing(plan);
-                    const isCurrent =
-                        (user?.vip_plan === 'Premium' && plan.slug === 'vip-pro') ||
-                        user?.vip_plan === plan.name;
+                    const isCurrent = Boolean(
+                        vipSummary?.plan?.id === plan.id &&
+                        !['expired', 'revoked'].includes(vipSummary?.status)
+                    );
 
                     return (
                         <div

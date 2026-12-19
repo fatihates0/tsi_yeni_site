@@ -11,6 +11,29 @@ const STATUS_BADGE = {
     none: { label: 'Yok', cls: 'bg-[#1f2830] text-[#959ca3]' },
 };
 
+const LIMIT_FIELDS = [
+    { key: 'daily_convert_limit', label: 'Günlük Dönüştürme', min: 0 },
+    { key: 'weekly_convert_limit', label: 'Haftalık Dönüştürme', min: 0 },
+    { key: 'monthly_convert_limit', label: 'Aylık Dönüştürme', min: 0 },
+    { key: 'concurrent_convert_limit', label: 'Eşzamanlı İş', min: 1 },
+    { key: 'daily_request_limit', label: 'Günlük Talep', min: 0 },
+    { key: 'weekly_request_limit', label: 'Haftalık Talep', min: 0 },
+    { key: 'monthly_request_limit', label: 'Aylık Talep', min: 0 },
+    { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0 },
+    { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0 },
+    { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0 },
+    { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0 },
+    { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0 },
+    { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1 },
+    { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 0 },
+    { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 0 },
+    { key: 'priority_level', label: 'Öncelik Seviyesi', min: 0 },
+];
+
+const EMPTY_LIMIT_OVERRIDES = Object.fromEntries(
+    LIMIT_FIELDS.map((f) => [f.key, { mode: 'inherit', value: '' }])
+);
+
 export default function AdminUsersPage() {
     const { user: currentUser, notify } = useApp();
     const [users, setUsers] = useState([]);
@@ -33,10 +56,7 @@ export default function AdminUsersPage() {
         vip_bonus_convert: 0,
         vip_bonus_request: 0,
         vip_bonus_download: 0,
-        monthly_convert_limit: '',
-        monthly_request_limit: '',
-        concurrent_convert_limit: '',
-        max_file_size_mb: '',
+        limits: { ...EMPTY_LIMIT_OVERRIDES },
         vip_notes: '',
     });
     const [saving, setSaving] = useState(false);
@@ -159,14 +179,23 @@ export default function AdminUsersPage() {
                 transfer_mode: 'keep_usage',
                 note: '',
             });
+            const limitsState = {};
+            for (const f of LIMIT_FIELDS) {
+                if (Object.prototype.hasOwnProperty.call(custom, f.key)) {
+                    if (custom[f.key] === null) {
+                        limitsState[f.key] = { mode: 'unlimited', value: '' };
+                    } else {
+                        limitsState[f.key] = { mode: 'custom', value: String(custom[f.key]) };
+                    }
+                } else {
+                    limitsState[f.key] = { mode: 'inherit', value: '' };
+                }
+            }
             setOverrideForm({
                 vip_bonus_convert: usr.vip_bonus_convert ?? 0,
                 vip_bonus_request: usr.vip_bonus_request ?? 0,
                 vip_bonus_download: usr.vip_bonus_download ?? 0,
-                monthly_convert_limit: custom.monthly_convert_limit ?? '',
-                monthly_request_limit: custom.monthly_request_limit ?? '',
-                concurrent_convert_limit: custom.concurrent_convert_limit ?? '',
-                max_file_size_mb: custom.max_file_size_mb ?? '',
+                limits: limitsState,
                 vip_notes: usr.vip_notes || '',
             });
         } catch (err) {
@@ -217,15 +246,25 @@ export default function AdminUsersPage() {
         if (!selectedUser) return;
         setSaving(true);
         try {
-            const customLimits = {
-                ...(vipDetail?.user?.vip_custom_limits || {}),
-                monthly_convert_limit: overrideForm.monthly_convert_limit === '' ? null : Number(overrideForm.monthly_convert_limit),
-                monthly_request_limit: overrideForm.monthly_request_limit === '' ? null : Number(overrideForm.monthly_request_limit),
-                concurrent_convert_limit: overrideForm.concurrent_convert_limit === '' ? null : Number(overrideForm.concurrent_convert_limit),
-                max_file_size_mb: overrideForm.max_file_size_mb === '' ? null : Number(overrideForm.max_file_size_mb),
-            };
+            const existingCustom = vipDetail?.user?.vip_custom_limits || {};
+            const customLimits = {};
+            const limitKeySet = new Set(LIMIT_FIELDS.map((f) => f.key));
+            for (const [k, v] of Object.entries(existingCustom)) {
+                if (!limitKeySet.has(k)) {
+                    customLimits[k] = v;
+                }
+            }
+            for (const f of LIMIT_FIELDS) {
+                const entry = overrideForm.limits?.[f.key];
+                if (!entry || entry.mode === 'inherit') continue;
+                if (entry.mode === 'unlimited') {
+                    customLimits[f.key] = null;
+                } else if (entry.value !== '') {
+                    customLimits[f.key] = Number(entry.value);
+                }
+            }
             const res = await api.put(`/admin/users/${selectedUser.id}/vip/overrides`, {
-                vip_custom_limits: customLimits,
+                vip_custom_limits: Object.keys(customLimits).length > 0 ? customLimits : null,
                 vip_bonus_convert: Number(overrideForm.vip_bonus_convert) || 0,
                 vip_bonus_request: Number(overrideForm.vip_bonus_request) || 0,
                 vip_bonus_download: Number(overrideForm.vip_bonus_download) || 0,
@@ -562,11 +601,60 @@ export default function AdminUsersPage() {
                                         <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus Dönüştürme</span><input type="number" min="0" value={overrideForm.vip_bonus_convert} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_convert: e.target.value })} className={inputCls} /></label>
                                         <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus Talep</span><input type="number" min="0" value={overrideForm.vip_bonus_request} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_request: e.target.value })} className={inputCls} /></label>
                                         <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus İndirme</span><input type="number" min="0" value={overrideForm.vip_bonus_download} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_download: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Maks. Boyut (MB)</span><input type="number" min="1" placeholder="Paket varsayılanı" value={overrideForm.max_file_size_mb} onChange={(e) => setOverrideForm({ ...overrideForm, max_file_size_mb: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Özel Aylık Dönüştürme</span><input type="number" min="0" placeholder="Paket varsayılanı" value={overrideForm.monthly_convert_limit} onChange={(e) => setOverrideForm({ ...overrideForm, monthly_convert_limit: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Özel Aylık Talep</span><input type="number" min="0" placeholder="Paket varsayılanı" value={overrideForm.monthly_request_limit} onChange={(e) => setOverrideForm({ ...overrideForm, monthly_request_limit: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Özel Eşzamanlı İş</span><input type="number" min="1" placeholder="Paket varsayılanı" value={overrideForm.concurrent_convert_limit} onChange={(e) => setOverrideForm({ ...overrideForm, concurrent_convert_limit: e.target.value })} className={inputCls} /></label>
                                         <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Yönetici Notu</span><input value={overrideForm.vip_notes} onChange={(e) => setOverrideForm({ ...overrideForm, vip_notes: e.target.value })} className={inputCls} placeholder="Opsiyonel" /></label>
+                                        {LIMIT_FIELDS.map((f) => {
+                                            const entry = overrideForm.limits?.[f.key] || { mode: 'inherit', value: '' };
+                                            const isUnlimited = entry.mode === 'unlimited';
+                                            return (
+                                                <div key={f.key} className="flex flex-col gap-1">
+                                                    <div className="flex items-center justify-between gap-1">
+                                                        <span className="text-[#959ca3] truncate">{f.label}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setOverrideForm((prev) => ({
+                                                                    ...prev,
+                                                                    limits: {
+                                                                        ...prev.limits,
+                                                                        [f.key]: isUnlimited
+                                                                            ? { mode: 'inherit', value: '' }
+                                                                            : { mode: 'unlimited', value: '' },
+                                                                    },
+                                                                }))
+                                                            }
+                                                            title={isUnlimited ? 'Paket varsayılanına döndür' : 'Sınırsız (∞) yap'}
+                                                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer shrink-0 ${
+                                                                isUnlimited
+                                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                    : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                            }`}
+                                                        >
+                                                            ∞
+                                                        </button>
+                                                    </div>
+                                                    <input
+                                                        type="number"
+                                                        min={f.min}
+                                                        disabled={isUnlimited}
+                                                        placeholder={isUnlimited ? 'Sınırsız (∞)' : 'Paket varsayılanı'}
+                                                        value={isUnlimited ? '' : entry.value}
+                                                        onChange={(e) => {
+                                                            const val = e.target.value;
+                                                            setOverrideForm((prev) => ({
+                                                                ...prev,
+                                                                limits: {
+                                                                    ...prev.limits,
+                                                                    [f.key]: val === ''
+                                                                        ? { mode: 'inherit', value: '' }
+                                                                        : { mode: 'custom', value: val },
+                                                                },
+                                                            }));
+                                                        }}
+                                                        className={`${inputCls} ${isUnlimited ? 'opacity-60 cursor-not-allowed' : ''}`}
+                                                    />
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                     <div className="flex justify-end">
                                         <button type="submit" disabled={saving} className="px-5 py-2 bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] font-semibold text-[12px] rounded-[10px] cursor-pointer">
