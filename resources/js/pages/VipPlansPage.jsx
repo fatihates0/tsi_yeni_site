@@ -75,8 +75,10 @@ export default function VipPlansPage() {
     const { user, notify } = useApp();
     const [plans, setPlans] = useState([]);
     const [selectedCycles, setSelectedCycles] = useState({});
+    const [selectedPayments, setSelectedPayments] = useState({});
     const [vipSummary, setVipSummary] = useState(null);
     const [loadingSlug, setLoadingSlug] = useState(null);
+    const [mobileCompareKey, setMobileCompareKey] = useState(null);
 
     const getPlanPricing = (plan) => {
         const list = getPlanPricingList(plan);
@@ -108,7 +110,7 @@ export default function VipPlansPage() {
             setVipSummary(null);
             return;
         }
-        api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => {});
+        api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => { });
     }, [user?.id]);
 
     const handleSubscribe = async (plan) => {
@@ -117,13 +119,23 @@ export default function VipPlansPage() {
             navigate('/login');
             return;
         }
-        const { price, periodLabel, billingLabel } = getPlanPricing(plan);
+        const { key: cycleKey, price, periodLabel, billingLabel } = getPlanPricing(plan);
+        const cardInstallments = Array.isArray(plan.installment_options)
+            ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === cycleKey)
+            : [];
+        const payChoice = selectedPayments[plan.id] || 'cash';
+        const chosenInst = payChoice.startsWith('inst-')
+            ? cardInstallments[Number(payChoice.replace('inst-', ''))] || null
+            : null;
+        const paymentLine = chosenInst
+            ? `Ödeme Şekli: Taksitli (Aylık ₺${chosenInst.monthly_amount} × ${chosenInst.installment_count} Taksit = ₺${Number(chosenInst.monthly_amount) * Number(chosenInst.installment_count)})`
+            : `Ödeme Şekli: Peşin (₺${price})`;
 
         setLoadingSlug(plan.slug);
         try {
             const res = await api.post('/support', {
-                title: `VIP Üyelik Talebi: ${plan.name} (₺${price} ${periodLabel})`,
-                description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\nÜcret: ₺${price} ${periodLabel}\n\nÖdeme bilgilerini paylaşabilir misiniz?`,
+                title: `VIP Üyelik Talebi: ${plan.name} (${chosenInst ? `₺${chosenInst.monthly_amount} × ${chosenInst.installment_count} Taksit` : `₺${price} ${periodLabel}`})`,
+                description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\n${paymentLine}\n\nÖdeme bilgilerini paylaşabilir misiniz?`,
             });
             notify('VIP üyelik talebiniz destek kaydı olarak oluşturuldu.');
             if (res.data?.uuid) {
@@ -219,9 +231,8 @@ export default function VipPlansPage() {
 
             {/* VIP Pricing Cards */}
             <div
-                className={`grid grid-cols-1 md:grid-cols-2 ${
-                    plans.length >= 4 ? 'xl:grid-cols-4' : plans.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
-                } gap-[16px] w-full`}
+                className={`grid grid-cols-1 md:grid-cols-2 ${plans.length >= 4 ? 'xl:grid-cols-4' : plans.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
+                    } gap-[16px] w-full`}
             >
                 {plans.map((plan) => {
                     const pricingList = getPlanPricingList(plan);
@@ -243,21 +254,19 @@ export default function VipPlansPage() {
                     return (
                         <div
                             key={plan.id}
-                            className={`flex flex-col gap-[18px] p-[24px] rounded-[22px] border ${
-                                plan.is_popular
+                            className={`flex flex-col gap-[18px] p-[24px] rounded-[22px] border ${plan.is_popular
                                     ? 'bg-[#182229] border-2 border-[#f5c518]'
                                     : 'bg-[#161e24] border-[#2a343c]'
-                            }`}
+                                }`}
                         >
                             <div className="flex items-center justify-between gap-2">
                                 <h2 className="font-bold text-[#f9f8ff] text-[20px]">{plan.name}</h2>
                                 {plan.badge && (
                                     <span
-                                        className={`px-[10px] py-[4px] rounded-[8px] font-bold text-[10px] ${
-                                            plan.is_popular
+                                        className={`px-[10px] py-[4px] rounded-[8px] font-bold text-[10px] ${plan.is_popular
                                                 ? 'bg-[#f5c518] text-[#0e1518]'
                                                 : 'bg-[#263038] text-[#f9f8ff]'
-                                        }`}
+                                            }`}
                                     >
                                         {plan.badge}
                                     </span>
@@ -268,20 +277,16 @@ export default function VipPlansPage() {
                                 <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1 rounded-[12px]">
                                     {pricingList.map((opt) => {
                                         const active = opt.key === activePricing.key;
-                                        const cardInstallments = Array.isArray(plan.installment_options)
-                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
-                        : [];
 
-                    return (
+                                        return (
                                             <button
                                                 key={opt.key}
                                                 type="button"
                                                 onClick={() => setSelectedCycles((prev) => ({ ...prev, [plan.id]: opt.key }))}
-                                                className={`flex-1 min-w-[54px] px-2.5 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer ${
-                                                    active
+                                                className={`flex-1 min-w-[54px] px-2.5 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer ${active
                                                         ? 'bg-[#f5c518] text-[#0e1518]'
                                                         : 'text-[#959ca3] hover:text-[#f9f8ff]'
-                                                }`}
+                                                    }`}
                                             >
                                                 {opt.shortLabel}
                                             </button>
@@ -292,9 +297,8 @@ export default function VipPlansPage() {
 
                             <div className="flex items-end gap-[6px]">
                                 <span
-                                    className={`font-bold text-[36px] leading-none ${
-                                        plan.is_popular ? 'text-[#f5c518]' : 'text-[#f9f8ff]'
-                                    }`}
+                                    className={`font-bold text-[36px] leading-none ${plan.is_popular ? 'text-[#f5c518]' : 'text-[#f9f8ff]'
+                                        }`}
                                 >
                                     ₺{price}
                                 </span>
@@ -305,26 +309,60 @@ export default function VipPlansPage() {
 
                             <p className="text-[#959ca3] text-[13px] min-h-[38px]">{plan.description}</p>
 
-                            {cardInstallments.length > 0 && (
-                                <div className="flex flex-col gap-1.5 bg-[#0e1518] border border-[#f5c518]/30 rounded-[12px] px-3 py-2.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5c518]">
-                                        Taksit İmkanı
-                                    </span>
-                                    {cardInstallments.map((inst, idx) => (
-                                        <div key={idx} className="text-[12px] text-[#f9f8ff] leading-snug">
-                                            <span className="font-semibold">
-                                                Aylık ₺{inst.monthly_amount} × {inst.installment_count} Taksit
-                                            </span>
-                                            <span className="text-[#959ca3]">
-                                                {' '}(₺{Number(inst.monthly_amount) * Number(inst.installment_count)})
-                                            </span>
-                                            {inst.note && (
-                                                <div className="text-[11px] text-[#f5c518]/90 mt-0.5">{inst.note}</div>
-                                            )}
+                            {cardInstallments.length > 0 && (() => {
+                                const payChoice = selectedPayments[plan.id] || 'cash';
+                                const activeInst = payChoice.startsWith('inst-')
+                                    ? cardInstallments[Number(payChoice.replace('inst-', ''))] || null
+                                    : null;
+
+                                return (
+                                    <div className="flex flex-col gap-2 bg-[#0e1518] border border-[#f5c518]/30 rounded-[12px] p-2.5">
+                                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#f5c518] px-0.5">
+                                            Ödeme Seçenekleri
                                         </div>
-                                    ))}
-                                </div>
-                            )}
+                                        <div className="flex flex-wrap gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={() => setSelectedPayments((prev) => ({ ...prev, [plan.id]: 'cash' }))}
+                                                className={`flex-1 min-w-[90px] px-2.5 py-1.5 rounded-[8px] text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                                    payChoice === 'cash'
+                                                        ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518]'
+                                                        : 'bg-[#161e24] text-[#f9f8ff] border-[#2a343c] hover:border-[#f5c518]/50'
+                                                }`}
+                                            >
+                                                Peşin · ₺{price}
+                                            </button>
+                                            {cardInstallments.map((inst, idx) => {
+                                                const key = `inst-${idx}`;
+                                                const active = payChoice === key;
+                                                return (
+                                                    <button
+                                                        key={key}
+                                                        type="button"
+                                                        onClick={() => setSelectedPayments((prev) => ({ ...prev, [plan.id]: key }))}
+                                                        className={`flex-1 min-w-[110px] px-2.5 py-1.5 rounded-[8px] text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                                            active
+                                                                ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518]'
+                                                                : 'bg-[#161e24] text-[#f9f8ff] border-[#2a343c] hover:border-[#f5c518]/50'
+                                                        }`}
+                                                    >
+                                                        Taksit · ₺{inst.monthly_amount} × {inst.installment_count}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                        {activeInst && (
+                                            <div className="text-[11px] text-[#f9f8ff] px-0.5 leading-snug">
+                                                Aylık <strong className="text-[#f5c518]">₺{activeInst.monthly_amount}</strong> × {activeInst.installment_count} Taksit
+                                                <span className="text-[#959ca3]"> (Toplam ₺{Number(activeInst.monthly_amount) * Number(activeInst.installment_count)})</span>
+                                                {activeInst.note && (
+                                                    <div className="text-[#f5c518]/90 mt-0.5">{activeInst.note}</div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
 
                             <div className="bg-[#2a343c] h-px w-full" />
 
@@ -340,19 +378,18 @@ export default function VipPlansPage() {
                             <button
                                 disabled={isCurrent || loadingSlug === plan.slug}
                                 onClick={() => handleSubscribe(plan)}
-                                className={`w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${
-                                    isCurrent
+                                className={`w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${isCurrent
                                         ? 'bg-[#1f2830] text-[#959ca3] cursor-default'
                                         : plan.is_popular
-                                        ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105 cursor-pointer'
-                                        : 'bg-[#f9f8ff] text-[#0e1518] hover:bg-[#f5c518] cursor-pointer'
-                                }`}
+                                            ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105 cursor-pointer'
+                                            : 'bg-[#f9f8ff] text-[#0e1518] hover:bg-[#f5c518] cursor-pointer'
+                                    }`}
                             >
                                 {loadingSlug === plan.slug
                                     ? 'İşleniyor...'
                                     : isCurrent
-                                    ? 'Mevcut Plan'
-                                    : 'Paketi Seç'}
+                                        ? 'Mevcut Plan'
+                                        : 'Paketi Seç'}
                             </button>
                         </div>
                     );
@@ -368,6 +405,7 @@ export default function VipPlansPage() {
                 });
                 const comparisonColumns = planGroups.flatMap(({ plan, cols }) =>
                     cols.map((opt, idx) => ({
+                        key: `${plan.id}-${opt.key}`,
                         plan,
                         opt,
                         isGroupStart: idx === 0,
@@ -375,157 +413,240 @@ export default function VipPlansPage() {
                     }))
                 );
 
+                const comparisonRows = [
+                    {
+                        label: 'Ses İndirme',
+                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_download_limit, monthly: cfg.monthly_download_limit }),
+                    },
+                    {
+                        label: 'Ses Dönüştürme',
+                        render: (cfg) => formatQuotaCell({
+                            daily: cfg.daily_convert_limit,
+                            weekly: cfg.weekly_convert_limit,
+                            monthly: cfg.monthly_convert_limit,
+                        }),
+                    },
+                    {
+                        label: 'Ses Talebi',
+                        render: (cfg) => formatQuotaCell({
+                            daily: cfg.daily_request_limit,
+                            weekly: cfg.weekly_request_limit,
+                            monthly: cfg.monthly_request_limit,
+                        }),
+                    },
+                    {
+                        label: 'ZIP Paketleme',
+                        render: (cfg) => formatQuotaCell({ monthly: cfg.monthly_zip_limit }),
+                    },
+                    {
+                        label: 'Paketli ZIP İndirme',
+                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_zip_download_limit, monthly: cfg.monthly_zip_download_limit }),
+                    },
+                    {
+                        label: 'Kuyruk Önceliği',
+                        render: (cfg) => (
+                            cfg.queue_name === 'vip_convert'
+                                ? { text: 'VIP Öncelikli', tone: 'unlimited' }
+                                : { text: 'Standart', tone: 'limited' }
+                        ),
+                    },
+                    {
+                        label: 'Ses Codec Erişimi',
+                        render: (cfg, plan, cycleKey) => {
+                            if (cfg.all_codecs_allowed) {
+                                return { text: 'Tüm Formatlar', tone: 'unlimited' };
+                            }
+                            const names = Array.isArray(plan.cycle_codec_names?.[cycleKey])
+                                ? plan.cycle_codec_names[cycleKey]
+                                : (plan.audio_codecs || []).map((c) => c.name);
+                            if (names.length === 0) {
+                                return { text: 'Codec Seçilmedi', tone: 'off' };
+                            }
+                            const preview = names.slice(0, 3).join(', ');
+                            const extra = names.length > 3 ? ` +${names.length - 3}` : '';
+                            return { text: `${preview}${extra}`, tone: 'limited' };
+                        },
+                    },
+                    {
+                        label: 'İzinli Kanallar',
+                        render: (cfg) => (
+                            Array.isArray(cfg.allowed_channels) && cfg.allowed_channels.length > 0
+                                ? { text: cfg.allowed_channels.join(', '), tone: 'limited' }
+                                : { text: 'Tümü (2.0 / 5.1 / 7.1)', tone: 'unlimited' }
+                        ),
+                    },
+                    {
+                        label: 'Taksit Seçeneği',
+                        render: (_cfg, plan, cycleKey) => {
+                            const opts = Array.isArray(plan.installment_options)
+                                ? plan.installment_options.filter((o) => !o.cycle || o.cycle === cycleKey)
+                                : [];
+                            if (opts.length === 0) {
+                                return { text: 'Peşin', tone: 'limited' };
+                            }
+                            const notes = opts.map((o) => o.note?.trim()).filter(Boolean);
+                            return {
+                                text: `Peşin / ${opts.map((o) => `₺${o.monthly_amount} × ${o.installment_count} Ay`).join(' / ')}`,
+                                subText: notes.length > 0 ? notes.join(' · ') : null,
+                                tone: 'unlimited',
+                            };
+                        },
+                    },
+                ];
+
+                const toneClass = (tone) =>
+                    tone === 'unlimited'
+                        ? 'text-emerald-400 font-semibold'
+                        : tone === 'off'
+                            ? 'text-red-400/90 font-semibold'
+                            : 'text-[#f9f8ff]';
+
+                const activeMobileCol =
+                    comparisonColumns.find((c) => c.key === mobileCompareKey) || comparisonColumns[0];
+
                 return (
-                <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] overflow-hidden">
-                    <div className="px-[24px] py-[18px] border-b border-[#2a343c] flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 className="font-bold text-[#f9f8ff] text-[16px]">Paket Karşılaştırma Tablosu</h2>
-                            <p className="text-[12px] text-[#959ca3] mt-0.5">
-                                Tüm paket ve dönem seçeneklerinin limit ve yetkilerini yan yana karşılaştırın.
-                            </p>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] overflow-hidden">
+                        <div className="px-[20px] sm:px-[24px] py-[18px] border-b border-[#2a343c] flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h2 className="font-bold text-[#f9f8ff] text-[16px]">Paket Karşılaştırma Tablosu</h2>
+                                <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                    Tüm paket ve dönem seçeneklerinin limit ve yetkilerini karşılaştırın.
+                                </p>
+                            </div>
                         </div>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[760px]">
-                            <thead>
-                                <tr className="border-b border-[#2a343c]/60 bg-[#0e1518]/80">
-                                    <th rowSpan={2} className="py-3 px-5 text-[12px] font-semibold text-[#959ca3] w-[200px] align-middle">
-                                        Özellik
-                                    </th>
-                                    {planGroups.map(({ plan, cols }) => (
-                                        <th
-                                            key={plan.id}
-                                            colSpan={cols.length}
-                                            className={`pt-3 pb-1.5 px-3 text-center border-l border-[#2a343c] ${
-                                                cols.length > 1 ? 'bg-[#f5c518]/[0.04]' : ''
-                                            }`}
-                                        >
-                                            <span className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</span>
-                                        </th>
-                                    ))}
-                                </tr>
-                                <tr className="border-b border-[#2a343c] bg-[#0e1518]/50">
-                                    {comparisonColumns.map(({ plan, opt, isGroupStart, isMultiCycle }) => (
-                                        <th
-                                            key={`${plan.id}-${opt.key}`}
-                                            className={`pt-1 pb-2.5 text-center ${
-                                                isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.04]' : 'px-4'
-                                            } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'}`}
-                                        >
-                                            <div className="text-[11px] font-semibold text-[#f5c518]">
-                                                {opt.shortLabel} · ₺{opt.price}
-                                            </div>
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[#2a343c]/60 text-[12.5px]">
-                                {[
-                                    {
-                                        label: 'Ses İndirme',
-                                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_download_limit, monthly: cfg.monthly_download_limit }),
-                                    },
-                                    {
-                                        label: 'Ses Dönüştürme',
-                                        render: (cfg) => formatQuotaCell({
-                                            daily: cfg.daily_convert_limit,
-                                            weekly: cfg.weekly_convert_limit,
-                                            monthly: cfg.monthly_convert_limit,
-                                        }),
-                                    },
-                                    {
-                                        label: 'Ses Talebi',
-                                        render: (cfg) => formatQuotaCell({
-                                            daily: cfg.daily_request_limit,
-                                            weekly: cfg.weekly_request_limit,
-                                            monthly: cfg.monthly_request_limit,
-                                        }),
-                                    },
-                                    {
-                                        label: 'ZIP Paketleme',
-                                        render: (cfg) => formatQuotaCell({ monthly: cfg.monthly_zip_limit }),
-                                    },
-                                    {
-                                        label: 'Paketli ZIP İndirme',
-                                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_zip_download_limit, monthly: cfg.monthly_zip_download_limit }),
-                                    },
-                                    {
-                                        label: 'Kuyruk Önceliği',
-                                        render: (cfg) => (
-                                            cfg.queue_name === 'vip_convert'
-                                                ? { text: 'VIP Öncelikli', tone: 'unlimited' }
-                                                : { text: 'Standart', tone: 'limited' }
-                                        ),
-                                    },
-                                    {
-                                        label: 'Ses Codec Erişimi',
-                                        render: (cfg, plan, cycleKey) => {
-                                            if (cfg.all_codecs_allowed) {
-                                                return { text: 'Tüm Formatlar', tone: 'unlimited' };
-                                            }
-                                            const names = Array.isArray(plan.cycle_codec_names?.[cycleKey])
-                                                ? plan.cycle_codec_names[cycleKey]
-                                                : (plan.audio_codecs || []).map((c) => c.name);
-                                            if (names.length === 0) {
-                                                return { text: 'Codec Seçilmedi', tone: 'off' };
-                                            }
-                                            const preview = names.slice(0, 3).join(', ');
-                                            const extra = names.length > 3 ? ` +${names.length - 3}` : '';
-                                            return { text: `${preview}${extra}`, tone: 'limited' };
-                                        },
-                                    },
-                                    {
-                                        label: 'İzinli Kanallar',
-                                        render: (cfg) => (
-                                            Array.isArray(cfg.allowed_channels) && cfg.allowed_channels.length > 0
-                                                ? { text: cfg.allowed_channels.join(', '), tone: 'limited' }
-                                                : { text: 'Tümü (2.0 / 5.1 / 7.1)', tone: 'unlimited' }
-                                        ),
-                                    },
-                                    {
-                                        label: 'Taksit Seçeneği',
-                                        render: (_cfg, plan, cycleKey) => {
-                                            const opts = Array.isArray(plan.installment_options)
-                                                ? plan.installment_options.filter((o) => !o.cycle || o.cycle === cycleKey)
-                                                : [];
-                                            if (opts.length === 0) {
-                                                return { text: 'Peşin', tone: 'limited' };
-                                            }
-                                            return {
-                                                text: opts.map((o) => `₺${o.monthly_amount} × ${o.installment_count} Ay`).join(' / '),
-                                                tone: 'unlimited',
-                                            };
-                                        },
-                                    },
-                                ].map((row) => (
-                                    <tr key={row.label} className="hover:bg-[#1b242b]/40 transition-colors">
-                                        <td className="py-3 px-5 font-semibold text-[#f9f8ff]">{row.label}</td>
-                                        {comparisonColumns.map(({ plan, opt, isGroupStart, isMultiCycle }) => {
-                                            const cfg = getEffectivePlanConfig(plan, opt.key);
-                                            const cell = row.render(cfg, plan, opt.key);
-                                            const cls =
-                                                cell.tone === 'unlimited'
-                                                    ? 'text-emerald-400 font-semibold'
-                                                    : cell.tone === 'off'
-                                                        ? 'text-red-400/90 font-semibold'
-                                                        : 'text-[#f9f8ff]';
+
+                        {/* Mobile Spec Switcher (< md) */}
+                        {activeMobileCol && (() => {
+                            const mCfg = getEffectivePlanConfig(activeMobileCol.plan, activeMobileCol.opt.key);
+                            return (
+                                <div className="md:hidden p-4 flex flex-col gap-3">
+                                    <div className="flex gap-1.5 overflow-x-auto pb-1">
+                                        {comparisonColumns.map((col) => {
+                                            const selected = col.key === activeMobileCol.key;
                                             return (
-                                                <td
-                                                    key={`${plan.id}-${opt.key}`}
-                                                    className={`py-3 text-center ${
-                                                        isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.02]' : 'px-4'
-                                                    } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'} ${cls}`}
+                                                <button
+                                                    key={col.key}
+                                                    type="button"
+                                                    onClick={() => setMobileCompareKey(col.key)}
+                                                    className={`shrink-0 px-3 py-2 rounded-[10px] border text-left transition-colors cursor-pointer ${selected
+                                                            ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518]'
+                                                            : 'bg-[#0e1518] text-[#f9f8ff] border-[#2a343c]'
+                                                        }`}
                                                 >
-                                                    {cell.text}
-                                                </td>
+                                                    <div className="text-[11px] font-bold leading-tight">{col.plan.name}</div>
+                                                    <div className={`text-[10px] font-semibold mt-0.5 ${selected ? 'text-[#0e1518]/80' : 'text-[#f5c518]'}`}>
+                                                        {col.opt.shortLabel} · ₺{col.opt.price}
+                                                    </div>
+                                                </button>
                                             );
                                         })}
+                                    </div>
+
+                                    <div className="bg-[#0e1518]/70 border border-[#2a343c] rounded-[14px] overflow-hidden">
+                                        <div className="px-4 py-3 border-b border-[#2a343c] flex items-center justify-between gap-2">
+                                            <div>
+                                                <div className="font-bold text-[14px] text-[#f9f8ff]">{activeMobileCol.plan.name}</div>
+                                                <div className="text-[12px] font-semibold text-[#f5c518]">
+                                                    ₺{activeMobileCol.opt.price} {activeMobileCol.opt.periodLabel}
+                                                </div>
+                                            </div>
+                                            {activeMobileCol.plan.badge && (
+                                                <span className="px-2.5 py-1 rounded-[7px] bg-[#263038] text-[#f9f8ff] font-bold text-[10px]">
+                                                    {activeMobileCol.plan.badge}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="divide-y divide-[#2a343c]/60">
+                                            {comparisonRows.map((row) => {
+                                                const cell = row.render(mCfg, activeMobileCol.plan, activeMobileCol.opt.key);
+                                                return (
+                                                    <div key={row.label} className="px-4 py-2.5 flex items-center justify-between gap-3 text-[12.5px]">
+                                                        <span className="text-[#959ca3] font-medium">{row.label}</span>
+                                                        <div className={`text-right ${toneClass(cell.tone)}`}>
+                                                            <div>{cell.text}</div>
+                                                            {cell.subText && (
+                                                                <div className="text-[11px] font-normal text-[#f5c518]/90 mt-0.5">{cell.subText}</div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
+                        {/* Desktop Comparison Table (>= md) */}
+                        <div className="hidden md:block overflow-x-auto">
+                            <table className="w-full table-fixed text-left border-collapse min-w-[760px]">
+                                <colgroup>
+                                    <col style={{ width: '170px' }} />
+                                    {planGroups.flatMap(({ plan, cols }) =>
+                                        cols.map((opt) => (
+                                            <col
+                                                key={`col-${plan.id}-${opt.key}`}
+                                                style={{ width: `calc((100% - 170px) / ${planGroups.length * cols.length})` }}
+                                            />
+                                        ))
+                                    )}
+                                </colgroup>
+                                <thead>
+                                    <tr className="border-b border-[#2a343c]/60 bg-[#0e1518]/80">
+                                        <th rowSpan={2} className="py-3 px-5 text-[12px] font-semibold text-[#959ca3] align-middle">
+                                            Özellik
+                                        </th>
+                                        {planGroups.map(({ plan, cols }) => (
+                                            <th
+                                                key={plan.id}
+                                                colSpan={cols.length}
+                                                className={`pt-3 pb-1.5 px-3 text-center border-l border-[#2a343c] ${cols.length > 1 ? 'bg-[#f5c518]/[0.04]' : ''
+                                                    }`}
+                                            >
+                                                <span className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</span>
+                                            </th>
+                                        ))}
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                    <tr className="border-b border-[#2a343c] bg-[#0e1518]/50">
+                                        {comparisonColumns.map(({ plan, opt, isGroupStart, isMultiCycle }) => (
+                                            <th
+                                                key={`${plan.id}-${opt.key}`}
+                                                className={`pt-1 pb-2.5 text-center ${isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.04]' : 'px-4'
+                                                    } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'}`}
+                                            >
+                                                <div className="text-[11px] font-semibold text-[#f5c518]">
+                                                    {opt.shortLabel} · ₺{opt.price}
+                                                </div>
+                                            </th>
+                                        ))}
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#2a343c]/60 text-[12.5px]">
+                                    {comparisonRows.map((row) => (
+                                        <tr key={row.label} className="hover:bg-[#1b242b]/40 transition-colors">
+                                            <td className="py-3 px-5 font-semibold text-[#f9f8ff]">{row.label}</td>
+                                            {comparisonColumns.map(({ key, plan, opt, isGroupStart, isMultiCycle }) => {
+                                                const cfg = getEffectivePlanConfig(plan, opt.key);
+                                                const cell = row.render(cfg, plan, opt.key);
+                                                return (
+                                                    <td
+                                                        key={key}
+                                                        className={`py-3 text-center ${isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.02]' : 'px-4'
+                                                            } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'} ${toneClass(cell.tone)}`}
+                                                    >
+                                                        {cell.text}
+                                                        {cell.subText && (
+                                                            <div className="text-[11px] font-normal text-[#f5c518]/90 mt-0.5">{cell.subText}</div>
+                                                        )}
+                                                    </td>
+                                                );
+                                            })}
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
                 );
             })()}
         </div>

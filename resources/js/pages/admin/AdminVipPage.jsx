@@ -1322,7 +1322,7 @@ export default function AdminVipPage() {
                                                             onChange={(e) => updateInst({ cycle: e.target.value })}
                                                             className={inputCls}
                                                         >
-                                                            <option value="">Tümü / Genel</option>
+                                                            <option value="">Tüm Dönemler</option>
                                                             {PRICING_CYCLE_OPTIONS.map((o) => (
                                                                 <option key={o.key} value={o.key}>{o.label}</option>
                                                             ))}
@@ -1544,64 +1544,22 @@ export default function AdminVipPage() {
                                     }
 
                                     const isOverridden = hasOwn(activeOverride, lf.key);
-                                    const ovVal = activeOverride[lf.key];
-                                    const isExplicitUnlimited = isOverridden && ovVal === null;
-                                    const baseDisplay =
-                                        form[lf.key] === '' || form[lf.key] === null || form[lf.key] === undefined
-                                            ? lf.placeholder
-                                            : form[lf.key];
+                                    const effVal = isOverridden ? activeOverride[lf.key] : form[lf.key];
+                                    const displayVal = effVal === null || effVal === undefined ? '' : effVal;
 
                                     return (
                                         <div key={lf.key} className="flex flex-col gap-1">
-                                            <div className="flex items-center justify-between gap-1">
-                                                <span className="text-[11px] font-medium text-[#959ca3] truncate">{lf.label}</span>
-                                                <div className="flex items-center gap-1 shrink-0">
-                                                    {isOverridden ? (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setCycleOverrideField(lf.key, undefined)}
-                                                            title="Genel'den miras al"
-                                                            className="text-[10px] px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] hover:bg-red-500/20 hover:text-red-400 cursor-pointer"
-                                                        >
-                                                            Özel ×
-                                                        </button>
-                                                    ) : (
-                                                        form[lf.key] !== '' && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setCycleOverrideField(lf.key, null)}
-                                                                title="Bu döngü için sınırsız yap"
-                                                                className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f2830] text-[#959ca3] hover:text-[#f5c518] cursor-pointer"
-                                                            >
-                                                                ∞
-                                                            </button>
-                                                        )
-                                                    )}
-                                                </div>
-                                            </div>
-                                            {isExplicitUnlimited ? (
-                                                <div className={`${inputCls} flex items-center justify-between border-[#f5c518]/60 text-[#f5c518] font-semibold`}>
-                                                    <span>Sınırsız</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setCycleOverrideField(lf.key, undefined)}
-                                                        className="text-[11px] text-[#959ca3] hover:text-white cursor-pointer"
-                                                    >
-                                                        Miras
-                                                    </button>
-                                                </div>
-                                            ) : (
-                                                <input
-                                                    type="number"
-                                                    min={lf.min}
-                                                    value={isOverridden ? (ovVal ?? '') : ''}
-                                                    onChange={(e) =>
-                                                        setCycleOverrideField(lf.key, e.target.value === '' ? undefined : e.target.value)
-                                                    }
-                                                    className={`${inputCls} ${isOverridden ? 'border-[#f5c518]/60' : ''}`}
-                                                    placeholder={`Miras: ${baseDisplay}`}
-                                                />
-                                            )}
+                                            <span className="text-[11px] font-medium text-[#959ca3] truncate">{lf.label}</span>
+                                            <input
+                                                type="number"
+                                                min={lf.min}
+                                                value={displayVal}
+                                                onChange={(e) =>
+                                                    setCycleOverrideField(lf.key, e.target.value === '' ? null : e.target.value)
+                                                }
+                                                className={`${inputCls} ${isOverridden ? 'border-[#f5c518]/60' : ''}`}
+                                                placeholder={lf.placeholder}
+                                            />
                                         </div>
                                     );
                                 };
@@ -1679,15 +1637,6 @@ export default function AdminVipPage() {
                                         {ch}
                                     </button>
                                 ))}
-                                {!isBaseCycle && hasOwn(activeOverride, 'allowed_channels') && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setCycleOverrideField('allowed_channels', undefined)}
-                                        className="text-[11px] px-2 py-0.5 rounded bg-[#1f2830] text-[#f5c518] hover:text-red-400 cursor-pointer"
-                                    >
-                                        Genel'den Al ×
-                                    </button>
-                                )}
                             </div>
                         </div>
 
@@ -1696,18 +1645,6 @@ export default function AdminVipPage() {
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-2">
                                     <h3 className="font-bold text-[14px] text-[#f5c518]">İzin Verilen Ses Codec Formatları</h3>
-                                    {!isBaseCycle && (hasOwn(activeOverride, 'all_codecs_allowed') || hasOwn(activeOverride, 'audio_codec_ids')) && (
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setCycleOverrideField('all_codecs_allowed', undefined);
-                                                setCycleOverrideField('audio_codec_ids', undefined);
-                                            }}
-                                            className="text-[11px] px-2 py-0.5 rounded bg-[#1f2830] text-[#f5c518] hover:text-red-400 cursor-pointer"
-                                        >
-                                            Genel'den Al ×
-                                        </button>
-                                    )}
                                 </div>
                                 <label className="flex items-center gap-2 text-[13px] cursor-pointer">
                                     <input
@@ -1789,7 +1726,7 @@ export default function AdminVipPage() {
                         <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2">
                             <div className="flex items-center justify-between">
                                 <h3 className="font-bold text-[13px] text-[#f5c518]">
-                                    Vitrin Özellikleri (Otomatik Önizleme — {isBaseCycle ? 'Genel' : (PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle)})
+                                    Vitrin Özellikleri (Otomatik Önizleme — {PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle})
                                 </h3>
                                 <span className="text-[11px] text-[#959ca3]">Limit ve codec ayarlarından canlı üretilir</span>
                             </div>

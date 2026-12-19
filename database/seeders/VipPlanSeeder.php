@@ -14,6 +14,8 @@ class VipPlanSeeder extends Seeder
     public function run(): void
     {
         $standartCodecIds = AudioCodec::whereIn('name', ['E-AC3', 'AC3'])->pluck('id')->all();
+        $diamondCycleCodecIds = AudioCodec::whereIn('name', ['E-AC3', 'AC3', 'E-AC3 Atmos'])->pluck('id')->all();
+
         $standartPlan = VipPlan::updateOrCreate(
             ['slug' => 'standart-uye'],
             [
@@ -29,6 +31,7 @@ class VipPlanSeeder extends Seeder
                     'lifetime' => 0,
                 ],
                 'cycle_overrides' => null,
+                'installment_options' => null,
                 'currency' => 'TRY',
                 'duration_days' => null,
                 'is_lifetime' => true,
@@ -90,14 +93,19 @@ class VipPlanSeeder extends Seeder
                     '12' => 1500,
                     'lifetime' => null,
                 ],
-                'cycle_overrides' => [],
+                'cycle_overrides' => [
+                    '12' => [
+                        'audio_codec_ids' => $standartCodecIds,
+                    ],
+                ],
+                'installment_options' => null,
                 'currency' => 'TRY',
                 'duration_days' => 365,
                 'is_lifetime' => false,
                 'billing_cycle_mode' => 'anniversary',
                 'allow_rollover' => false,
                 'priority_level' => 10,
-                'queue_name' => 'vip_convert',
+                'queue_name' => 'convert',
                 'all_codecs_allowed' => false,
                 'allowed_channels' => ['2.0', '5.1'],
                 'daily_convert_limit' => 0,
@@ -125,7 +133,7 @@ class VipPlanSeeder extends Seeder
         if (count($goldCodecIds) > 0) {
             $goldPlan->audioCodecs()->sync($goldCodecIds);
         }
-        $goldPlan->update(['features' => $goldPlan->load('audioCodecs')->buildDynamicFeatures('12')]);
+        $goldPlan->update(['features' => $goldPlan->load('audioCodecs')->buildDynamicFeatures()]);
 
         $diamondPlan = VipPlan::updateOrCreate(
             ['slug' => 'vip-elmas'],
@@ -143,14 +151,16 @@ class VipPlanSeeder extends Seeder
                 ],
                 'cycle_overrides' => [
                     '6' => [
-                        'monthly_zip_limit' => 3,
-                        'all_codecs_allowed' => true,
+                        'audio_codec_ids' => $diamondCycleCodecIds,
+                        'monthly_zip_limit' => 5,
+                        'all_codecs_allowed' => false,
                         'daily_download_limit' => 5,
                         'monthly_zip_download_limit' => 15,
                     ],
                     '12' => [
+                        'audio_codec_ids' => $diamondCycleCodecIds,
                         'monthly_zip_limit' => 5,
-                        'all_codecs_allowed' => true,
+                        'all_codecs_allowed' => false,
                         'daily_download_limit' => null,
                         'monthly_convert_limit' => 10,
                         'monthly_request_limit' => 5,
@@ -158,13 +168,14 @@ class VipPlanSeeder extends Seeder
                         'monthly_zip_download_limit' => 20,
                     ],
                 ],
+                'installment_options' => null,
                 'currency' => 'TRY',
                 'duration_days' => 365,
                 'is_lifetime' => false,
                 'billing_cycle_mode' => 'anniversary',
                 'allow_rollover' => false,
                 'priority_level' => 20,
-                'queue_name' => 'vip_convert',
+                'queue_name' => 'convert',
                 'all_codecs_allowed' => true,
                 'allowed_channels' => null,
                 'daily_convert_limit' => null,
@@ -189,7 +200,7 @@ class VipPlanSeeder extends Seeder
                 'sort_order' => 3,
             ]
         );
-        $diamondPlan->update(['features' => $diamondPlan->buildDynamicFeatures('12')]);
+        $diamondPlan->update(['features' => $diamondPlan->buildDynamicFeatures()]);
 
         $lifetimeLimitedPlan = VipPlan::updateOrCreate(
             ['slug' => 'vip-lifetime-limitli'],
@@ -207,9 +218,11 @@ class VipPlanSeeder extends Seeder
                 ],
                 'cycle_overrides' => [
                     'lifetime' => [
+                        'monthly_zip_limit' => 10,
                         'all_codecs_allowed' => true,
                     ],
                 ],
+                'installment_options' => null,
                 'currency' => 'TRY',
                 'duration_days' => null,
                 'is_lifetime' => true,
@@ -262,6 +275,7 @@ class VipPlanSeeder extends Seeder
                         'all_codecs_allowed' => true,
                     ],
                 ],
+                'installment_options' => null,
                 'currency' => 'TRY',
                 'duration_days' => null,
                 'is_lifetime' => true,
