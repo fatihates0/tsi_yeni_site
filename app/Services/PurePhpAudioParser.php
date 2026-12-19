@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use RuntimeException;
-
 /**
  * Zero-dependency pure-PHP parser for raw elementary audio streams (AC3, E-AC3, TrueHD/MLP, DTS).
  * Used automatically whenever ffprobe is not available on a fresh server.
@@ -105,24 +103,6 @@ class PurePhpAudioParser
         } finally {
             fclose($fh);
         }
-    }
-
-    /**
-     * Exact full-file packet scan for TrueHD/MLP in pure PHP using O(1) memory.
-     *
-     * @return array{bitrate_bps: int, duration_sec: float}
-     */
-    public function scanFullTrueHd(string $path): array
-    {
-        $parsed = $this->parse($path, true);
-        if (! $parsed || $parsed['bitrate_bps'] <= 0 || $parsed['duration_sec'] <= 0) {
-            throw new RuntimeException('Saf PHP TrueHD/MLP taraması başarısız oldu.');
-        }
-
-        return [
-            'bitrate_bps' => $parsed['bitrate_bps'],
-            'duration_sec' => $parsed['duration_sec'],
-        ];
     }
 
     private function parseAc3OrEac3($fh, int $fileSize, int $startOffset): ?array
