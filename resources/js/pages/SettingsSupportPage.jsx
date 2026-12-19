@@ -27,6 +27,8 @@ const VIP_ACTION_LABELS = {
     revoked: 'Sonlandırıldı',
     expired: 'Süresi Doldu',
     subscribed: 'Satın Alındı / Geçiş',
+    installment_paid: 'Taksit Ödendi',
+    installment_completed: 'Taksit Tamamlandı',
 };
 
 const CONV_STATUS_BADGE = {
@@ -331,6 +333,27 @@ export default function SettingsSupportPage() {
                                 : 'Standart Erişim'}
                         </span>
                     </div>
+
+                    {vipSummary.installment?.is_active && (
+                        <div className="bg-[#1f2830] border border-[#f5c518]/35 rounded-[14px] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <span className="px-2 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
+                                    Taksitli Üyelik
+                                </span>
+                                <span className="text-[13px] font-semibold text-[#f9f8ff]">
+                                    Kalan Taksit: {vipSummary.installment.remaining} / {vipSummary.installment.total}
+                                </span>
+                            </div>
+                            {vipSummary.installment.target_plan_name && (
+                                <span className="text-[12px] text-[#959ca3]">
+                                    Hedef Paket:{' '}
+                                    <strong className="text-[#f9f8ff]">
+                                        {vipSummary.installment.target_plan_name}
+                                    </strong>
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {usageEntries.length > 0 && (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
