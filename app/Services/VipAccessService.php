@@ -7,6 +7,7 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\User;
 use App\Models\VipAccessLog;
+use App\Models\VipInstallment;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
@@ -808,6 +809,37 @@ class VipAccessService
                 'vip_installment_target_cycle' => $installmentTargetCycle,
             ]);
 
+            VipInstallment::where('user_id', $locked->id)
+                ->where('status', 'pending')
+                ->update(['status' => 'cancelled']);
+
+            if ($isInstallment && $installmentTotal !== null) {
+                $installmentAmount = isset($options['installment_amount']) && $options['installment_amount'] !== ''
+                    ? max(0, (int) $options['installment_amount'])
+                    : null;
+                $firstDueDate = ! empty($options['installment_first_due_date'])
+                    ? Carbon::parse($options['installment_first_due_date'])->startOfDay()
+                    : $startsAt->copy()->startOfDay();
+                $paidUpfront = max(0, $installmentTotal - (int) $installmentRemaining);
+                $currency = $plan->currency ?? 'TRY';
+
+                for ($i = 1; $i <= $installmentTotal; $i++) {
+                    $isPaid = $i <= $paidUpfront;
+                    VipInstallment::create([
+                        'user_id' => $locked->id,
+                        'vip_plan_id' => $plan->id,
+                        'target_plan_id' => $installmentTargetPlanId,
+                        'installment_number' => $i,
+                        'amount' => $installmentAmount,
+                        'currency' => $currency,
+                        'due_date' => $firstDueDate->copy()->addMonths($i - 1),
+                        'status' => $isPaid ? 'paid' : 'pending',
+                        'paid_at' => $isPaid ? now() : null,
+                        'paid_by' => $isPaid ? $actor?->id : null,
+                    ]);
+                }
+            }
+
             $meta = is_array($options['meta'] ?? null) ? $options['meta'] : [];
             if ($plan !== null && ! empty($options['billing_cycle'])) {
                 $cycle = (string) $options['billing_cycle'];
@@ -846,25 +878,82 @@ class VipAccessService
      * Record one or more manual installment payments, extending VIP expiration by +N months
      * and transitioning to the target plan when remaining installments reach 0.
      */
-    public function recordInstallmentPayment(User $user, int $count = 1, ?User $actor = null, ?string $note = null): User
-    {
-        return DB::transaction(function () use ($user, $count, $actor, $note) {
+    public function recordInstallmentPayment(
+        User $user,
+        int $count = 1,
+        ?User $actor = null,
+        ?string $note = null,
+        ?int $installmentId = null
+    ): User {
+        return DB::transaction(function () use ($user, $count, $actor, $note, $installmentId) {
             $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
 
             if (! $locked->vip_is_installment) {
                 throw new RuntimeException('Kullanıcının aktif bir taksitli VIP üyeliği bulunmuyor.');
             }
 
-            $count = max(1, $count);
             $prevRemaining = (int) ($locked->vip_installment_remaining ?? 0);
-            $newRemaining = max(0, $prevRemaining - $count);
+            $paidAt = now();
+
+            if ($installmentId !== null) {
+                $row = VipInstallment::where('user_id', $locked->id)
+                    ->where('id', $installmentId)
+                    ->where('status', 'pending')
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $row) {
+                    throw new RuntimeException('Belirtilen bekleyen taksit kaydı bulunamadı.');
+                }
+
+                $row->update(array_filter([
+                    'status' => 'paid',
+                    'paid_at' => $paidAt,
+                    'paid_by' => $actor?->id,
+                    'note' => ($note !== null && $note !== '') ? $note : $row->note,
+                ], fn ($v) => $v !== null || $note === null));
+
+                $paidCount = 1;
+            } else {
+                $count = max(1, $count);
+                $pendingRows = VipInstallment::where('user_id', $locked->id)
+                    ->where('status', 'pending')
+                    ->orderBy('installment_number')
+                    ->orderBy('id')
+                    ->limit($count)
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($pendingRows->isNotEmpty()) {
+                    foreach ($pendingRows as $row) {
+                        $row->update([
+                            'status' => 'paid',
+                            'paid_at' => $paidAt,
+                            'paid_by' => $actor?->id,
+                            'note' => ($note !== null && $note !== '') ? $note : $row->note,
+                        ]);
+                    }
+                    $paidCount = $pendingRows->count();
+                } else {
+                    $paidCount = $count;
+                }
+            }
+
+            $hasScheduleRows = VipInstallment::where('user_id', $locked->id)
+                ->whereIn('status', ['paid', 'pending'])
+                ->exists();
+
+            $newRemaining = $hasScheduleRows
+                ? VipInstallment::where('user_id', $locked->id)->where('status', 'pending')->count()
+                : max(0, $prevRemaining - $paidCount);
+
             $prevExpires = $locked->vip_expires_at;
 
             if ($prevExpires === null && $locked->vip_installment_target_cycle === 'lifetime') {
                 $newExpires = null;
             } else {
                 $base = ($prevExpires && $prevExpires->isFuture()) ? $prevExpires->copy() : now();
-                $newExpires = $base->addMonths($count);
+                $newExpires = $base->addMonths($paidCount);
             }
 
             $locked->update([
@@ -882,20 +971,21 @@ class VipAccessService
                 'starts_at' => $locked->vip_starts_at,
                 'expires_at' => $newExpires,
                 'previous_expires_at' => $prevExpires,
-                'note' => $note ?: "{$count} taksit ödemesi işlendi (Kalan: {$newRemaining}).",
-                'meta' => [
-                    'count' => $count,
+                'note' => $note ?: "{$paidCount} taksit ödemesi işlendi (Kalan: {$newRemaining}).",
+                'meta' => array_filter([
+                    'count' => $paidCount,
+                    'installment_id' => $installmentId,
                     'previous_remaining' => $prevRemaining,
                     'remaining' => $newRemaining,
                     'total' => $locked->vip_installment_total,
-                ],
+                ], fn ($v) => $v !== null),
             ]);
 
             if ($newRemaining === 0 && $locked->vip_installment_target_plan_id) {
                 $this->completeInstallmentTransition($locked, $actor, $note);
             }
 
-            return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
+            return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan', 'vipInstallments']);
         });
     }
 
@@ -917,6 +1007,10 @@ class VipAccessService
                     'vip_installment_target_plan_id' => null,
                     'vip_installment_target_cycle' => null,
                 ]);
+
+                VipInstallment::where('user_id', $locked->id)
+                    ->where('status', 'pending')
+                    ->update(['status' => 'cancelled']);
 
                 return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
             }
@@ -947,6 +1041,39 @@ class VipAccessService
     }
 
     /**
+     * Update due_date, amount, or note on a specific VipInstallment row belonging to the user.
+     *
+     * @param  array{due_date?: string, amount?: int|null, note?: string|null}  $data
+     */
+    public function updateInstallmentRow(User $user, int $installmentId, array $data): VipInstallment
+    {
+        $row = VipInstallment::where('user_id', $user->id)
+            ->where('id', $installmentId)
+            ->firstOrFail();
+
+        $updates = [];
+        if (array_key_exists('due_date', $data) && $data['due_date'] !== null) {
+            $updates['due_date'] = Carbon::parse($data['due_date'])->startOfDay();
+        }
+        if (array_key_exists('amount', $data)) {
+            $updates['amount'] = $data['amount'] !== null && $data['amount'] !== ''
+                ? max(0, (int) $data['amount'])
+                : null;
+        }
+        if (array_key_exists('note', $data)) {
+            $updates['note'] = $data['note'] !== null && $data['note'] !== ''
+                ? (string) $data['note']
+                : null;
+        }
+
+        if (! empty($updates)) {
+            $row->update($updates);
+        }
+
+        return $row->fresh();
+    }
+
+    /**
      * Transition a user whose remaining installments reached 0 to their target plan and clear installment state.
      */
     private function completeInstallmentTransition(User $locked, ?User $actor = null, ?string $note = null): void
@@ -955,6 +1082,10 @@ class VipAccessService
         if (! $targetPlan) {
             return;
         }
+
+        VipInstallment::where('user_id', $locked->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'cancelled']);
 
         $prevPlanId = $locked->vip_plan_id;
         $prevExpiresAt = $locked->vip_expires_at;
@@ -1194,15 +1325,49 @@ class VipAccessService
                 'download' => (int) $user->vip_bonus_download,
             ],
             'has_custom_overrides' => is_array($user->vip_custom_limits) && count($user->vip_custom_limits) > 0,
-            'installment' => $user->vip_is_installment ? [
-                'is_active' => true,
-                'total' => (int) ($user->vip_installment_total ?? 0),
-                'remaining' => (int) ($user->vip_installment_remaining ?? 0),
-                'paid' => max(0, (int) ($user->vip_installment_total ?? 0) - (int) ($user->vip_installment_remaining ?? 0)),
-                'target_plan_id' => $user->vip_installment_target_plan_id,
-                'target_plan_name' => $user->installmentTargetPlan?->name,
-                'target_cycle' => $user->vip_installment_target_cycle,
-            ] : null,
+            'installment' => $this->formatInstallmentSummary($user),
+        ];
+    }
+
+    /**
+     * Build the installment summary & schedule payload for a user.
+     */
+    public function formatInstallmentSummary(User $user): ?array
+    {
+        if (! $user->vip_is_installment) {
+            return null;
+        }
+
+        $rows = $user->relationLoaded('vipInstallments')
+            ? $user->vipInstallments->whereIn('status', ['paid', 'pending'])->values()
+            : VipInstallment::where('user_id', $user->id)
+                ->whereIn('status', ['paid', 'pending'])
+                ->orderBy('installment_number')
+                ->orderBy('id')
+                ->get();
+
+        $total = (int) ($user->vip_installment_total ?? 0);
+        if ($total > 0 && $rows->count() > $total) {
+            $rows = $rows->sortByDesc('id')->take($total)->sortBy('installment_number')->values();
+        }
+
+        $schedule = $rows->map(fn (VipInstallment $row) => $row->toScheduleArray())->values();
+        $nextPending = $rows
+            ->where('status', 'pending')
+            ->sortBy(fn (VipInstallment $row) => [$row->due_date?->format('Y-m-d') ?? '9999-12-31', $row->installment_number])
+            ->first();
+
+        return [
+            'is_active' => true,
+            'total' => $total,
+            'remaining' => (int) ($user->vip_installment_remaining ?? 0),
+            'paid' => max(0, $total - (int) ($user->vip_installment_remaining ?? 0)),
+            'target_plan_id' => $user->vip_installment_target_plan_id,
+            'target_plan_name' => $user->installmentTargetPlan?->name,
+            'target_cycle' => $user->vip_installment_target_cycle,
+            'next_due_date' => $nextPending?->due_date?->format('Y-m-d'),
+            'overdue_count' => (int) $schedule->where('is_overdue', true)->count(),
+            'schedule' => $schedule->all(),
         ];
     }
 }

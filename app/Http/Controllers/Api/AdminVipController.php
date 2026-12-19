@@ -17,6 +17,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 
 class AdminVipController extends Controller
 {
@@ -179,7 +180,11 @@ class AdminVipController extends Controller
 
     public function userVipDetail(int $userId, VipAccessService $vip): JsonResponse
     {
-        $user = User::with(['vipPlanRef.audioCodecs', 'installmentTargetPlan:id,name'])->findOrFail($userId);
+        $user = User::with([
+            'vipPlanRef.audioCodecs',
+            'installmentTargetPlan:id,name',
+            'vipInstallments' => fn ($q) => $q->whereIn('status', ['paid', 'pending'])->orderBy('installment_number')->orderBy('id'),
+        ])->findOrFail($userId);
 
         return response()->json([
             'user' => $user,
@@ -214,6 +219,8 @@ class AdminVipController extends Controller
             'installment_remaining' => ['nullable', 'integer', 'min:0', 'max:120'],
             'installment_target_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
             'installment_target_cycle' => ['nullable', Rule::in(VipPlan::PRICING_CYCLES)],
+            'installment_amount' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'installment_first_due_date' => ['nullable', 'date'],
         ]);
 
         $plan = ! empty($validated['vip_plan_id'])
@@ -254,6 +261,7 @@ class AdminVipController extends Controller
 
         $validated = $request->validate([
             'count' => ['sometimes', 'integer', 'min:1', 'max:120'],
+            'installment_id' => ['nullable', 'integer', 'exists:vip_installments,id'],
             'note' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -264,14 +272,49 @@ class AdminVipController extends Controller
         }
 
         $count = (int) ($validated['count'] ?? 1);
-        $updated = $vip->recordInstallmentPayment($user, $count, $request->user(), $validated['note'] ?? null);
+        $installmentId = isset($validated['installment_id']) ? (int) $validated['installment_id'] : null;
+
+        try {
+            $updated = $vip->recordInstallmentPayment(
+                $user,
+                $count,
+                $request->user(),
+                $validated['note'] ?? null,
+                $installmentId
+            );
+        } catch (RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+            ], 422);
+        }
 
         return response()->json([
             'message' => $updated->vip_is_installment
-                ? "{$count} taksit ödemesi işlendi. Kalan taksit: {$updated->vip_installment_remaining}."
+                ? ($installmentId
+                    ? "Taksit ödemesi işlendi. Kalan taksit: {$updated->vip_installment_remaining}."
+                    : "{$count} taksit ödemesi işlendi. Kalan taksit: {$updated->vip_installment_remaining}.")
                 : 'Son taksit ödemesi işlendi ve kullanıcı hedef pakete geçirildi.',
             'data' => $updated,
             'vip_summary' => $vip->buildUserSummary($updated),
+        ]);
+    }
+
+    public function updateUserInstallmentRow(Request $request, int $userId, int $installmentId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'due_date' => ['sometimes', 'date'],
+            'amount' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $row = $vip->updateInstallmentRow($user, $installmentId, $validated);
+
+        return response()->json([
+            'message' => 'Taksit satırı güncellendi.',
+            'data' => $row->toScheduleArray(),
+            'vip_summary' => $vip->buildUserSummary($user->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan', 'vipInstallments'])),
         ]);
     }
 
@@ -486,6 +529,113 @@ class AdminVipController extends Controller
             ->get();
 
         return response()->json(['data' => $rows]);
+    }
+
+    public function installmentsIndex(Request $request, VipAccessService $vip): JsonResponse
+    {
+        $filter = (string) $request->query('filter', 'all');
+        $todayStr = now()->format('Y-m-d');
+        $inSevenDaysStr = now()->addDays(7)->format('Y-m-d');
+
+        $users = User::with([
+            'vipPlanRef:id,name',
+            'installmentTargetPlan:id,name',
+            'vipInstallments' => fn ($q) => $q->whereIn('status', ['paid', 'pending'])
+                ->orderBy('installment_number')
+                ->orderBy('id'),
+        ])
+            ->where('vip_is_installment', true)
+            ->orderBy('name')
+            ->get([
+                'id',
+                'name',
+                'email',
+                'vip_plan_id',
+                'vip_plan',
+                'vip_expires_at',
+                'vip_is_installment',
+                'vip_installment_total',
+                'vip_installment_remaining',
+                'vip_installment_target_plan_id',
+                'vip_installment_target_cycle',
+            ]);
+
+        $items = $users->map(function (User $user) use ($vip): array {
+            $summary = $vip->formatInstallmentSummary($user) ?? [
+                'total' => 0,
+                'paid' => 0,
+                'remaining' => 0,
+                'target_plan_id' => null,
+                'target_plan_name' => null,
+                'target_cycle' => null,
+                'next_due_date' => null,
+                'overdue_count' => 0,
+                'schedule' => [],
+            ];
+
+            return [
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                ],
+                'current_plan' => $user->vipPlanRef ? [
+                    'id' => $user->vipPlanRef->id,
+                    'name' => $user->vipPlanRef->name,
+                ] : ($user->vip_plan ? ['id' => null, 'name' => $user->vip_plan] : null),
+                'target_plan' => $user->installmentTargetPlan ? [
+                    'id' => $user->installmentTargetPlan->id,
+                    'name' => $user->installmentTargetPlan->name,
+                ] : null,
+                'target_cycle' => $summary['target_cycle'],
+                'vip_expires_at' => $user->vip_expires_at?->toIso8601String(),
+                'total' => $summary['total'],
+                'paid' => $summary['paid'],
+                'remaining' => $summary['remaining'],
+                'next_due_date' => $summary['next_due_date'],
+                'overdue_count' => $summary['overdue_count'],
+                'schedule' => $summary['schedule'],
+            ];
+        });
+
+        $totalOverdueInstallments = $items->sum('overdue_count');
+        $overdueUsersCount = $items->filter(fn (array $item) => $item['overdue_count'] > 0)->count();
+        $upcoming7DaysCount = $items->filter(function (array $item) use ($todayStr, $inSevenDaysStr): bool {
+            $next = $item['next_due_date'];
+
+            return $next !== null && $next >= $todayStr && $next <= $inSevenDaysStr;
+        })->count();
+
+        $totalPendingAmount = $items->sum(function (array $item): int {
+            return collect($item['schedule'])
+                ->where('status', 'pending')
+                ->sum(fn (array $row) => (int) ($row['amount'] ?? 0));
+        });
+
+        $filtered = match ($filter) {
+            'overdue' => $items->filter(fn (array $item) => $item['overdue_count'] > 0),
+            'upcoming' => $items->filter(fn (array $item) => $item['overdue_count'] === 0 && $item['next_due_date'] !== null),
+            default => $items,
+        };
+
+        $sorted = $filtered->sortBy(function (array $item): array {
+            return [
+                $item['overdue_count'] > 0 ? 0 : 1,
+                $item['next_due_date'] ?? '9999-12-31',
+                $item['user']['name'],
+            ];
+        })->values();
+
+        return response()->json([
+            'summary' => [
+                'total_active_users' => $items->count(),
+                'overdue_users_count' => $overdueUsersCount,
+                'total_overdue_installments' => $totalOverdueInstallments,
+                'upcoming_7_days_count' => $upcoming7DaysCount,
+                'total_pending_amount' => $totalPendingAmount,
+            ],
+            'data' => $sorted->all(),
+        ]);
     }
 
     private function validatePlan(Request $request, ?int $ignoreId = null): array

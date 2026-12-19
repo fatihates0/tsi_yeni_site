@@ -127,6 +127,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides']);
     Route::post('/users/{id}/vip/installment/pay', [AdminVipController::class, 'payUserInstallment']);
     Route::put('/users/{id}/vip/installment', [AdminVipController::class, 'updateUserInstallment']);
+    Route::put('/users/{id}/vip/installments/{installmentId}', [AdminVipController::class, 'updateUserInstallmentRow']);
 
     Route::get('/vip-plans', [AdminVipController::class, 'plansIndex']);
     Route::post('/vip-plans', [AdminVipController::class, 'planStore']);
@@ -137,6 +138,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/vip/overview', [AdminVipController::class, 'overview']);
     Route::get('/vip/history', [AdminVipController::class, 'historyIndex']);
     Route::get('/vip/access-logs', [AdminVipController::class, 'accessLogsIndex']);
+    Route::get('/vip/installments', [AdminVipController::class, 'installmentsIndex']);
 
     Route::get('/requests', [AdminController::class, 'requestsIndex']);
     Route::get('/requests/{uuid}', [AdminController::class, 'requestShow']);

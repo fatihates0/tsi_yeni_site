@@ -7,6 +7,7 @@ use App\Models\AudioTrack;
 use App\Models\MediaItem;
 use App\Models\User;
 use App\Models\VipAccessLog;
+use App\Models\VipInstallment;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
@@ -1045,5 +1046,184 @@ class VipAccessSystemTest extends TestCase
             ->assertJsonPath('vip_summary.plan.id', $paket2->id)
             ->assertJsonPath('vip_summary.billing_cycle', '12')
             ->assertJsonPath('vip_summary.installment', null);
+    }
+
+    public function test_installment_schedule_generation_specific_row_payment_editing_and_overdue_detection(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create();
+
+        $paket1 = VipPlan::create([
+            'name' => 'Paket 1',
+            'slug' => 'paket-1-sched',
+            'description' => 'Başlangıç',
+            'features' => [],
+            'monthly_price' => 500,
+            'yearly_price' => 5000,
+            'currency' => 'TRY',
+            'is_active' => true,
+        ]);
+
+        $paket2 = VipPlan::create([
+            'name' => 'Paket 2',
+            'slug' => 'paket-2-sched',
+            'description' => 'Hedef',
+            'features' => [],
+            'monthly_price' => 1000,
+            'yearly_price' => 10000,
+            'currency' => 'TRY',
+            'is_active' => true,
+        ]);
+
+        $firstDueDate = now()->addDays(5)->format('Y-m-d');
+
+        // Assign 4 installments (3 remaining, 1 paid upfront) with amount 500 and first due date.
+        $assignResponse = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                'vip_plan_id' => $paket1->id,
+                'billing_cycle' => '1',
+                'is_installment' => true,
+                'installment_total' => 4,
+                'installment_remaining' => 3,
+                'installment_target_plan_id' => $paket2->id,
+                'installment_target_cycle' => 'lifetime',
+                'installment_amount' => 500,
+                'installment_first_due_date' => $firstDueDate,
+            ])
+            ->assertOk()
+            ->assertJsonCount(4, 'vip_summary.installment.schedule')
+            ->assertJsonPath('vip_summary.installment.overdue_count', 0)
+            ->assertJsonPath('vip_summary.installment.schedule.0.installment_number', 1)
+            ->assertJsonPath('vip_summary.installment.schedule.0.status', 'paid')
+            ->assertJsonPath('vip_summary.installment.schedule.0.amount', 500)
+            ->assertJsonPath('vip_summary.installment.schedule.0.due_date', $firstDueDate)
+            ->assertJsonPath('vip_summary.installment.schedule.1.installment_number', 2)
+            ->assertJsonPath('vip_summary.installment.schedule.1.status', 'pending')
+            ->assertJsonPath('vip_summary.installment.next_due_date', now()->addDays(5)->addMonth()->format('Y-m-d'));
+
+        $schedule = $assignResponse->json('vip_summary.installment.schedule');
+        $row2Id = $schedule[1]['id'];
+        $row3Id = $schedule[2]['id'];
+        $row4Id = $schedule[3]['id'];
+
+        // Edit row 2 due_date to the past (overdue) and update amount & note.
+        $pastDate = now()->subDays(3)->format('Y-m-d');
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}/vip/installments/{$row2Id}", [
+                'due_date' => $pastDate,
+                'amount' => 650,
+                'note' => 'Geciken taksit',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.due_date', $pastDate)
+            ->assertJsonPath('data.amount', 650)
+            ->assertJsonPath('data.note', 'Geciken taksit')
+            ->assertJsonPath('data.is_overdue', true)
+            ->assertJsonPath('vip_summary.installment.overdue_count', 1)
+            ->assertJsonPath('vip_summary.installment.next_due_date', $pastDate);
+
+        // Pay specific installment row #3 (out of order) by installment_id.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'installment_id' => $row3Id,
+                'note' => '3. taksit ödendi',
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.installment.remaining', 2)
+            ->assertJsonPath('vip_summary.installment.paid', 2)
+            ->assertJsonPath('vip_summary.installment.overdue_count', 1)
+            ->assertJsonPath('vip_summary.installment.schedule.2.status', 'paid')
+            ->assertJsonPath('vip_summary.installment.schedule.2.note', '3. taksit ödendi');
+
+        // Pay remaining two rows (#2 and #4) -> remaining hits 0 and transitions to Paket 2.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'installment_id' => $row2Id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.installment.remaining', 1)
+            ->assertJsonPath('vip_summary.installment.overdue_count', 0);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'installment_id' => $row4Id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.plan.id', $paket2->id)
+            ->assertJsonPath('vip_summary.installment', null);
+
+        $this->assertEquals(0, VipInstallment::where('user_id', $user->id)->where('status', 'pending')->count());
+        $this->assertEquals(4, VipInstallment::where('user_id', $user->id)->where('status', 'paid')->count());
+    }
+
+    public function test_admin_vip_installments_index_returns_summary_and_filtered_schedules(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $overdueUser = User::factory()->create(['name' => 'Ahmet Geciken']);
+        $upcomingUser = User::factory()->create(['name' => 'Mehmet Yaklasan']);
+
+        $paket1 = VipPlan::create([
+            'name' => 'Paket 1',
+            'slug' => 'paket-1-idx',
+            'description' => 'Başlangıç',
+            'features' => [],
+            'monthly_price' => 300,
+            'yearly_price' => 3000,
+            'currency' => 'TRY',
+            'is_active' => true,
+        ]);
+
+        // Overdue user: 2 installments, 1st is overdue (5 days ago), 2nd is next month.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$overdueUser->id}/vip/assign", [
+                'vip_plan_id' => $paket1->id,
+                'billing_cycle' => '1',
+                'is_installment' => true,
+                'installment_total' => 2,
+                'installment_remaining' => 2,
+                'installment_amount' => 300,
+                'installment_first_due_date' => now()->subDays(5)->format('Y-m-d'),
+            ])
+            ->assertOk();
+
+        // Upcoming user: 2 installments, 1st is due in 3 days.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$upcomingUser->id}/vip/assign", [
+                'vip_plan_id' => $paket1->id,
+                'billing_cycle' => '1',
+                'is_installment' => true,
+                'installment_total' => 2,
+                'installment_remaining' => 2,
+                'installment_amount' => 450,
+                'installment_first_due_date' => now()->addDays(3)->format('Y-m-d'),
+            ])
+            ->assertOk();
+
+        // All filter returns both users + accurate summary.
+        $this->actingAs($admin)
+            ->getJson('/api/admin/vip/installments')
+            ->assertOk()
+            ->assertJsonPath('summary.total_active_users', 2)
+            ->assertJsonPath('summary.overdue_users_count', 1)
+            ->assertJsonPath('summary.total_overdue_installments', 1)
+            ->assertJsonPath('summary.upcoming_7_days_count', 1)
+            ->assertJsonPath('summary.total_pending_amount', 1500)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.user.id', $overdueUser->id)
+            ->assertJsonPath('data.0.overdue_count', 1);
+
+        // Overdue filter returns only overdueUser.
+        $this->actingAs($admin)
+            ->getJson('/api/admin/vip/installments?filter=overdue')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user.id', $overdueUser->id);
+
+        // Upcoming filter returns only upcomingUser.
+        $this->actingAs($admin)
+            ->getJson('/api/admin/vip/installments?filter=upcoming')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user.id', $upcomingUser->id);
     }
 }

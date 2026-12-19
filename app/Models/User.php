@@ -96,6 +96,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(VipAccessLog::class)->latest();
     }
 
+    public function vipInstallments(): HasMany
+    {
+        return $this->hasMany(VipInstallment::class)->orderBy('installment_number')->orderBy('id');
+    }
+
     public function isBanned(): bool
     {
         return $this->banned_at !== null
