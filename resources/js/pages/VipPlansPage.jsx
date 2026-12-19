@@ -31,6 +31,45 @@ const getPlanPricingList = (plan) => {
     return fallback;
 };
 
+const getEffectivePlanConfig = (plan, cycleKey) => {
+    const ov = plan?.cycle_overrides && typeof plan.cycle_overrides === 'object' ? (plan.cycle_overrides[cycleKey] || {}) : {};
+    const pick = (key) => (Object.prototype.hasOwnProperty.call(ov, key) ? ov[key] : plan?.[key]);
+
+    return {
+        daily_download_limit: pick('daily_download_limit'),
+        monthly_download_limit: pick('monthly_download_limit'),
+        daily_convert_limit: pick('daily_convert_limit'),
+        weekly_convert_limit: pick('weekly_convert_limit'),
+        monthly_convert_limit: pick('monthly_convert_limit'),
+        daily_request_limit: pick('daily_request_limit'),
+        weekly_request_limit: pick('weekly_request_limit'),
+        monthly_request_limit: pick('monthly_request_limit'),
+        monthly_zip_limit: pick('monthly_zip_limit'),
+        daily_zip_download_limit: pick('daily_zip_download_limit'),
+        monthly_zip_download_limit: pick('monthly_zip_download_limit'),
+        concurrent_convert_limit: pick('concurrent_convert_limit'),
+        queue_name: pick('queue_name') || 'convert',
+        all_codecs_allowed: Boolean(pick('all_codecs_allowed')),
+        allowed_channels: pick('allowed_channels'),
+    };
+};
+
+const formatQuotaCell = ({ daily, weekly, monthly }) => {
+    const active = [
+        { val: daily, label: 'Günlük' },
+        { val: weekly, label: 'Haftalık' },
+        { val: monthly, label: 'Aylık' },
+    ].find((p) => p.val !== null && p.val !== undefined);
+
+    if (!active) {
+        return { text: 'Sınırsız', tone: 'unlimited' };
+    }
+    if (Number(active.val) === 0) {
+        return { text: 'Kapalı', tone: 'off' };
+    }
+    return { text: `${active.label} ${active.val}`, tone: 'limited' };
+};
+
 export default function VipPlansPage() {
     const navigate = useNavigate();
     const { user, notify } = useApp();
@@ -179,7 +218,11 @@ export default function VipPlansPage() {
             })()}
 
             {/* VIP Pricing Cards */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">
+            <div
+                className={`grid grid-cols-1 md:grid-cols-2 ${
+                    plans.length >= 4 ? 'xl:grid-cols-4' : plans.length === 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2'
+                } gap-[16px] w-full`}
+            >
                 {plans.map((plan) => {
                     const pricingList = getPlanPricingList(plan);
                     const activePricing = getPlanPricing(plan);
@@ -256,11 +299,11 @@ export default function VipPlansPage() {
 
                             <div className="bg-[#2a343c] h-px w-full" />
 
-                            <div className="flex flex-col gap-[12px] flex-1">
+                            <div className="flex flex-col gap-[9px] flex-1">
                                 {activeFeatures.map((feat, i) => (
-                                    <div key={i} className="flex gap-[10px] items-center">
-                                        <img src="/assets/figma/586a9ac50209fc4a.svg" alt="" className="size-[16px] shrink-0" />
-                                        <span className="font-medium text-[#f9f8ff] text-[13px]">{feat}</span>
+                                    <div key={i} className="flex gap-[8px] items-start">
+                                        <img src="/assets/figma/586a9ac50209fc4a.svg" alt="" className="size-[15px] shrink-0 mt-0.5" />
+                                        <span className="font-medium text-[#f9f8ff] text-[12.5px] leading-snug">{feat}</span>
                                     </div>
                                 ))}
                             </div>
@@ -268,7 +311,7 @@ export default function VipPlansPage() {
                             <button
                                 disabled={isCurrent || loadingSlug === plan.slug}
                                 onClick={() => handleSubscribe(plan)}
-                                className={`w-full py-[13px] rounded-[14px] font-bold text-[14px] transition-all ${
+                                className={`w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${
                                     isCurrent
                                         ? 'bg-[#1f2830] text-[#959ca3] cursor-default'
                                         : plan.is_popular
@@ -280,14 +323,124 @@ export default function VipPlansPage() {
                                     ? 'İşleniyor...'
                                     : isCurrent
                                     ? 'Mevcut Plan'
-                                    : plan.slug === 'vip-pro'
-                                    ? "VIP Pro'ya Geç"
-                                    : `${plan.name}'yu Seç`}
+                                    : 'Paketi Seç'}
                             </button>
                         </div>
                     );
                 })}
             </div>
+
+            {/* Feature Comparison Table */}
+            {plans.length > 0 && (
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] overflow-hidden">
+                    <div className="px-[24px] py-[18px] border-b border-[#2a343c] flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="font-bold text-[#f9f8ff] text-[16px]">Paket Karşılaştırma Tablosu</h2>
+                            <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                Kartlardan seçtiğiniz dönemlere göre tüm limit ve yetkileri yan yana karşılaştırın.
+                            </p>
+                        </div>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse min-w-[680px]">
+                            <thead>
+                                <tr className="border-b border-[#2a343c] bg-[#0e1518]/60">
+                                    <th className="py-3.5 px-5 text-[12px] font-semibold text-[#959ca3] w-[220px]">Özellik</th>
+                                    {plans.map((plan) => {
+                                        const ap = getPlanPricing(plan);
+                                        return (
+                                            <th key={plan.id} className="py-3.5 px-4 text-center">
+                                                <div className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</div>
+                                                <div className="text-[11px] font-semibold text-[#f5c518] mt-0.5">
+                                                    ₺{ap.price} {ap.periodLabel}
+                                                </div>
+                                            </th>
+                                        );
+                                    })}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#2a343c]/60 text-[12.5px]">
+                                {[
+                                    {
+                                        label: 'Ses İndirme',
+                                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_download_limit, monthly: cfg.monthly_download_limit }),
+                                    },
+                                    {
+                                        label: 'Ses Dönüştürme',
+                                        render: (cfg) => formatQuotaCell({
+                                            daily: cfg.daily_convert_limit,
+                                            weekly: cfg.weekly_convert_limit,
+                                            monthly: cfg.monthly_convert_limit,
+                                        }),
+                                    },
+                                    {
+                                        label: 'Ses Talebi',
+                                        render: (cfg) => formatQuotaCell({
+                                            daily: cfg.daily_request_limit,
+                                            weekly: cfg.weekly_request_limit,
+                                            monthly: cfg.monthly_request_limit,
+                                        }),
+                                    },
+                                    {
+                                        label: 'ZIP Paketleme',
+                                        render: (cfg) => formatQuotaCell({ monthly: cfg.monthly_zip_limit }),
+                                    },
+                                    {
+                                        label: 'Paketli ZIP İndirme',
+                                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_zip_download_limit, monthly: cfg.monthly_zip_download_limit }),
+                                    },
+                                    {
+                                        label: 'Kuyruk Önceliği',
+                                        render: (cfg) => (
+                                            cfg.queue_name === 'vip_convert'
+                                                ? { text: 'VIP Öncelikli', tone: 'unlimited' }
+                                                : { text: 'Standart', tone: 'limited' }
+                                        ),
+                                    },
+                                    {
+                                        label: 'Ses Codec Erişimi',
+                                        render: (cfg, plan) => {
+                                            if (cfg.all_codecs_allowed) {
+                                                return { text: 'Tüm Formatlar (Atmos / DTS-HD)', tone: 'unlimited' };
+                                            }
+                                            const count = plan.audio_codecs?.length || 0;
+                                            return { text: count > 0 ? `Seçili ${count} Format` : 'Temel Formatlar', tone: 'limited' };
+                                        },
+                                    },
+                                    {
+                                        label: 'İzinli Kanallar',
+                                        render: (cfg) => (
+                                            Array.isArray(cfg.allowed_channels) && cfg.allowed_channels.length > 0
+                                                ? { text: cfg.allowed_channels.join(', '), tone: 'limited' }
+                                                : { text: 'Tümü (2.0 / 5.1 / 7.1)', tone: 'unlimited' }
+                                        ),
+                                    },
+                                ].map((row) => (
+                                    <tr key={row.label} className="hover:bg-[#1b242b]/40 transition-colors">
+                                        <td className="py-3 px-5 font-semibold text-[#f9f8ff]">{row.label}</td>
+                                        {plans.map((plan) => {
+                                            const ap = getPlanPricing(plan);
+                                            const cfg = getEffectivePlanConfig(plan, ap.key);
+                                            const cell = row.render(cfg, plan);
+                                            const cls =
+                                                cell.tone === 'unlimited'
+                                                    ? 'text-emerald-400 font-semibold'
+                                                    : cell.tone === 'off'
+                                                        ? 'text-red-400/90 font-semibold'
+                                                        : 'text-[#f9f8ff]';
+                                            return (
+                                                <td key={plan.id} className={`py-3 px-4 text-center ${cls}`}>
+                                                    {cell.text}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

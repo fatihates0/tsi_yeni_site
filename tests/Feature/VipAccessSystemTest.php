@@ -922,7 +922,7 @@ class VipAccessSystemTest extends TestCase
             ->assertJsonPath('vip_summary.installment.paid', 1)
             ->assertJsonPath('vip_summary.installment.target_plan_name', 'Paket 2');
 
-        $expectedExpiresAfterAssign = $startsAt->copy()->addMonth();
+        $expectedExpiresAfterAssign = $startsAt->copy()->addDays(30);
         $this->assertTrue($user->fresh()->vip_expires_at->equalTo($expectedExpiresAfterAssign));
 
         // Pay 1st remaining installment (3 -> 2): stays on Paket 1, expires_at +1 month.

@@ -362,9 +362,9 @@ export default function AdminUsersPage() {
             const isInstallment = Boolean(assignForm.is_installment && assignForm.vip_plan_id);
             const payload = {
                 vip_plan_id: assignForm.vip_plan_id ? Number(assignForm.vip_plan_id) : null,
-                billing_cycle: assignForm.billing_cycle || null,
+                billing_cycle: isInstallment ? null : (assignForm.billing_cycle || null),
                 starts_at: assignForm.starts_at || null,
-                expires_at: assignForm.billing_cycle === 'lifetime' ? null : (assignForm.expires_at || null),
+                expires_at: (! isInstallment && assignForm.billing_cycle === 'lifetime') ? null : (assignForm.expires_at || null),
                 transfer_mode: assignForm.transfer_mode,
                 note: assignForm.note || null,
                 is_installment: isInstallment,
@@ -1080,9 +1080,37 @@ export default function AdminUsersPage() {
                                                   })
                                                 : [];
 
+                                            const addDaysToDateStr = (dateStr, days) => {
+                                                const base = dateStr ? new Date(`${dateStr}T00:00:00`) : new Date();
+                                                if (Number.isNaN(base.getTime())) return '';
+                                                base.setDate(base.getDate() + days);
+                                                const yyyy = base.getFullYear();
+                                                const mm = String(base.getMonth() + 1).padStart(2, '0');
+                                                const dd = String(base.getDate()).padStart(2, '0');
+                                                return `${yyyy}-${mm}-${dd}`;
+                                            };
+
+                                            const computeInstallmentExpires = (startsAt, total, remaining) => {
+                                                const t = Math.max(0, Number(total) || 0);
+                                                const r = Math.max(0, Number(remaining) || 0);
+                                                const paid = t > 0 ? Math.max(1, t - r) : 1;
+                                                return addDaysToDateStr(startsAt, paid * 30);
+                                            };
+
                                             const handlePlanChange = (newPlanId) => {
                                                 const nextPlan = plans.find((p) => String(p.id) === String(newPlanId));
                                                 const nextCycles = getPlanPricingCycles(nextPlan);
+                                                if (assignForm.is_installment) {
+                                                    setAssignForm((prev) => ({
+                                                        ...prev,
+                                                        vip_plan_id: newPlanId,
+                                                        billing_cycle: '',
+                                                        expires_at: newPlanId
+                                                            ? computeInstallmentExpires(prev.starts_at, prev.installment_total, prev.installment_remaining)
+                                                            : '',
+                                                    }));
+                                                    return;
+                                                }
                                                 if (!newPlanId || nextCycles.length === 0) {
                                                     setAssignForm((prev) => ({
                                                         ...prev,
@@ -1122,6 +1150,13 @@ export default function AdminUsersPage() {
 
                                             const handleStartsAtChange = (newStartsAt) => {
                                                 setAssignForm((prev) => {
+                                                    if (prev.is_installment) {
+                                                        return {
+                                                            ...prev,
+                                                            starts_at: newStartsAt,
+                                                            expires_at: computeInstallmentExpires(newStartsAt, prev.installment_total, prev.installment_remaining),
+                                                        };
+                                                    }
                                                     if (prev.billing_cycle && prev.billing_cycle !== 'lifetime') {
                                                         const cycleObj = availableCycles.find((c) => c.key === prev.billing_cycle);
                                                         const months = cycleObj?.months || Number(prev.billing_cycle);
@@ -1220,10 +1255,25 @@ export default function AdminUsersPage() {
                                                             <input
                                                                 type="checkbox"
                                                                 checked={Boolean(assignForm.is_installment)}
-                                                                onChange={(e) => setAssignForm((prev) => ({
-                                                                    ...prev,
-                                                                    is_installment: e.target.checked,
-                                                                }))}
+                                                                onChange={(e) => {
+                                                                    const checked = e.target.checked;
+                                                                    setAssignForm((prev) => {
+                                                                        const nextTotal = checked && prev.installment_total === '' ? '4' : prev.installment_total;
+                                                                        const nextRemaining = checked && prev.installment_remaining === '' && nextTotal !== ''
+                                                                            ? String(Math.max(0, Number(nextTotal) - 1))
+                                                                            : prev.installment_remaining;
+                                                                        return {
+                                                                            ...prev,
+                                                                            is_installment: checked,
+                                                                            billing_cycle: checked ? '' : prev.billing_cycle,
+                                                                            installment_total: nextTotal,
+                                                                            installment_remaining: nextRemaining,
+                                                                            expires_at: checked
+                                                                                ? computeInstallmentExpires(prev.starts_at, nextTotal, nextRemaining)
+                                                                                : prev.expires_at,
+                                                                        };
+                                                                    });
+                                                                }}
                                                                 className="size-4 accent-[#f5c518] rounded cursor-pointer"
                                                             />
                                                             <span className="text-[13px] font-semibold text-[#f9f8ff]">
@@ -1257,25 +1307,31 @@ export default function AdminUsersPage() {
                                                         </label>
                                                         <label className="flex flex-col gap-1">
                                                             <span className="text-[#959ca3]">Paket Döngüsü</span>
-                                                            <select
-                                                                disabled={!assignForm.vip_plan_id || availableCycles.length === 0}
-                                                                value={assignForm.billing_cycle}
-                                                                onChange={(e) => handleCycleChange(e.target.value)}
-                                                                className={`${inputCls} ${(!assignForm.vip_plan_id || availableCycles.length === 0) ? 'opacity-50 cursor-not-allowed' : ''}`}
-                                                            >
-                                                                <option value="">
-                                                                    {!assignForm.vip_plan_id
-                                                                        ? 'Önce paket seçin'
-                                                                        : availableCycles.length === 0
-                                                                          ? 'Tanımlı döngü yok (Manuel)'
-                                                                          : 'Özel / Manuel Tarih'}
-                                                                </option>
-                                                                {availableCycles.map((c) => (
-                                                                    <option key={c.key} value={c.key}>
-                                                                        {c.label} — ₺{c.price}
+                                                            {assignForm.is_installment ? (
+                                                                <div className={`${inputCls} opacity-75 text-[#f5c518] font-medium flex items-center`}>
+                                                                    Taksitli Aylık Döngü (Otomatik)
+                                                                </div>
+                                                            ) : (
+                                                                <select
+                                                                    disabled={!assignForm.vip_plan_id || availableCycles.length === 0}
+                                                                    value={assignForm.billing_cycle}
+                                                                    onChange={(e) => handleCycleChange(e.target.value)}
+                                                                    className={`${inputCls} ${(!assignForm.vip_plan_id || availableCycles.length === 0) ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                                >
+                                                                    <option value="">
+                                                                        {!assignForm.vip_plan_id
+                                                                            ? 'Önce paket seçin'
+                                                                            : availableCycles.length === 0
+                                                                              ? 'Tanımlı döngü yok (Manuel)'
+                                                                              : 'Özel / Manuel Tarih'}
                                                                     </option>
-                                                                ))}
-                                                            </select>
+                                                                    {availableCycles.map((c) => (
+                                                                        <option key={c.key} value={c.key}>
+                                                                            {c.label} — ₺{c.price}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            )}
                                                         </label>
                                                         <label className="flex flex-col gap-1">
                                                             <span className="text-[#959ca3]">Başlangıç Tarihi</span>
@@ -1379,11 +1435,19 @@ export default function AdminUsersPage() {
                                                                     value={assignForm.installment_total}
                                                                     onChange={(e) => {
                                                                         const val = e.target.value;
-                                                                        setAssignForm((prev) => ({
-                                                                            ...prev,
-                                                                            installment_total: val,
-                                                                            installment_remaining: prev.installment_remaining === '' ? val : prev.installment_remaining,
-                                                                        }));
+                                                                        setAssignForm((prev) => {
+                                                                            const numVal = Number(val);
+                                                                            const shouldAutoRem = prev.installment_remaining === '' || Number(prev.installment_remaining) >= numVal;
+                                                                            const nextRemaining = val !== '' && shouldAutoRem
+                                                                                ? String(Math.max(0, numVal - 1))
+                                                                                : prev.installment_remaining;
+                                                                            return {
+                                                                                ...prev,
+                                                                                installment_total: val,
+                                                                                installment_remaining: nextRemaining,
+                                                                                expires_at: computeInstallmentExpires(prev.starts_at, val, nextRemaining),
+                                                                            };
+                                                                        });
                                                                     }}
                                                                     placeholder="Örn: 4"
                                                                     className={inputCls}
@@ -1397,7 +1461,14 @@ export default function AdminUsersPage() {
                                                                     max="120"
                                                                     required={assignForm.is_installment}
                                                                     value={assignForm.installment_remaining}
-                                                                    onChange={(e) => setAssignForm((prev) => ({ ...prev, installment_remaining: e.target.value }))}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            installment_remaining: val,
+                                                                            expires_at: computeInstallmentExpires(prev.starts_at, prev.installment_total, val),
+                                                                        }));
+                                                                    }}
                                                                     placeholder="Örn: 3"
                                                                     className={inputCls}
                                                                 />

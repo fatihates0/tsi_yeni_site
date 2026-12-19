@@ -17,9 +17,9 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1, placeholder: 'Sınırsız' },
     { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0, placeholder: 'Sınırsız' },
     { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0, placeholder: 'Sınırsız' },
-    { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0, placeholder: 'Sınırsız' },
-    { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
-    { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'monthly_zip_limit', label: 'Aylık ZIP Paketleme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'daily_zip_download_limit', label: 'Günlük Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'monthly_zip_download_limit', label: 'Aylık Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
 ];
@@ -50,8 +50,8 @@ const FEATURE_GROUPS = [
     },
     {
         id: 'zip',
-        title: 'Sezon ZIP & Toplu İndirme',
-        offHint: 'Kapalı — kullanıcılar bu pakette sezon ZIP oluşturamaz ve indiremez.',
+        title: 'ZIP Paketleme & Paketli ZIP İndirme',
+        offHint: 'Kapalı — kullanıcılar bu pakette ZIP paketleme ve paketli ZIP indirme yapamaz.',
         quotaKeys: ['monthly_zip_limit', 'daily_zip_download_limit', 'monthly_zip_download_limit'],
         extraKeys: [],
     },
@@ -162,7 +162,12 @@ export default function AdminVipPage() {
     const [saving, setSaving] = useState(false);
     const [codecFilter, setCodecFilter] = useState('');
     const [slugTouched, setSlugTouched] = useState(false);
-    const [activeCycle, setActiveCycle] = useState('base');
+    const [activeCycle, setActiveCycle] = useState('1');
+
+    const firstEnabledCycleKey = (pricing) => {
+        const found = PRICING_CYCLE_OPTIONS.find((opt) => pricing?.[opt.key] !== null && pricing?.[opt.key] !== undefined);
+        return found ? found.key : '1';
+    };
 
     const toSlug = (text) => {
         const trMap = { ğ: 'g', Ğ: 'g', ü: 'u', Ü: 'u', ş: 's', Ş: 's', ı: 'i', İ: 'i', ö: 'o', Ö: 'o', ç: 'c', Ç: 'c' };
@@ -235,7 +240,7 @@ export default function AdminVipPage() {
         setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS }, cycle_overrides: {} });
         setSlugTouched(false);
         setCodecFilter('');
-        setActiveCycle('base');
+        setActiveCycle(firstEnabledCycleKey(EMPTY_PRICING_OPTIONS));
         setModalOpen(true);
     };
 
@@ -262,8 +267,8 @@ export default function AdminVipPage() {
     const openEdit = (plan) => {
         setEditingId(plan.id);
         setSlugTouched(false);
-        setActiveCycle('base');
         const resolvedPricing = resolvePlanPricingOptions(plan);
+        setActiveCycle(firstEnabledCycleKey(resolvedPricing));
         setForm({
             name: plan.name || '',
             slug: plan.slug || '',
@@ -600,17 +605,17 @@ export default function AdminVipPage() {
             items.push(`Aylık ${pf.monthly_download_limit} ses indirme hakkı`);
         }
         if (pf.monthly_zip_limit === '') {
-            items.push('Sınırsız aylık sezon ZIP paketi');
+            items.push('Sınırsız aylık ZIP paketleme');
         } else if (Number(pf.monthly_zip_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_zip_limit} sezon ZIP paketi hakkı`);
+            items.push(`Aylık ${pf.monthly_zip_limit} ZIP paketleme hakkı`);
         }
         if (pf.monthly_zip_download_limit === '') {
-            items.push('Sınırsız aylık sezon ZIP indirme');
+            items.push('Sınırsız aylık paketli ZIP indirme');
         } else if (Number(pf.monthly_zip_download_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_zip_download_limit} sezon ZIP indirme hakkı`);
+            items.push(`Aylık ${pf.monthly_zip_download_limit} paketli ZIP indirme hakkı`);
         }
         if (pf.daily_zip_download_limit !== '' && Number(pf.daily_zip_download_limit) > 0 && pf.monthly_zip_download_limit !== '0') {
-            items.push(`Günlük maks. ${pf.daily_zip_download_limit} sezon ZIP indirme`);
+            items.push(`Günlük maks. ${pf.daily_zip_download_limit} paketli ZIP indirme`);
         }
         if (hasConvertAccess && pf.concurrent_convert_limit !== '' && Number(pf.concurrent_convert_limit) > 0) {
             items.push(`Eşzamanlı ${pf.concurrent_convert_limit} dönüştürme işlemi`);
@@ -1205,8 +1210,14 @@ export default function AdminVipPage() {
                                                     checked={enabled}
                                                     onChange={(e) => {
                                                         const checked = e.target.checked;
+                                                        const nextPricing = {
+                                                            ...form.pricing_options,
+                                                            [opt.key]: checked ? (form.pricing_options?.[opt.key] ?? '0') : null,
+                                                        };
                                                         if (!checked && activeCycle === opt.key) {
-                                                            setActiveCycle('base');
+                                                            setActiveCycle(firstEnabledCycleKey(nextPricing));
+                                                        } else if (checked && (form.pricing_options?.[activeCycle] === null || form.pricing_options?.[activeCycle] === undefined)) {
+                                                            setActiveCycle(opt.key);
                                                         }
                                                         setForm((prev) => ({
                                                             ...prev,
@@ -1265,10 +1276,13 @@ export default function AdminVipPage() {
                             const enabledPricingCycles = PRICING_CYCLE_OPTIONS.filter(
                                 (opt) => form.pricing_options?.[opt.key] !== null && form.pricing_options?.[opt.key] !== undefined
                             );
-                            const activeCycleLabel = isBaseCycle
-                                ? 'Genel (Varsayılan)'
-                                : (PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle);
-                            const activeOverrideCount = !isBaseCycle && activeOverride ? Object.keys(activeOverride).length : 0;
+                            const currentCycleKey = enabledPricingCycles.some((o) => o.key === activeCycle)
+                                ? activeCycle
+                                : (enabledPricingCycles[0]?.key || null);
+                            const activeCycleLabel = currentCycleKey
+                                ? (PRICING_CYCLE_OPTIONS.find((o) => o.key === currentCycleKey)?.label || currentCycleKey)
+                                : 'Döngü Seçilmedi';
+                            const activeOverrideCount = currentCycleKey && activeOverride ? Object.keys(activeOverride).length : 0;
 
                             return (
                                 <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2.5">
@@ -1276,64 +1290,59 @@ export default function AdminVipPage() {
                                         <div>
                                             <h3 className="font-bold text-[14px] text-[#f5c518]">Döngü Bazlı Limit & Codec Ayarları</h3>
                                             <p className="text-[11px] text-[#959ca3]">
-                                                {isBaseCycle
-                                                    ? 'Tüm döngüler için geçerli varsayılan limit ve codec ayarlarını düzenliyorsunuz.'
-                                                    : `${activeCycleLabel} döngüsü için özel limit/codec tanımlayın; boş bırakılanlar Genel'den miras alınır.`}
+                                                {currentCycleKey
+                                                    ? `${activeCycleLabel} döngüsü için limit, özellik yetkisi ve codec ayarlarını düzenliyorsunuz.`
+                                                    : 'Lütfen yukarıdan en az bir fiyatlandırma döngüsü seçin.'}
                                             </p>
                                         </div>
-                                        {!isBaseCycle && activeOverrideCount > 0 && (
+                                        {currentCycleKey && activeOverrideCount > 0 && (
                                             <button
                                                 type="button"
-                                                onClick={() => clearCycleOverrides(activeCycle)}
+                                                onClick={() => clearCycleOverrides(currentCycleKey)}
                                                 className="px-3 py-1.5 rounded-[9px] bg-[#1f2830] hover:bg-red-500/20 hover:text-red-400 text-[#959ca3] text-[11px] font-semibold cursor-pointer transition-colors"
                                             >
-                                                Genel'den Miras Al / Temizle ({activeOverrideCount})
+                                                Döngü Ayarlarını Sıfırla ({activeOverrideCount})
                                             </button>
                                         )}
                                     </div>
                                     <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1.5 rounded-[12px]">
-                                        <button
-                                            type="button"
-                                            onClick={() => setActiveCycle('base')}
-                                            className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer ${
-                                                isBaseCycle
-                                                    ? 'bg-[#f5c518] text-[#0e1518]'
-                                                    : 'text-[#959ca3] hover:text-[#f9f8ff]'
-                                            }`}
-                                        >
-                                            Genel (Varsayılan)
-                                        </button>
-                                        {enabledPricingCycles.map((opt) => {
-                                            const active = activeCycle === opt.key;
-                                            const ovCount = form.cycle_overrides?.[opt.key]
-                                                ? Object.keys(form.cycle_overrides[opt.key]).length
-                                                : 0;
-                                            return (
-                                                <button
-                                                    key={opt.key}
-                                                    type="button"
-                                                    onClick={() => setActiveCycle(opt.key)}
-                                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
-                                                        active
-                                                            ? 'bg-[#f5c518] text-[#0e1518]'
-                                                            : 'text-[#959ca3] hover:text-[#f9f8ff]'
-                                                    }`}
-                                                >
-                                                    <span>{opt.label}</span>
-                                                    {ovCount > 0 && (
-                                                        <span
-                                                            className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                                                                active
-                                                                    ? 'bg-[#0e1518]/20 text-[#0e1518]'
-                                                                    : 'bg-[#f5c518]/20 text-[#f5c518]'
-                                                            }`}
-                                                        >
-                                                            {ovCount}
-                                                        </span>
-                                                    )}
-                                                </button>
-                                            );
-                                        })}
+                                        {enabledPricingCycles.length === 0 ? (
+                                            <span className="px-3 py-1.5 text-[12px] text-[#959ca3]">
+                                                Aktif döngü yok — yukarıdan bir süre işaretleyin.
+                                            </span>
+                                        ) : (
+                                            enabledPricingCycles.map((opt) => {
+                                                const active = currentCycleKey === opt.key;
+                                                const ovCount = form.cycle_overrides?.[opt.key]
+                                                    ? Object.keys(form.cycle_overrides[opt.key]).length
+                                                    : 0;
+                                                return (
+                                                    <button
+                                                        key={opt.key}
+                                                        type="button"
+                                                        onClick={() => setActiveCycle(opt.key)}
+                                                        className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                                            active
+                                                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                                        }`}
+                                                    >
+                                                        <span>{opt.label}</span>
+                                                        {ovCount > 0 && (
+                                                            <span
+                                                                className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                                                    active
+                                                                        ? 'bg-[#0e1518]/20 text-[#0e1518]'
+                                                                        : 'bg-[#f5c518]/20 text-[#f5c518]'
+                                                                }`}
+                                                            >
+                                                                {ovCount}
+                                                            </span>
+                                                        )}
+                                                    </button>
+                                                );
+                                            })
+                                        )}
                                     </div>
                                 </div>
                             );

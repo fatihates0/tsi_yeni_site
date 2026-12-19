@@ -519,10 +519,13 @@ class VipAccessService
             return "Aynı anda en fazla {$usage['concurrent']['limit']} dönüştürme işlemi çalıştırabilirsiniz.";
         }
         foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
-            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
-                $this->logDenied($user, $plan, 'convert', "{$p}_convert_limit_reached", $usage[$p], $ip);
+            if ($usage[$p]['effective_limit'] !== null) {
+                if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                    $this->logDenied($user, $plan, 'convert', "{$p}_convert_limit_reached", $usage[$p], $ip);
 
-                return "Bu {$label} dönemdeki ses dönüştürme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                    return "Bu {$label} dönemdeki ses dönüştürme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                }
+                break;
             }
         }
 
@@ -545,10 +548,13 @@ class VipAccessService
         $usage = $this->getUsageSnapshot($user)['request'];
 
         foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
-            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
-                $this->logDenied($user, $plan, 'request', "{$p}_request_limit_reached", $usage[$p], $ip);
+            if ($usage[$p]['effective_limit'] !== null) {
+                if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                    $this->logDenied($user, $plan, 'request', "{$p}_request_limit_reached", $usage[$p], $ip);
 
-                return "Bu {$label} dönemdeki ses talep limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                    return "Bu {$label} dönemdeki ses talep limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                }
+                break;
             }
         }
 
@@ -584,10 +590,13 @@ class VipAccessService
 
         $usage = $this->getUsageSnapshot($user)['download'];
         foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
-            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
-                $this->logDenied($user, $plan, 'download', "{$p}_download_limit_reached", $usage[$p], $ip);
+            if ($usage[$p]['effective_limit'] !== null) {
+                if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                    $this->logDenied($user, $plan, 'download', "{$p}_download_limit_reached", $usage[$p], $ip);
 
-                return "Bu {$label} dönemdeki indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                    return "Bu {$label} dönemdeki indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                }
+                break;
             }
         }
 
@@ -640,16 +649,19 @@ class VipAccessService
         $usage = $this->getUsageSnapshot($user)['zip_download'];
 
         foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
-            if ($usage[$p]['effective_limit'] !== null && $usage[$p]['effective_limit'] <= 0) {
-                $this->logDenied($user, $plan, 'zip_download', 'zip_download_disabled_for_plan', $usage[$p], $ip);
+            if ($usage[$p]['effective_limit'] !== null) {
+                if ($usage[$p]['effective_limit'] <= 0) {
+                    $this->logDenied($user, $plan, 'zip_download', 'zip_download_disabled_for_plan', $usage[$p], $ip);
 
-                return 'Mevcut paketinizde sezon ZIP indirme yetkisi bulunmuyor.';
-            }
+                    return 'Mevcut paketinizde sezon ZIP indirme yetkisi bulunmuyor.';
+                }
 
-            if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
-                $this->logDenied($user, $plan, 'zip_download', "{$p}_zip_download_limit_reached", $usage[$p], $ip);
+                if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                    $this->logDenied($user, $plan, 'zip_download', "{$p}_zip_download_limit_reached", $usage[$p], $ip);
 
-                return "Bu {$label} dönemdeki sezon ZIP indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                    return "Bu {$label} dönemdeki sezon ZIP indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                }
+                break;
             }
         }
 
@@ -719,10 +731,31 @@ class VipAccessService
                 ? Carbon::parse($options['starts_at'])
                 : ($locked->vip_starts_at ?: now());
 
+            $isInstallment = $plan !== null && ! empty($options['is_installment']);
+            $installmentTotal = $isInstallment && isset($options['installment_total'])
+                ? max(1, (int) $options['installment_total'])
+                : null;
+            $installmentRemaining = $isInstallment
+                ? (isset($options['installment_remaining'])
+                    ? max(0, (int) $options['installment_remaining'])
+                    : ($installmentTotal !== null ? max(0, $installmentTotal - 1) : null))
+                : null;
+            $installmentTargetPlanId = $isInstallment && ! empty($options['installment_target_plan_id'])
+                ? (int) $options['installment_target_plan_id']
+                : null;
+            $installmentTargetCycle = $isInstallment && ! empty($options['installment_target_cycle'])
+                ? (string) $options['installment_target_cycle']
+                : null;
+
             $expiresAt = null;
             if ($plan !== null) {
                 if (! empty($options['expires_at'])) {
                     $expiresAt = Carbon::parse($options['expires_at']);
+                } elseif ($isInstallment) {
+                    $paidCount = ($installmentTotal !== null && $installmentRemaining !== null)
+                        ? max(1, $installmentTotal - $installmentRemaining)
+                        : 1;
+                    $expiresAt = $startsAt->copy()->addDays(30 * $paidCount);
                 } elseif (! empty($options['billing_cycle'])) {
                     $cycle = (string) $options['billing_cycle'];
                     $expiresAt = $cycle === 'lifetime'
@@ -775,24 +808,8 @@ class VipAccessService
                 $action = $expiresAt->greaterThan($previousExpiresAt) ? 'extended' : 'shortened';
             }
 
-            $billingCycle = ($plan !== null && ! empty($options['billing_cycle']))
+            $billingCycle = ($plan !== null && ! $isInstallment && ! empty($options['billing_cycle']))
                 ? (string) $options['billing_cycle']
-                : null;
-
-            $isInstallment = $plan !== null && ! empty($options['is_installment']);
-            $installmentTotal = $isInstallment && isset($options['installment_total'])
-                ? max(1, (int) $options['installment_total'])
-                : null;
-            $installmentRemaining = $isInstallment
-                ? (isset($options['installment_remaining'])
-                    ? max(0, (int) $options['installment_remaining'])
-                    : $installmentTotal)
-                : null;
-            $installmentTargetPlanId = $isInstallment && ! empty($options['installment_target_plan_id'])
-                ? (int) $options['installment_target_plan_id']
-                : null;
-            $installmentTargetCycle = $isInstallment && ! empty($options['installment_target_cycle'])
-                ? (string) $options['installment_target_cycle']
                 : null;
 
             $locked->update([
