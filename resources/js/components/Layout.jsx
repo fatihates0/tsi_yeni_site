@@ -13,7 +13,7 @@ import {
     User,
     Film,
     Tv,
-    Clapperboard,
+    TreePine,
     LogOut,
     MessageSquare,
     LifeBuoy,
@@ -28,14 +28,14 @@ const PRIMARY_NAV = [
     { to: '/', label: 'Ana Sayfa', icon: Home },
     { to: '/movies', label: 'Filmler', icon: Film },
     { to: '/series', label: 'Diziler', icon: Tv },
-    { to: '/documentaries', label: 'Belgeseller', icon: Clapperboard },
+    { to: '/documentaries', label: 'Belgeseller', icon: TreePine },
     { to: '/favorites', label: 'Favoriler', icon: Heart },
     { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
     { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
     { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
     { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
-    { to: '/limits', label: 'Limitlerim', icon: Gauge },
     { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle },
+    { to: '/limits', label: 'Limitlerim', icon: Gauge },
     { to: '/vip', label: 'VIP Paketler', icon: Crown },
 ];
 
@@ -44,19 +44,20 @@ const SECONDARY_NAV = [
 ];
 
 export default function Layout({ children }) {
-    const { user, logout, categoryFilter, setCategoryFilter } = useApp();
+    const { user, logout, notify, categoryFilter, setCategoryFilter } = useApp();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
-    const [inbox, setInbox] = useState({ data: [], unread_count: 0 });
+    const [inbox, setInbox] = useState({ data: [], unread_count: 0, total_count: 0 });
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState([]);
     const [searchLoading, setSearchLoading] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
     const [supportUnread, setSupportUnread] = useState(0);
     const searchBoxRef = useRef(null);
+    const notifBoxRef = useRef(null);
 
     useEffect(() => {
         api.get('/media')
@@ -67,7 +68,7 @@ export default function Layout({ children }) {
                     .slice(0, 3);
                 setRecommended(top);
             })
-            .catch(() => {});
+            .catch(() => { });
     }, []);
 
     const location = useLocation();
@@ -77,10 +78,10 @@ export default function Layout({ children }) {
         categoryFilter === 'movie'
             ? 'Filmler'
             : categoryFilter === 'series'
-            ? 'Diziler'
-            : categoryFilter === 'documentary'
-            ? 'Belgeseller'
-            : 'Tümü';
+                ? 'Diziler'
+                : categoryFilter === 'documentary'
+                    ? 'Belgeseller'
+                    : 'Tümü';
 
     const handleSearchChange = (e) => {
         const val = e.target.value;
@@ -113,11 +114,11 @@ export default function Layout({ children }) {
 
     const refreshInbox = useCallback(async () => {
         if (!user?.id) {
-            setInbox({ data: [], unread_count: 0 });
+            setInbox({ data: [], unread_count: 0, total_count: 0 });
             return;
         }
         try {
-            setInbox(await api.get('/notifications'));
+            setInbox(await api.get('/notifications?filter=unread'));
         } catch {
             // Keep the last successful refresh visible.
         }
@@ -127,7 +128,36 @@ export default function Layout({ children }) {
         refreshInbox();
     }, [refreshInbox]);
 
-    usePolling(refreshInbox, 15000, Boolean(user));
+    useEffect(() => {
+        const onUpdated = () => refreshInbox();
+        window.addEventListener('notifications:updated', onUpdated);
+        return () => window.removeEventListener('notifications:updated', onUpdated);
+    }, [refreshInbox]);
+
+    usePolling(refreshInbox, 15000, Boolean(user) && !notifOpen);
+
+    const closeNotifDropdown = useCallback(() => {
+        setNotifOpen(false);
+        refreshInbox();
+    }, [refreshInbox]);
+
+    const openNotifDropdown = useCallback(async () => {
+        setNotifOpen(true);
+        if (!user?.id) return;
+        try {
+            const res = await api.get('/notifications?filter=unread');
+            setInbox(res);
+            if ((res.data?.length ?? 0) > 0 || (res.unread_count ?? 0) > 0) {
+                api.post('/notifications/read-all')
+                    .then(() => {
+                        setInbox((prev) => ({ ...prev, unread_count: 0 }));
+                    })
+                    .catch(() => {});
+            }
+        } catch {
+            // Keep the last successful refresh visible.
+        }
+    }, [user?.id]);
 
     const readNotification = async (id = null) => {
         try {
@@ -143,9 +173,15 @@ export default function Layout({ children }) {
             if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
                 setSearchOpen(false);
             }
+            if (notifOpen && notifBoxRef.current && !notifBoxRef.current.contains(e.target)) {
+                closeNotifDropdown();
+            }
         };
         const onKeyDown = (e) => {
-            if (e.key === 'Escape') setSearchOpen(false);
+            if (e.key === 'Escape') {
+                setSearchOpen(false);
+                if (notifOpen) closeNotifDropdown();
+            }
         };
         document.addEventListener('mousedown', onClickOutside);
         document.addEventListener('keydown', onKeyDown);
@@ -153,7 +189,7 @@ export default function Layout({ children }) {
             document.removeEventListener('mousedown', onClickOutside);
             document.removeEventListener('keydown', onKeyDown);
         };
-    }, []);
+    }, [notifOpen, closeNotifDropdown]);
 
     useEffect(() => {
         const q = searchQuery.trim();
@@ -205,19 +241,17 @@ export default function Layout({ children }) {
                             end={item.to === '/'}
                             onClick={() => setMobileOpen(false)}
                             className={({ isActive }) =>
-                                `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${
-                                    isActive
-                                        ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
-                                        : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
+                                `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
+                                    ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
+                                    : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
                                 }`
                             }
                         >
                             {({ isActive }) => (
                                 <>
                                     <Icon
-                                        className={`size-[18px] shrink-0 ${
-                                            isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
-                                        }`}
+                                        className={`size-[18px] shrink-0 ${isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                            }`}
                                     />
                                     <span className="text-[14px] whitespace-nowrap">{item.label}</span>
                                     {item.to === '/support' && supportUnread > 0 && (
@@ -241,16 +275,14 @@ export default function Layout({ children }) {
                             key={item.to}
                             to={item.to}
                             onClick={() => setMobileOpen(false)}
-                            className={`flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${
-                                isActive
+                            className={`flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
                                     ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
                                     : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
-                            }`}
+                                }`}
                         >
                             <Icon
-                                className={`size-[18px] shrink-0 ${
-                                    isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
-                                }`}
+                                className={`size-[18px] shrink-0 ${isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                    }`}
                             />
                             <span className="text-[14px] whitespace-nowrap">{item.label}</span>
                         </Link>
@@ -369,11 +401,10 @@ export default function Layout({ children }) {
                                             else if (opt.value === 'documentary') navigate('/documentaries');
                                             else navigate('/');
                                         }}
-                                        className={`w-full text-left px-4 py-2 text-[13px] hover:bg-[#263038] transition-colors ${
-                                            categoryFilter === opt.value
+                                        className={`w-full text-left px-4 py-2 text-[13px] hover:bg-[#263038] transition-colors ${categoryFilter === opt.value
                                                 ? 'text-[#f5c518] font-semibold'
                                                 : 'text-[#f9f8ff]'
-                                        }`}
+                                            }`}
                                     >
                                         {opt.label}
                                     </button>
@@ -458,11 +489,14 @@ export default function Layout({ children }) {
                     </div>
 
                     {user && (
-                        <div className="static sm:relative shrink-0 ml-auto md:ml-0">
+                        <div ref={notifBoxRef} className="static sm:relative shrink-0 ml-auto md:ml-0">
                             <button
                                 onClick={() => {
-                                    setNotifOpen((open) => !open);
-                                    if (!notifOpen) refreshInbox();
+                                    if (notifOpen) {
+                                        closeNotifDropdown();
+                                    } else {
+                                        openNotifDropdown();
+                                    }
                                 }}
                                 aria-label={inbox.unread_count ? 'Bildirimler, ' + inbox.unread_count + ' okunmamış' : 'Bildirimler'}
                                 aria-expanded={notifOpen}
@@ -482,12 +516,12 @@ export default function Layout({ children }) {
                                         )}
                                     </div>
                                     <div className="flex flex-col gap-2 max-h-72 overflow-y-auto text-[12px] text-[#959ca3]">
-                                        {inbox.data.length === 0 && <p>Henüz bildiriminiz yok.</p>}
+                                        {inbox.data.length === 0 && <p>Okunmamış bildiriminiz yok.</p>}
                                         {inbox.data.map((item) => {
                                             const expired = item.data.expires_at && Date.parse(item.data.expires_at) <= Date.now();
                                             const open = () => {
                                                 if (!item.read_at) readNotification(item.id);
-                                                setNotifOpen(false);
+                                                closeNotifDropdown();
                                             };
                                             const content = (
                                                 <>
@@ -499,10 +533,42 @@ export default function Layout({ children }) {
                                             if (expired) {
                                                 return <button type="button" key={item.id} onClick={() => readNotification(item.id)} className={itemClass + ' text-left'}>{content}<span>Paketin süresi doldu.</span></button>;
                                             }
+                                            const handleApiNotification = async () => {
+                                                open();
+                                                const match = item.data.url.match(/^\/api\/season-archives\/([0-9a-f-]+)\/download$/i);
+                                                if (match) {
+                                                    try {
+                                                        const statusRes = await api.get(`/season-archives/${match[1]}`);
+                                                        if (statusRes?.status && statusRes.status !== 'ready') {
+                                                            notify('Bu paketlenmiş ZIP dosyası henüz indirmeye hazır değil.', 'error');
+                                                            return;
+                                                        }
+                                                    } catch (err) {
+                                                        notify(err.message || 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.', 'error');
+                                                        return;
+                                                    }
+                                                }
+                                                window.location.assign(item.data.url);
+                                            };
+
                                             return item.data.url.startsWith('/api/')
-                                                ? <a key={item.id} className={itemClass} href={item.data.url} onClick={open}>{content}</a>
+                                                ? <button type="button" key={item.id} className={itemClass + ' w-full text-left cursor-pointer hover:bg-[#263038] transition-colors'} onClick={handleApiNotification}>{content}</button>
                                                 : <Link key={item.id} className={itemClass} to={item.data.url} onClick={open}>{content}</Link>;
                                         })}
+                                    </div>
+                                    <div className="mt-3 pt-2.5 border-t border-[#2a343c] flex items-center justify-between gap-2">
+                                        <Link
+                                            to="/notifications"
+                                            onClick={closeNotifDropdown}
+                                            className="text-[12px] font-medium text-[#f5c518] hover:underline"
+                                        >
+                                            Tüm Bildirimleri Gör →
+                                        </Link>
+                                        {Number(inbox.total_count ?? inbox.data.length) > 0 && (
+                                            <span className="text-[11px] text-[#959ca3]">
+                                                {inbox.total_count ?? inbox.data.length} bildirim
+                                            </span>
+                                        )}
                                     </div>
                                 </div>
                             )}

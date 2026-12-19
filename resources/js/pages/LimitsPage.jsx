@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Gauge, AudioWaveform, Download, MessageSquare, Clock, Infinity as InfinityIcon, Crown, Info } from 'lucide-react';
+import {
+    Gauge,
+    AudioWaveform,
+    Download,
+    MessageSquare,
+    Clock,
+    Infinity as InfinityIcon,
+    Crown,
+    Archive,
+    FolderDown,
+    Lock,
+    Sparkles,
+} from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -9,7 +21,7 @@ function formatResetAt(iso) {
     const d = new Date(new Date(iso).getTime() + 1000);
     return d.toLocaleString('tr-TR', {
         day: 'numeric',
-        month: 'long',
+        month: 'short',
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
@@ -22,169 +34,155 @@ function hasLimit(metric, isConcurrent = false) {
     return cap !== null && cap !== undefined;
 }
 
-function buildPeriodRows(group, labels, isAdmin, extraRows = []) {
+/**
+ * Resolve the single active quota row using Günlük > Haftalık > Aylık precedence.
+ */
+function buildActiveQuota(group, labels, isAdmin) {
     if (isAdmin) {
-        return [{ key: 'unlimited', label: labels.unlimited, unlimited: true }];
+        return { key: 'unlimited', label: labels.unlimited, unlimited: true };
     }
 
-    const daily = hasLimit(group?.daily) ? group.daily : null;
-    const weekly = hasLimit(group?.weekly) ? group.weekly : null;
-    const monthly = hasLimit(group?.monthly) ? group.monthly : null;
+    const candidates = [
+        { key: 'daily', metric: group?.daily, label: labels.daily },
+        { key: 'weekly', metric: group?.weekly, label: labels.weekly },
+        { key: 'monthly', metric: group?.monthly, label: labels.monthly },
+    ];
 
-    const rows = [];
-
-    if (daily) {
-        let effectiveRemaining = Number(daily.remaining ?? 0);
-        let cappedBy = null;
-        if (weekly && Number(weekly.remaining ?? 0) < effectiveRemaining) {
-            effectiveRemaining = Number(weekly.remaining ?? 0);
-            cappedBy = 'Haftalık kalan hak ile sınırlı';
-        }
-        if (monthly && Number(monthly.remaining ?? 0) < effectiveRemaining) {
-            effectiveRemaining = Number(monthly.remaining ?? 0);
-            cappedBy = 'Aylık kalan hak ile sınırlı';
-        }
-        rows.push({
-            key: 'daily',
-            label: labels.daily,
-            used: Number(daily.used ?? 0),
-            total: Number(daily.effective_limit ?? 0),
-            remaining: effectiveRemaining,
-            resetsAt: daily.resets_at,
-            bonus: Number(daily.bonus ?? 0),
-            rollover: Number(daily.rollover ?? 0),
-            cappedBy,
-        });
+    const active = candidates.find((c) => c.label && hasLimit(c.metric));
+    if (!active) {
+        return { key: 'unlimited', label: labels.unlimited, unlimited: true };
     }
 
-    if (weekly) {
-        let effectiveRemaining = Number(weekly.remaining ?? 0);
-        let cappedBy = null;
-        if (monthly && Number(monthly.remaining ?? 0) < effectiveRemaining) {
-            effectiveRemaining = Number(monthly.remaining ?? 0);
-            cappedBy = 'Aylık kalan hak ile sınırlı';
-        }
-        rows.push({
-            key: 'weekly',
-            label: labels.weekly,
-            used: Number(weekly.used ?? 0),
-            total: Number(weekly.effective_limit ?? 0),
-            remaining: effectiveRemaining,
-            resetsAt: weekly.resets_at,
-            bonus: Number(weekly.bonus ?? 0),
-            rollover: Number(weekly.rollover ?? 0),
-            cappedBy,
-        });
+    const total = Number(active.metric.effective_limit ?? 0);
+    if (total <= 0) {
+        return { key: active.key, label: active.label, disabled: true };
     }
 
-    if (monthly) {
-        rows.push({
-            key: 'monthly',
-            label: labels.monthly,
-            used: Number(monthly.used ?? 0),
-            total: Number(monthly.effective_limit ?? 0),
-            remaining: Number(monthly.remaining ?? 0),
-            resetsAt: monthly.resets_at,
-            bonus: Number(monthly.bonus ?? 0),
-            rollover: Number(monthly.rollover ?? 0),
-            cappedBy: null,
-        });
-    }
-
-    if (rows.length === 0) {
-        rows.push({ key: 'unlimited', label: labels.unlimited, unlimited: true });
-    }
-
-    return [...rows, ...extraRows];
+    return {
+        key: active.key,
+        label: active.label,
+        used: Number(active.metric.used ?? 0),
+        total,
+        remaining: Math.max(0, Number(active.metric.remaining ?? 0)),
+        resetsAt: active.metric.resets_at,
+        bonus: Number(active.metric.bonus ?? 0),
+        rollover: Number(active.metric.rollover ?? 0),
+    };
 }
 
-function LimitCard({ row }) {
-    if (row.unlimited) {
-        return (
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 flex items-center justify-between gap-3">
-                <p className="text-[14px] font-semibold text-[#f9f8ff]">{row.label}</p>
-                <span className="bg-[#22c55e]/15 text-[#4ade80] text-[12px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
-                    <InfinityIcon className="size-3.5" />
-                    Sınırsız
-                </span>
-            </div>
-        );
-    }
-
+function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
+    const isUnlimited = Boolean(row.unlimited);
+    const isDisabled = Boolean(row.disabled);
     const total = Number(row.total ?? 0);
     const used = Number(row.used ?? 0);
     const remaining = Math.max(0, Number(row.remaining ?? 0));
     const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
-    const isExhausted = remaining <= 0;
-    const isLow = !isExhausted && total > 0 && remaining / total <= 0.25;
-    const resetLabel = row.isConcurrent ? null : formatResetAt(row.resetsAt);
+    const isExhausted = !isUnlimited && !isDisabled && remaining <= 0;
+    const isLow = !isUnlimited && !isDisabled && !isExhausted && total > 0 && remaining / total <= 0.25;
+    const resetLabel = formatResetAt(row.resetsAt);
 
     return (
-        <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-3">
+        <div
+            className={`bg-[#161e24] border rounded-[18px] p-5 flex flex-col gap-3.5 transition-colors ${
+                isDisabled ? 'border-[#2a343c]/60 opacity-80' : 'border-[#2a343c]'
+            }`}
+        >
             <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <p className="text-[14px] font-semibold text-[#f9f8ff]">{row.label}</p>
+                <div className="flex items-center gap-3 min-w-0">
+                    <div
+                        className={`size-10 rounded-[12px] flex items-center justify-center shrink-0 ${
+                            isDisabled
+                                ? 'bg-red-500/10 text-red-400'
+                                : isUnlimited
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : 'bg-[#f5c518]/15 text-[#f5c518]'
+                        }`}
+                    >
+                        <Icon className="size-5" />
+                    </div>
+                    <div className="min-w-0">
+                        <h3 className="font-bold text-[15px] text-[#f9f8ff] truncate">{title}</h3>
+                        <p className="text-[11px] text-[#959ca3] truncate">{row.label}</p>
+                    </div>
+                </div>
+
+                {isDisabled ? (
+                    <span className="bg-red-500/15 text-red-400 text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                        <Lock className="size-3" />
+                        Kapalı
+                    </span>
+                ) : isUnlimited ? (
+                    <span className="bg-emerald-500/15 text-emerald-400 text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1 shrink-0">
+                        <InfinityIcon className="size-3.5" />
+                        Sınırsız
+                    </span>
+                ) : (
+                    <span
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+                            isExhausted
+                                ? 'bg-red-500/15 text-red-400'
+                                : isLow
+                                ? 'bg-amber-500/15 text-amber-400'
+                                : 'bg-[#f5c518]/15 text-[#f5c518]'
+                        }`}
+                    >
+                        Kalan: {remaining}
+                    </span>
+                )}
+            </div>
+
+            {isDisabled ? (
+                <div className="bg-[#0e1518]/70 border border-[#2a343c]/60 rounded-[12px] px-3.5 py-2.5 text-[12px] text-[#959ca3]">
+                    Mevcut paketinizde bu özellik kapalıdır.
+                </div>
+            ) : isUnlimited ? (
+                <div className="bg-[#0e1518]/70 border border-[#2a343c]/60 rounded-[12px] px-3.5 py-2.5 text-[12px] text-emerald-400/90 font-medium">
+                    Kota sınırı olmadan kullanabilirsiniz.
+                </div>
+            ) : (
+                <div className="flex flex-col gap-2">
+                    <div className="w-full h-[7px] bg-[#0e1518] border border-[#2a343c]/50 rounded-full overflow-hidden">
+                        <div
+                            className={`h-full rounded-full transition-all ${
+                                isExhausted ? 'bg-red-500' : isLow ? 'bg-amber-400' : 'bg-[#f5c518]'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                        />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#959ca3] flex-wrap">
+                        <span>
+                            Kullanılan: <strong className="text-[#f9f8ff]">{used}</strong> / {total}
+                        </span>
+                        {(row.bonus > 0 || row.rollover > 0) && (
+                            <span className="text-[#f5c518] font-medium">
+                                {[
+                                    row.bonus > 0 ? `+${row.bonus} bonus` : null,
+                                    row.rollover > 0 ? `+${row.rollover} devir` : null,
+                                ]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                            </span>
+                        )}
+                    </div>
                     {resetLabel && (
-                        <p className="text-[11px] text-[#959ca3] mt-0.5 flex items-center gap-1">
+                        <p className="text-[11px] text-[#959ca3] flex items-center gap-1.5 pt-0.5">
                             <Clock className="size-3 shrink-0" />
                             <span>Sıfırlanma: {resetLabel}</span>
                         </p>
                     )}
                 </div>
+            )}
 
-                <span
-                    className={`text-[12px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
-                        isExhausted
-                            ? 'bg-[#ef4444]/15 text-[#f87171]'
-                            : isLow
-                            ? 'bg-[#f59e0b]/15 text-[#fbbf24]'
-                            : 'bg-[#f5c518]/15 text-[#f5c518]'
-                    }`}
-                >
-                    Kalan: {remaining}
-                </span>
-            </div>
-
-            <div className="w-full h-[7px] bg-[#263038] rounded-full overflow-hidden">
-                <div
-                    className={`h-full rounded-full transition-all ${
-                        isExhausted ? 'bg-[#ef4444]' : isLow ? 'bg-[#f59e0b]' : 'bg-[#f5c518]'
-                    }`}
-                    style={{ width: `${pct}%` }}
-                />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 text-[11px] text-[#959ca3] flex-wrap">
-                <span>
-                    {row.isConcurrent ? `Aktif: ${used}` : `Kullanılan: ${used}`} / {total}
-                </span>
-                {(row.bonus > 0 || row.rollover > 0) && (
-                    <span className="text-[#f5c518]">
-                        {[
-                            row.bonus > 0 ? `+${row.bonus} bonus` : null,
-                            row.rollover > 0 ? `+${row.rollover} devir` : null,
-                        ]
-                            .filter(Boolean)
-                            .join(' • ')}
+            {extraConcurrent && !isDisabled && (
+                <div className="pt-2.5 border-t border-[#2a343c]/60 flex items-center justify-between text-[12px]">
+                    <span className="text-[#959ca3]">Eşzamanlı Dönüştürme</span>
+                    <span className="font-semibold text-[#f9f8ff]">
+                        {extraConcurrent.active} / {extraConcurrent.limit} aktif
                     </span>
-                )}
-            </div>
-
-            {row.cappedBy && (
-                <p className="text-[11px] text-[#fbbf24] flex items-center gap-1">
-                    <Info className="size-3 shrink-0" />
-                    <span>{row.cappedBy}</span>
-                </p>
+                </div>
             )}
         </div>
     );
-}
-
-function gridClass(count) {
-    if (count === 1) return 'grid grid-cols-1 md:grid-cols-2 gap-3.5';
-    if (count === 2) return 'grid grid-cols-1 md:grid-cols-2 gap-3.5';
-    if (count === 3) return 'grid grid-cols-1 md:grid-cols-3 gap-3.5';
-    return 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5';
 }
 
 export default function LimitsPage() {
@@ -215,7 +213,7 @@ export default function LimitsPage() {
 
     if (!authLoading && !user) {
         return (
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] p-10 text-center flex flex-col items-center gap-4 max-w-lg mx-auto mt-8">
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-10 text-center flex flex-col items-center gap-4 max-w-lg mx-auto mt-8">
                 <div className="size-12 rounded-[14px] bg-[#f5c518]/15 flex items-center justify-center">
                     <Gauge className="size-6 text-[#f5c518]" />
                 </div>
@@ -236,110 +234,149 @@ export default function LimitsPage() {
     }
 
     const isAdmin = summary?.status === 'admin';
-    const planName = isAdmin ? 'Yönetici (Admin)' : summary?.plan?.name || 'Ücretsiz';
+    const planName = isAdmin ? 'Yönetici (Admin)' : summary?.plan?.name || 'Standart Üye';
     const usage = summary?.usage || {};
+    const limits = summary?.limits || {};
 
-    const concurrentExtra =
-        !isAdmin && hasLimit(usage.convert?.concurrent, true)
-            ? [
-                  {
-                      key: 'concurrent',
-                      label: 'Eşzamanlı İşlem',
-                      used: Number(usage.convert.concurrent.active ?? 0),
-                      total: Number(usage.convert.concurrent.limit ?? 0),
-                      remaining: Number(usage.convert.concurrent.remaining ?? 0),
-                      isConcurrent: true,
-                      bonus: 0,
-                      rollover: 0,
-                  },
-              ]
-            : [];
+    const queueName = limits.queue_name || summary?.plan?.queue_name;
+    const queueLabel =
+        queueName === 'admin_convert'
+            ? 'Admin Öncelikli'
+            : queueName === 'vip_convert'
+              ? 'VIP Öncelikli'
+              : 'Standart';
 
-    const convertRows = buildPeriodRows(
+    const codecAccessLabel =
+        isAdmin || limits.all_codecs_allowed
+            ? 'Tüm Formatlar'
+            : Array.isArray(summary?.allowed_codec_ids) && summary.allowed_codec_ids.length > 0
+              ? `${summary.allowed_codec_ids.length} Seçili Format`
+              : 'Temel Formatlar';
+
+    const channelsLabel =
+        Array.isArray(limits.allowed_channels) && limits.allowed_channels.length > 0
+            ? limits.allowed_channels.join(', ')
+            : 'Tümü (2.0 / 5.1 / 7.1)';
+
+    const durationSub = isAdmin
+        ? 'Tam Yetkili (Sınırsız)'
+        : summary?.is_lifetime
+          ? 'Süresiz (Lifetime)'
+          : summary?.expires_at
+            ? `Kalan: ${summary.days_remaining} gün`
+            : 'Süresiz / Standart';
+
+    const downloadQuota = buildActiveQuota(
+        usage.download,
+        { daily: 'Günlük İndirme', monthly: 'Aylık İndirme', unlimited: 'Sınırsız İndirme' },
+        isAdmin
+    );
+
+    const convertQuota = buildActiveQuota(
         usage.convert,
         {
             daily: 'Günlük Dönüştürme',
             weekly: 'Haftalık Dönüştürme',
             monthly: 'Aylık Dönüştürme',
-            unlimited: 'Dönüştürme Hakkı',
-        },
-        isAdmin,
-        concurrentExtra
-    );
-
-    const downloadRows = buildPeriodRows(
-        usage.download,
-        {
-            daily: 'Günlük İndirme',
-            monthly: 'Aylık İndirme',
-            unlimited: 'İndirme Hakkı',
+            unlimited: 'Sınırsız Dönüştürme',
         },
         isAdmin
     );
 
-    const zipRows = buildPeriodRows(
-        usage.zip,
-        {
-            monthly: 'Aylık Sezon ZIP Oluşturma',
-            unlimited: 'Sezon ZIP Oluşturma',
-        },
-        isAdmin
-    );
-
-    const zipDownloadRows = buildPeriodRows(
-        usage.zip_download,
-        {
-            daily: 'Günlük ZIP İndirme',
-            monthly: 'Aylık ZIP İndirme',
-            unlimited: 'ZIP İndirme Hakkı',
-        },
-        isAdmin
-    );
-
-    const requestRows = buildPeriodRows(
+    const requestQuota = buildActiveQuota(
         usage.request,
         {
-            daily: 'Günlük Talep',
-            weekly: 'Haftalık Talep',
-            monthly: 'Aylık Talep',
-            unlimited: 'Talep Hakkı',
+            daily: 'Günlük Ses Talebi',
+            weekly: 'Haftalık Ses Talebi',
+            monthly: 'Aylık Ses Talebi',
+            unlimited: 'Sınırsız Ses Talebi',
         },
         isAdmin
     );
 
+    const zipQuota = buildActiveQuota(
+        usage.zip,
+        { monthly: 'Aylık ZIP Paketleme', unlimited: 'Sınırsız ZIP Paketleme' },
+        isAdmin
+    );
+
+    const zipDownloadQuota = buildActiveQuota(
+        usage.zip_download,
+        {
+            daily: 'Günlük Paketli ZIP İndirme',
+            monthly: 'Aylık Paketli ZIP İndirme',
+            unlimited: 'Sınırsız Paketli ZIP İndirme',
+        },
+        isAdmin
+    );
+
+    const concurrentExtra =
+        !isAdmin && hasLimit(usage.convert?.concurrent, true)
+            ? {
+                  active: Number(usage.convert.concurrent.active ?? 0),
+                  limit: Number(usage.convert.concurrent.limit ?? 0),
+              }
+            : null;
+
     return (
-        <div className="flex flex-col gap-[24px] w-full">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
-                        <Gauge className="size-6 text-[#f5c518]" />
+        <div className="flex flex-col gap-[20px] w-full">
+            {/* Hero Header */}
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] px-[24px] sm:px-[28px] py-[22px] flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-col gap-2">
+                    <div className="bg-[#f5c518] px-[10px] py-[3px] rounded-[8px] w-fit">
+                        <span className="font-bold text-[#0e1518] text-[10px] uppercase tracking-wider">KOTA &amp; YETKİLER</span>
+                    </div>
+                    <h1 className="font-bold text-[#f9f8ff] text-[22px] sm:text-[26px] flex items-center gap-2.5">
                         Limitlerim
                     </h1>
-                    <p className="text-[13px] text-[#959ca3] mt-0.5">
-                        Paketinize göre tanımlı kalan kullanım haklarınız ve limit sıfırlanma tarihleri.
+                    <p className="text-[13px] text-[#959ca3]">
+                        Üyelik paketinize tanımlı güncel kullanım hakları ve sıfırlanma zamanları.
                     </p>
                 </div>
 
-                {!loading && summary && (
-                    <div className="flex items-center gap-3 flex-wrap">
-                        <span className="bg-[#1f2830] border border-[#f5c518]/40 text-[#f5c518] text-[13px] font-bold px-3.5 py-2 rounded-[12px] flex items-center gap-1.5">
-                            <Crown className="size-4" />
-                            {planName}
-                        </span>
-                        {!isAdmin && (
-                            <Link
-                                to="/vip"
-                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px]"
-                            >
-                                Paketi Yükselt
-                            </Link>
-                        )}
-                    </div>
+                {!loading && summary && !isAdmin && (
+                    <Link
+                        to="/vip"
+                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] flex items-center gap-2 transition-all shrink-0"
+                    >
+                        <Sparkles className="size-4" />
+                        Paketleri İncele / Yükselt
+                    </Link>
                 )}
             </div>
 
+            {/* 4-Tile Account Summary */}
+            {!loading && summary && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-[14px]">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3] flex items-center gap-1.5">
+                            <Crown className="size-3.5 text-[#f5c518]" />
+                            Mevcut Paket
+                        </div>
+                        <div className="font-bold text-[17px] text-[#f5c518] mt-1 truncate">{planName}</div>
+                        <div className="text-[11px] text-[#959ca3] mt-0.5">{durationSub}</div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Kuyruk Önceliği</div>
+                        <div className="font-bold text-[17px] text-emerald-400 mt-1">{queueLabel}</div>
+                        <div className="text-[11px] text-[#959ca3] mt-0.5">Dönüştürme sırası</div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">Ses Codec Erişimi</div>
+                        <div className="font-bold text-[17px] text-[#f9f8ff] mt-1 truncate">{codecAccessLabel}</div>
+                        <div className="text-[11px] text-[#959ca3] mt-0.5">İndirme &amp; Dönüştürme</div>
+                    </div>
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                        <div className="text-[11px] text-[#959ca3]">İzinli Kanallar</div>
+                        <div className="font-bold text-[17px] text-[#f9f8ff] mt-1 truncate">{channelsLabel}</div>
+                        <div className="text-[11px] text-[#959ca3] mt-0.5">Ses kanal desteği</div>
+                    </div>
+                </div>
+            )}
+
+            {/* Installment Banner */}
             {!loading && summary?.installment?.is_active && (
-                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] px-5 py-3.5 flex flex-col gap-3">
+                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[18px] px-5 py-4 flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2.5">
                             <span className="px-2.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
@@ -356,10 +393,7 @@ export default function LimitsPage() {
                         </div>
                         {summary.installment.target_plan_name && (
                             <span className="text-[12px] text-[#959ca3]">
-                                Hedef Paket:{' '}
-                                <strong className="text-[#f9f8ff]">
-                                    {summary.installment.target_plan_name}
-                                </strong>
+                                Hedef Paket: <strong className="text-[#f9f8ff]">{summary.installment.target_plan_name}</strong>
                             </span>
                         )}
                     </div>
@@ -371,7 +405,7 @@ export default function LimitsPage() {
                                 return (
                                     <div
                                         key={row.id}
-                                        className="bg-[#1f2830] border border-[#2a343c]/70 rounded-[10px] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                                        className="bg-[#0e1518] border border-[#2a343c]/70 rounded-[10px] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
                                     >
                                         <div className="flex flex-col">
                                             <span className="font-semibold text-[#f9f8ff]">
@@ -407,10 +441,11 @@ export default function LimitsPage() {
                 </div>
             )}
 
+            {/* Feature Quota Cards */}
             {loading ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {Array.from({ length: 4 }).map((_, i) => (
-                        <div key={i} className="h-[116px] rounded-[16px] bg-[#161e24] animate-pulse" />
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {Array.from({ length: 5 }).map((_, i) => (
+                        <div key={i} className="h-[132px] rounded-[18px] bg-[#161e24] animate-pulse" />
                     ))}
                 </div>
             ) : !summary ? (
@@ -418,42 +453,17 @@ export default function LimitsPage() {
                     Limit bilgileri yüklenemedi.
                 </div>
             ) : (
-                <div className="flex flex-col gap-6">
-                    <section className="flex flex-col gap-3">
-                        <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
-                            <AudioWaveform className="size-4 text-[#f5c518]" />
-                            Ses Dönüştürme
-                        </h2>
-                        <div className={gridClass(convertRows.length)}>
-                            {convertRows.map((row) => (
-                                <LimitCard key={row.key} row={row} />
-                            ))}
-                        </div>
-                    </section>
-
-                    <section className="flex flex-col gap-3">
-                        <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
-                            <Download className="size-4 text-[#f5c518]" />
-                            Dosya İndirme & Sezon ZIP
-                        </h2>
-                        <div className={gridClass(downloadRows.length + zipRows.length + zipDownloadRows.length)}>
-                            {[...downloadRows, ...zipRows, ...zipDownloadRows].map((row) => (
-                                <LimitCard key={row.key} row={row} />
-                            ))}
-                        </div>
-                    </section>
-
-                    <section className="flex flex-col gap-3">
-                        <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
-                            <MessageSquare className="size-4 text-[#f5c518]" />
-                            Talep / İstek
-                        </h2>
-                        <div className={gridClass(requestRows.length)}>
-                            {requestRows.map((row) => (
-                                <LimitCard key={row.key} row={row} />
-                            ))}
-                        </div>
-                    </section>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    <FeatureLimitCard title="Ses İndirme" icon={Download} row={downloadQuota} />
+                    <FeatureLimitCard
+                        title="Ses Dönüştürme"
+                        icon={AudioWaveform}
+                        row={convertQuota}
+                        extraConcurrent={concurrentExtra}
+                    />
+                    <FeatureLimitCard title="Ses Talebi" icon={MessageSquare} row={requestQuota} />
+                    <FeatureLimitCard title="ZIP Paketleme" icon={Archive} row={zipQuota} />
+                    <FeatureLimitCard title="Paketli ZIP İndirme" icon={FolderDown} row={zipDownloadQuota} />
                 </div>
             )}
         </div>

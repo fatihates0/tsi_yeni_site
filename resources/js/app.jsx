@@ -12,6 +12,7 @@ import ComingSoonPage from './pages/ComingSoonPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
 import LimitsPage from './pages/LimitsPage';
+import NotificationsPage from './pages/NotificationsPage';
 import AudioRequestsPage from './pages/AudioRequestsPage';
 import MediaDetailPage from './pages/MediaDetailPage';
 import ActorProfilePage from './pages/ActorProfilePage';
@@ -78,6 +79,7 @@ function App() {
                                     <Route path="/support" element={<SupportCenterPage />} />
                                     <Route path="/support/:uuid" element={<SupportCenterPage />} />
                                     <Route path="/limits" element={<LimitsPage />} />
+                                    <Route path="/notifications" element={<NotificationsPage />} />
                                     <Route path="/audio-requests" element={<AudioRequestsPage />} />
                                     <Route path="/movie/:slug" element={<MediaDetailPage />} />
                                     <Route path="/series/:slug" element={<MediaDetailPage />} />

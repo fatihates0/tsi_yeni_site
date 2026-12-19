@@ -551,7 +551,8 @@ class MediaController extends Controller
 
     public function showSeasonArchive(Request $request, string $uuid): JsonResponse
     {
-        $archive = $this->ownedSeasonArchive($request, $uuid)->firstOrFail();
+        $archive = $this->ownedSeasonArchive($request, $uuid)->first();
+        abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
 
         return response()->json($archive->clientStatus());
     }
@@ -561,7 +562,8 @@ class MediaController extends Controller
         abort_unless($request->isMethod('GET'), 405);
 
         return DB::transaction(function () use ($request, $uuid, $downloads, $vip): Response {
-            $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->firstOrFail();
+            $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->first();
+            abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
             abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
             abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
 

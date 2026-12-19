@@ -69,6 +69,8 @@ Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
 Route::get('/notifications', [NotificationController::class, 'index']);
 Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->middleware('throttle:user-writes');
 Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])->whereUuid('id')->middleware('throttle:user-writes');
+Route::delete('/notifications', [NotificationController::class, 'destroyAll'])->middleware('throttle:user-writes');
+Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->whereUuid('id')->middleware('throttle:user-writes');
 
 // Auth Endpoints
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
