@@ -149,6 +149,10 @@ export default function VipPlansPage() {
                     const pricingList = getPlanPricingList(plan);
                     const activePricing = getPlanPricing(plan);
                     const { price, periodLabel } = activePricing;
+                    const activeFeatures =
+                        plan.cycle_features && Array.isArray(plan.cycle_features[activePricing.key])
+                            ? plan.cycle_features[activePricing.key]
+                            : (plan.features || []);
                     const isCurrent = Boolean(
                         vipSummary?.plan?.id === plan.id &&
                         !['expired', 'revoked'].includes(vipSummary?.status)
@@ -218,7 +222,7 @@ export default function VipPlansPage() {
                             <div className="bg-[#2a343c] h-px w-full" />
 
                             <div className="flex flex-col gap-[12px] flex-1">
-                                {(plan.features || []).map((feat, i) => (
+                                {activeFeatures.map((feat, i) => (
                                     <div key={i} className="flex gap-[10px] items-center">
                                         <img src="/assets/figma/586a9ac50209fc4a.svg" alt="" className="size-[16px] shrink-0" />
                                         <span className="font-medium text-[#f9f8ff] text-[13px]">{feat}</span>
