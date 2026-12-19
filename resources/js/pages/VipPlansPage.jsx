@@ -238,10 +238,6 @@ export default function VipPlansPage() {
                     const pricingList = getPlanPricingList(plan);
                     const activePricing = getPlanPricing(plan);
                     const { price, periodLabel } = activePricing;
-                    const activeFeatures =
-                        plan.cycle_features && Array.isArray(plan.cycle_features[activePricing.key])
-                            ? plan.cycle_features[activePricing.key]
-                            : (plan.features || []);
                     const isCurrent = Boolean(
                         vipSummary?.plan?.id === plan.id &&
                         !['expired', 'revoked'].includes(vipSummary?.status)
@@ -364,21 +360,10 @@ export default function VipPlansPage() {
                                 );
                             })()}
 
-                            <div className="bg-[#2a343c] h-px w-full" />
-
-                            <div className="flex flex-col gap-[9px] flex-1">
-                                {activeFeatures.map((feat, i) => (
-                                    <div key={i} className="flex gap-[8px] items-start">
-                                        <img src="/assets/figma/586a9ac50209fc4a.svg" alt="" className="size-[15px] shrink-0 mt-0.5" />
-                                        <span className="font-medium text-[#f9f8ff] text-[12.5px] leading-snug">{feat}</span>
-                                    </div>
-                                ))}
-                            </div>
-
                             <button
                                 disabled={isCurrent || loadingSlug === plan.slug}
                                 onClick={() => handleSubscribe(plan)}
-                                className={`w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${isCurrent
+                                className={`mt-auto w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${isCurrent
                                         ? 'bg-[#1f2830] text-[#959ca3] cursor-default'
                                         : plan.is_popular
                                             ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105 cursor-pointer'
@@ -486,9 +471,9 @@ export default function VipPlansPage() {
                             }
                             const notes = opts.map((o) => o.note?.trim()).filter(Boolean);
                             return {
-                                text: `Peşin / ${opts.map((o) => `₺${o.monthly_amount} × ${o.installment_count} Ay`).join(' / ')}`,
+                                text: `Peşin ya da ${opts.map((o) => `₺${o.monthly_amount} × ${o.installment_count} Ay`).join(' ya da ')}`,
                                 subText: notes.length > 0 ? notes.join(' · ') : null,
-                                tone: 'unlimited',
+                                tone: 'limited',
                             };
                         },
                     },
