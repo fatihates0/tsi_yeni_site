@@ -23,6 +23,11 @@ use Illuminate\Notifications\Notifiable;
     'vip_expires_at',
     'vip_status',
     'vip_billing_cycle',
+    'vip_is_installment',
+    'vip_installment_total',
+    'vip_installment_remaining',
+    'vip_installment_target_plan_id',
+    'vip_installment_target_cycle',
     'vip_custom_limits',
     'vip_bonus_convert',
     'vip_bonus_request',
@@ -53,6 +58,9 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'vip_starts_at' => 'datetime',
             'vip_expires_at' => 'datetime',
+            'vip_is_installment' => 'boolean',
+            'vip_installment_total' => 'integer',
+            'vip_installment_remaining' => 'integer',
             'vip_custom_limits' => 'array',
             'vip_bonus_convert' => 'integer',
             'vip_bonus_request' => 'integer',
@@ -66,6 +74,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function vipPlanRef(): BelongsTo
     {
         return $this->belongsTo(VipPlan::class, 'vip_plan_id');
+    }
+
+    public function installmentTargetPlan(): BelongsTo
+    {
+        return $this->belongsTo(VipPlan::class, 'vip_installment_target_plan_id');
     }
 
     public function vipUsageCounters(): HasMany

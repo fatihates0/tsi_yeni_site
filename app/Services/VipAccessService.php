@@ -778,6 +778,22 @@ class VipAccessService
                 ? (string) $options['billing_cycle']
                 : null;
 
+            $isInstallment = $plan !== null && ! empty($options['is_installment']);
+            $installmentTotal = $isInstallment && isset($options['installment_total'])
+                ? max(1, (int) $options['installment_total'])
+                : null;
+            $installmentRemaining = $isInstallment
+                ? (isset($options['installment_remaining'])
+                    ? max(0, (int) $options['installment_remaining'])
+                    : $installmentTotal)
+                : null;
+            $installmentTargetPlanId = $isInstallment && ! empty($options['installment_target_plan_id'])
+                ? (int) $options['installment_target_plan_id']
+                : null;
+            $installmentTargetCycle = $isInstallment && ! empty($options['installment_target_cycle'])
+                ? (string) $options['installment_target_cycle']
+                : null;
+
             $locked->update([
                 'vip_plan' => $plan ? $plan->name : 'Standart Üye',
                 'vip_plan_id' => $plan?->id,
@@ -785,6 +801,11 @@ class VipAccessService
                 'vip_expires_at' => $plan ? $expiresAt : null,
                 'vip_status' => $plan ? ($expiresAt && $expiresAt->isPast() ? 'expired' : 'active') : 'revoked',
                 'vip_billing_cycle' => $billingCycle,
+                'vip_is_installment' => $isInstallment,
+                'vip_installment_total' => $installmentTotal,
+                'vip_installment_remaining' => $installmentRemaining,
+                'vip_installment_target_plan_id' => $installmentTargetPlanId,
+                'vip_installment_target_cycle' => $installmentTargetCycle,
             ]);
 
             $meta = is_array($options['meta'] ?? null) ? $options['meta'] : [];
@@ -793,6 +814,14 @@ class VipAccessService
                 $meta['billing_cycle'] = $cycle;
                 $meta['price'] = $plan->priceForCycle($cycle);
                 $meta['currency'] = $plan->currency ?? 'TRY';
+            }
+            if ($isInstallment) {
+                $meta['installment'] = [
+                    'total' => $installmentTotal,
+                    'remaining' => $installmentRemaining,
+                    'target_plan_id' => $installmentTargetPlanId,
+                    'target_cycle' => $installmentTargetCycle,
+                ];
             }
 
             VipSubscriptionHistory::create([
@@ -809,8 +838,157 @@ class VipAccessService
                 'meta' => ! empty($meta) ? $meta : null,
             ]);
 
-            return $locked->fresh('vipPlanRef.audioCodecs');
+            return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
         });
+    }
+
+    /**
+     * Record one or more manual installment payments, extending VIP expiration by +N months
+     * and transitioning to the target plan when remaining installments reach 0.
+     */
+    public function recordInstallmentPayment(User $user, int $count = 1, ?User $actor = null, ?string $note = null): User
+    {
+        return DB::transaction(function () use ($user, $count, $actor, $note) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->vip_is_installment) {
+                throw new RuntimeException('Kullanıcının aktif bir taksitli VIP üyeliği bulunmuyor.');
+            }
+
+            $count = max(1, $count);
+            $prevRemaining = (int) ($locked->vip_installment_remaining ?? 0);
+            $newRemaining = max(0, $prevRemaining - $count);
+            $prevExpires = $locked->vip_expires_at;
+
+            if ($prevExpires === null && $locked->vip_installment_target_cycle === 'lifetime') {
+                $newExpires = null;
+            } else {
+                $base = ($prevExpires && $prevExpires->isFuture()) ? $prevExpires->copy() : now();
+                $newExpires = $base->addMonths($count);
+            }
+
+            $locked->update([
+                'vip_installment_remaining' => $newRemaining,
+                'vip_expires_at' => $newExpires,
+                'vip_status' => ($newExpires === null || $newExpires->isFuture()) ? 'active' : 'expired',
+            ]);
+
+            VipSubscriptionHistory::create([
+                'user_id' => $locked->id,
+                'vip_plan_id' => $locked->vip_plan_id,
+                'previous_plan_id' => $locked->vip_plan_id,
+                'actor_id' => $actor?->id,
+                'action' => 'installment_paid',
+                'starts_at' => $locked->vip_starts_at,
+                'expires_at' => $newExpires,
+                'previous_expires_at' => $prevExpires,
+                'note' => $note ?: "{$count} taksit ödemesi işlendi (Kalan: {$newRemaining}).",
+                'meta' => [
+                    'count' => $count,
+                    'previous_remaining' => $prevRemaining,
+                    'remaining' => $newRemaining,
+                    'total' => $locked->vip_installment_total,
+                ],
+            ]);
+
+            if ($newRemaining === 0 && $locked->vip_installment_target_plan_id) {
+                $this->completeInstallmentTransition($locked, $actor, $note);
+            }
+
+            return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
+        });
+    }
+
+    /**
+     * Allow an admin to manually update installment state; transitions to target plan if remaining reaches 0.
+     *
+     * @param  array{is_installment?: bool, total?: int|null, remaining?: int|null, target_plan_id?: int|null, target_cycle?: string|null, note?: string|null}  $data
+     */
+    public function updateInstallmentState(User $user, array $data, ?User $actor = null): User
+    {
+        return DB::transaction(function () use ($user, $data, $actor) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+            if (array_key_exists('is_installment', $data) && ! $data['is_installment']) {
+                $locked->update([
+                    'vip_is_installment' => false,
+                    'vip_installment_total' => null,
+                    'vip_installment_remaining' => null,
+                    'vip_installment_target_plan_id' => null,
+                    'vip_installment_target_cycle' => null,
+                ]);
+
+                return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
+            }
+
+            $updates = ['vip_is_installment' => true];
+
+            if (array_key_exists('total', $data)) {
+                $updates['vip_installment_total'] = $data['total'] !== null ? max(1, (int) $data['total']) : null;
+            }
+            if (array_key_exists('remaining', $data)) {
+                $updates['vip_installment_remaining'] = $data['remaining'] !== null ? max(0, (int) $data['remaining']) : null;
+            }
+            if (array_key_exists('target_plan_id', $data)) {
+                $updates['vip_installment_target_plan_id'] = $data['target_plan_id'] !== null ? (int) $data['target_plan_id'] : null;
+            }
+            if (array_key_exists('target_cycle', $data)) {
+                $updates['vip_installment_target_cycle'] = $data['target_cycle'] !== null ? (string) $data['target_cycle'] : null;
+            }
+
+            $locked->update($updates);
+
+            if ($locked->vip_installment_remaining === 0 && $locked->vip_installment_target_plan_id) {
+                $this->completeInstallmentTransition($locked, $actor, $data['note'] ?? null);
+            }
+
+            return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
+        });
+    }
+
+    /**
+     * Transition a user whose remaining installments reached 0 to their target plan and clear installment state.
+     */
+    private function completeInstallmentTransition(User $locked, ?User $actor = null, ?string $note = null): void
+    {
+        $targetPlan = VipPlan::find($locked->vip_installment_target_plan_id);
+        if (! $targetPlan) {
+            return;
+        }
+
+        $prevPlanId = $locked->vip_plan_id;
+        $prevExpiresAt = $locked->vip_expires_at;
+        $targetCycle = $locked->vip_installment_target_cycle;
+        $finalExpiresAt = $targetCycle === 'lifetime' ? null : $locked->vip_expires_at;
+
+        $locked->update([
+            'vip_plan' => $targetPlan->name,
+            'vip_plan_id' => $targetPlan->id,
+            'vip_billing_cycle' => $targetCycle,
+            'vip_expires_at' => $finalExpiresAt,
+            'vip_status' => ($finalExpiresAt === null || $finalExpiresAt->isFuture()) ? 'active' : 'expired',
+            'vip_is_installment' => false,
+            'vip_installment_total' => null,
+            'vip_installment_remaining' => null,
+            'vip_installment_target_plan_id' => null,
+            'vip_installment_target_cycle' => null,
+        ]);
+
+        VipSubscriptionHistory::create([
+            'user_id' => $locked->id,
+            'vip_plan_id' => $targetPlan->id,
+            'previous_plan_id' => $prevPlanId,
+            'actor_id' => $actor?->id,
+            'action' => 'installment_completed',
+            'starts_at' => $locked->vip_starts_at,
+            'expires_at' => $finalExpiresAt,
+            'previous_expires_at' => $prevExpiresAt,
+            'note' => $note ?: "Taksitler tamamlandı, kullanıcı {$targetPlan->name} paketine geçirildi.",
+            'meta' => [
+                'target_plan_id' => $targetPlan->id,
+                'target_cycle' => $targetCycle,
+            ],
+        ]);
     }
 
     public function extendVip(User $user, int $days, ?User $actor = null, ?string $note = null): User
@@ -1016,6 +1194,15 @@ class VipAccessService
                 'download' => (int) $user->vip_bonus_download,
             ],
             'has_custom_overrides' => is_array($user->vip_custom_limits) && count($user->vip_custom_limits) > 0,
+            'installment' => $user->vip_is_installment ? [
+                'is_active' => true,
+                'total' => (int) ($user->vip_installment_total ?? 0),
+                'remaining' => (int) ($user->vip_installment_remaining ?? 0),
+                'paid' => max(0, (int) ($user->vip_installment_total ?? 0) - (int) ($user->vip_installment_remaining ?? 0)),
+                'target_plan_id' => $user->vip_installment_target_plan_id,
+                'target_plan_name' => $user->installmentTargetPlan?->name,
+                'target_cycle' => $user->vip_installment_target_cycle,
+            ] : null,
         ];
     }
 }

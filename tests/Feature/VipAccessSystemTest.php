@@ -853,4 +853,197 @@ class VipAccessSystemTest extends TestCase
 
         $this->assertNull($userSix->fresh()->vip_billing_cycle);
     }
+
+    public function test_vip_installment_assignment_payments_and_automatic_target_transition(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create();
+
+        $paket1 = VipPlan::create([
+            'name' => 'Paket 1',
+            'slug' => 'paket-1',
+            'description' => 'Başlangıç paketi',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+        ]);
+
+        $paket2 = VipPlan::create([
+            'name' => 'Paket 2',
+            'slug' => 'paket-2',
+            'description' => 'Hedef paket',
+            'features' => [],
+            'monthly_price' => 200,
+            'yearly_price' => 2000,
+            'is_lifetime' => true,
+            'is_active' => true,
+        ]);
+
+        // Paying when user has no active installment returns 422.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", ['count' => 1])
+            ->assertStatus(422);
+
+        $startsAt = now()->startOfMinute();
+
+        // Assign Paket 1 with 4 installments targeting Paket 2 (lifetime), 3 remaining.
+        $assignRes = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                'vip_plan_id' => $paket1->id,
+                'billing_cycle' => '1',
+                'starts_at' => $startsAt->toIso8601String(),
+                'is_installment' => true,
+                'installment_total' => 4,
+                'installment_remaining' => 3,
+                'installment_target_plan_id' => $paket2->id,
+                'installment_target_cycle' => 'lifetime',
+                'note' => '4 taksitli VIP başlatıldı.',
+            ])
+            ->assertOk();
+
+        $assignRes->assertJsonPath('vip_summary.plan.id', $paket1->id)
+            ->assertJsonPath('vip_summary.installment.is_active', true)
+            ->assertJsonPath('vip_summary.installment.total', 4)
+            ->assertJsonPath('vip_summary.installment.remaining', 3)
+            ->assertJsonPath('vip_summary.installment.paid', 1)
+            ->assertJsonPath('vip_summary.installment.target_plan_id', $paket2->id)
+            ->assertJsonPath('vip_summary.installment.target_plan_name', 'Paket 2')
+            ->assertJsonPath('vip_summary.installment.target_cycle', 'lifetime');
+
+        // User profile endpoint returns vip_summary.installment.
+        $this->actingAs($user->fresh())
+            ->getJson('/api/profile')
+            ->assertOk()
+            ->assertJsonPath('vip_summary.installment.is_active', true)
+            ->assertJsonPath('vip_summary.installment.total', 4)
+            ->assertJsonPath('vip_summary.installment.remaining', 3)
+            ->assertJsonPath('vip_summary.installment.paid', 1)
+            ->assertJsonPath('vip_summary.installment.target_plan_name', 'Paket 2');
+
+        $expectedExpiresAfterAssign = $startsAt->copy()->addMonth();
+        $this->assertTrue($user->fresh()->vip_expires_at->equalTo($expectedExpiresAfterAssign));
+
+        // Pay 1st remaining installment (3 -> 2): stays on Paket 1, expires_at +1 month.
+        $pay1 = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'count' => 1,
+                'note' => '2. taksit ödendi',
+            ])
+            ->assertOk();
+
+        $pay1->assertJsonPath('vip_summary.plan.id', $paket1->id)
+            ->assertJsonPath('vip_summary.installment.remaining', 2)
+            ->assertJsonPath('vip_summary.installment.paid', 2);
+
+        $expectedAfterPay1 = $expectedExpiresAfterAssign->copy()->addMonth();
+        $this->assertTrue($user->fresh()->vip_expires_at->equalTo($expectedAfterPay1));
+
+        // Pay 2nd remaining installment (2 -> 1): stays on Paket 1, expires_at +1 month.
+        $pay2 = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'count' => 1,
+            ])
+            ->assertOk();
+
+        $pay2->assertJsonPath('vip_summary.plan.id', $paket1->id)
+            ->assertJsonPath('vip_summary.installment.remaining', 1)
+            ->assertJsonPath('vip_summary.installment.paid', 3);
+
+        $expectedAfterPay2 = $expectedAfterPay1->copy()->addMonth();
+        $this->assertTrue($user->fresh()->vip_expires_at->equalTo($expectedAfterPay2));
+
+        // Final payment (1 -> 0): automatically switches to Paket 2 (lifetime -> vip_expires_at = null) and clears installment state.
+        $pay3 = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/installment/pay", [
+                'count' => 1,
+                'note' => 'Son taksit ödendi',
+            ])
+            ->assertOk();
+
+        $pay3->assertJsonPath('vip_summary.plan.id', $paket2->id)
+            ->assertJsonPath('vip_summary.billing_cycle', 'lifetime')
+            ->assertJsonPath('vip_summary.is_lifetime', true)
+            ->assertJsonPath('vip_summary.installment', null);
+
+        $freshUser = $user->fresh();
+        $this->assertSame($paket2->id, $freshUser->vip_plan_id);
+        $this->assertSame('Paket 2', $freshUser->vip_plan);
+        $this->assertSame('lifetime', $freshUser->vip_billing_cycle);
+        $this->assertNull($freshUser->vip_expires_at);
+        $this->assertFalse($freshUser->vip_is_installment);
+        $this->assertNull($freshUser->vip_installment_total);
+        $this->assertNull($freshUser->vip_installment_remaining);
+        $this->assertNull($freshUser->vip_installment_target_plan_id);
+        $this->assertNull($freshUser->vip_installment_target_cycle);
+
+        $this->assertDatabaseHas('vip_subscriptions_history', [
+            'user_id' => $user->id,
+            'action' => 'installment_paid',
+        ]);
+        $this->assertDatabaseHas('vip_subscriptions_history', [
+            'user_id' => $user->id,
+            'vip_plan_id' => $paket2->id,
+            'previous_plan_id' => $paket1->id,
+            'action' => 'installment_completed',
+        ]);
+    }
+
+    public function test_admin_can_manually_update_installment_state_and_trigger_transition(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $user = User::factory()->create();
+
+        $paket1 = VipPlan::create([
+            'name' => 'Paket 1',
+            'slug' => 'paket-1-manual',
+            'description' => 'Başlangıç',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+        ]);
+
+        $paket2 = VipPlan::create([
+            'name' => 'Paket 2',
+            'slug' => 'paket-2-manual',
+            'description' => 'Hedef',
+            'features' => [],
+            'monthly_price' => 200,
+            'yearly_price' => 2000,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                'vip_plan_id' => $paket1->id,
+                'billing_cycle' => '1',
+                'is_installment' => true,
+                'installment_total' => 3,
+                'installment_remaining' => 2,
+                'installment_target_plan_id' => $paket2->id,
+                'installment_target_cycle' => '12',
+            ])
+            ->assertOk();
+
+        // Update remaining to 1.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}/vip/installment", [
+                'remaining' => 1,
+                'total' => 3,
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.installment.remaining', 1)
+            ->assertJsonPath('vip_summary.installment.paid', 2);
+
+        // Manually setting remaining to 0 triggers transition to Paket 2 with cycle '12'.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}/vip/installment", [
+                'remaining' => 0,
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.plan.id', $paket2->id)
+            ->assertJsonPath('vip_summary.billing_cycle', '12')
+            ->assertJsonPath('vip_summary.installment', null);
+    }
 }

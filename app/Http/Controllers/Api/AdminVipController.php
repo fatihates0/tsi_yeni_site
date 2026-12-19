@@ -179,7 +179,7 @@ class AdminVipController extends Controller
 
     public function userVipDetail(int $userId, VipAccessService $vip): JsonResponse
     {
-        $user = User::with('vipPlanRef.audioCodecs')->findOrFail($userId);
+        $user = User::with(['vipPlanRef.audioCodecs', 'installmentTargetPlan:id,name'])->findOrFail($userId);
 
         return response()->json([
             'user' => $user,
@@ -209,6 +209,11 @@ class AdminVipController extends Controller
             'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'transfer_mode' => ['nullable', 'in:keep_usage,reset'],
             'note' => ['nullable', 'string', 'max:500'],
+            'is_installment' => ['sometimes', 'boolean'],
+            'installment_total' => ['nullable', 'integer', 'min:1', 'max:120'],
+            'installment_remaining' => ['nullable', 'integer', 'min:0', 'max:120'],
+            'installment_target_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
+            'installment_target_cycle' => ['nullable', Rule::in(VipPlan::PRICING_CYCLES)],
         ]);
 
         $plan = ! empty($validated['vip_plan_id'])
@@ -238,6 +243,55 @@ class AdminVipController extends Controller
             'message' => $validated['days'] >= 0
                 ? "VIP süresi {$validated['days']} gün uzatıldı."
                 : 'VIP süresi '.abs((int) $validated['days']).' gün kısaltıldı.',
+            'data' => $updated,
+            'vip_summary' => $vip->buildUserSummary($updated),
+        ]);
+    }
+
+    public function payUserInstallment(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'count' => ['sometimes', 'integer', 'min:1', 'max:120'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        if (! $user->vip_is_installment) {
+            return response()->json([
+                'message' => 'Kullanıcının aktif bir taksitli VIP üyeliği bulunmuyor.',
+            ], 422);
+        }
+
+        $count = (int) ($validated['count'] ?? 1);
+        $updated = $vip->recordInstallmentPayment($user, $count, $request->user(), $validated['note'] ?? null);
+
+        return response()->json([
+            'message' => $updated->vip_is_installment
+                ? "{$count} taksit ödemesi işlendi. Kalan taksit: {$updated->vip_installment_remaining}."
+                : 'Son taksit ödemesi işlendi ve kullanıcı hedef pakete geçirildi.',
+            'data' => $updated,
+            'vip_summary' => $vip->buildUserSummary($updated),
+        ]);
+    }
+
+    public function updateUserInstallment(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'is_installment' => ['sometimes', 'boolean'],
+            'total' => ['nullable', 'integer', 'min:1', 'max:120'],
+            'remaining' => ['nullable', 'integer', 'min:0', 'max:120'],
+            'target_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
+            'target_cycle' => ['nullable', Rule::in(VipPlan::PRICING_CYCLES)],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $updated = $vip->updateInstallmentState($user, $validated, $request->user());
+
+        return response()->json([
+            'message' => 'Taksit bilgileri güncellendi.',
             'data' => $updated,
             'vip_summary' => $vip->buildUserSummary($updated),
         ]);

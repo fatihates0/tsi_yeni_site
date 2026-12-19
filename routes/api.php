@@ -125,6 +125,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip']);
     Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip']);
     Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides']);
+    Route::post('/users/{id}/vip/installment/pay', [AdminVipController::class, 'payUserInstallment']);
+    Route::put('/users/{id}/vip/installment', [AdminVipController::class, 'updateUserInstallment']);
 
     Route::get('/vip-plans', [AdminVipController::class, 'plansIndex']);
     Route::post('/vip-plans', [AdminVipController::class, 'planStore']);
