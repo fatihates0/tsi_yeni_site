@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -144,9 +144,13 @@ export default function AdminUsersPage() {
         installment_remaining: '',
         installment_target_plan_id: '',
         installment_target_cycle: '',
+        installment_amount: '',
+        installment_first_due_date: '',
     });
     const [installmentEditOpen, setInstallmentEditOpen] = useState(false);
     const [installmentEditRemaining, setInstallmentEditRemaining] = useState('');
+    const [scheduleEdits, setScheduleEdits] = useState({});
+    const [savingRowId, setSavingRowId] = useState(null);
     const [overrideForm, setOverrideForm] = useState({
         vip_bonus_convert: 0,
         vip_bonus_request: 0,
@@ -263,6 +267,7 @@ export default function AdminUsersPage() {
         const usr = res.user;
         const custom = usr.vip_custom_limits || {};
         const inst = res.vip_summary?.installment;
+        const firstAmount = inst?.schedule?.find((s) => s.amount !== null && s.amount !== undefined)?.amount;
         setAssignForm({
             vip_plan_id: usr.vip_plan_id || '',
             billing_cycle: res.vip_summary?.billing_cycle || usr.vip_billing_cycle || '',
@@ -275,9 +280,20 @@ export default function AdminUsersPage() {
             installment_remaining: inst?.remaining ?? (usr.vip_installment_remaining ?? ''),
             installment_target_plan_id: inst?.target_plan_id ?? (usr.vip_installment_target_plan_id ?? ''),
             installment_target_cycle: inst?.target_cycle ?? (usr.vip_installment_target_cycle ?? ''),
+            installment_amount: firstAmount !== undefined && firstAmount !== null ? String(firstAmount) : '',
+            installment_first_due_date: inst?.next_due_date || '',
         });
         setInstallmentEditOpen(false);
         setInstallmentEditRemaining(inst?.remaining !== undefined && inst?.remaining !== null ? String(inst.remaining) : '');
+        const nextEdits = {};
+        for (const row of inst?.schedule || []) {
+            nextEdits[row.id] = {
+                due_date: row.due_date || '',
+                amount: row.amount !== null && row.amount !== undefined ? String(row.amount) : '',
+                note: row.note || '',
+            };
+        }
+        setScheduleEdits(nextEdits);
         const limitsState = {};
         for (const f of LIMIT_FIELDS) {
             if (Object.prototype.hasOwnProperty.call(custom, f.key)) {
@@ -358,6 +374,12 @@ export default function AdminUsersPage() {
                 payload.installment_remaining = assignForm.installment_remaining !== '' ? Number(assignForm.installment_remaining) : null;
                 payload.installment_target_plan_id = assignForm.installment_target_plan_id ? Number(assignForm.installment_target_plan_id) : null;
                 payload.installment_target_cycle = assignForm.installment_target_cycle || null;
+                if (assignForm.installment_amount !== '') {
+                    payload.installment_amount = Number(assignForm.installment_amount);
+                }
+                if (assignForm.installment_first_due_date) {
+                    payload.installment_first_due_date = assignForm.installment_first_due_date;
+                }
             }
             const res = await api.post(`/admin/users/${selectedUser.id}/vip/assign`, payload);
             notify(res.message);
@@ -369,17 +391,38 @@ export default function AdminUsersPage() {
         }
     };
 
-    const handlePayInstallment = async () => {
+    const handlePayInstallment = async (installmentId = null) => {
         if (!selectedUser) return;
         setSaving(true);
         try {
-            const res = await api.post(`/admin/users/${selectedUser.id}/vip/installment/pay`, { count: 1 });
+            const payload = installmentId ? { installment_id: installmentId } : { count: 1 };
+            const res = await api.post(`/admin/users/${selectedUser.id}/vip/installment/pay`, payload);
             notify(res.message);
             await refreshModal(selectedUser.id);
         } catch (err) {
             notify(err.message, 'error');
         } finally {
             setSaving(false);
+        }
+    };
+
+    const handleSaveInstallmentRow = async (installmentId) => {
+        if (!selectedUser) return;
+        const rowEdit = scheduleEdits[installmentId];
+        if (!rowEdit) return;
+        setSavingRowId(installmentId);
+        try {
+            const res = await api.put(`/admin/users/${selectedUser.id}/vip/installments/${installmentId}`, {
+                due_date: rowEdit.due_date || null,
+                amount: rowEdit.amount !== '' ? Number(rowEdit.amount) : null,
+                note: rowEdit.note || null,
+            });
+            notify(res.message);
+            await refreshModal(selectedUser.id);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSavingRowId(null);
         }
     };
 
@@ -900,7 +943,7 @@ export default function AdminUsersPage() {
                                             </div>
                                         </div>
 
-                                        {/* 3-Tab Switcher */}
+                                        {/* 4-Tab Switcher */}
                                         <div className="flex flex-wrap gap-2 border-b border-[#2a343c] pb-3">
                                             <button
                                                 type="button"
@@ -912,6 +955,28 @@ export default function AdminUsersPage() {
                                                 }`}
                                             >
                                                 <Crown className="size-3.5" /> Paket & Süre
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setVipTab('installments')}
+                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                                    vipTab === 'installments'
+                                                        ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                        : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <CalendarDays className="size-3.5" /> Taksit Planı
+                                                {vipDetail.vip_summary?.installment?.is_active && (
+                                                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                                        vipTab === 'installments'
+                                                            ? 'bg-[#0e1518]/20 text-[#0e1518]'
+                                                            : vipDetail.vip_summary.installment.overdue_count > 0
+                                                                ? 'bg-red-500/20 text-red-400'
+                                                                : 'bg-[#f5c518]/20 text-[#f5c518]'
+                                                    }`}>
+                                                        {vipDetail.vip_summary.installment.remaining}
+                                                    </span>
+                                                )}
                                             </button>
                                             <button
                                                 type="button"
@@ -1112,7 +1177,7 @@ export default function AdminUsersPage() {
                                                                     <button
                                                                         type="button"
                                                                         disabled={saving}
-                                                                        onClick={handlePayInstallment}
+                                                                        onClick={() => handlePayInstallment()}
                                                                         className="px-4 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 cursor-pointer disabled:opacity-50"
                                                                     >
                                                                         {saving ? 'İşleniyor...' : 'Taksit İşle (+1 Ay Uzat)'}
@@ -1337,6 +1402,26 @@ export default function AdminUsersPage() {
                                                                     className={inputCls}
                                                                 />
                                                             </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">Taksit Tutarı (₺)</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    value={assignForm.installment_amount}
+                                                                    onChange={(e) => setAssignForm((prev) => ({ ...prev, installment_amount: e.target.value }))}
+                                                                    placeholder="Opsiyonel (Örn: 500)"
+                                                                    className={inputCls}
+                                                                />
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">İlk Vade Tarihi (Opsiyonel)</span>
+                                                                <input
+                                                                    type="date"
+                                                                    value={assignForm.installment_first_due_date}
+                                                                    onChange={(e) => setAssignForm((prev) => ({ ...prev, installment_first_due_date: e.target.value }))}
+                                                                    className={inputCls}
+                                                                />
+                                                            </label>
                                                         </div>
                                                     )}
 
@@ -1376,6 +1461,166 @@ export default function AdminUsersPage() {
                                                         </button>
                                                     </div>
                                                 </form>
+                                                </div>
+                                            );
+                                        })()}
+
+                                        {/* Tab: Taksit Planı */}
+                                        {vipTab === 'installments' && (() => {
+                                            const inst = vipDetail.vip_summary?.installment;
+                                            const schedule = inst?.schedule || [];
+                                            return (
+                                                <div className="flex flex-col gap-4">
+                                                    {!inst?.is_active || schedule.length === 0 ? (
+                                                        <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-8 text-center text-[13px] text-[#959ca3]">
+                                                            Bu kullanıcı için aktif bir taksit planı bulunmuyor. <strong className="text-[#f9f8ff]">Paket &amp; Süre</strong> sekmesinden taksitli üyelik tanımlayabilirsiniz.
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            {/* Top Summary Bar */}
+                                                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+                                                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                                    <div className="text-[#959ca3] text-[11px]">Ödenen</div>
+                                                                    <div className="font-bold text-emerald-400 text-[16px] mt-0.5">
+                                                                        {inst.paid ?? (inst.total - inst.remaining)} / {inst.total}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                                    <div className="text-[#959ca3] text-[11px]">Kalan</div>
+                                                                    <div className="font-bold text-[#f5c518] text-[16px] mt-0.5">
+                                                                        {inst.remaining}
+                                                                    </div>
+                                                                </div>
+                                                                <div className={`bg-[#0e1518] border rounded-[12px] p-3 ${inst.overdue_count > 0 ? 'border-red-500/50 bg-red-500/5' : 'border-[#2a343c]'}`}>
+                                                                    <div className="text-[#959ca3] text-[11px]">Geciken</div>
+                                                                    <div className={`font-bold text-[16px] mt-0.5 ${inst.overdue_count > 0 ? 'text-red-400' : 'text-[#f9f8ff]'}`}>
+                                                                        {inst.overdue_count || 0}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                                    <div className="text-[#959ca3] text-[11px]">Hedef Paket</div>
+                                                                    <div className="font-bold text-[#f9f8ff] text-[13px] mt-1 truncate">
+                                                                        {inst.target_plan_name || 'Belirtilmedi'}
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+
+                                                            {/* Installment Rows Table */}
+                                                            <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] overflow-x-auto">
+                                                                <table className="w-full text-left border-collapse text-[12px]">
+                                                                    <thead>
+                                                                        <tr className="border-b border-[#2a343c] text-[#959ca3] text-[11px] uppercase tracking-wider">
+                                                                            <th className="py-2.5 px-3">Taksit</th>
+                                                                            <th className="py-2.5 px-3">Vade Tarihi</th>
+                                                                            <th className="py-2.5 px-3">Tutar (₺)</th>
+                                                                            <th className="py-2.5 px-3">Not</th>
+                                                                            <th className="py-2.5 px-3">Durum</th>
+                                                                            <th className="py-2.5 px-3 text-right">İşlem</th>
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody>
+                                                                        {schedule.map((row) => {
+                                                                            const edit = scheduleEdits[row.id] || {
+                                                                                due_date: row.due_date || '',
+                                                                                amount: row.amount !== null && row.amount !== undefined ? String(row.amount) : '',
+                                                                                note: row.note || '',
+                                                                            };
+                                                                            const isPaid = row.status === 'paid';
+                                                                            const isOverdue = row.status === 'pending' && Boolean(row.is_overdue);
+                                                                            const rowDirty =
+                                                                                edit.due_date !== (row.due_date || '') ||
+                                                                                edit.amount !== (row.amount !== null && row.amount !== undefined ? String(row.amount) : '') ||
+                                                                                edit.note !== (row.note || '');
+                                                                            return (
+                                                                                <tr key={row.id} className="border-b border-[#2a343c]/50 last:border-b-0">
+                                                                                    <td className="py-2.5 px-3 font-bold text-[#f9f8ff] whitespace-nowrap">
+                                                                                        {row.installment_number}/{inst.total}
+                                                                                    </td>
+                                                                                    <td className="py-2 px-3">
+                                                                                        <input
+                                                                                            type="date"
+                                                                                            value={edit.due_date}
+                                                                                            disabled={isPaid}
+                                                                                            onChange={(e) => setScheduleEdits((prev) => ({
+                                                                                                ...prev,
+                                                                                                [row.id]: { ...edit, due_date: e.target.value },
+                                                                                            }))}
+                                                                                            className="bg-[#161e24] border border-[#2a343c] rounded-[8px] px-2 py-1 text-[#f9f8ff] text-[12px] disabled:opacity-60"
+                                                                                        />
+                                                                                    </td>
+                                                                                    <td className="py-2 px-3">
+                                                                                        <input
+                                                                                            type="number"
+                                                                                            min="0"
+                                                                                            value={edit.amount}
+                                                                                            disabled={isPaid}
+                                                                                            placeholder="—"
+                                                                                            onChange={(e) => setScheduleEdits((prev) => ({
+                                                                                                ...prev,
+                                                                                                [row.id]: { ...edit, amount: e.target.value },
+                                                                                            }))}
+                                                                                            className="w-24 bg-[#161e24] border border-[#2a343c] rounded-[8px] px-2 py-1 text-[#f9f8ff] text-[12px] disabled:opacity-60"
+                                                                                        />
+                                                                                    </td>
+                                                                                    <td className="py-2 px-3">
+                                                                                        <input
+                                                                                            type="text"
+                                                                                            value={edit.note}
+                                                                                            placeholder="Not ekle..."
+                                                                                            onChange={(e) => setScheduleEdits((prev) => ({
+                                                                                                ...prev,
+                                                                                                [row.id]: { ...edit, note: e.target.value },
+                                                                                            }))}
+                                                                                            className="w-36 bg-[#161e24] border border-[#2a343c] rounded-[8px] px-2 py-1 text-[#f9f8ff] text-[12px]"
+                                                                                        />
+                                                                                    </td>
+                                                                                    <td className="py-2.5 px-3 whitespace-nowrap">
+                                                                                        {isPaid ? (
+                                                                                            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold text-[11px]">
+                                                                                                Ödendi
+                                                                                            </span>
+                                                                                        ) : isOverdue ? (
+                                                                                            <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-400 font-bold text-[11px]">
+                                                                                                Gecikmiş
+                                                                                            </span>
+                                                                                        ) : (
+                                                                                            <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 font-bold text-[11px]">
+                                                                                                Ödenecek
+                                                                                            </span>
+                                                                                        )}
+                                                                                    </td>
+                                                                                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                                                                        <div className="inline-flex items-center gap-1.5">
+                                                                                            {rowDirty && (
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    disabled={savingRowId === row.id}
+                                                                                                    onClick={() => handleSaveInstallmentRow(row.id)}
+                                                                                                    className="px-2.5 py-1 rounded-[8px] bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518]/50 text-[#f9f8ff] font-semibold text-[11px] cursor-pointer disabled:opacity-50"
+                                                                                                >
+                                                                                                    {savingRowId === row.id ? '...' : 'Kaydet'}
+                                                                                                </button>
+                                                                                            )}
+                                                                                            {!isPaid && (
+                                                                                                <button
+                                                                                                    type="button"
+                                                                                                    disabled={saving}
+                                                                                                    onClick={() => handlePayInstallment(row.id)}
+                                                                                                    className="px-2.5 py-1 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold text-[11px] hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                                                                                >
+                                                                                                    Ödendi İşaretle (+1 Ay)
+                                                                                                </button>
+                                                                                            )}
+                                                                                        </div>
+                                                                                    </td>
+                                                                                </tr>
+                                                                            );
+                                                                        })}
+                                                                    </tbody>
+                                                                </table>
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </div>
                                             );
                                         })()}
