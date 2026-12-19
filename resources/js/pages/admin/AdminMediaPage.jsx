@@ -159,6 +159,9 @@ export default function AdminMediaPage() {
     const [deletingArchiveModalUuid, setDeletingArchiveModalUuid] = useState(null);
     const { refreshAll: refreshMediaCache } = useMediaCache() || {};
     const [deletingArchiveUuid, setDeletingArchiveUuid] = useState(null);
+    const [mediaSeasonArchives, setMediaSeasonArchives] = useState([]);
+    const [loadingMediaSeasonArchives, setLoadingMediaSeasonArchives] = useState(false);
+    const [cancellingArchiveUuid, setCancellingArchiveUuid] = useState(null);
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [uploadingPoster, setUploadingPoster] = useState(false);
@@ -258,14 +261,78 @@ export default function AdminMediaPage() {
             const removeArchive = (item) => item?.id === mediaId ? {
                 ...item,
                 season_archives: (item.season_archives || []).filter(({ uuid }) => uuid !== archive.uuid),
+                active_season_archives: (item.active_season_archives || []).filter(({ uuid }) => uuid !== archive.uuid),
             } : item;
             setTracksModalItem(removeArchive);
             setItems((previous) => previous.map(removeArchive));
+            setMediaSeasonArchives((previous) => previous.filter(({ uuid }) => uuid !== archive.uuid));
             notify(response.message);
         } catch (err) {
             notify(err.message || 'Sezon ZIP dosyası silinemedi.', 'error');
         } finally {
             setDeletingArchiveUuid(null);
+        }
+    };
+
+    const fetchMediaSeasonArchives = async (mediaId, { silent = false } = {}) => {
+        if (!mediaId) return;
+        if (!silent) setLoadingMediaSeasonArchives(true);
+        try {
+            const res = await api.get(`/admin/media/${mediaId}/season-archives`);
+            const archives = res.data || [];
+            setMediaSeasonArchives(archives);
+
+            const readyArchives = archives.filter((a) => a.status === 'ready');
+            const activeArchives = archives.filter((a) => a.status === 'queued' || a.status === 'processing');
+            const syncArchives = (item) => (item?.id === mediaId ? {
+                ...item,
+                season_archives: readyArchives,
+                active_season_archives: activeArchives,
+            } : item);
+            setTracksModalItem((prev) => (prev?.id === mediaId ? syncArchives(prev) : prev));
+            setItems((prev) => prev.map(syncArchives));
+        } catch (err) {
+            if (!silent) {
+                notify(err.message || 'Sezon paketleme durumları yüklenemedi.', 'error');
+            }
+        } finally {
+            if (!silent) setLoadingMediaSeasonArchives(false);
+        }
+    };
+
+    const handleCancelSeasonArchive = async (mediaId, archive) => {
+        if (cancellingArchiveUuid === archive.uuid) return;
+        if (!window.confirm(`"${archive.archive_name}" (${archive.season}. Sezon) paketleme işlemini iptal etmek istediğinize emin misiniz? Oluşturulan geçici dosyalar da silinecektir.`)) {
+            return;
+        }
+
+        setCancellingArchiveUuid(archive.uuid);
+        try {
+            const res = await api.post(`/admin/season-archives/${archive.uuid}/cancel`);
+            const cancelledArchive = res.data || {
+                ...archive,
+                status: 'cancelled',
+                progress: 0,
+                stage: 'İptal edildi',
+                is_stuck: false,
+            };
+
+            setMediaSeasonArchives((prev) =>
+                prev.map((item) => (item.uuid === archive.uuid ? cancelledArchive : item)),
+            );
+
+            const removeActiveArchive = (item) => (item?.id === mediaId ? {
+                ...item,
+                active_season_archives: (item.active_season_archives || []).filter(({ uuid }) => uuid !== archive.uuid),
+                season_archives: (item.season_archives || []).filter(({ uuid }) => uuid !== archive.uuid),
+            } : item);
+            setTracksModalItem(removeActiveArchive);
+            setItems((prev) => prev.map(removeActiveArchive));
+            notify(res.message || 'Sezon paketleme işlemi iptal edildi.');
+        } catch (err) {
+            notify(err.message || 'Sezon paketleme işlemi iptal edilemedi.', 'error');
+        } finally {
+            setCancellingArchiveUuid(null);
         }
     };
 
@@ -521,6 +588,28 @@ export default function AdminMediaPage() {
         return () => clearInterval(timer);
     }, [tracksModalItem]);
 
+    const tracksModalMediaId = tracksModalItem?.id ?? null;
+    const tracksModalIsSeries = tracksModalItem?.type === 'series';
+    const hasActiveSeasonArchive = mediaSeasonArchives.some(
+        (archive) => archive.status === 'queued' || archive.status === 'processing',
+    ) || Boolean(tracksModalItem?.active_season_archives?.length);
+
+    useEffect(() => {
+        if (!tracksModalMediaId || !tracksModalIsSeries) {
+            setMediaSeasonArchives([]);
+            return;
+        }
+        fetchMediaSeasonArchives(tracksModalMediaId);
+    }, [tracksModalMediaId, tracksModalIsSeries]);
+
+    useEffect(() => {
+        if (!tracksModalMediaId || !tracksModalIsSeries || !hasActiveSeasonArchive) return;
+        const timer = setInterval(() => {
+            fetchMediaSeasonArchives(tracksModalMediaId, { silent: true });
+        }, 3000);
+        return () => clearInterval(timer);
+    }, [tracksModalMediaId, tracksModalIsSeries, hasActiveSeasonArchive]);
+
     useEffect(() => {
         if (!modalOpen || form.status !== 'published') return;
         let active = true;
@@ -690,6 +779,8 @@ export default function AdminMediaPage() {
         setTrackOptions(EMPTY_TRACK_OPTIONS);
         setTrackSearch('');
         setTrackSeasonFilter('all');
+        setMediaSeasonArchives([]);
+        setCancellingArchiveUuid(null);
         setTracksModalItem(null);
     };
 
@@ -1489,6 +1580,110 @@ export default function AdminMediaPage() {
                             <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-5">
                                 {/* Left: Searchable & Filterable Track List */}
                                 <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
+                                    {isSeries && (() => {
+                                        const activeSeasonArchives = (mediaSeasonArchives.length > 0
+                                            ? mediaSeasonArchives
+                                            : (tracksModalItem.active_season_archives || [])
+                                        ).filter((archive) => archive.status === 'queued' || archive.status === 'processing');
+
+                                        if (activeSeasonArchives.length === 0) return null;
+
+                                        return (
+                                            <div className="max-h-52 shrink-0 overflow-y-auto rounded-[10px] border border-[#2a343c] p-3 text-[12px]">
+                                                <div className="mb-2 flex items-center justify-between gap-2">
+                                                    <p className="font-semibold text-[#f9f8ff]">
+                                                        Aktif sezon paketleme işlemleri ({activeSeasonArchives.length})
+                                                    </p>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => fetchMediaSeasonArchives(tracksModalItem.id)}
+                                                        disabled={loadingMediaSeasonArchives}
+                                                        className="inline-flex items-center gap-1 text-[11px] font-medium text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        <RefreshCw className={`size-3 ${loadingMediaSeasonArchives ? 'animate-spin' : ''}`} />
+                                                        Yenile
+                                                    </button>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    {activeSeasonArchives.map((archive) => {
+                                                        const isCancelling = cancellingArchiveUuid === archive.uuid;
+                                                        const progressValue = Math.min(100, Math.max(0, Number(archive.progress) || 0));
+                                                        const statusLabel = archive.status === 'processing'
+                                                            ? `İşleniyor (%${progressValue})`
+                                                            : 'Kuyrukta';
+                                                        const statusBadgeCls = archive.is_stuck
+                                                            ? 'bg-[#ef4444]/15 text-[#f87171]'
+                                                            : archive.status === 'processing'
+                                                                ? 'bg-[#f5c518]/15 text-[#f5c518]'
+                                                                : 'bg-[#2a343c] text-[#d1d5db]';
+
+                                                        return (
+                                                            <div
+                                                                key={archive.uuid}
+                                                                className="rounded-[8px] border border-[#2a343c]/70 bg-[#1b232a] p-2.5"
+                                                            >
+                                                                <div className="flex items-start justify-between gap-2">
+                                                                    <div className="min-w-0 flex-1">
+                                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#f5c518] text-[11px] font-bold">
+                                                                                {archive.season}. Sezon
+                                                                            </span>
+                                                                            <span className={`px-2 py-0.5 rounded-[6px] text-[10px] font-semibold ${statusBadgeCls}`}>
+                                                                                {statusLabel}
+                                                                            </span>
+                                                                            {archive.is_stuck && (
+                                                                                <span className="px-2 py-0.5 rounded-[6px] bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold">
+                                                                                    Takılmış
+                                                                                </span>
+                                                                            )}
+                                                                            {archive.storage_server?.name && (
+                                                                                <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#959ca3] text-[10px] font-medium">
+                                                                                    {archive.storage_server.name}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <p className="mt-1 truncate font-mono text-[11px] text-[#d1d5db]" title={archive.archive_name}>
+                                                                            {archive.archive_name}
+                                                                        </p>
+                                                                        {archive.stage && (
+                                                                            <p className="mt-0.5 text-[11px] text-[#959ca3]">
+                                                                                {archive.stage}
+                                                                            </p>
+                                                                        )}
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        aria-label={`${archive.archive_name} paketleme işlemini iptal et`}
+                                                                        onClick={() => handleCancelSeasonArchive(tracksModalItem.id, archive)}
+                                                                        disabled={isCancelling}
+                                                                        className="flex shrink-0 items-center gap-1 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 px-2.5 py-1.5 text-[11px] font-semibold text-[#f87171] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                                                                    >
+                                                                        {isCancelling ? (
+                                                                            <>
+                                                                                <Loader2 className="size-3 animate-spin" />
+                                                                                İptal ediliyor...
+                                                                            </>
+                                                                        ) : (
+                                                                            <>
+                                                                                <X className="size-3.5" />
+                                                                                İptal Et
+                                                                            </>
+                                                                        )}
+                                                                    </button>
+                                                                </div>
+                                                                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#263038]">
+                                                                    <div
+                                                                        className={`h-full rounded-full transition-all duration-300 ${archive.is_stuck ? 'bg-[#f87171]' : 'bg-[#f5c518]'}`}
+                                                                        style={{ width: `${progressValue}%` }}
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        );
+                                    })()}
                                     {isSeries && tracksModalItem.season_archives?.length > 0 && (
                                         <div className="max-h-40 shrink-0 overflow-y-auto rounded-[10px] border border-[#2a343c] p-3 text-[12px]">
                                             <p className="mb-1 font-semibold text-[#f9f8ff]">Sezon ZIP dosyaları</p>
