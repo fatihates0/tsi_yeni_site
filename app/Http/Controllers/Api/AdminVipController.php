@@ -202,16 +202,37 @@ class AdminVipController extends Controller
         $note = $validated['note'] ?? null;
         unset($validated['note']);
 
-        // Strip empty strings in custom limits so only explicit overrides remain.
-        if (array_key_exists('vip_custom_limits', $validated) && is_array($validated['vip_custom_limits'])) {
-            $cleaned = [];
-            foreach ($validated['vip_custom_limits'] as $k => $v) {
-                if ($v === '' || $v === null) {
-                    continue;
+        // Keep explicit null values (meaning unlimited override).
+        // Omitting a key from vip_custom_limits removes that override (inheriting from plan).
+        if (array_key_exists('vip_custom_limits', $validated)) {
+            if (! is_array($validated['vip_custom_limits']) || count($validated['vip_custom_limits']) === 0) {
+                $validated['vip_custom_limits'] = null;
+            } else {
+                $allowedKeys = array_merge(
+                    VipAccessService::LIMIT_KEYS,
+                    ['allowed_channels', 'queue_name', 'all_codecs_allowed', 'allowed_codec_ids']
+                );
+                $cleaned = [];
+                foreach ($validated['vip_custom_limits'] as $k => $v) {
+                    if (! in_array($k, $allowedKeys, true)) {
+                        continue;
+                    }
+                    if ($v === null) {
+                        $cleaned[$k] = null;
+                    } elseif (in_array($k, VipAccessService::LIMIT_KEYS, true)) {
+                        $cleaned[$k] = (int) $v;
+                    } elseif ($k === 'allowed_channels') {
+                        $cleaned[$k] = is_array($v) ? array_values(array_filter(array_map('strval', $v))) : null;
+                    } elseif ($k === 'allowed_codec_ids') {
+                        $cleaned[$k] = is_array($v) ? array_values(array_map('intval', $v)) : null;
+                    } elseif ($k === 'all_codecs_allowed') {
+                        $cleaned[$k] = (bool) $v;
+                    } elseif ($k === 'queue_name' && in_array($v, ['convert', 'vip_convert'], true)) {
+                        $cleaned[$k] = $v;
+                    }
                 }
-                $cleaned[$k] = $v;
+                $validated['vip_custom_limits'] = empty($cleaned) ? null : $cleaned;
             }
-            $validated['vip_custom_limits'] = empty($cleaned) ? null : $cleaned;
         }
 
         $user->update($validated);
@@ -253,21 +274,37 @@ class AdminVipController extends Controller
             ->orderBy('vip_expires_at')
             ->get(['id', 'name', 'email', 'vip_plan_id', 'vip_plan', 'vip_expires_at']);
 
-        $currentMonthKey = now()->format('Y-m');
-        $monthlyUsage = VipUsageCounter::where('period_type', 'monthly')
-            ->where(fn ($q) => $q->where('period_key', $currentMonthKey)->orWhere('period_key', 'like', 'anniv:%'))
+        $now = now();
+        $currentMonthKey = $now->format('Y-m');
+        $currentPeriodScope = function ($query) use ($now, $currentMonthKey): void {
+            $query->where('period_type', 'monthly')
+                ->where(function ($q) use ($now, $currentMonthKey): void {
+                    $q->where(function ($active) use ($now): void {
+                        $active->whereNotNull('period_starts_at')
+                            ->whereNotNull('period_ends_at')
+                            ->where('period_starts_at', '<=', $now)
+                            ->where('period_ends_at', '>=', $now);
+                    })->orWhere(function ($legacy) use ($currentMonthKey): void {
+                        $legacy->whereNull('period_starts_at')
+                            ->where('period_key', $currentMonthKey);
+                    });
+                });
+        };
+
+        $monthlyUsage = VipUsageCounter::query()
+            ->tap($currentPeriodScope)
             ->selectRaw('COALESCE(SUM(convert_used),0) as converts, COALESCE(SUM(request_used),0) as requests, COALESCE(SUM(download_used),0) as downloads')
             ->first();
 
         $planStats = VipPlan::withCount([
             'users as active_users_count' => fn ($q) => $q->where('vip_status', 'active')
                 ->where(fn ($sub) => $sub->whereNull('vip_expires_at')->orWhere('vip_expires_at', '>', now())),
-        ])->orderBy('sort_order')->get()->map(function (VipPlan $p) {
+        ])->orderBy('sort_order')->get()->map(function (VipPlan $p) use ($currentPeriodScope) {
             $userIds = User::where('vip_plan_id', $p->id)->pluck('id');
             $usage = $userIds->isEmpty()
                 ? ['converts' => 0, 'requests' => 0, 'downloads' => 0]
                 : VipUsageCounter::whereIn('user_id', $userIds)
-                    ->where('period_type', 'monthly')
+                    ->tap($currentPeriodScope)
                     ->selectRaw('COALESCE(SUM(convert_used),0) as converts, COALESCE(SUM(request_used),0) as requests, COALESCE(SUM(download_used),0) as downloads')
                     ->first()
                     ->toArray();

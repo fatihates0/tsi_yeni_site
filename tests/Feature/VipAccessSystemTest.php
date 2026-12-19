@@ -1,0 +1,439 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AudioCodec;
+use App\Models\AudioTrack;
+use App\Models\MediaItem;
+use App\Models\User;
+use App\Models\VipPlan;
+use App\Models\VipSubscriptionHistory;
+use App\Models\VipUsageCounter;
+use App\Services\VipAccessService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class VipAccessSystemTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_expired_revoked_inactive_and_unassigned_users_never_get_unlimited_fallback(): void
+    {
+        // Remove any seeded free baseline plans first to test strict zero-limit fallback.
+        VipPlan::query()->delete();
+
+        $codec = AudioCodec::firstOrCreate(
+            ['name' => 'AC3'],
+            ['is_active' => true, 'sort_order' => 1]
+        );
+
+        $paidPlan = VipPlan::create([
+            'name' => 'Gold VIP',
+            'slug' => 'gold-vip',
+            'description' => 'Gold VIP plan',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+            'all_codecs_allowed' => true,
+            'monthly_convert_limit' => 20,
+            'monthly_request_limit' => 10,
+            'monthly_download_limit' => 50,
+            'monthly_zip_limit' => 5,
+            'daily_zip_download_limit' => 3,
+            'monthly_zip_download_limit' => 10,
+            'concurrent_convert_limit' => 2,
+        ]);
+
+        $media = MediaItem::create([
+            'type' => 'movie',
+            'title' => 'Test Film',
+            'slug' => 'test-film',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => 'TR AC3',
+            'file_name' => 'test.ac3',
+            'file_path' => 'files/test.ac3',
+            'codec' => 'AC3',
+            'audio_codec_id' => $codec->id,
+            'channels' => '5.1',
+        ]);
+
+        $vip = app(VipAccessService::class);
+
+        $cases = [
+            'unassigned' => User::factory()->create(['vip_plan_id' => null, 'vip_status' => 'none']),
+            'revoked' => User::factory()->create(['vip_plan_id' => $paidPlan->id, 'vip_status' => 'revoked']),
+            'expired' => User::factory()->create([
+                'vip_plan_id' => $paidPlan->id,
+                'vip_status' => 'active',
+                'vip_expires_at' => now()->subDay(),
+            ]),
+        ];
+
+        $inactivePlan = VipPlan::create([
+            'name' => 'Inactive VIP',
+            'slug' => 'inactive-vip',
+            'description' => 'Inactive VIP plan',
+            'features' => [],
+            'monthly_price' => 50,
+            'yearly_price' => 500,
+            'is_active' => false,
+            'all_codecs_allowed' => true,
+        ]);
+        $cases['inactive_plan'] = User::factory()->create([
+            'vip_plan_id' => $inactivePlan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        foreach ($cases as $label => $user) {
+            $limits = $vip->effectiveLimits($user);
+            $this->assertSame(0, $limits['monthly_convert_limit'], "{$label}: monthly_convert_limit should be 0");
+            $this->assertSame(0, $limits['monthly_request_limit'], "{$label}: monthly_request_limit should be 0");
+            $this->assertSame(0, $limits['monthly_download_limit'], "{$label}: monthly_download_limit should be 0");
+            $this->assertSame(0, $limits['monthly_zip_limit'], "{$label}: monthly_zip_limit should be 0");
+            $this->assertSame(0, $limits['concurrent_convert_limit'], "{$label}: concurrent_convert_limit should be 0");
+            $this->assertSame([], $limits['allowed_channels'], "{$label}: allowed_channels should be []");
+            $this->assertFalse($limits['all_codecs_allowed'], "{$label}: all_codecs_allowed should be false");
+            $this->assertSame([], $vip->allowedCodecIds($user), "{$label}: allowedCodecIds should be []");
+
+            $this->assertNotNull($vip->checkCanConvert($user, $track, ['target_codec' => 'AC3', 'channels' => '5.1', 'bitrate_kbps' => 448]));
+            $this->assertNotNull($vip->checkCanRequest($user));
+            $this->assertNotNull($vip->checkCanDownload($user, $track));
+            $this->assertNotNull($vip->checkCanCreateSeasonArchive($user));
+            $this->assertNotNull($vip->checkCanDownloadSeasonArchive($user));
+        }
+
+        // Now create an active free baseline plan and verify fallback uses its limits & codecs.
+        $freePlan = VipPlan::create([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'description' => 'Standart plan',
+            'features' => [],
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'is_active' => true,
+            'all_codecs_allowed' => false,
+            'daily_convert_limit' => 2,
+            'weekly_convert_limit' => 5,
+            'monthly_convert_limit' => 10,
+            'daily_request_limit' => 1,
+            'weekly_request_limit' => 2,
+            'monthly_request_limit' => 4,
+            'daily_download_limit' => 3,
+            'monthly_download_limit' => 15,
+            'monthly_zip_limit' => 0,
+            'daily_zip_download_limit' => 0,
+            'monthly_zip_download_limit' => 0,
+            'concurrent_convert_limit' => 1,
+            'max_file_size_mb' => 200,
+            'allowed_channels' => ['2.0', '5.1'],
+        ]);
+        $freePlan->audioCodecs()->sync([$codec->id]);
+
+        $revokedUser = $cases['revoked']->fresh();
+        $fallbackLimits = $vip->effectiveLimits($revokedUser);
+        $this->assertSame(10, $fallbackLimits['monthly_convert_limit']);
+        $this->assertSame(4, $fallbackLimits['monthly_request_limit']);
+        $this->assertSame([$codec->id], $vip->allowedCodecIds($revokedUser));
+        $this->assertNull($vip->checkCanConvert($revokedUser, $track, ['target_codec' => 'AC3', 'channels' => '5.1', 'bitrate_kbps' => 448]));
+        $this->assertNotNull($vip->checkCanCreateSeasonArchive($revokedUser));
+    }
+
+    public function test_allow_rollover_persists_unused_credits_via_lifecycle_command(): void
+    {
+        $rolloverPlan = VipPlan::create([
+            'name' => 'Rollover Pro',
+            'slug' => 'rollover-pro',
+            'description' => 'Rollover Pro plan',
+            'features' => [],
+            'monthly_price' => 150,
+            'yearly_price' => 1500,
+            'is_active' => true,
+            'billing_cycle_mode' => 'calendar',
+            'allow_rollover' => true,
+            'monthly_convert_limit' => 10,
+            'monthly_request_limit' => 6,
+        ]);
+
+        $noRolloverPlan = VipPlan::create([
+            'name' => 'No Rollover',
+            'slug' => 'no-rollover',
+            'description' => 'No Rollover plan',
+            'features' => [],
+            'monthly_price' => 90,
+            'yearly_price' => 900,
+            'is_active' => true,
+            'billing_cycle_mode' => 'calendar',
+            'allow_rollover' => false,
+            'monthly_convert_limit' => 10,
+            'monthly_request_limit' => 6,
+        ]);
+
+        $userWithRollover = User::factory()->create([
+            'vip_plan_id' => $rolloverPlan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subMonths(2),
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        $userWithoutRollover = User::factory()->create([
+            'vip_plan_id' => $noRolloverPlan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subMonths(2),
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        $prevMonth = now()->subMonth();
+        foreach ([$userWithRollover, $userWithoutRollover] as $u) {
+            VipUsageCounter::create([
+                'user_id' => $u->id,
+                'period_type' => 'monthly',
+                'period_key' => $prevMonth->format('Y-m'),
+                'period_starts_at' => $prevMonth->copy()->startOfMonth(),
+                'period_ends_at' => $prevMonth->copy()->endOfMonth(),
+                'convert_used' => 3, // 7 unused
+                'request_used' => 2, // 4 unused
+            ]);
+        }
+
+        $this->artisan('vip:process-lifecycle')->assertSuccessful();
+
+        $currentKey = now()->format('Y-m');
+        $counter = VipUsageCounter::where('user_id', $userWithRollover->id)
+            ->where('period_type', 'monthly')
+            ->where('period_key', $currentKey)
+            ->first();
+
+        $this->assertNotNull($counter);
+        $this->assertSame(7, $counter->rollover_convert);
+        $this->assertSame(4, $counter->rollover_request);
+
+        $vip = app(VipAccessService::class);
+        $snapshot = $vip->getUsageSnapshot($userWithRollover->fresh());
+        $this->assertSame(17, $snapshot['convert']['monthly']['effective_limit']);
+        $this->assertSame(10, $snapshot['request']['monthly']['effective_limit']);
+
+        $noRolloverCounter = VipUsageCounter::where('user_id', $userWithoutRollover->id)
+            ->where('period_type', 'monthly')
+            ->where('period_key', $currentKey)
+            ->first();
+        $this->assertNull($noRolloverCounter);
+        $noRolloverSnapshot = $vip->getUsageSnapshot($userWithoutRollover->fresh());
+        $this->assertSame(0, $noRolloverSnapshot['convert']['monthly']['rollover']);
+        $this->assertSame(10, $noRolloverSnapshot['convert']['monthly']['effective_limit']);
+    }
+
+    public function test_assign_plan_reset_mode_clears_all_current_period_counters_including_zip(): void
+    {
+        $plan = VipPlan::create([
+            'name' => 'VIP Plus',
+            'slug' => 'vip-plus',
+            'description' => 'VIP Plus plan',
+            'features' => [],
+            'monthly_price' => 120,
+            'yearly_price' => 1200,
+            'is_active' => true,
+            'billing_cycle_mode' => 'calendar',
+        ]);
+
+        $user = User::factory()->create([
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->startOfMonth(),
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        $vip = app(VipAccessService::class);
+        $periods = $vip->getPeriods($user, $plan);
+
+        foreach (['daily', 'weekly', 'monthly'] as $type) {
+            VipUsageCounter::create([
+                'user_id' => $user->id,
+                'period_type' => $type,
+                'period_key' => $periods[$type]['key'],
+                'period_starts_at' => $periods[$type]['starts_at'],
+                'period_ends_at' => $periods[$type]['ends_at'],
+                'convert_used' => 4,
+                'request_used' => 2,
+                'download_used' => 5,
+                'zip_used' => 3,
+                'zip_download_used' => 6,
+            ]);
+        }
+
+        $vip->assignPlan($user, $plan, ['transfer_mode' => 'reset']);
+
+        foreach (['daily', 'weekly', 'monthly'] as $type) {
+            $row = VipUsageCounter::where('user_id', $user->id)
+                ->where('period_type', $type)
+                ->where('period_key', $periods[$type]['key'])
+                ->firstOrFail();
+
+            $this->assertSame(0, $row->convert_used);
+            $this->assertSame(0, $row->request_used);
+            $this->assertSame(0, $row->download_used);
+            $this->assertSame(0, $row->zip_used);
+            $this->assertSame(0, $row->zip_download_used);
+        }
+    }
+
+    public function test_admin_update_user_overrides_distinguishes_explicit_null_unlimited_from_omitted_inherit(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $plan = VipPlan::create([
+            'name' => 'Basic',
+            'slug' => 'basic',
+            'description' => 'Basic plan',
+            'features' => [],
+            'monthly_price' => 50,
+            'yearly_price' => 500,
+            'is_active' => true,
+            'monthly_convert_limit' => 10,
+            'monthly_request_limit' => 5,
+        ]);
+
+        $user = User::factory()->create([
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        // Set monthly_convert_limit to explicit null (unlimited), omit monthly_request_limit (inherit = 5).
+        $res = $this->actingAs($admin)->putJson("/api/admin/users/{$user->id}/vip/overrides", [
+            'vip_custom_limits' => [
+                'monthly_convert_limit' => null,
+            ],
+        ])->assertOk();
+
+        $this->assertNull($res->json('vip_summary.limits.monthly_convert_limit'));
+        $this->assertSame(5, $res->json('vip_summary.limits.monthly_request_limit'));
+        $this->assertTrue($res->json('vip_summary.has_custom_overrides'));
+
+        // Clear all overrides by sending empty object / null.
+        $res2 = $this->actingAs($admin)->putJson("/api/admin/users/{$user->id}/vip/overrides", [
+            'vip_custom_limits' => null,
+        ])->assertOk();
+
+        $this->assertSame(10, $res2->json('vip_summary.limits.monthly_convert_limit'));
+        $this->assertFalse($res2->json('vip_summary.has_custom_overrides'));
+    }
+
+    public function test_admin_vip_overview_filters_usage_to_current_period_only(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $plan = VipPlan::create([
+            'name' => 'Pro',
+            'slug' => 'pro',
+            'description' => 'Pro plan',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+            'billing_cycle_mode' => 'anniversary',
+        ]);
+
+        $user = User::factory()->create([
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDays(5),
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        // Historical anniversary counter (last month) - must NOT be included.
+        VipUsageCounter::create([
+            'user_id' => $user->id,
+            'period_type' => 'monthly',
+            'period_key' => 'anniv:'.now()->subMonth()->format('Y-m-d'),
+            'period_starts_at' => now()->subMonths(2),
+            'period_ends_at' => now()->subMonth(),
+            'convert_used' => 99,
+            'request_used' => 88,
+            'download_used' => 77,
+        ]);
+
+        // Current active anniversary counter - MUST be included.
+        VipUsageCounter::create([
+            'user_id' => $user->id,
+            'period_type' => 'monthly',
+            'period_key' => 'anniv:'.now()->subDays(5)->format('Y-m-d'),
+            'period_starts_at' => now()->subDays(5),
+            'period_ends_at' => now()->addDays(25),
+            'convert_used' => 4,
+            'request_used' => 2,
+            'download_used' => 6,
+        ]);
+
+        $res = $this->actingAs($admin)->getJson('/api/admin/vip/overview')->assertOk();
+        $this->assertSame(4, $res->json('kpis.monthly_converts'));
+        $this->assertSame(2, $res->json('kpis.monthly_requests'));
+        $this->assertSame(6, $res->json('kpis.monthly_downloads'));
+
+        $planStat = collect($res->json('plan_stats'))->firstWhere('id', $plan->id);
+        $this->assertNotNull($planStat);
+        $this->assertSame(4, $planStat['converts']);
+        $this->assertSame(2, $planStat['requests']);
+        $this->assertSame(6, $planStat['downloads']);
+    }
+
+    public function test_settings_history_loads_monthly_and_yearly_price_without_sql_error(): void
+    {
+        $plan = VipPlan::create([
+            'name' => 'Gold',
+            'slug' => 'gold',
+            'description' => 'Gold plan',
+            'features' => [],
+            'monthly_price' => 199,
+            'yearly_price' => 1990,
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create();
+        VipSubscriptionHistory::create([
+            'user_id' => $user->id,
+            'vip_plan_id' => $plan->id,
+            'action' => 'assigned',
+        ]);
+
+        $this->actingAs($user)
+            ->getJson('/api/profile/history')
+            ->assertOk()
+            ->assertJsonPath('vip_history.0.plan.monthly_price', 199)
+            ->assertJsonPath('vip_history.0.plan.yearly_price', 1990);
+    }
+
+    public function test_admin_user_update_prevents_vip_plan_string_desync(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $plan = VipPlan::create([
+            'name' => 'Diamond VIP',
+            'slug' => 'diamond-vip',
+            'description' => 'Diamond VIP plan',
+            'features' => [],
+            'monthly_price' => 250,
+            'yearly_price' => 2500,
+            'is_active' => true,
+        ]);
+        $user = User::factory()->create(['vip_plan' => 'Standart Üye', 'vip_plan_id' => null, 'vip_status' => 'none']);
+
+        // Arbitrary unknown plan string must be rejected.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}", ['vip_plan' => 'FakePlan'])
+            ->assertStatus(422);
+
+        $this->assertNull($user->fresh()->vip_plan_id);
+
+        // Valid plan name syncs vip_plan, vip_plan_id, and vip_status.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}", ['vip_plan' => 'Diamond VIP'])
+            ->assertOk();
+
+        $fresh = $user->fresh();
+        $this->assertSame('Diamond VIP', $fresh->vip_plan);
+        $this->assertSame($plan->id, $fresh->vip_plan_id);
+        $this->assertSame('active', $fresh->vip_status);
+    }
+}

@@ -16,6 +16,12 @@ use RuntimeException;
 
 class VipAccessService
 {
+    /**
+     * Numeric/tier limit keys configurable per plan and per-user override.
+     * Note: `priority_level` is a metadata/display tier; actual worker queue
+     * priority is enforced via queue routing (`admin_convert,vip_convert,convert`
+     * in routes/console.php), as the database queue driver orders by queue name.
+     */
     public const LIMIT_KEYS = [
         'daily_convert_limit',
         'weekly_convert_limit',
@@ -47,7 +53,7 @@ class VipAccessService
             return $user->vip_plan_id ? VipPlan::with('audioCodecs')->find($user->vip_plan_id) : null;
         }
 
-        if ($user->vip_status === 'revoked' || ! $user->vip_plan_id) {
+        if (in_array($user->vip_status, ['revoked', 'expired', 'none'], true) || ! $user->vip_plan_id) {
             return null;
         }
 
@@ -75,20 +81,71 @@ class VipAccessService
     }
 
     /**
+     * Resolve the active free baseline plan (e.g. standart-uye or 0-price active plan).
+     */
+    public function resolveFallbackPlan(): ?VipPlan
+    {
+        return VipPlan::with('audioCodecs')
+            ->where('slug', 'standart-uye')
+            ->where('is_active', true)
+            ->first()
+            ?? VipPlan::with('audioCodecs')
+                ->where('is_active', true)
+                ->where('monthly_price', 0)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->first();
+    }
+
+    /**
+     * Resolve the plan that governs limits for this user: active plan, or free baseline fallback.
+     */
+    public function resolveEffectivePlan(User $user): ?VipPlan
+    {
+        if ($user->role === 'admin') {
+            return $this->resolveActivePlan($user);
+        }
+
+        return $this->resolveActivePlan($user) ?? $this->resolveFallbackPlan();
+    }
+
+    /**
      * Compute effective numeric/array limits merging plan defaults with
      * per-user custom overrides. null = unlimited.
+     * When no active plan and no fallback free plan exist, non-admin users
+     * receive restrictive zero limits (never unlimited).
      */
     public function effectiveLimits(User $user): array
     {
-        $plan = $this->resolveActivePlan($user);
         $overrides = is_array($user->vip_custom_limits) ? $user->vip_custom_limits : [];
+
+        if ($user->role === 'admin') {
+            $limits = [];
+            foreach (self::LIMIT_KEYS as $key) {
+                $limits[$key] = array_key_exists($key, $overrides)
+                    ? ($overrides[$key] === null || $overrides[$key] === '' ? null : (int) $overrides[$key])
+                    : null;
+            }
+            $limits['allowed_channels'] = null;
+            $limits['all_codecs_allowed'] = true;
+            $limits['priority_level'] = $limits['priority_level'] ?? 0;
+            $limits['queue_name'] = 'admin_convert';
+            $limits['billing_cycle_mode'] = 'calendar';
+            $limits['allow_rollover'] = false;
+
+            return $limits;
+        }
+
+        $plan = $this->resolveEffectivePlan($user);
 
         $limits = [];
         foreach (self::LIMIT_KEYS as $key) {
             if (array_key_exists($key, $overrides)) {
                 $limits[$key] = $overrides[$key] === null || $overrides[$key] === '' ? null : (int) $overrides[$key];
+            } elseif ($plan === null) {
+                $limits[$key] = 0;
             } else {
-                $val = $plan?->{$key};
+                $val = $plan->{$key};
                 $limits[$key] = $val === null ? null : (int) $val;
             }
         }
@@ -97,10 +154,20 @@ class VipAccessService
             $limits['allowed_channels'] = is_array($overrides['allowed_channels'])
                 ? array_values(array_filter($overrides['allowed_channels']))
                 : null;
+        } elseif ($plan === null) {
+            $limits['allowed_channels'] = [];
         } else {
-            $limits['allowed_channels'] = is_array($plan?->allowed_channels) && count($plan->allowed_channels) > 0
+            $limits['allowed_channels'] = is_array($plan->allowed_channels) && count($plan->allowed_channels) > 0
                 ? array_values($plan->allowed_channels)
                 : null;
+        }
+
+        if (array_key_exists('all_codecs_allowed', $overrides)) {
+            $limits['all_codecs_allowed'] = (bool) $overrides['all_codecs_allowed'];
+        } elseif (array_key_exists('allowed_codec_ids', $overrides) && is_array($overrides['allowed_codec_ids'])) {
+            $limits['all_codecs_allowed'] = false;
+        } else {
+            $limits['all_codecs_allowed'] = (bool) ($plan?->all_codecs_allowed ?? false);
         }
 
         $limits['priority_level'] = $limits['priority_level'] ?? 0;
@@ -112,8 +179,8 @@ class VipAccessService
     }
 
     /**
-     * Returns null when all codecs are allowed (admin, no restrictive plan, or all_codecs_allowed=true).
-     * Otherwise returns array of allowed audio_codecs.id values.
+     * Returns null when all codecs are allowed (admin or all_codecs_allowed=true).
+     * Otherwise returns array of allowed audio_codecs.id values (empty array if no plan/fallback).
      */
     public function allowedCodecIds(User $user): ?array
     {
@@ -129,8 +196,12 @@ class VipAccessService
             return array_values(array_map('intval', $overrides['allowed_codec_ids']));
         }
 
-        $plan = $this->resolveActivePlan($user);
-        if (! $plan || $plan->all_codecs_allowed) {
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            return [];
+        }
+
+        if ($plan->all_codecs_allowed) {
             return null;
         }
 
@@ -164,6 +235,11 @@ class VipAccessService
         return in_array((int) $model->id, $allowedIds, true);
     }
 
+    /**
+     * Resolve the queue name for conversion jobs.
+     * Worker priority is enforced by queue order (`admin_convert,vip_convert,convert`)
+     * in routes/console.php rather than numeric `priority_level`.
+     */
     public function resolveConvertQueue(User $user): string
     {
         if ($user->role === 'admin') {
@@ -185,7 +261,7 @@ class VipAccessService
     public function getPeriods(User $user, ?VipPlan $plan = null): array
     {
         $now = now();
-        $plan = $plan ?? $this->resolveActivePlan($user);
+        $plan = $plan ?? $this->resolveEffectivePlan($user);
         $mode = $plan?->billing_cycle_mode ?: 'anniversary';
 
         $dailyStart = $now->copy()->startOfDay();
@@ -229,11 +305,48 @@ class VipAccessService
     }
 
     /**
+     * Compute rollover credits from the most recent ended monthly counter.
+     *
+     * @param  array{key: string, starts_at: Carbon, ends_at: Carbon}  $currentMonthlyPeriod
+     * @return array{convert: int, request: int}
+     */
+    public function computeMonthlyRollover(User $user, ?VipPlan $plan, array $currentMonthlyPeriod): array
+    {
+        if (! $plan || ! $plan->allow_rollover) {
+            return ['convert' => 0, 'request' => 0];
+        }
+
+        $previousCounter = VipUsageCounter::where('user_id', $user->id)
+            ->where('period_type', 'monthly')
+            ->where('period_key', '!=', $currentMonthlyPeriod['key'])
+            ->where(function ($q) use ($currentMonthlyPeriod): void {
+                $q->whereNull('period_ends_at')
+                    ->orWhere('period_ends_at', '<', $currentMonthlyPeriod['starts_at']);
+            })
+            ->orderByDesc('period_ends_at')
+            ->orderByDesc('id')
+            ->first();
+
+        if (! $previousCounter) {
+            return ['convert' => 0, 'request' => 0];
+        }
+
+        $limits = $this->effectiveLimits($user);
+        $convertLimit = $limits['monthly_convert_limit'] ?? null;
+        $requestLimit = $limits['monthly_request_limit'] ?? null;
+
+        return [
+            'convert' => $convertLimit === null ? 0 : max(0, (int) $convertLimit - (int) $previousCounter->convert_used),
+            'request' => $requestLimit === null ? 0 : max(0, (int) $requestLimit - (int) $previousCounter->request_used),
+        ];
+    }
+
+    /**
      * Full usage snapshot for API responses & UI meters.
      */
     public function getUsageSnapshot(User $user): array
     {
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
         $limits = $this->effectiveLimits($user);
         $periods = $this->getPeriods($user, $plan);
 
@@ -246,16 +359,25 @@ class VipAccessService
             ->get()
             ->keyBy('period_type');
 
+        $pendingRollover = $counters->has('monthly')
+            ? null
+            : $this->computeMonthlyRollover($user, $plan, $periods['monthly']);
+
         $activeConcurrent = ConversionJob::where('user_id', $user->id)
             ->whereIn('status', ['queued', 'processing'])
             ->count();
 
-        $buildMetric = function (string $period, string $usedCol, string $limitKey, int $bonus = 0) use ($counters, $periods, $limits, $activeConcurrent) {
+        $buildMetric = function (string $period, string $usedCol, string $limitKey, int $bonus = 0) use ($counters, $periods, $limits, $activeConcurrent, $pendingRollover) {
             $row = $counters->get($period);
             $used = (int) ($row?->{$usedCol} ?? 0);
-            $rollover = $period === 'monthly'
-                ? (int) ($usedCol === 'convert_used' ? ($row?->rollover_convert ?? 0) : ($usedCol === 'request_used' ? ($row?->rollover_request ?? 0) : 0))
-                : 0;
+            $rollover = 0;
+            if ($period === 'monthly') {
+                if ($row) {
+                    $rollover = (int) ($usedCol === 'convert_used' ? $row->rollover_convert : ($usedCol === 'request_used' ? $row->rollover_request : 0));
+                } elseif ($pendingRollover !== null) {
+                    $rollover = $usedCol === 'convert_used' ? $pendingRollover['convert'] : ($usedCol === 'request_used' ? $pendingRollover['request'] : 0);
+                }
+            }
             $baseLimit = $limits[$limitKey] ?? null;
             $effectiveMax = $baseLimit === null ? null : max(0, $baseLimit + $bonus + $rollover);
             $reserved = $usedCol === 'convert_used' ? $activeConcurrent : 0;
@@ -315,7 +437,13 @@ class VipAccessService
             return null;
         }
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'convert', 'no_active_plan', ['track_id' => $track->id], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için dönüştürme işlemi yapamazsınız.';
+        }
+
         $limits = $this->effectiveLimits($user);
 
         // 1. Target codec authorization
@@ -401,7 +529,13 @@ class VipAccessService
             return null;
         }
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'request', 'no_active_plan', [], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için ses talebi oluşturamazsınız.';
+        }
+
         $usage = $this->getUsageSnapshot($user)['request'];
 
         foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
@@ -421,7 +555,13 @@ class VipAccessService
             return null;
         }
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'download', 'no_active_plan', ['track_id' => $track->id], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için indirme işlemi yapamazsınız.';
+        }
+
         $codecRef = $track->audio_codec_id ? AudioCodec::find($track->audio_codec_id) : (string) $track->codec;
         if (! $this->canAccessCodec($user, $codecRef)) {
             $this->logDenied($user, $plan, 'codec_access', 'download_codec_not_allowed', [
@@ -454,7 +594,13 @@ class VipAccessService
             return null;
         }
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'zip', 'no_active_plan', [], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için sezon ZIP oluşturamazsınız.';
+        }
+
         $monthly = $this->getUsageSnapshot($user)['zip']['monthly'];
 
         if ($monthly['effective_limit'] !== null && $monthly['effective_limit'] <= 0) {
@@ -478,7 +624,13 @@ class VipAccessService
             return null;
         }
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'zip_download', 'no_active_plan', [], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için sezon ZIP indiremezsiniz.';
+        }
+
         $usage = $this->getUsageSnapshot($user)['zip_download'];
 
         foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
@@ -513,10 +665,11 @@ class VipAccessService
             default => throw new RuntimeException("Unknown VIP usage metric: {$metric}"),
         };
 
-        $plan = $this->resolveActivePlan($user);
+        $plan = $this->resolveEffectivePlan($user);
         $periods = $this->getPeriods($user, $plan);
+        $rollover = $this->computeMonthlyRollover($user, $plan, $periods['monthly']);
 
-        DB::transaction(function () use ($user, $col, $periods) {
+        DB::transaction(function () use ($user, $col, $periods, $rollover) {
             foreach ($periods as $type => $info) {
                 $counter = VipUsageCounter::where('user_id', $user->id)
                     ->where('period_type', $type)
@@ -536,6 +689,8 @@ class VipAccessService
                         'download_used' => 0,
                         'zip_used' => 0,
                         'zip_download_used' => 0,
+                        'rollover_convert' => $type === 'monthly' ? $rollover['convert'] : 0,
+                        'rollover_request' => $type === 'monthly' ? $rollover['request'] : 0,
                     ]);
                 }
 
@@ -575,11 +730,28 @@ class VipAccessService
 
             $transferMode = $options['transfer_mode'] ?? 'keep_usage';
             if ($plan !== null && $transferMode === 'reset') {
-                $periods = $this->getPeriods($locked, $plan);
-                VipUsageCounter::where('user_id', $locked->id)
-                    ->where('period_type', 'monthly')
-                    ->where('period_key', $periods['monthly']['key'])
-                    ->update(['convert_used' => 0, 'request_used' => 0, 'download_used' => 0]);
+                $tempUser = clone $locked;
+                $tempUser->vip_starts_at = $startsAt;
+                $periodsBefore = $this->getPeriods($locked, $plan);
+                $periodsAfter = $this->getPeriods($tempUser, $plan);
+
+                foreach (['daily', 'weekly', 'monthly'] as $periodType) {
+                    $keys = array_values(array_unique([
+                        $periodsBefore[$periodType]['key'],
+                        $periodsAfter[$periodType]['key'],
+                    ]));
+
+                    VipUsageCounter::where('user_id', $locked->id)
+                        ->where('period_type', $periodType)
+                        ->whereIn('period_key', $keys)
+                        ->update([
+                            'convert_used' => 0,
+                            'request_used' => 0,
+                            'download_used' => 0,
+                            'zip_used' => 0,
+                            'zip_download_used' => 0,
+                        ]);
+                }
             }
 
             $action = 'assigned';
@@ -685,6 +857,91 @@ class VipAccessService
         }
 
         return $count;
+    }
+
+    /**
+     * Persist monthly rollover credits for active VIP users whose period has rolled over.
+     */
+    public function processRollovers(): int
+    {
+        $activeUsers = User::where('vip_status', 'active')
+            ->whereNotNull('vip_plan_id')
+            ->where(fn ($q) => $q->whereNull('vip_expires_at')->orWhere('vip_expires_at', '>', now()))
+            ->get();
+
+        $processed = 0;
+
+        foreach ($activeUsers as $user) {
+            $plan = $this->resolveActivePlan($user);
+            if (! $plan) {
+                continue;
+            }
+
+            $periods = $this->getPeriods($user, $plan);
+            $monthly = $periods['monthly'];
+            $rollover = $this->computeMonthlyRollover($user, $plan, $monthly);
+
+            $updated = DB::transaction(function () use ($user, $plan, $monthly, $rollover): bool {
+                $counter = VipUsageCounter::where('user_id', $user->id)
+                    ->where('period_type', 'monthly')
+                    ->where('period_key', $monthly['key'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $plan->allow_rollover) {
+                    if ($counter && ((int) $counter->rollover_convert !== 0 || (int) $counter->rollover_request !== 0)) {
+                        $counter->update([
+                            'rollover_convert' => 0,
+                            'rollover_request' => 0,
+                        ]);
+
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                if (! $counter) {
+                    if ($rollover['convert'] === 0 && $rollover['request'] === 0) {
+                        return false;
+                    }
+
+                    VipUsageCounter::create([
+                        'user_id' => $user->id,
+                        'period_type' => 'monthly',
+                        'period_key' => $monthly['key'],
+                        'period_starts_at' => $monthly['starts_at'],
+                        'period_ends_at' => $monthly['ends_at'],
+                        'convert_used' => 0,
+                        'request_used' => 0,
+                        'download_used' => 0,
+                        'zip_used' => 0,
+                        'zip_download_used' => 0,
+                        'rollover_convert' => $rollover['convert'],
+                        'rollover_request' => $rollover['request'],
+                    ]);
+
+                    return true;
+                }
+
+                if ((int) $counter->rollover_convert !== $rollover['convert'] || (int) $counter->rollover_request !== $rollover['request']) {
+                    $counter->update([
+                        'rollover_convert' => $rollover['convert'],
+                        'rollover_request' => $rollover['request'],
+                    ]);
+
+                    return true;
+                }
+
+                return false;
+            });
+
+            if ($updated) {
+                $processed++;
+            }
+        }
+
+        return $processed;
     }
 
     public function logDenied(?User $user, ?VipPlan $plan, string $action, string $reason, array $details = [], ?string $ip = null): void

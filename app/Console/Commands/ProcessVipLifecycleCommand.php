@@ -14,7 +14,8 @@ class ProcessVipLifecycleCommand extends Command
     public function handle(VipAccessService $vip): int
     {
         $expired = $vip->expireDueSubscriptions();
-        $this->info("VIP yaşam döngüsü tamamlandı. Süresi dolan üyelik: {$expired}");
+        $rolledOver = $vip->processRollovers();
+        $this->info("VIP yaşam döngüsü tamamlandı. Süresi dolan üyelik: {$expired}, devredilen kota: {$rolledOver}");
 
         return self::SUCCESS;
     }

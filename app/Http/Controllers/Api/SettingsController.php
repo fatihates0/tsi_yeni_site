@@ -41,7 +41,7 @@ class SettingsController extends Controller
         }
 
         $vipHistory = VipSubscriptionHistory::with([
-            'plan:id,name,price_monthly,price_yearly,is_lifetime',
+            'plan:id,name,monthly_price,yearly_price,is_lifetime',
             'previousPlan:id,name',
         ])
             ->where('user_id', $user->id)

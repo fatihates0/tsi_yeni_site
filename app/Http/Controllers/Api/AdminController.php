@@ -25,6 +25,7 @@ use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Models\VipPlan;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\CatalogReadiness;
@@ -1792,7 +1793,7 @@ class AdminController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
-    public function userUpdate(Request $request, int $id): JsonResponse
+    public function userUpdate(Request $request, int $id, VipAccessService $vip): JsonResponse
     {
         $user = User::findOrFail($id);
 
@@ -1801,7 +1802,26 @@ class AdminController extends Controller
             'vip_plan' => ['sometimes', 'string', 'max:60'],
         ]);
 
-        $user->update($validated);
+        if (array_key_exists('vip_plan', $validated)) {
+            $planName = trim($validated['vip_plan']);
+            unset($validated['vip_plan']);
+
+            $matchedPlan = VipPlan::where('name', $planName)
+                ->orWhere('slug', $planName)
+                ->first();
+
+            if (! $matchedPlan) {
+                return response()->json([
+                    'message' => 'Geçersiz VIP paketi. Lütfen VIP yönetim ekranından paket atayın.',
+                ], 422);
+            }
+
+            $user = $vip->assignPlan($user, $matchedPlan, [], $request->user());
+        }
+
+        if (! empty($validated)) {
+            $user->update($validated);
+        }
 
         return response()->json(['message' => 'Kullanıcı güncellendi.', 'data' => $user->fresh()]);
     }
