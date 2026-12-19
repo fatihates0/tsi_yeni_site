@@ -229,7 +229,7 @@ export default function SettingsSupportPage() {
     }, [vipSummary]);
 
     return (
-        <div className="flex flex-col gap-[24px] w-full max-w-5xl">
+        <div className="flex flex-col gap-[24px] w-full">
             <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Profilim</h1>
 
             {/* Account Summary Card */}

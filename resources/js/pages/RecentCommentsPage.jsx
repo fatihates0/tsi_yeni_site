@@ -65,11 +65,9 @@ export default function RecentCommentsPage() {
     return (
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                    <div>
-                        <h1 className="font-bold text-[#f9f8ff] text-[22px] leading-tight">Son Yorumlar</h1>
-                        <p className="text-[#959ca3] text-[13px]">Kullanıcıların içeriklere yaptığı en güncel yorumlar</p>
-                    </div>
+                <div>
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] leading-tight">Son Yorumlar</h1>
+                    <p className="text-[#959ca3] text-[13px] mt-0.5">Kullanıcıların içeriklere yaptığı en güncel yorumlar</p>
                 </div>
                 {!loading && (
                     <span className="bg-[#161e24] border border-[#2a343c]/60 text-[#959ca3] text-[12px] font-semibold px-3 py-1 rounded-full shrink-0">
