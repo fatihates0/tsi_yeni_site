@@ -183,6 +183,7 @@ class SettingsController extends Controller
     {
         $plans = VipPlan::with('audioCodecs:id,name,image_path')
             ->where('is_active', true)
+            ->where('slug', '!=', 'standart-uye')
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get()

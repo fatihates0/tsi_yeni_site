@@ -62,9 +62,14 @@ export default function VipPlansPage() {
             }
             setSelectedCycles(defaults);
         });
-        if (user) {
-            api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => {});
+    }, []);
+
+    useEffect(() => {
+        if (!user) {
+            setVipSummary(null);
+            return;
         }
+        api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => {});
     }, [user?.id]);
 
     const handleSubscribe = async (plan) => {
@@ -109,39 +114,69 @@ export default function VipPlansPage() {
             </div>
 
             {/* Live VIP Usage Summary (Logged-in users) */}
-            {vipSummary && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-[14px]">
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
-                        <div className="text-[11px] text-[#959ca3]">Mevcut Paket</div>
-                        <div className="font-bold text-[18px] text-[#f5c518] mt-1">{vipSummary.plan?.name || 'Standart Üye'}</div>
-                        <div className="text-[11px] text-[#959ca3] mt-0.5">
-                            {vipSummary.is_lifetime
-                                ? 'Süresiz (Lifetime)'
-                                : vipSummary.expires_at
-                                    ? `Kalan: ${vipSummary.days_remaining} gün`
-                                    : 'Süresiz / Standart'}
+            {vipSummary && (() => {
+                const isAdmin = vipSummary.status === 'admin';
+                const conv = vipSummary.usage?.convert;
+                const req = vipSummary.usage?.request;
+                const convDisabled = !isAdmin && (
+                    conv?.daily?.effective_limit === 0 ||
+                    conv?.weekly?.effective_limit === 0 ||
+                    conv?.monthly?.effective_limit === 0
+                );
+                const reqDisabled = !isAdmin && (
+                    req?.daily?.effective_limit === 0 ||
+                    req?.weekly?.effective_limit === 0 ||
+                    req?.monthly?.effective_limit === 0
+                );
+                const queueName = vipSummary.limits?.queue_name || vipSummary.plan?.queue_name;
+                const queueLabel = queueName === 'admin_convert'
+                    ? 'Admin Öncelikli'
+                    : queueName === 'vip_convert'
+                        ? 'VIP Öncelikli'
+                        : 'Standart';
+
+                return (
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-[14px]">
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                            <div className="text-[11px] text-[#959ca3]">Mevcut Paket</div>
+                            <div className="font-bold text-[18px] text-[#f5c518] mt-1">
+                                {isAdmin ? 'Yönetici (Admin)' : (vipSummary.plan?.name || 'Standart Üye')}
+                            </div>
+                            <div className="text-[11px] text-[#959ca3] mt-0.5">
+                                {isAdmin
+                                    ? 'Tam Yetkili (Sınırsız)'
+                                    : vipSummary.is_lifetime
+                                        ? 'Süresiz (Lifetime)'
+                                        : vipSummary.expires_at
+                                            ? `Kalan: ${vipSummary.days_remaining} gün`
+                                            : 'Süresiz / Standart'}
+                            </div>
+                        </div>
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                            <div className="text-[11px] text-[#959ca3]">Aylık Dönüştürme</div>
+                            <div className={`font-bold text-[18px] mt-1 ${convDisabled ? 'text-red-400' : 'text-[#f9f8ff]'}`}>
+                                {convDisabled
+                                    ? 'Kapalı'
+                                    : `${conv?.monthly?.used ?? 0} / ${conv?.monthly?.effective_limit ?? '∞'}`}
+                            </div>
+                        </div>
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                            <div className="text-[11px] text-[#959ca3]">Aylık Ses Talebi</div>
+                            <div className={`font-bold text-[18px] mt-1 ${reqDisabled ? 'text-red-400' : 'text-[#f9f8ff]'}`}>
+                                {reqDisabled
+                                    ? 'Kapalı'
+                                    : `${req?.monthly?.used ?? 0} / ${req?.monthly?.effective_limit ?? '∞'}`}
+                            </div>
+                        </div>
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
+                            <div className="text-[11px] text-[#959ca3]">Kuyruk Önceliği</div>
+                            <div className="font-bold text-[18px] text-emerald-400 mt-1">
+                                {queueLabel}
+                            </div>
                         </div>
                     </div>
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
-                        <div className="text-[11px] text-[#959ca3]">Aylık Dönüştürme</div>
-                        <div className="font-bold text-[18px] text-[#f9f8ff] mt-1">
-                            {vipSummary.usage.convert.monthly.used} / {vipSummary.usage.convert.monthly.effective_limit ?? '∞'}
-                        </div>
-                    </div>
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
-                        <div className="text-[11px] text-[#959ca3]">Aylık Ses Talebi</div>
-                        <div className="font-bold text-[18px] text-[#f9f8ff] mt-1">
-                            {vipSummary.usage.request.monthly.used} / {vipSummary.usage.request.monthly.effective_limit ?? '∞'}
-                        </div>
-                    </div>
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] p-[16px]">
-                        <div className="text-[11px] text-[#959ca3]">Kuyruk Önceliği</div>
-                        <div className="font-bold text-[18px] text-emerald-400 mt-1">
-                            {vipSummary.plan?.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}
-                        </div>
-                    </div>
-                </div>
-            )}
+                );
+            })()}
 
             {/* VIP Pricing Cards */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-[20px] w-full">

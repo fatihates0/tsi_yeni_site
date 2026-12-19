@@ -174,32 +174,45 @@ class VipPlan extends Model
         if ($this->is_lifetime || $cycle === 'lifetime') {
             $items[] = 'Süresiz (Lifetime) üyelik';
         }
-        $hasConvertAccess = $cfg['monthly_convert_limit'] === null || $cfg['monthly_convert_limit'] > 0;
+        $hasConvertAccess = $cfg['daily_convert_limit'] !== 0
+            && $cfg['weekly_convert_limit'] !== 0
+            && $cfg['monthly_convert_limit'] !== 0;
 
-        if ($cfg['monthly_convert_limit'] === null) {
-            $items[] = 'Sınırsız aylık ses dönüştürme';
-        } elseif ($cfg['monthly_convert_limit'] > 0) {
-            $items[] = "Aylık {$cfg['monthly_convert_limit']} ses dönüştürme hakkı";
-        }
+        if ($hasConvertAccess) {
+            if ($cfg['monthly_convert_limit'] === null) {
+                $items[] = 'Sınırsız aylık ses dönüştürme';
+            } elseif ($cfg['monthly_convert_limit'] > 0) {
+                $items[] = "Aylık {$cfg['monthly_convert_limit']} ses dönüştürme hakkı";
+            }
 
-        if ($hasConvertAccess && $cfg['daily_convert_limit'] !== null && $cfg['daily_convert_limit'] > 0) {
-            $items[] = "Günlük maks. {$cfg['daily_convert_limit']} dönüştürme";
-        }
-        if ($hasConvertAccess && $cfg['weekly_convert_limit'] !== null && $cfg['weekly_convert_limit'] > 0) {
-            $items[] = "Haftalık maks. {$cfg['weekly_convert_limit']} dönüştürme";
-        }
-
-        if ($cfg['monthly_request_limit'] === null) {
-            $items[] = 'Sınırsız aylık ses talebi';
-        } elseif ($cfg['monthly_request_limit'] > 0) {
-            $items[] = "Aylık {$cfg['monthly_request_limit']} ses talebi hakkı";
+            if ($cfg['daily_convert_limit'] !== null && $cfg['daily_convert_limit'] > 0) {
+                $items[] = "Günlük maks. {$cfg['daily_convert_limit']} dönüştürme";
+            }
+            if ($cfg['weekly_convert_limit'] !== null && $cfg['weekly_convert_limit'] > 0) {
+                $items[] = "Haftalık maks. {$cfg['weekly_convert_limit']} dönüştürme";
+            }
         }
 
-        if ($cfg['daily_download_limit'] !== null && $cfg['daily_download_limit'] > 0) {
-            $items[] = "Günlük {$cfg['daily_download_limit']} ses indirme hakkı";
+        $hasRequestAccess = $cfg['daily_request_limit'] !== 0
+            && $cfg['weekly_request_limit'] !== 0
+            && $cfg['monthly_request_limit'] !== 0;
+
+        if ($hasRequestAccess) {
+            if ($cfg['monthly_request_limit'] === null) {
+                $items[] = 'Sınırsız aylık ses talebi';
+            } elseif ($cfg['monthly_request_limit'] > 0) {
+                $items[] = "Aylık {$cfg['monthly_request_limit']} ses talebi hakkı";
+            }
         }
-        if ($cfg['monthly_download_limit'] !== null && $cfg['monthly_download_limit'] > 0) {
-            $items[] = "Aylık {$cfg['monthly_download_limit']} ses indirme hakkı";
+
+        $hasDownloadAccess = $cfg['daily_download_limit'] !== 0 && $cfg['monthly_download_limit'] !== 0;
+        if ($hasDownloadAccess) {
+            if ($cfg['daily_download_limit'] !== null && $cfg['daily_download_limit'] > 0) {
+                $items[] = "Günlük {$cfg['daily_download_limit']} ses indirme hakkı";
+            }
+            if ($cfg['monthly_download_limit'] !== null && $cfg['monthly_download_limit'] > 0) {
+                $items[] = "Aylık {$cfg['monthly_download_limit']} ses indirme hakkı";
+            }
         }
 
         if ($cfg['monthly_zip_limit'] === null) {
@@ -208,13 +221,16 @@ class VipPlan extends Model
             $items[] = "Aylık {$cfg['monthly_zip_limit']} sezon ZIP paketi hakkı";
         }
 
-        if ($cfg['monthly_zip_download_limit'] === null) {
-            $items[] = 'Sınırsız aylık sezon ZIP indirme';
-        } elseif ($cfg['monthly_zip_download_limit'] > 0) {
-            $items[] = "Aylık {$cfg['monthly_zip_download_limit']} sezon ZIP indirme hakkı";
-        }
-        if ($cfg['daily_zip_download_limit'] !== null && $cfg['daily_zip_download_limit'] > 0 && $cfg['monthly_zip_download_limit'] !== 0) {
-            $items[] = "Günlük maks. {$cfg['daily_zip_download_limit']} sezon ZIP indirme";
+        $hasZipDownloadAccess = $cfg['daily_zip_download_limit'] !== 0 && $cfg['monthly_zip_download_limit'] !== 0;
+        if ($hasZipDownloadAccess) {
+            if ($cfg['monthly_zip_download_limit'] === null) {
+                $items[] = 'Sınırsız aylık sezon ZIP indirme';
+            } elseif ($cfg['monthly_zip_download_limit'] > 0) {
+                $items[] = "Aylık {$cfg['monthly_zip_download_limit']} sezon ZIP indirme hakkı";
+            }
+            if ($cfg['daily_zip_download_limit'] !== null && $cfg['daily_zip_download_limit'] > 0) {
+                $items[] = "Günlük maks. {$cfg['daily_zip_download_limit']} sezon ZIP indirme";
+            }
         }
 
         if ($hasConvertAccess && $cfg['concurrent_convert_limit'] !== null && $cfg['concurrent_convert_limit'] > 0) {

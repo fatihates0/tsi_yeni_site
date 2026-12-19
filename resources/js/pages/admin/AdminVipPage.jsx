@@ -24,6 +24,39 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
 ];
 
+const LIMIT_FIELD_MAP = Object.fromEntries(CYCLE_LIMIT_FIELDS.map((f) => [f.key, f]));
+
+const FEATURE_GROUPS = [
+    {
+        id: 'convert',
+        title: 'Ses Dönüştürme',
+        offHint: 'Kapalı — kullanıcılar bu pakette ses dönüştürme yapamaz.',
+        quotaKeys: ['daily_convert_limit', 'weekly_convert_limit', 'monthly_convert_limit'],
+        extraKeys: ['concurrent_convert_limit', 'max_file_size_mb', 'min_bitrate_kbps', 'max_bitrate_kbps'],
+    },
+    {
+        id: 'request',
+        title: 'Ses Talebi',
+        offHint: 'Kapalı — kullanıcılar bu pakette ses talebi oluşturamaz.',
+        quotaKeys: ['daily_request_limit', 'weekly_request_limit', 'monthly_request_limit'],
+        extraKeys: [],
+    },
+    {
+        id: 'download',
+        title: 'Ses İndirme',
+        offHint: 'Kapalı — kullanıcılar bu pakette tekil ses dosyası indiremez.',
+        quotaKeys: ['daily_download_limit', 'monthly_download_limit'],
+        extraKeys: [],
+    },
+    {
+        id: 'zip',
+        title: 'Sezon ZIP & Toplu İndirme',
+        offHint: 'Kapalı — kullanıcılar bu pakette sezon ZIP oluşturamaz ve indiremez.',
+        quotaKeys: ['monthly_zip_limit', 'daily_zip_download_limit', 'monthly_zip_download_limit'],
+        extraKeys: [],
+    },
+];
+
 const hasOwn = (obj, key) => Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
 
 const PRICING_CYCLE_OPTIONS = [
@@ -767,21 +800,25 @@ export default function AdminVipPage() {
                                 >
                                     <Pencil className="size-3.5" /> Düzenle
                                 </button>
-                                <button
-                                    onClick={() => toggleActive(p)}
-                                    className="flex items-center justify-center bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] p-2 rounded-[10px] cursor-pointer"
-                                    title={p.is_active ? 'Pasife Al' : 'Aktif Et'}
-                                >
-                                    <Power className="size-4" />
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => openDeleteDialog(p)}
-                                    className="inline-flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 text-red-400 px-3 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer"
-                                    title="Sil"
-                                >
-                                    <Trash2 className="size-3.5" /> Sil
-                                </button>
+                                {(p.slug !== 'standart-uye' || !p.is_active) && (
+                                    <button
+                                        onClick={() => toggleActive(p)}
+                                        className="flex items-center justify-center bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] p-2 rounded-[10px] cursor-pointer"
+                                        title={p.is_active ? 'Pasife Al' : 'Aktif Et'}
+                                    >
+                                        <Power className="size-4" />
+                                    </button>
+                                )}
+                                {p.slug !== 'standart-uye' && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openDeleteDialog(p)}
+                                        className="inline-flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 text-red-400 px-3 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer"
+                                        title="Sil"
+                                    >
+                                        <Trash2 className="size-3.5" /> Sil
+                                    </button>
+                                )}
                             </div>
                         </div>
                     ))}
@@ -1306,11 +1343,50 @@ export default function AdminVipPage() {
                         <div className="pt-1">
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                 <h3 className="font-bold text-[14px] text-[#f5c518]">
-                                    Kullanım Limitleri {isBaseCycle ? '(Boş bırakılırsa sınırsız)' : '(Döngü Özel)'}
+                                    Özellik Yetkileri &amp; Kullanım Limitleri {isBaseCycle ? '(Boş bırakılırsa sınırsız)' : '(Döngü Özel)'}
                                 </h3>
                             </div>
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px]">
-                                {CYCLE_LIMIT_FIELDS.map((lf) => {
+                            {(() => {
+                                const isZeroVal = (v) => v !== '' && v !== null && v !== undefined && Number(v) === 0;
+                                const getEffVal = (key) => {
+                                    if (isBaseCycle) {
+                                        return form[key];
+                                    }
+                                    return hasOwn(activeOverride, key) ? activeOverride[key] : form[key];
+                                };
+                                const isGroupOn = (group) => !group.quotaKeys.every((k) => isZeroVal(getEffVal(k)));
+                                const toggleGroup = (group, enable) => {
+                                    if (isBaseCycle) {
+                                        setForm((prev) => {
+                                            const next = { ...prev };
+                                            for (const k of group.quotaKeys) {
+                                                next[k] = enable ? (isZeroVal(prev[k]) ? '' : prev[k]) : '0';
+                                            }
+                                            return next;
+                                        });
+                                        return;
+                                    }
+                                    setForm((prev) => {
+                                        const ov = { ...(prev.cycle_overrides || {}) };
+                                        const cur = { ...(ov[activeCycle] || {}) };
+                                        for (const k of group.quotaKeys) {
+                                            if (enable) {
+                                                if (isZeroVal(cur[k]) || (!hasOwn(cur, k) && isZeroVal(prev[k]))) {
+                                                    cur[k] = null;
+                                                }
+                                            } else {
+                                                cur[k] = 0;
+                                            }
+                                        }
+                                        ov[activeCycle] = cur;
+                                        return { ...prev, cycle_overrides: ov };
+                                    });
+                                };
+
+                                const renderLimitField = (lf) => {
+                                    if (!lf) {
+                                        return null;
+                                    }
                                     if (isBaseCycle) {
                                         return (
                                             <Field key={lf.key} label={lf.label}>
@@ -1387,8 +1463,64 @@ export default function AdminVipPage() {
                                             )}
                                         </div>
                                     );
-                                })}
-                            </div>
+                                };
+
+                                return (
+                                    <div className="flex flex-col gap-3">
+                                        {FEATURE_GROUPS.map((group) => {
+                                            const enabled = isGroupOn(group);
+                                            const fieldKeys = [...group.quotaKeys, ...group.extraKeys];
+                                            return (
+                                                <div
+                                                    key={group.id}
+                                                    className={`rounded-[14px] border p-3.5 transition-colors ${
+                                                        enabled
+                                                            ? 'bg-[#0e1518]/70 border-[#2a343c]'
+                                                            : 'bg-[#0e1518]/30 border-[#2a343c]/50'
+                                                    }`}
+                                                >
+                                                    <div className="flex items-center justify-between gap-3">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <span className="font-semibold text-[13px] text-[#f9f8ff]">{group.title}</span>
+                                                            <span
+                                                                className={`px-2 py-0.5 rounded-[6px] text-[10px] font-bold uppercase ${
+                                                                    enabled
+                                                                        ? 'bg-emerald-500/15 text-emerald-400'
+                                                                        : 'bg-red-500/15 text-red-400'
+                                                                }`}
+                                                            >
+                                                                {enabled ? 'ON' : 'OFF'}
+                                                            </span>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleGroup(group, !enabled)}
+                                                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                                                enabled ? 'bg-emerald-500' : 'bg-[#2a343c]'
+                                                            }`}
+                                                            title={enabled ? 'Özelliği Kapat (OFF)' : 'Özelliği Aç (ON)'}
+                                                        >
+                                                            <span
+                                                                className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                                                    enabled ? 'translate-x-6' : 'translate-x-1'
+                                                                }`}
+                                                            />
+                                                        </button>
+                                                    </div>
+
+                                                    {enabled ? (
+                                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px] mt-3 pt-3 border-t border-[#2a343c]/60">
+                                                            {fieldKeys.map((k) => renderLimitField(LIMIT_FIELD_MAP[k]))}
+                                                        </div>
+                                                    ) : (
+                                                        <p className="text-[11px] text-[#959ca3] mt-2">{group.offHint}</p>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                );
+                            })()}
 
                             <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px]">
                                 <span className="text-[#959ca3]">İzinli Kanallar (boş = hepsi):</span>

@@ -1226,4 +1226,32 @@ class VipAccessSystemTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.user.id', $upcomingUser->id);
     }
+
+    public function test_standart_uye_plan_cannot_be_deleted_or_deactivated(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $standartPlan = VipPlan::create([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'description' => 'Varsayılan standart üye planı.',
+            'features' => [],
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/admin/vip-plans/{$standartPlan->id}?force=1")
+            ->assertStatus(422);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/vip-plans/{$standartPlan->id}/toggle")
+            ->assertStatus(422);
+
+        $this->assertDatabaseHas('vip_plans', [
+            'id' => $standartPlan->id,
+            'slug' => 'standart-uye',
+            'is_active' => true,
+        ]);
+    }
 }

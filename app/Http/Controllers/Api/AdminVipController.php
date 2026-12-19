@@ -96,6 +96,12 @@ class AdminVipController extends Controller
     {
         $plan = VipPlan::findOrFail($id);
 
+        if ($plan->slug === 'standart-uye') {
+            return response()->json([
+                'message' => 'Standart Üye planı varsayılan sistem planıdır ve silinemez.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'reassign_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id', Rule::notIn([$plan->id])],
         ]);
@@ -160,6 +166,13 @@ class AdminVipController extends Controller
     public function planToggleActive(int $id): JsonResponse
     {
         $plan = VipPlan::findOrFail($id);
+
+        if ($plan->slug === 'standart-uye' && $plan->is_active) {
+            return response()->json([
+                'message' => 'Standart Üye planı varsayılan sistem planıdır ve pasife alınamaz.',
+            ], 422);
+        }
+
         $plan->update(['is_active' => ! $plan->is_active]);
 
         return response()->json([
