@@ -5,9 +5,11 @@ namespace App\Services;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
 use App\Models\MediaItem;
+use App\Models\SeasonArchive;
 use App\Models\StorageServer;
 use App\Models\TrackSubtitle;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class MediaDiskScanner
@@ -19,7 +21,7 @@ class MediaDiskScanner
         private readonly AudioFileNamer $namer,
     ) {}
 
-    /** @return array{audio: int, subtitles: int, skipped: int} */
+    /** @return array{audio: int, subtitles: int, zips: int, skipped: int} */
     public function scan(MediaItem $media): array
     {
         $imdb = strtolower(trim((string) $media->imdb_id));
@@ -33,16 +35,22 @@ class MediaDiskScanner
         }
 
         $inventory = [];
+        $zipInventory = [];
         foreach ($servers as $server) {
             foreach ($this->storage->filesUnder($server, 'files/'.$imdb) as $file) {
                 $inventory[] = [$server, $file];
             }
+            if ($media->type === 'series') {
+                foreach ($this->storage->filesUnder($server, 'compress/'.$imdb) as $file) {
+                    $zipInventory[] = [$server, $file];
+                }
+            }
         }
 
         $jobs = [];
-        $result = DB::transaction(function () use ($media, $inventory, &$jobs): array {
+        $result = DB::transaction(function () use ($media, $imdb, $inventory, $zipInventory, &$jobs): array {
             $media = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
-            $counts = ['audio' => 0, 'subtitles' => 0, 'skipped' => 0];
+            $counts = ['audio' => 0, 'subtitles' => 0, 'zips' => 0, 'skipped' => 0];
             usort($inventory, fn ($a, $b) => (int) $this->settings->isSubtitleExtension($a[1]['path']) <=> (int) $this->settings->isSubtitleExtension($b[1]['path']));
 
             foreach ($inventory as [$server, $file]) {
@@ -126,6 +134,64 @@ class MediaDiskScanner
                 $counts['audio']++;
             }
 
+            foreach ($zipInventory as [$server, $file]) {
+                $path = $file['path'];
+                $name = basename($path);
+                $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                $destinationKey = SeasonArchive::destinationPath($imdb, $name);
+                $season = $extension === 'zip' ? $this->parseZipSeason($name) : null;
+
+                if (! $season
+                    || mb_strlen($name) > 255
+                    || mb_strlen($path) > 1000
+                    || mb_strlen($destinationKey) > 295
+                    || SeasonArchive::where('storage_server_id', $server->id)->where('file_path', $path)->exists()) {
+                    $counts['skipped']++;
+
+                    continue;
+                }
+
+                $existing = SeasonArchive::where('destination_key', $destinationKey)->first();
+                if ($existing && $existing->status !== 'failed') {
+                    $counts['skipped']++;
+
+                    continue;
+                }
+
+                $trackIds = $media->tracks()
+                    ->where('season_number', $season)
+                    ->whereNotNull('file_path')
+                    ->orderBy('id')
+                    ->pluck('id')
+                    ->all();
+
+                $attributes = [
+                    'media_item_id' => $media->id,
+                    'storage_server_id' => $server->id,
+                    'imdb_id' => $imdb,
+                    'season' => $season,
+                    'track_ids' => $trackIds,
+                    'archive_name' => $name,
+                    'file_path' => $path,
+                    'status' => 'ready',
+                    'progress' => 100,
+                    'stage' => 'İndirmeye hazır',
+                    'expires_at' => now()->addDays(3),
+                ];
+
+                if ($existing) {
+                    $existing->update($attributes);
+                } else {
+                    SeasonArchive::create([
+                        'uuid' => (string) Str::uuid(),
+                        'destination_key' => $destinationKey,
+                        ...$attributes,
+                    ]);
+                }
+
+                $counts['zips']++;
+            }
+
             return $counts;
         });
 
@@ -134,5 +200,16 @@ class MediaDiskScanner
         }
 
         return $result;
+    }
+
+    private function parseZipSeason(string $fileName): ?int
+    {
+        if (preg_match('/(?:^|[^a-z0-9])(?:s|sezon|season)[\s._-]*(\d{1,2})(?:[^a-z0-9]|$)/i', $fileName, $matches)) {
+            $season = (int) $matches[1];
+
+            return $season > 0 ? $season : null;
+        }
+
+        return null;
     }
 }

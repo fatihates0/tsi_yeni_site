@@ -51,18 +51,54 @@ class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
         }
 
         try {
+            $itemsByImdbId = [];
+            $needsMetadata = [];
+            $normalizedItemIds = [];
+
             foreach ($items as $item) {
-                $rating = $imdb->fetchRatingOnly((string) $item->imdb_id, (string) $item->type);
+                if (preg_match('/(tt\d{6,10})/i', trim((string) $item->imdb_id), $m)) {
+                    $imdbId = strtolower($m[1]);
+                    $type = (string) $item->type;
+                    $normalizedItemIds[$item->id] = $imdbId;
+                    $itemsByImdbId[$imdbId] = $type;
+
+                    if (! $item->trailer_url || ! $item->original_title) {
+                        $needsMetadata[$imdbId] = $type;
+                    }
+                }
+            }
+
+            self::putStatus([
+                'status' => 'running',
+                'total' => $total,
+                'processed' => 0,
+                'updated' => 0,
+                'failed' => 0,
+                'percent' => 0,
+                'current_title' => 'IMDb veri seti indiriliyor...',
+                'finished_at' => null,
+            ]);
+
+            $ratings = $imdb->fetchRatingsBatch($itemsByImdbId);
+            $supplemental = $needsMetadata !== []
+                ? $imdb->fetchSupplementalMetadataBatch($needsMetadata)
+                : [];
+
+            foreach ($items as $item) {
+                $imdbId = $normalizedItemIds[$item->id] ?? null;
+                $rating = $imdbId !== null ? ($ratings[$imdbId] ?? null) : null;
+
                 if ($rating !== null) {
-                    $item->update(['imdb_rating' => $rating]);
+                    if ($item->imdb_rating === null || round((float) $item->imdb_rating, 1) !== $rating) {
+                        MediaItem::whereKey($item->id)->update(['imdb_rating' => $rating]);
+                    }
                     $updated++;
                 } else {
                     $failed++;
                 }
 
-                if (! $item->trailer_url || ! $item->original_title) {
-                    $metadata = $imdb->fetchSupplementalMetadata((string) $item->imdb_id, (string) $item->type);
-                    foreach ($metadata as $field => $value) {
+                if ($imdbId !== null && isset($supplemental[$imdbId])) {
+                    foreach ($supplemental[$imdbId] as $field => $value) {
                         if (! $item->{$field} && $value) {
                             MediaItem::whereKey($item->id)
                                 ->where('imdb_id', $item->imdb_id)
@@ -73,16 +109,18 @@ class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
                 }
 
                 $processed++;
-                self::putStatus([
-                    'status' => 'running',
-                    'total' => $total,
-                    'processed' => $processed,
-                    'updated' => $updated,
-                    'failed' => $failed,
-                    'percent' => (int) round(($processed / $total) * 100),
-                    'current_title' => (string) $item->title,
-                    'finished_at' => null,
-                ]);
+                if ($processed % 25 === 0 || $processed === $total) {
+                    self::putStatus([
+                        'status' => 'running',
+                        'total' => $total,
+                        'processed' => $processed,
+                        'updated' => $updated,
+                        'failed' => $failed,
+                        'percent' => (int) round(($processed / $total) * 100),
+                        'current_title' => (string) $item->title,
+                        'finished_at' => null,
+                    ]);
+                }
             }
 
             self::putStatus([

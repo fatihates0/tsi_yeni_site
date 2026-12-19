@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -56,11 +57,10 @@ class ImdbScraperService
 
     public function fetchRatingOnly(string $rawInput, string $type = 'movie'): ?float
     {
-        if (! preg_match('/(tt\d{6,10})/i', trim($rawInput), $m)) {
+        $imdbId = $this->extractImdbId($rawInput);
+        if ($imdbId === null) {
             return null;
         }
-
-        $imdbId = strtolower($m[1]);
 
         // 1. Try direct imdb.com JSON-LD rating
         try {
@@ -96,6 +96,207 @@ class ImdbScraperService
         }
 
         return null;
+    }
+
+    /**
+     * Fetch IMDb ratings in bulk using the official daily dataset first,
+     * then bounded concurrent Cinemeta/IMDb pools for any remaining IDs.
+     *
+     * @param  array<string, string>  $itemsByImdbId  Map of [imdb_id => type]
+     * @return array<string, float> Map of [normalized_imdb_id => rating]
+     */
+    public function fetchRatingsBatch(array $itemsByImdbId): array
+    {
+        $normalized = [];
+        foreach ($itemsByImdbId as $rawId => $type) {
+            $imdbId = $this->extractImdbId((string) $rawId);
+            if ($imdbId !== null) {
+                $normalized[$imdbId] = $type === 'series' ? 'series' : 'movie';
+            }
+        }
+
+        if ($normalized === []) {
+            return [];
+        }
+
+        $ratings = $this->fetchRatingsFromDataset(array_keys($normalized));
+        $remaining = array_diff_key($normalized, $ratings);
+
+        if ($remaining === []) {
+            return $ratings;
+        }
+
+        // Pool Cinemeta requests in bounded chunks to avoid rate-limiting imdb.com
+        foreach (array_chunk($remaining, 10, true) as $chunk) {
+            try {
+                $responses = Http::pool(function (Pool $pool) use ($chunk): void {
+                    foreach ($chunk as $imdbId => $type) {
+                        $pool->as($imdbId)
+                            ->timeout(6)
+                            ->get("https://v3-cinemeta.strem.io/meta/{$type}/{$imdbId}.json");
+                    }
+                });
+
+                foreach ($chunk as $imdbId => $type) {
+                    $res = $responses[$imdbId] ?? null;
+                    if ($res instanceof Response && $res->successful()) {
+                        $rating = $res->json()['meta']['imdbRating'] ?? null;
+                        if (is_numeric($rating) && (float) $rating > 0) {
+                            $ratings[$imdbId] = round((float) $rating, 1);
+                            unset($remaining[$imdbId]);
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                // Fall through to per-item fallback for unresolved IDs
+            }
+        }
+
+        foreach ($remaining as $imdbId => $type) {
+            $rating = $this->fetchRatingOnly($imdbId, $type);
+            if ($rating !== null) {
+                $ratings[$imdbId] = $rating;
+            }
+        }
+
+        return $ratings;
+    }
+
+    /**
+     * Fetch supplemental metadata (original_title, trailer_url) in bounded concurrent chunks.
+     *
+     * @param  array<string, string>  $itemsByImdbId  Map of [imdb_id => type]
+     * @return array<string, array{original_title?: string, trailer_url?: string}>
+     */
+    public function fetchSupplementalMetadataBatch(array $itemsByImdbId): array
+    {
+        $normalized = [];
+        foreach ($itemsByImdbId as $rawId => $type) {
+            $imdbId = $this->extractImdbId((string) $rawId);
+            if ($imdbId !== null) {
+                $normalized[$imdbId] = $type === 'series' ? 'series' : 'movie';
+            }
+        }
+
+        $results = [];
+        foreach (array_chunk($normalized, 10, true) as $chunk) {
+            try {
+                $responses = Http::pool(function (Pool $pool) use ($chunk): void {
+                    foreach ($chunk as $imdbId => $type) {
+                        $pool->as($imdbId)
+                            ->timeout(6)
+                            ->get("https://v3-cinemeta.strem.io/meta/{$type}/{$imdbId}.json");
+                    }
+                });
+
+                foreach ($chunk as $imdbId => $type) {
+                    $res = $responses[$imdbId] ?? null;
+                    $meta = ($res instanceof Response && $res->successful())
+                        ? ($res->json()['meta'] ?? null)
+                        : null;
+
+                    if (! is_array($meta) || empty($meta['name'])) {
+                        $results[$imdbId] = $this->fetchSupplementalMetadata($imdbId, $type);
+
+                        continue;
+                    }
+
+                    $entry = ['original_title' => (string) $meta['name']];
+                    $ytId = $meta['trailers'][0]['source'] ?? $meta['trailerStreams'][0]['ytId'] ?? null;
+                    if (is_string($ytId) && preg_match('/^[A-Za-z0-9_-]{6,20}$/', $ytId)) {
+                        $entry['trailer_url'] = "https://www.youtube.com/watch?v={$ytId}";
+                    }
+                    $results[$imdbId] = $entry;
+                }
+            } catch (\Throwable) {
+                foreach ($chunk as $imdbId => $type) {
+                    $results[$imdbId] = $this->fetchSupplementalMetadata($imdbId, $type);
+                }
+            }
+        }
+
+        return $results;
+    }
+
+    private function extractImdbId(string $rawInput): ?string
+    {
+        if (! preg_match('/(tt\d{6,10})/i', trim($rawInput), $m)) {
+            return null;
+        }
+
+        return strtolower($m[1]);
+    }
+
+    /**
+     * Stream IMDb's official daily title.ratings.tsv.gz dataset to resolve ratings in one request.
+     *
+     * @param  list<string>  $imdbIds
+     * @return array<string, float>
+     */
+    private function fetchRatingsFromDataset(array $imdbIds): array
+    {
+        if ($imdbIds === []) {
+            return [];
+        }
+
+        $needed = array_flip($imdbIds);
+        $targetCount = count($needed);
+        $ratings = [];
+        $tmpPath = tempnam(sys_get_temp_dir(), 'imdb_ratings_');
+
+        if ($tmpPath === false) {
+            return [];
+        }
+
+        try {
+            $response = Http::timeout(30)
+                ->sink($tmpPath)
+                ->get('https://datasets.imdbws.com/title.ratings.tsv.gz');
+
+            if (! $response->successful()) {
+                return [];
+            }
+
+            if (@filesize($tmpPath) === 0 && $response->body() !== '') {
+                file_put_contents($tmpPath, $response->body());
+            }
+
+            $gz = @gzopen($tmpPath, 'rb');
+            if ($gz === false) {
+                return [];
+            }
+
+            try {
+                // Skip TSV header line
+                gzgets($gz);
+                while (($line = gzgets($gz)) !== false) {
+                    $parts = explode("\t", $line);
+                    if (count($parts) < 2) {
+                        continue;
+                    }
+
+                    $tconst = $parts[0];
+                    if (! isset($needed[$tconst])) {
+                        continue;
+                    }
+
+                    if (is_numeric($parts[1])) {
+                        $ratings[$tconst] = round((float) $parts[1], 1);
+                        if (count($ratings) === $targetCount) {
+                            break;
+                        }
+                    }
+                }
+            } finally {
+                gzclose($gz);
+            }
+        } catch (\Throwable) {
+            return [];
+        } finally {
+            @unlink($tmpPath);
+        }
+
+        return $ratings;
     }
 
     private function tryImdbHtml(string $imdbId): ?array

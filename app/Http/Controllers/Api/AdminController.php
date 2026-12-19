@@ -457,7 +457,7 @@ class AdminController extends Controller
         }
 
         return response()->json([
-            'message' => "Tarama tamamlandı: {$result['audio']} ses, {$result['subtitles']} altyazı eklendi; {$result['skipped']} dosya atlandı.",
+            'message' => "Tarama tamamlandı: {$result['audio']} ses, {$result['subtitles']} altyazı, {$result['zips']} zip eklendi; {$result['skipped']} dosya atlandı.",
             'data' => $result,
         ]);
     }
