@@ -24,7 +24,8 @@ class VipEndpointsEnforcementTest extends TestCase
         Storage::fake('local');
         Queue::fake();
 
-        $user = User::factory()->create([
+        $plan = $this->createUnlimitedActivePlan();
+        $user = $this->createUserWithPlan($plan, [
             'vip_custom_limits' => [
                 'monthly_zip_limit' => 1,
                 'daily_zip_download_limit' => 1,
@@ -119,14 +120,15 @@ class VipEndpointsEnforcementTest extends TestCase
         ]);
         $restrictedPlan->audioCodecs()->sync([$ac3->id]);
 
-        $owner = User::factory()->create([
+        $unlimitedPlan = $this->createUnlimitedActivePlan('unlimited-zip-plan');
+        $owner = $this->createUserWithPlan($unlimitedPlan, [
             'vip_custom_limits' => [
                 'monthly_zip_limit' => 5,
                 'daily_zip_download_limit' => 5,
                 'monthly_zip_download_limit' => 5,
             ],
         ]);
-        $noZipDownloadUser = User::factory()->create([
+        $noZipDownloadUser = $this->createUserWithPlan($unlimitedPlan, [
             'vip_custom_limits' => [
                 'monthly_zip_limit' => 5,
                 'daily_zip_download_limit' => 0,
@@ -175,14 +177,15 @@ class VipEndpointsEnforcementTest extends TestCase
     {
         Queue::fake();
 
-        $user = User::factory()->create([
+        $plan = $this->createUnlimitedActivePlan('unlimited-request-plan');
+        $user = $this->createUserWithPlan($plan, [
             'vip_custom_limits' => [
                 'daily_request_limit' => 1,
                 'weekly_request_limit' => 5,
                 'monthly_request_limit' => 5,
             ],
         ]);
-        $zeroQuotaUser = User::factory()->create([
+        $zeroQuotaUser = $this->createUserWithPlan($plan, [
             'vip_custom_limits' => [
                 'daily_request_limit' => 0,
                 'weekly_request_limit' => 0,
@@ -314,6 +317,31 @@ class VipEndpointsEnforcementTest extends TestCase
             'fps_sync' => '23.976',
             'delay_ms' => 0,
         ])->assertCreated();
+    }
+
+    private function createUnlimitedActivePlan(string $slug = 'test-unlimited-plan'): VipPlan
+    {
+        return VipPlan::create([
+            'name' => 'Test Unlimited',
+            'slug' => $slug,
+            'description' => 'Active unlimited baseline plan for tests',
+            'features' => [],
+            'is_active' => true,
+            'all_codecs_allowed' => true,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function createUserWithPlan(VipPlan $plan, array $attributes = []): User
+    {
+        return User::factory()->create(array_merge([
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDay(),
+            'vip_expires_at' => now()->addMonth(),
+        ], $attributes));
     }
 
     /**

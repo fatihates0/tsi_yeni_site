@@ -11,6 +11,7 @@ use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\StorageServer;
 use App\Models\User;
+use App\Models\VipPlan;
 use App\Services\ExternalStorageService;
 use App\Services\VipAccessService;
 use Closure;
@@ -28,7 +29,7 @@ class MediaWorkflowTest extends TestCase
     public function test_missing_audio_does_not_consume_quota_and_a_ready_download_counts_once(): void
     {
         Storage::fake('local');
-        $user = User::factory()->create(['vip_custom_limits' => ['daily_download_limit' => 1]]);
+        $user = $this->createUserWithActivePlan(['vip_custom_limits' => ['daily_download_limit' => 1]]);
         $track = $this->createTrack();
         $url = "/api/tracks/{$track->id}";
 
@@ -47,7 +48,7 @@ class MediaWorkflowTest extends TestCase
     public function test_pending_conversions_reserve_quota_and_a_failed_conversion_releases_it(): void
     {
         Queue::fake();
-        $user = User::factory()->create(['vip_custom_limits' => ['daily_convert_limit' => 1]]);
+        $user = $this->createUserWithActivePlan(['vip_custom_limits' => ['daily_convert_limit' => 1]]);
         $track = $this->createTrack();
         $session = $this->actingAs($user)->postJson('/api/converter/session', ['audio_track_id' => $track->id])->assertCreated();
         $parameters = [
@@ -108,9 +109,10 @@ class MediaWorkflowTest extends TestCase
     {
         Storage::fake('local');
         Queue::fake();
-        $user = User::factory()->create();
-        $otherUser = User::factory()->create();
-        $outsider = User::factory()->create();
+        $plan = $this->createUnlimitedActivePlan();
+        $user = $this->createUserWithActivePlan([], $plan);
+        $otherUser = $this->createUserWithActivePlan([], $plan);
+        $outsider = $this->createUserWithActivePlan([], $plan);
         $server = StorageServer::create(['name' => 'ZIP', 'driver' => 's3', 'host' => 'https://objects.example.test', 'bucket' => 'media']);
         $track = $this->createTrack();
         Storage::disk('local')->put($track->file_path, 'audio');
@@ -179,7 +181,7 @@ class MediaWorkflowTest extends TestCase
         StorageServer::create(['name' => 'Başka sunucu', 'driver' => 's3', 'host' => 'https://objects.example.test', 'bucket' => 'media']);
         $track = $this->createTrack();
         $track->update(['storage_server_id' => $existing->id]);
-        $user = User::factory()->create();
+        $user = $this->createUserWithActivePlan();
 
         $queued = $this->actingAs($user)->postJson("/api/media/{$track->media_item_id}/seasons/1/zip")->assertAccepted();
         $job = Queue::pushed(BuildSeasonArchive::class)->sole();
@@ -271,6 +273,33 @@ class MediaWorkflowTest extends TestCase
 
         $this->getJson('/api/media/'.$track->mediaItem->slug)->assertOk();
         Http::assertNothingSent();
+    }
+
+    private function createUnlimitedActivePlan(): VipPlan
+    {
+        return VipPlan::create([
+            'name' => 'Test Unlimited',
+            'slug' => 'test-unlimited-'.uniqid(),
+            'description' => 'Active unlimited baseline plan for tests',
+            'features' => [],
+            'is_active' => true,
+            'all_codecs_allowed' => true,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function createUserWithActivePlan(array $attributes = [], ?VipPlan $plan = null): User
+    {
+        $plan ??= $this->createUnlimitedActivePlan();
+
+        return User::factory()->create(array_merge([
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDay(),
+            'vip_expires_at' => now()->addMonth(),
+        ], $attributes));
     }
 
     private function createTrack(): AudioTrack
