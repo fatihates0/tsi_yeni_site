@@ -360,36 +360,63 @@ export default function VipPlansPage() {
             </div>
 
             {/* Feature Comparison Table */}
-            {plans.length > 0 && (
+            {plans.length > 0 && (() => {
+                const planGroups = plans.map((plan) => {
+                    const list = getPlanPricingList(plan);
+                    const cols = list.length > 0 ? list : [getPlanPricing(plan)];
+                    return { plan, cols };
+                });
+                const comparisonColumns = planGroups.flatMap(({ plan, cols }) =>
+                    cols.map((opt, idx) => ({
+                        plan,
+                        opt,
+                        isGroupStart: idx === 0,
+                        isMultiCycle: cols.length > 1,
+                    }))
+                );
+
+                return (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] overflow-hidden">
                     <div className="px-[24px] py-[18px] border-b border-[#2a343c] flex flex-wrap items-center justify-between gap-2">
                         <div>
                             <h2 className="font-bold text-[#f9f8ff] text-[16px]">Paket Karşılaştırma Tablosu</h2>
                             <p className="text-[12px] text-[#959ca3] mt-0.5">
-                                Kartlardan seçtiğiniz dönemlere göre tüm limit ve yetkileri yan yana karşılaştırın.
+                                Tüm paket ve dönem seçeneklerinin limit ve yetkilerini yan yana karşılaştırın.
                             </p>
                         </div>
                     </div>
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse min-w-[680px]">
+                        <table className="w-full text-left border-collapse min-w-[760px]">
                             <thead>
-                                <tr className="border-b border-[#2a343c] bg-[#0e1518]/60">
-                                    <th className="py-3.5 px-5 text-[12px] font-semibold text-[#959ca3] w-[220px]">Özellik</th>
-                                    {plans.map((plan) => {
-                                        const ap = getPlanPricing(plan);
-                                        const cardInstallments = Array.isArray(plan.installment_options)
-                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
-                        : [];
-
-                    return (
-                                            <th key={plan.id} className="py-3.5 px-4 text-center">
-                                                <div className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</div>
-                                                <div className="text-[11px] font-semibold text-[#f5c518] mt-0.5">
-                                                    ₺{ap.price} {ap.periodLabel}
-                                                </div>
-                                            </th>
-                                        );
-                                    })}
+                                <tr className="border-b border-[#2a343c]/60 bg-[#0e1518]/80">
+                                    <th rowSpan={2} className="py-3 px-5 text-[12px] font-semibold text-[#959ca3] w-[200px] align-middle">
+                                        Özellik
+                                    </th>
+                                    {planGroups.map(({ plan, cols }) => (
+                                        <th
+                                            key={plan.id}
+                                            colSpan={cols.length}
+                                            className={`pt-3 pb-1.5 px-3 text-center border-l border-[#2a343c] ${
+                                                cols.length > 1 ? 'bg-[#f5c518]/[0.04]' : ''
+                                            }`}
+                                        >
+                                            <span className="font-bold text-[13px] text-[#f9f8ff]">{plan.name}</span>
+                                        </th>
+                                    ))}
+                                </tr>
+                                <tr className="border-b border-[#2a343c] bg-[#0e1518]/50">
+                                    {comparisonColumns.map(({ plan, opt, isGroupStart, isMultiCycle }) => (
+                                        <th
+                                            key={`${plan.id}-${opt.key}`}
+                                            className={`pt-1 pb-2.5 text-center ${
+                                                isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.04]' : 'px-4'
+                                            } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'}`}
+                                        >
+                                            <div className="text-[11px] font-semibold text-[#f5c518]">
+                                                {opt.shortLabel} · ₺{opt.price}
+                                            </div>
+                                        </th>
+                                    ))}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-[#2a343c]/60 text-[12.5px]">
@@ -473,22 +500,22 @@ export default function VipPlansPage() {
                                 ].map((row) => (
                                     <tr key={row.label} className="hover:bg-[#1b242b]/40 transition-colors">
                                         <td className="py-3 px-5 font-semibold text-[#f9f8ff]">{row.label}</td>
-                                        {plans.map((plan) => {
-                                            const ap = getPlanPricing(plan);
-                                            const cfg = getEffectivePlanConfig(plan, ap.key);
-                                            const cell = row.render(cfg, plan, ap.key);
+                                        {comparisonColumns.map(({ plan, opt, isGroupStart, isMultiCycle }) => {
+                                            const cfg = getEffectivePlanConfig(plan, opt.key);
+                                            const cell = row.render(cfg, plan, opt.key);
                                             const cls =
                                                 cell.tone === 'unlimited'
                                                     ? 'text-emerald-400 font-semibold'
                                                     : cell.tone === 'off'
                                                         ? 'text-red-400/90 font-semibold'
                                                         : 'text-[#f9f8ff]';
-                                            const cardInstallments = Array.isArray(plan.installment_options)
-                        ? plan.installment_options.filter((opt) => !opt.cycle || opt.cycle === activePricing.key)
-                        : [];
-
-                    return (
-                                                <td key={plan.id} className={`py-3 px-4 text-center ${cls}`}>
+                                            return (
+                                                <td
+                                                    key={`${plan.id}-${opt.key}`}
+                                                    className={`py-3 text-center ${
+                                                        isMultiCycle ? 'px-2.5 bg-[#f5c518]/[0.02]' : 'px-4'
+                                                    } ${isGroupStart ? 'border-l border-[#2a343c]' : 'border-l border-[#2a343c]/25'} ${cls}`}
+                                                >
                                                     {cell.text}
                                                 </td>
                                             );
@@ -499,7 +526,8 @@ export default function VipPlansPage() {
                         </table>
                     </div>
                 </div>
-            )}
+                );
+            })()}
         </div>
     );
 }
