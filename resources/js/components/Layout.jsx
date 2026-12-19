@@ -44,7 +44,7 @@ const SECONDARY_NAV = [
 ];
 
 export default function Layout({ children }) {
-    const { user, logout, notify, categoryFilter, setCategoryFilter } = useApp();
+    const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
@@ -635,6 +635,8 @@ export default function Layout({ children }) {
                                 </div>
                             )}
                         </div>
+                    ) : authLoading ? (
+                        <div className="h-[42px] md:h-[46px] w-[140px] rounded-[24px] bg-[#1f2830]/60 animate-pulse shrink-0" />
                     ) : (
                         <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                             <Link

@@ -3,9 +3,19 @@ import { api } from '../lib/api';
 
 const AppContext = createContext(null);
 
+function readInitialAuth() {
+    if (typeof window === 'undefined') return { hasInitial: false, user: null };
+    const payload = window.__INITIAL_AUTH__;
+    if (payload && typeof payload === 'object' && Object.prototype.hasOwnProperty.call(payload, 'user')) {
+        return { hasInitial: true, user: payload.user ?? null };
+    }
+    return { hasInitial: false, user: null };
+}
+
 export function AppProvider({ children }) {
-    const [user, setUser] = useState(null);
-    const [authLoading, setAuthLoading] = useState(true);
+    const initialAuth = readInitialAuth();
+    const [user, setUser] = useState(initialAuth.user);
+    const [authLoading, setAuthLoading] = useState(!initialAuth.hasInitial);
     const [recentDownloads, setRecentDownloads] = useState([]);
     const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'movie' | 'series'
     const [toasts, setToasts] = useState([]);

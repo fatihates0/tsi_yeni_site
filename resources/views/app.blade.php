@@ -7,6 +7,7 @@
     <title>TSI — TürkçeSesİndir.com</title>
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=poppins:400,500,600,700&display=swap" rel="stylesheet" />
+    <script>window.__INITIAL_AUTH__ = @json(['user' => auth()->user()]);</script>
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.jsx'])
 </head>

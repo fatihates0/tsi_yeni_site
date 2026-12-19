@@ -28,7 +28,7 @@ function emitNotificationsUpdated() {
 }
 
 export default function NotificationsPage() {
-    const { user, notify } = useApp();
+    const { user, authLoading, notify } = useApp();
     const navigate = useNavigate();
 
     const [items, setItems] = useState([]);
@@ -43,6 +43,7 @@ export default function NotificationsPage() {
     const [confirmClearAll, setConfirmClearAll] = useState(false);
 
     const loadNotifications = useCallback(async (targetPage = page, targetFilter = filter) => {
+        if (authLoading) return;
         if (!user?.id) {
             setItems([]);
             setLoading(false);
@@ -67,7 +68,7 @@ export default function NotificationsPage() {
         } finally {
             setLoading(false);
         }
-    }, [user?.id, page, filter, notify]);
+    }, [authLoading, user?.id, page, filter, notify]);
 
     useEffect(() => {
         loadNotifications(page, filter);
@@ -168,6 +169,14 @@ export default function NotificationsPage() {
 
         navigate(item.data.url);
     };
+
+    if (authLoading) {
+        return (
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 text-center text-[13px] text-[#959ca3]">
+                Yükleniyor...
+            </div>
+        );
+    }
 
     if (!user) {
         return (
