@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\VipAccessService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -16,6 +17,7 @@ class VipPlan extends Model
         'features' => 'array',
         'allowed_channels' => 'array',
         'pricing_options' => 'array',
+        'cycle_overrides' => 'array',
         'is_popular' => 'boolean',
         'is_active' => 'boolean',
         'is_lifetime' => 'boolean',
@@ -101,86 +103,162 @@ class VipPlan extends Model
     }
 
     /**
-     * Build showcase feature lines dynamically from the plan's real settings.
+     * Resolve effective plan configuration for a specific billing cycle,
+     * merging base plan attributes with `cycle_overrides[$cycle]`.
+     * Explicit null values in `cycle_overrides[$cycle]` represent unlimited.
+     *
+     * @return array<string, mixed>
      */
-    public function buildDynamicFeatures(): array
+    public function effectiveConfigForCycle(?string $cycle): array
     {
+        $overrides = is_array($this->cycle_overrides) ? $this->cycle_overrides : [];
+        $cycleOverride = ($cycle !== null && isset($overrides[$cycle]) && is_array($overrides[$cycle]))
+            ? $overrides[$cycle]
+            : [];
+
+        $config = [];
+        foreach (VipAccessService::LIMIT_KEYS as $key) {
+            if (array_key_exists($key, $cycleOverride)) {
+                $val = $cycleOverride[$key];
+                $config[$key] = ($val === null || $val === '') ? null : (int) $val;
+            } else {
+                $val = $this->{$key};
+                $config[$key] = $val === null ? null : (int) $val;
+            }
+        }
+
+        if (array_key_exists('allowed_channels', $cycleOverride)) {
+            $channels = $cycleOverride['allowed_channels'];
+            $config['allowed_channels'] = is_array($channels) && count($channels) > 0
+                ? array_values(array_filter($channels))
+                : null;
+        } else {
+            $config['allowed_channels'] = is_array($this->allowed_channels) && count($this->allowed_channels) > 0
+                ? array_values($this->allowed_channels)
+                : null;
+        }
+
+        $config['queue_name'] = array_key_exists('queue_name', $cycleOverride) && $cycleOverride['queue_name']
+            ? (string) $cycleOverride['queue_name']
+            : ($this->queue_name ?: 'convert');
+
+        $config['allow_rollover'] = array_key_exists('allow_rollover', $cycleOverride)
+            ? (bool) $cycleOverride['allow_rollover']
+            : (bool) $this->allow_rollover;
+
+        if (array_key_exists('all_codecs_allowed', $cycleOverride)) {
+            $config['all_codecs_allowed'] = (bool) $cycleOverride['all_codecs_allowed'];
+        } elseif (array_key_exists('audio_codec_ids', $cycleOverride) && is_array($cycleOverride['audio_codec_ids'])) {
+            $config['all_codecs_allowed'] = false;
+        } else {
+            $config['all_codecs_allowed'] = (bool) $this->all_codecs_allowed;
+        }
+
+        $config['audio_codec_ids'] = (array_key_exists('audio_codec_ids', $cycleOverride) && is_array($cycleOverride['audio_codec_ids']))
+            ? array_values(array_map('intval', $cycleOverride['audio_codec_ids']))
+            : null;
+
+        return $config;
+    }
+
+    /**
+     * Build showcase feature lines dynamically from the plan's real settings
+     * (optionally scoped to a specific billing cycle).
+     *
+     * @return array<int, string>
+     */
+    public function buildDynamicFeatures(?string $cycle = null): array
+    {
+        $cfg = $this->effectiveConfigForCycle($cycle);
         $items = [];
-        if ($this->is_lifetime) {
+        if ($this->is_lifetime || $cycle === 'lifetime') {
             $items[] = 'Süresiz (Lifetime) üyelik';
         }
-        $hasConvertAccess = $this->monthly_convert_limit === null || $this->monthly_convert_limit > 0;
+        $hasConvertAccess = $cfg['monthly_convert_limit'] === null || $cfg['monthly_convert_limit'] > 0;
 
-        if ($this->monthly_convert_limit === null) {
+        if ($cfg['monthly_convert_limit'] === null) {
             $items[] = 'Sınırsız aylık ses dönüştürme';
-        } elseif ($this->monthly_convert_limit > 0) {
-            $items[] = "Aylık {$this->monthly_convert_limit} ses dönüştürme hakkı";
+        } elseif ($cfg['monthly_convert_limit'] > 0) {
+            $items[] = "Aylık {$cfg['monthly_convert_limit']} ses dönüştürme hakkı";
         }
 
-        if ($hasConvertAccess && $this->daily_convert_limit !== null && $this->daily_convert_limit > 0) {
-            $items[] = "Günlük maks. {$this->daily_convert_limit} dönüştürme";
+        if ($hasConvertAccess && $cfg['daily_convert_limit'] !== null && $cfg['daily_convert_limit'] > 0) {
+            $items[] = "Günlük maks. {$cfg['daily_convert_limit']} dönüştürme";
         }
-        if ($hasConvertAccess && $this->weekly_convert_limit !== null && $this->weekly_convert_limit > 0) {
-            $items[] = "Haftalık maks. {$this->weekly_convert_limit} dönüştürme";
+        if ($hasConvertAccess && $cfg['weekly_convert_limit'] !== null && $cfg['weekly_convert_limit'] > 0) {
+            $items[] = "Haftalık maks. {$cfg['weekly_convert_limit']} dönüştürme";
         }
 
-        if ($this->monthly_request_limit === null) {
+        if ($cfg['monthly_request_limit'] === null) {
             $items[] = 'Sınırsız aylık ses talebi';
-        } elseif ($this->monthly_request_limit > 0) {
-            $items[] = "Aylık {$this->monthly_request_limit} ses talebi hakkı";
+        } elseif ($cfg['monthly_request_limit'] > 0) {
+            $items[] = "Aylık {$cfg['monthly_request_limit']} ses talebi hakkı";
         }
 
-        if ($this->monthly_download_limit !== null && $this->monthly_download_limit > 0) {
-            $items[] = "Aylık {$this->monthly_download_limit} ses indirme hakkı";
+        if ($cfg['daily_download_limit'] !== null && $cfg['daily_download_limit'] > 0) {
+            $items[] = "Günlük {$cfg['daily_download_limit']} ses indirme hakkı";
+        }
+        if ($cfg['monthly_download_limit'] !== null && $cfg['monthly_download_limit'] > 0) {
+            $items[] = "Aylık {$cfg['monthly_download_limit']} ses indirme hakkı";
         }
 
-        if ($this->monthly_zip_limit === null) {
+        if ($cfg['monthly_zip_limit'] === null) {
             $items[] = 'Sınırsız aylık sezon ZIP paketi';
-        } elseif ($this->monthly_zip_limit > 0) {
-            $items[] = "Aylık {$this->monthly_zip_limit} sezon ZIP paketi hakkı";
+        } elseif ($cfg['monthly_zip_limit'] > 0) {
+            $items[] = "Aylık {$cfg['monthly_zip_limit']} sezon ZIP paketi hakkı";
         }
 
-        if ($this->monthly_zip_download_limit === null) {
+        if ($cfg['monthly_zip_download_limit'] === null) {
             $items[] = 'Sınırsız aylık sezon ZIP indirme';
-        } elseif ($this->monthly_zip_download_limit > 0) {
-            $items[] = "Aylık {$this->monthly_zip_download_limit} sezon ZIP indirme hakkı";
+        } elseif ($cfg['monthly_zip_download_limit'] > 0) {
+            $items[] = "Aylık {$cfg['monthly_zip_download_limit']} sezon ZIP indirme hakkı";
         }
-        if ($this->daily_zip_download_limit !== null && $this->daily_zip_download_limit > 0 && $this->monthly_zip_download_limit !== 0) {
-            $items[] = "Günlük maks. {$this->daily_zip_download_limit} sezon ZIP indirme";
+        if ($cfg['daily_zip_download_limit'] !== null && $cfg['daily_zip_download_limit'] > 0 && $cfg['monthly_zip_download_limit'] !== 0) {
+            $items[] = "Günlük maks. {$cfg['daily_zip_download_limit']} sezon ZIP indirme";
         }
 
-        if ($hasConvertAccess && $this->concurrent_convert_limit !== null && $this->concurrent_convert_limit > 0) {
-            $items[] = "Eşzamanlı {$this->concurrent_convert_limit} dönüştürme işlemi";
+        if ($hasConvertAccess && $cfg['concurrent_convert_limit'] !== null && $cfg['concurrent_convert_limit'] > 0) {
+            $items[] = "Eşzamanlı {$cfg['concurrent_convert_limit']} dönüştürme işlemi";
         }
 
         if ($hasConvertAccess) {
-            $items[] = $this->queue_name === 'vip_convert'
+            $items[] = $cfg['queue_name'] === 'vip_convert'
                 ? 'VIP öncelikli dönüştürme kuyruğu'
                 : 'Standart dönüştürme kuyruğu';
         }
 
-        if ($this->max_file_size_mb !== null && $this->max_file_size_mb > 0) {
-            $items[] = "Maks. {$this->max_file_size_mb} MB dosya boyutu";
+        if ($cfg['max_file_size_mb'] !== null && $cfg['max_file_size_mb'] > 0) {
+            $items[] = "Maks. {$cfg['max_file_size_mb']} MB dosya boyutu";
         }
 
-        if ($this->min_bitrate_kbps !== null && $this->max_bitrate_kbps !== null) {
-            $items[] = "{$this->min_bitrate_kbps}–{$this->max_bitrate_kbps} kbps bitrate aralığı";
-        } elseif ($this->max_bitrate_kbps !== null) {
-            $items[] = "Maks. {$this->max_bitrate_kbps} kbps bitrate desteği";
-        } elseif ($this->min_bitrate_kbps !== null) {
-            $items[] = "Min. {$this->min_bitrate_kbps} kbps bitrate desteği";
+        if ($cfg['min_bitrate_kbps'] !== null && $cfg['max_bitrate_kbps'] !== null) {
+            $items[] = "{$cfg['min_bitrate_kbps']}–{$cfg['max_bitrate_kbps']} kbps bitrate aralığı";
+        } elseif ($cfg['max_bitrate_kbps'] !== null) {
+            $items[] = "Maks. {$cfg['max_bitrate_kbps']} kbps bitrate desteği";
+        } elseif ($cfg['min_bitrate_kbps'] !== null) {
+            $items[] = "Min. {$cfg['min_bitrate_kbps']} kbps bitrate desteği";
         }
 
-        if (is_array($this->allowed_channels) && count($this->allowed_channels) > 0) {
-            $items[] = 'İzinli kanallar: '.implode(', ', $this->allowed_channels);
+        if (is_array($cfg['allowed_channels']) && count($cfg['allowed_channels']) > 0) {
+            $items[] = 'İzinli kanallar: '.implode(', ', $cfg['allowed_channels']);
         }
 
-        if ($this->all_codecs_allowed) {
+        if ($cfg['all_codecs_allowed']) {
             $items[] = 'Tüm ses codec formatlarına tam erişim';
         } else {
-            $codecNames = $this->relationLoaded('audioCodecs')
-                ? $this->audioCodecs->pluck('name')->all()
-                : $this->audioCodecs()->pluck('name')->all();
+            if ($cfg['audio_codec_ids'] !== null) {
+                $codecNames = count($cfg['audio_codec_ids']) > 0
+                    ? AudioCodec::whereIn('id', $cfg['audio_codec_ids'])
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->pluck('name')
+                        ->all()
+                    : [];
+            } else {
+                $codecNames = $this->relationLoaded('audioCodecs')
+                    ? $this->audioCodecs->pluck('name')->all()
+                    : $this->audioCodecs()->pluck('name')->all();
+            }
             if (count($codecNames) > 0) {
                 $preview = implode(', ', array_slice($codecNames, 0, 5));
                 $extra = count($codecNames) > 5 ? ' +'.(count($codecNames) - 5).' format' : '';
@@ -192,7 +270,7 @@ class VipPlan extends Model
             ? 'Takvim ayına göre aylık kota yenileme'
             : 'VIP başlangıç tarihine göre aylık yenileme';
 
-        if ($this->allow_rollover) {
+        if ($cfg['allow_rollover']) {
             $items[] = 'Kullanılmayan aylık haklar sonraki aya devreder';
         }
 

@@ -190,6 +190,13 @@ class SettingsController extends Controller
                 $data = $plan->toArray();
                 $data['features'] = $plan->buildDynamicFeatures();
                 $data['pricing_options'] = $plan->resolvedPricingOptions();
+                $data['cycle_overrides'] = $plan->cycle_overrides ?? [];
+
+                $cycleFeatures = [];
+                foreach (VipPlan::PRICING_CYCLES as $cycle) {
+                    $cycleFeatures[$cycle] = $plan->buildDynamicFeatures($cycle);
+                }
+                $data['cycle_features'] = $cycleFeatures;
 
                 return $data;
             });

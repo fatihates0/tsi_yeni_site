@@ -441,7 +441,7 @@ class AdminVipController extends Controller
             $slugRule[] = "unique:vip_plans,slug,{$ignoreId}";
         }
 
-        $data = $request->validate([
+        $rules = [
             'name' => ['required', 'string', 'max:120'],
             'slug' => $slugRule,
             'badge' => ['nullable', 'string', 'max:60'],
@@ -454,6 +454,7 @@ class AdminVipController extends Controller
             'pricing_options.6' => ['nullable', 'integer', 'min:0'],
             'pricing_options.12' => ['nullable', 'integer', 'min:0'],
             'pricing_options.lifetime' => ['nullable', 'integer', 'min:0'],
+            'cycle_overrides' => ['nullable', 'array'],
             'currency' => ['nullable', 'string', 'max:10'],
             'duration_days' => ['nullable', 'integer', 'min:1', 'max:3650'],
             'is_lifetime' => ['boolean'],
@@ -484,7 +485,40 @@ class AdminVipController extends Controller
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'audio_codec_ids' => ['nullable', 'array'],
             'audio_codec_ids.*' => ['integer', 'exists:audio_codecs,id'],
-        ]);
+        ];
+
+        foreach (VipPlan::PRICING_CYCLES as $cycle) {
+            $prefix = "cycle_overrides.{$cycle}";
+            $rules[$prefix] = ['nullable', 'array'];
+            $rules["{$prefix}.daily_convert_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.weekly_convert_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_convert_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.daily_request_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.weekly_request_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_request_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.daily_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_zip_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.daily_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.concurrent_convert_limit"] = ['nullable', 'integer', 'min:1', 'max:100'];
+            $rules["{$prefix}.max_file_size_mb"] = ['nullable', 'integer', 'min:1', 'max:100000'];
+            $rules["{$prefix}.min_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
+            $rules["{$prefix}.max_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
+            $rules["{$prefix}.priority_level"] = ['nullable', 'integer', 'min:0', 'max:100'];
+            $rules["{$prefix}.allowed_channels"] = ['nullable', 'array'];
+            $rules["{$prefix}.queue_name"] = ['nullable', 'in:convert,vip_convert'];
+            $rules["{$prefix}.allow_rollover"] = ['nullable', 'boolean'];
+            $rules["{$prefix}.all_codecs_allowed"] = ['nullable', 'boolean'];
+            $rules["{$prefix}.audio_codec_ids"] = ['nullable', 'array'];
+            $rules["{$prefix}.audio_codec_ids.*"] = ['integer', 'exists:audio_codecs,id'];
+        }
+
+        $data = $request->validate($rules);
+
+        if (array_key_exists('cycle_overrides', $data)) {
+            $data['cycle_overrides'] = $this->normalizeCycleOverrides($data['cycle_overrides']);
+        }
 
         if (array_key_exists('pricing_options', $data) && is_array($data['pricing_options'])) {
             $normalized = [];
@@ -512,5 +546,58 @@ class AdminVipController extends Controller
         }
 
         return $data;
+    }
+
+    /**
+     * Normalize per-cycle overrides while preserving explicit null values
+     * (which represent unlimited overrides rather than inheriting from base plan).
+     *
+     * @param  array<string, mixed>|null  $raw
+     * @return array<string, array<string, mixed>>|null
+     */
+    private function normalizeCycleOverrides(?array $raw): ?array
+    {
+        if (! is_array($raw) || count($raw) === 0) {
+            return null;
+        }
+
+        $allowedKeys = array_merge(
+            VipAccessService::LIMIT_KEYS,
+            ['allowed_channels', 'queue_name', 'allow_rollover', 'all_codecs_allowed', 'audio_codec_ids']
+        );
+
+        $normalized = [];
+        foreach (VipPlan::PRICING_CYCLES as $cycle) {
+            $cycleInput = $raw[$cycle] ?? null;
+            if (! is_array($cycleInput) || count($cycleInput) === 0) {
+                continue;
+            }
+
+            $cleaned = [];
+            foreach ($cycleInput as $k => $v) {
+                if (! in_array($k, $allowedKeys, true)) {
+                    continue;
+                }
+                if (in_array($k, VipAccessService::LIMIT_KEYS, true)) {
+                    $cleaned[$k] = ($v === null || $v === '') ? null : (int) $v;
+                } elseif ($k === 'allowed_channels') {
+                    $cleaned[$k] = is_array($v) ? array_values(array_filter(array_map('strval', $v))) : null;
+                } elseif ($k === 'audio_codec_ids') {
+                    $cleaned[$k] = is_array($v) ? array_values(array_map('intval', $v)) : null;
+                } elseif ($k === 'all_codecs_allowed' || $k === 'allow_rollover') {
+                    if ($v !== null) {
+                        $cleaned[$k] = (bool) $v;
+                    }
+                } elseif ($k === 'queue_name' && in_array($v, ['convert', 'vip_convert'], true)) {
+                    $cleaned[$k] = $v;
+                }
+            }
+
+            if (count($cleaned) > 0) {
+                $normalized[$cycle] = $cleaned;
+            }
+        }
+
+        return count($normalized) > 0 ? $normalized : null;
     }
 }

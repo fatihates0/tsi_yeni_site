@@ -735,4 +735,122 @@ class VipAccessSystemTest extends TestCase
         $this->assertSame('lifetime', $lifetimeHistory->meta['billing_cycle'] ?? null);
         $this->assertSame(2500, $lifetimeHistory->meta['price'] ?? null);
     }
+
+    public function test_per_cycle_overrides_and_user_custom_override_precedence(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $codecA = AudioCodec::firstOrCreate(['name' => 'CycleCodecA'], ['is_active' => true, 'sort_order' => 101]);
+        $codecB = AudioCodec::firstOrCreate(['name' => 'CycleCodecB'], ['is_active' => true, 'sort_order' => 102]);
+        $codecC = AudioCodec::firstOrCreate(['name' => 'CycleCodecC'], ['is_active' => true, 'sort_order' => 103]);
+
+        $planRes = $this->actingAs($admin)
+            ->postJson('/api/admin/vip-plans', [
+                'name' => 'Cycle Tier VIP',
+                'description' => 'Plan with per-cycle overrides',
+                'currency' => 'TRY',
+                'is_active' => true,
+                'daily_download_limit' => 2,
+                'monthly_convert_limit' => 20,
+                'queue_name' => 'convert',
+                'allow_rollover' => false,
+                'all_codecs_allowed' => false,
+                'audio_codec_ids' => [$codecA->id],
+                'pricing_options' => [
+                    '1' => 100,
+                    '3' => 270,
+                    '6' => 500,
+                    '12' => 900,
+                    'lifetime' => 2500,
+                ],
+                'cycle_overrides' => [
+                    '6' => [
+                        'daily_download_limit' => 5,
+                        'audio_codec_ids' => [$codecA->id, $codecB->id],
+                    ],
+                    'lifetime' => [
+                        'daily_download_limit' => 10,
+                        'monthly_convert_limit' => null,
+                        'queue_name' => 'vip_convert',
+                        'allow_rollover' => true,
+                        'all_codecs_allowed' => true,
+                    ],
+                ],
+            ])
+            ->assertCreated();
+
+        $planId = $planRes->json('data.id');
+        $planRes->assertJsonPath('data.cycle_overrides.6.daily_download_limit', 5)
+            ->assertJsonPath('data.cycle_overrides.lifetime.daily_download_limit', 10)
+            ->assertJsonPath('data.cycle_overrides.lifetime.monthly_convert_limit', null)
+            ->assertJsonPath('data.cycle_overrides.lifetime.all_codecs_allowed', true);
+
+        // Public vip-plans endpoint exposes cycle_overrides and per-cycle cycle_features.
+        $publicRes = $this->getJson('/api/vip-plans')->assertOk();
+        $planRow = collect($publicRes->json('data'))->firstWhere('id', $planId);
+        $this->assertNotNull($planRow);
+        $this->assertSame(5, $planRow['cycle_overrides']['6']['daily_download_limit'] ?? null);
+        $this->assertContains('Günlük 5 ses indirme hakkı', $planRow['cycle_features']['6'] ?? []);
+        $this->assertContains('Günlük 10 ses indirme hakkı', $planRow['cycle_features']['lifetime'] ?? []);
+        $this->assertContains('Sınırsız aylık ses dönüştürme', $planRow['cycle_features']['lifetime'] ?? []);
+        $this->assertContains('Tüm ses codec formatlarına tam erişim', $planRow['cycle_features']['lifetime'] ?? []);
+
+        // Assign 6-month cycle to userSix.
+        $userSix = User::factory()->create();
+        $sixRes = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$userSix->id}/vip/assign", [
+                'vip_plan_id' => $planId,
+                'billing_cycle' => '6',
+            ])
+            ->assertOk();
+
+        $this->assertSame('6', $userSix->fresh()->vip_billing_cycle);
+        $sixRes->assertJsonPath('vip_summary.billing_cycle', '6')
+            ->assertJsonPath('vip_summary.limits.daily_download_limit', 5)
+            ->assertJsonPath('vip_summary.limits.monthly_convert_limit', 20)
+            ->assertJsonPath('vip_summary.limits.queue_name', 'convert')
+            ->assertJsonPath('vip_summary.limits.all_codecs_allowed', false)
+            ->assertJsonPath('vip_summary.allowed_codec_ids', [$codecA->id, $codecB->id]);
+
+        // Assign lifetime cycle to userLifetime on the same plan.
+        $userLifetime = User::factory()->create();
+        $lifeRes = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$userLifetime->id}/vip/assign", [
+                'vip_plan_id' => $planId,
+                'billing_cycle' => 'lifetime',
+            ])
+            ->assertOk();
+
+        $this->assertSame('lifetime', $userLifetime->fresh()->vip_billing_cycle);
+        $lifeRes->assertJsonPath('vip_summary.billing_cycle', 'lifetime')
+            ->assertJsonPath('vip_summary.limits.daily_download_limit', 10)
+            ->assertJsonPath('vip_summary.limits.monthly_convert_limit', null)
+            ->assertJsonPath('vip_summary.limits.queue_name', 'vip_convert')
+            ->assertJsonPath('vip_summary.limits.allow_rollover', true)
+            ->assertJsonPath('vip_summary.limits.all_codecs_allowed', true)
+            ->assertJsonPath('vip_summary.allowed_codec_ids', null);
+
+        // User custom overrides take precedence over cycle_overrides (including explicit null).
+        $overrideRes = $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$userSix->id}/vip/overrides", [
+                'vip_custom_limits' => [
+                    'daily_download_limit' => null,
+                    'allowed_codec_ids' => [$codecC->id],
+                ],
+            ])
+            ->assertOk();
+
+        $overrideRes->assertJsonPath('vip_summary.limits.daily_download_limit', null)
+            ->assertJsonPath('vip_summary.limits.monthly_convert_limit', 20)
+            ->assertJsonPath('vip_summary.allowed_codec_ids', [$codecC->id]);
+
+        // Revoking VIP clears vip_billing_cycle.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$userSix->id}/vip/assign", [
+                'vip_plan_id' => null,
+            ])
+            ->assertOk()
+            ->assertJsonPath('vip_summary.billing_cycle', null);
+
+        $this->assertNull($userSix->fresh()->vip_billing_cycle);
+    }
 }

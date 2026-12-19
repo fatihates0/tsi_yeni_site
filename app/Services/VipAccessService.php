@@ -136,17 +136,18 @@ class VipAccessService
             return $limits;
         }
 
-        $plan = $this->resolveEffectivePlan($user);
+        $activePlan = $this->resolveActivePlan($user);
+        $plan = $activePlan ?? $this->resolveFallbackPlan();
+        $planConfig = $plan ? $plan->effectiveConfigForCycle($activePlan ? $user->vip_billing_cycle : null) : null;
 
         $limits = [];
         foreach (self::LIMIT_KEYS as $key) {
             if (array_key_exists($key, $overrides)) {
                 $limits[$key] = $overrides[$key] === null || $overrides[$key] === '' ? null : (int) $overrides[$key];
-            } elseif ($plan === null) {
+            } elseif ($planConfig === null) {
                 $limits[$key] = 0;
             } else {
-                $val = $plan->{$key};
-                $limits[$key] = $val === null ? null : (int) $val;
+                $limits[$key] = $planConfig[$key];
             }
         }
 
@@ -154,12 +155,10 @@ class VipAccessService
             $limits['allowed_channels'] = is_array($overrides['allowed_channels'])
                 ? array_values(array_filter($overrides['allowed_channels']))
                 : null;
-        } elseif ($plan === null) {
+        } elseif ($planConfig === null) {
             $limits['allowed_channels'] = [];
         } else {
-            $limits['allowed_channels'] = is_array($plan->allowed_channels) && count($plan->allowed_channels) > 0
-                ? array_values($plan->allowed_channels)
-                : null;
+            $limits['allowed_channels'] = $planConfig['allowed_channels'];
         }
 
         if (array_key_exists('all_codecs_allowed', $overrides)) {
@@ -167,13 +166,13 @@ class VipAccessService
         } elseif (array_key_exists('allowed_codec_ids', $overrides) && is_array($overrides['allowed_codec_ids'])) {
             $limits['all_codecs_allowed'] = false;
         } else {
-            $limits['all_codecs_allowed'] = (bool) ($plan?->all_codecs_allowed ?? false);
+            $limits['all_codecs_allowed'] = (bool) ($planConfig['all_codecs_allowed'] ?? false);
         }
 
         $limits['priority_level'] = $limits['priority_level'] ?? 0;
-        $limits['queue_name'] = $overrides['queue_name'] ?? ($plan?->queue_name ?: 'convert');
+        $limits['queue_name'] = $overrides['queue_name'] ?? ($planConfig['queue_name'] ?? 'convert');
         $limits['billing_cycle_mode'] = $plan?->billing_cycle_mode ?: 'anniversary';
-        $limits['allow_rollover'] = (bool) ($plan?->allow_rollover ?? false);
+        $limits['allow_rollover'] = (bool) ($planConfig['allow_rollover'] ?? false);
 
         return $limits;
     }
@@ -196,13 +195,19 @@ class VipAccessService
             return array_values(array_map('intval', $overrides['allowed_codec_ids']));
         }
 
-        $plan = $this->resolveEffectivePlan($user);
+        $activePlan = $this->resolveActivePlan($user);
+        $plan = $activePlan ?? $this->resolveFallbackPlan();
         if (! $plan) {
             return [];
         }
 
-        if ($plan->all_codecs_allowed) {
+        $planConfig = $plan->effectiveConfigForCycle($activePlan ? $user->vip_billing_cycle : null);
+        if ($planConfig['all_codecs_allowed']) {
             return null;
+        }
+
+        if ($planConfig['audio_codec_ids'] !== null) {
+            return $planConfig['audio_codec_ids'];
         }
 
         return $plan->audioCodecs->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
@@ -312,7 +317,8 @@ class VipAccessService
      */
     public function computeMonthlyRollover(User $user, ?VipPlan $plan, array $currentMonthlyPeriod): array
     {
-        if (! $plan || ! $plan->allow_rollover) {
+        $limits = $this->effectiveLimits($user);
+        if (! $plan || ! ($limits['allow_rollover'] ?? false)) {
             return ['convert' => 0, 'request' => 0];
         }
 
@@ -331,7 +337,6 @@ class VipAccessService
             return ['convert' => 0, 'request' => 0];
         }
 
-        $limits = $this->effectiveLimits($user);
         $convertLimit = $limits['monthly_convert_limit'] ?? null;
         $requestLimit = $limits['monthly_request_limit'] ?? null;
 
@@ -769,12 +774,17 @@ class VipAccessService
                 $action = $expiresAt->greaterThan($previousExpiresAt) ? 'extended' : 'shortened';
             }
 
+            $billingCycle = ($plan !== null && ! empty($options['billing_cycle']))
+                ? (string) $options['billing_cycle']
+                : null;
+
             $locked->update([
                 'vip_plan' => $plan ? $plan->name : 'Standart Üye',
                 'vip_plan_id' => $plan?->id,
                 'vip_starts_at' => $plan ? $startsAt : null,
                 'vip_expires_at' => $plan ? $expiresAt : null,
                 'vip_status' => $plan ? ($expiresAt && $expiresAt->isPast() ? 'expired' : 'active') : 'revoked',
+                'vip_billing_cycle' => $billingCycle,
             ]);
 
             $meta = is_array($options['meta'] ?? null) ? $options['meta'] : [];
@@ -894,14 +904,16 @@ class VipAccessService
             $monthly = $periods['monthly'];
             $rollover = $this->computeMonthlyRollover($user, $plan, $monthly);
 
-            $updated = DB::transaction(function () use ($user, $plan, $monthly, $rollover): bool {
+            $allowRollover = (bool) ($this->effectiveLimits($user)['allow_rollover'] ?? false);
+
+            $updated = DB::transaction(function () use ($user, $allowRollover, $monthly, $rollover): bool {
                 $counter = VipUsageCounter::where('user_id', $user->id)
                     ->where('period_type', 'monthly')
                     ->where('period_key', $monthly['key'])
                     ->lockForUpdate()
                     ->first();
 
-                if (! $plan->allow_rollover) {
+                if (! $allowRollover) {
                     if ($counter && ((int) $counter->rollover_convert !== 0 || (int) $counter->rollover_request !== 0)) {
                         $counter->update([
                             'rollover_convert' => 0,
@@ -990,6 +1002,7 @@ class VipAccessService
             ] : null,
             'starts_at' => $user->vip_starts_at?->toIso8601String(),
             'expires_at' => $user->vip_expires_at?->toIso8601String(),
+            'billing_cycle' => $user->vip_billing_cycle,
             'is_lifetime' => (bool) ($plan !== null && $user->vip_status === 'active' && $user->vip_expires_at === null),
             'days_remaining' => $user->vip_expires_at && $user->vip_expires_at->isFuture()
                 ? (int) now()->diffInDays($user->vip_expires_at, false)

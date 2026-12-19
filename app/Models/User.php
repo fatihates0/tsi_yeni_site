@@ -22,6 +22,7 @@ use Illuminate\Notifications\Notifiable;
     'vip_starts_at',
     'vip_expires_at',
     'vip_status',
+    'vip_billing_cycle',
     'vip_custom_limits',
     'vip_bonus_convert',
     'vip_bonus_request',
