@@ -64,6 +64,8 @@ const HISTORY_ACTION_LABELS = {
     revoked: 'Paket Kaldırıldı',
     expired: 'Süresi Doldu',
     override_updated: 'Özel Limit / Bonus',
+    installment_paid: 'Taksit Ödendi',
+    installment_completed: 'Taksit Tamamlandı',
 };
 
 const QUOTA_LIMIT_GROUPS = [
@@ -137,7 +139,14 @@ export default function AdminUsersPage() {
         expires_at: '',
         transfer_mode: 'keep_usage',
         note: '',
+        is_installment: false,
+        installment_total: '',
+        installment_remaining: '',
+        installment_target_plan_id: '',
+        installment_target_cycle: '',
     });
+    const [installmentEditOpen, setInstallmentEditOpen] = useState(false);
+    const [installmentEditRemaining, setInstallmentEditRemaining] = useState('');
     const [overrideForm, setOverrideForm] = useState({
         vip_bonus_convert: 0,
         vip_bonus_request: 0,
@@ -253,6 +262,7 @@ export default function AdminUsersPage() {
     const syncFormsFromDetail = (res) => {
         const usr = res.user;
         const custom = usr.vip_custom_limits || {};
+        const inst = res.vip_summary?.installment;
         setAssignForm({
             vip_plan_id: usr.vip_plan_id || '',
             billing_cycle: res.vip_summary?.billing_cycle || usr.vip_billing_cycle || '',
@@ -260,7 +270,14 @@ export default function AdminUsersPage() {
             expires_at: usr.vip_expires_at ? usr.vip_expires_at.slice(0, 10) : '',
             transfer_mode: 'keep_usage',
             note: '',
+            is_installment: Boolean(inst?.is_active),
+            installment_total: inst?.total ?? (usr.vip_installment_total ?? ''),
+            installment_remaining: inst?.remaining ?? (usr.vip_installment_remaining ?? ''),
+            installment_target_plan_id: inst?.target_plan_id ?? (usr.vip_installment_target_plan_id ?? ''),
+            installment_target_cycle: inst?.target_cycle ?? (usr.vip_installment_target_cycle ?? ''),
         });
+        setInstallmentEditOpen(false);
+        setInstallmentEditRemaining(inst?.remaining !== undefined && inst?.remaining !== null ? String(inst.remaining) : '');
         const limitsState = {};
         for (const f of LIMIT_FIELDS) {
             if (Object.prototype.hasOwnProperty.call(custom, f.key)) {
@@ -326,15 +343,56 @@ export default function AdminUsersPage() {
         if (!selectedUser) return;
         setSaving(true);
         try {
-            const res = await api.post(`/admin/users/${selectedUser.id}/vip/assign`, {
+            const isInstallment = Boolean(assignForm.is_installment && assignForm.vip_plan_id);
+            const payload = {
                 vip_plan_id: assignForm.vip_plan_id ? Number(assignForm.vip_plan_id) : null,
                 billing_cycle: assignForm.billing_cycle || null,
                 starts_at: assignForm.starts_at || null,
                 expires_at: assignForm.billing_cycle === 'lifetime' ? null : (assignForm.expires_at || null),
                 transfer_mode: assignForm.transfer_mode,
                 note: assignForm.note || null,
+                is_installment: isInstallment,
+            };
+            if (isInstallment) {
+                payload.installment_total = assignForm.installment_total !== '' ? Number(assignForm.installment_total) : null;
+                payload.installment_remaining = assignForm.installment_remaining !== '' ? Number(assignForm.installment_remaining) : null;
+                payload.installment_target_plan_id = assignForm.installment_target_plan_id ? Number(assignForm.installment_target_plan_id) : null;
+                payload.installment_target_cycle = assignForm.installment_target_cycle || null;
+            }
+            const res = await api.post(`/admin/users/${selectedUser.id}/vip/assign`, payload);
+            notify(res.message);
+            await refreshModal(selectedUser.id);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handlePayInstallment = async () => {
+        if (!selectedUser) return;
+        setSaving(true);
+        try {
+            const res = await api.post(`/admin/users/${selectedUser.id}/vip/installment/pay`, { count: 1 });
+            notify(res.message);
+            await refreshModal(selectedUser.id);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleUpdateInstallmentRemaining = async (e) => {
+        e.preventDefault();
+        if (!selectedUser) return;
+        setSaving(true);
+        try {
+            const res = await api.put(`/admin/users/${selectedUser.id}/vip/installment`, {
+                remaining: installmentEditRemaining === '' ? 0 : Number(installmentEditRemaining),
             });
             notify(res.message);
+            setInstallmentEditOpen(false);
             await refreshModal(selectedUser.id);
         } catch (err) {
             notify(err.message, 'error');
@@ -1012,11 +1070,113 @@ export default function AdminUsersPage() {
                                                 });
                                             };
 
+                                            const activeInstallment = vipDetail.vip_summary?.installment;
+                                            const targetPlanObj = plans.find((p) => String(p.id) === String(assignForm.installment_target_plan_id));
+                                            const targetCycles = getPlanPricingCycles(targetPlanObj);
+
                                             return (
+                                                <div className="flex flex-col gap-4">
+                                                    {activeInstallment?.is_active && (
+                                                        <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] p-4 flex flex-col gap-3">
+                                                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                                                <div className="flex flex-col gap-1">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span className="px-2 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
+                                                                            Taksit Takibi
+                                                                        </span>
+                                                                        <span className="text-[13px] font-bold text-[#f9f8ff]">
+                                                                            Kalan Taksit: {activeInstallment.remaining} / {activeInstallment.total}
+                                                                        </span>
+                                                                    </div>
+                                                                    <div className="text-[12px] text-[#959ca3]">
+                                                                        Hedef Paket:{' '}
+                                                                        <strong className="text-[#f9f8ff]">
+                                                                            {activeInstallment.target_plan_name || 'Belirtilmedi'}
+                                                                        </strong>
+                                                                        {activeInstallment.target_cycle && (
+                                                                            <span className="ml-1.5 text-[#f5c518]">
+                                                                                ({PRICING_CYCLE_OPTIONS.find((c) => c.key === activeInstallment.target_cycle)?.label || activeInstallment.target_cycle})
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                <div className="flex flex-wrap items-center gap-2">
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={saving}
+                                                                        onClick={() => setInstallmentEditOpen((prev) => !prev)}
+                                                                        className="px-3 py-2 bg-[#0e1518] border border-[#2a343c] hover:border-[#f5c518]/50 text-[#f9f8ff] font-semibold text-[12px] rounded-[10px] cursor-pointer disabled:opacity-50"
+                                                                    >
+                                                                        {installmentEditOpen ? 'Vazgeç' : 'Kalanı Düzenle'}
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        disabled={saving}
+                                                                        onClick={handlePayInstallment}
+                                                                        className="px-4 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                                                    >
+                                                                        {saving ? 'İşleniyor...' : 'Taksit İşle (+1 Ay Uzat)'}
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+
+                                                            {installmentEditOpen && (
+                                                                <form onSubmit={handleUpdateInstallmentRemaining} className="flex flex-wrap items-end gap-2 pt-3 border-t border-[#2a343c]/60">
+                                                                    <label className="flex flex-col gap-1 text-[12px]">
+                                                                        <span className="text-[#959ca3]">Kalan Taksit Sayısı</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            min="0"
+                                                                            max="120"
+                                                                            required
+                                                                            value={installmentEditRemaining}
+                                                                            onChange={(e) => setInstallmentEditRemaining(e.target.value)}
+                                                                            className={`${inputCls} w-32`}
+                                                                        />
+                                                                    </label>
+                                                                    <button
+                                                                        type="submit"
+                                                                        disabled={saving}
+                                                                        className="px-4 py-2 bg-emerald-500 text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                                                    >
+                                                                        Güncelle
+                                                                    </button>
+                                                                    <span className="text-[11px] text-[#959ca3]">
+                                                                        0 yapılırsa hedef pakete otomatik geçilir.
+                                                                    </span>
+                                                                </form>
+                                                            )}
+                                                        </div>
+                                                    )}
+
                                                 <form onSubmit={handleAssign} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-4">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#2a343c]/60">
+                                                        <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={Boolean(assignForm.is_installment)}
+                                                                onChange={(e) => setAssignForm((prev) => ({
+                                                                    ...prev,
+                                                                    is_installment: e.target.checked,
+                                                                }))}
+                                                                className="size-4 accent-[#f5c518] rounded cursor-pointer"
+                                                            />
+                                                            <span className="text-[13px] font-semibold text-[#f9f8ff]">
+                                                                Taksitli Ödeme
+                                                            </span>
+                                                        </label>
+                                                        {assignForm.is_installment && (
+                                                            <span className="text-[11px] text-[#f5c518]">
+                                                                Taksit bitince hedef pakete otomatik geçiş yapılır
+                                                            </span>
+                                                        )}
+                                                    </div>
+
                                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
                                                         <label className="flex flex-col gap-1">
-                                                            <span className="text-[#959ca3]">VIP Paket</span>
+                                                            <span className="text-[#959ca3]">
+                                                                {assignForm.is_installment ? 'Başlangıç Paketi (Taksit Süresince)' : 'VIP Paket'}
+                                                            </span>
                                                             <select
                                                                 value={assignForm.vip_plan_id}
                                                                 onChange={(e) => handlePlanChange(e.target.value)}
@@ -1102,6 +1262,84 @@ export default function AdminUsersPage() {
                                                         </label>
                                                     </div>
 
+                                                    {assignForm.is_installment && (
+                                                        <div className="bg-[#161e24] border border-[#f5c518]/30 rounded-[12px] p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">Bitiş / Hedef Paketi (Taksit Bitince)</span>
+                                                                <select
+                                                                    value={assignForm.installment_target_plan_id}
+                                                                    onChange={(e) => {
+                                                                        const nextId = e.target.value;
+                                                                        const nextPlan = plans.find((p) => String(p.id) === String(nextId));
+                                                                        const nextCycles = getPlanPricingCycles(nextPlan);
+                                                                        setAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            installment_target_plan_id: nextId,
+                                                                            installment_target_cycle: nextCycles[0]?.key || '',
+                                                                        }));
+                                                                    }}
+                                                                    className={inputCls}
+                                                                >
+                                                                    <option value="">Hedef paket seçin</option>
+                                                                    {plans.map((p) => (
+                                                                        <option key={p.id} value={p.id}>
+                                                                            {p.name} {!p.is_active ? '(Pasif)' : ''}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">Hedef Paket Döngüsü (Opsiyonel)</span>
+                                                                <select
+                                                                    disabled={!assignForm.installment_target_plan_id}
+                                                                    value={assignForm.installment_target_cycle}
+                                                                    onChange={(e) => setAssignForm((prev) => ({ ...prev, installment_target_cycle: e.target.value }))}
+                                                                    className={`${inputCls} ${!assignForm.installment_target_plan_id ? 'opacity-50 cursor-not-allowed' : ''}`}
+                                                                >
+                                                                    <option value="">Varsayılan / Seçilmedi</option>
+                                                                    {(targetCycles.length > 0 ? targetCycles : PRICING_CYCLE_OPTIONS).map((c) => (
+                                                                        <option key={c.key} value={c.key}>
+                                                                            {c.label}{c.price !== undefined ? ` — ₺${c.price}` : ''}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">Toplam Taksit</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    max="120"
+                                                                    required={assignForm.is_installment}
+                                                                    value={assignForm.installment_total}
+                                                                    onChange={(e) => {
+                                                                        const val = e.target.value;
+                                                                        setAssignForm((prev) => ({
+                                                                            ...prev,
+                                                                            installment_total: val,
+                                                                            installment_remaining: prev.installment_remaining === '' ? val : prev.installment_remaining,
+                                                                        }));
+                                                                    }}
+                                                                    placeholder="Örn: 4"
+                                                                    className={inputCls}
+                                                                />
+                                                            </label>
+                                                            <label className="flex flex-col gap-1">
+                                                                <span className="text-[#959ca3]">Kalan Taksit</span>
+                                                                <input
+                                                                    type="number"
+                                                                    min="0"
+                                                                    max="120"
+                                                                    required={assignForm.is_installment}
+                                                                    value={assignForm.installment_remaining}
+                                                                    onChange={(e) => setAssignForm((prev) => ({ ...prev, installment_remaining: e.target.value }))}
+                                                                    placeholder="Örn: 3"
+                                                                    className={inputCls}
+                                                                />
+                                                            </label>
+                                                        </div>
+                                                    )}
+
                                                     {cycleOverrideEntries.length > 0 && (
                                                         <div className="bg-[#161e24] border border-[#f5c518]/30 rounded-[12px] px-3.5 py-2.5 flex flex-col gap-1.5">
                                                             <div className="text-[11px] font-semibold text-[#f5c518]">
@@ -1138,6 +1376,7 @@ export default function AdminUsersPage() {
                                                         </button>
                                                     </div>
                                                 </form>
+                                                </div>
                                             );
                                         })()}
 

@@ -338,6 +338,27 @@ export default function LimitsPage() {
                 )}
             </div>
 
+            {!loading && summary?.installment?.is_active && (
+                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                        <span className="px-2.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
+                            Taksitli Üyelik
+                        </span>
+                        <span className="text-[13px] font-semibold text-[#f9f8ff]">
+                            Kalan Taksit: {summary.installment.remaining} / {summary.installment.total}
+                        </span>
+                    </div>
+                    {summary.installment.target_plan_name && (
+                        <span className="text-[12px] text-[#959ca3]">
+                            Hedef Paket:{' '}
+                            <strong className="text-[#f9f8ff]">
+                                {summary.installment.target_plan_name}
+                            </strong>
+                        </span>
+                    )}
+                </div>
+            )}
+
             {loading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {Array.from({ length: 4 }).map((_, i) => (
