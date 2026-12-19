@@ -339,22 +339,70 @@ export default function LimitsPage() {
             </div>
 
             {!loading && summary?.installment?.is_active && (
-                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                        <span className="px-2.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
-                            Taksitli Üyelik
-                        </span>
-                        <span className="text-[13px] font-semibold text-[#f9f8ff]">
-                            Kalan Taksit: {summary.installment.remaining} / {summary.installment.total}
-                        </span>
+                <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] px-5 py-3.5 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="px-2.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold">
+                                Taksitli Üyelik
+                            </span>
+                            <span className="text-[13px] font-semibold text-[#f9f8ff]">
+                                Kalan Taksit: {summary.installment.remaining} / {summary.installment.total}
+                            </span>
+                            {summary.installment.overdue_count > 0 && (
+                                <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-400 text-[11px] font-bold">
+                                    {summary.installment.overdue_count} Gecikmiş
+                                </span>
+                            )}
+                        </div>
+                        {summary.installment.target_plan_name && (
+                            <span className="text-[12px] text-[#959ca3]">
+                                Hedef Paket:{' '}
+                                <strong className="text-[#f9f8ff]">
+                                    {summary.installment.target_plan_name}
+                                </strong>
+                            </span>
+                        )}
                     </div>
-                    {summary.installment.target_plan_name && (
-                        <span className="text-[12px] text-[#959ca3]">
-                            Hedef Paket:{' '}
-                            <strong className="text-[#f9f8ff]">
-                                {summary.installment.target_plan_name}
-                            </strong>
-                        </span>
+                    {Array.isArray(summary.installment.schedule) && summary.installment.schedule.length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 pt-2.5 border-t border-[#2a343c]/60">
+                            {summary.installment.schedule.map((row) => {
+                                const isPaid = row.status === 'paid';
+                                const isOverdue = row.status === 'pending' && Boolean(row.is_overdue);
+                                return (
+                                    <div
+                                        key={row.id}
+                                        className="bg-[#1f2830] border border-[#2a343c]/70 rounded-[10px] px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                                    >
+                                        <div className="flex flex-col">
+                                            <span className="font-semibold text-[#f9f8ff]">
+                                                {row.installment_number}/{summary.installment.total} Taksit
+                                                {row.amount !== null && row.amount !== undefined && (
+                                                    <span className="text-[#f5c518] ml-1.5">
+                                                        ₺{Number(row.amount).toLocaleString('tr-TR')}
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <span className="text-[11px] text-[#959ca3]">
+                                                Vade: {row.due_date ? new Date(row.due_date).toLocaleDateString('tr-TR') : '—'}
+                                            </span>
+                                        </div>
+                                        {isPaid ? (
+                                            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold text-[10px] shrink-0">
+                                                Ödendi
+                                            </span>
+                                        ) : isOverdue ? (
+                                            <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-400 font-bold text-[10px] shrink-0">
+                                                Gecikmiş
+                                            </span>
+                                        ) : (
+                                            <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-400 font-bold text-[10px] shrink-0">
+                                                Ödenecek
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
                     )}
                 </div>
             )}

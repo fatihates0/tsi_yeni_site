@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Plus, Pencil, Trash2, Power, BarChart3, History, ShieldAlert, X, Check } from 'lucide-react';
+import { Crown, Plus, Pencil, Trash2, Power, BarChart3, History, ShieldAlert, X, Check, CalendarDays } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -112,12 +112,17 @@ const ACTION_LABELS = {
 
 export default function AdminVipPage() {
     const { notify } = useApp();
-    const [tab, setTab] = useState('plans'); // plans | overview | history | logs
+    const [tab, setTab] = useState('plans'); // plans | overview | history | logs | installments
     const [plans, setPlans] = useState([]);
     const [codecs, setCodecs] = useState([]);
     const [overview, setOverview] = useState(null);
     const [history, setHistory] = useState([]);
     const [logs, setLogs] = useState([]);
+    const [installmentsData, setInstallmentsData] = useState([]);
+    const [installmentsSummary, setInstallmentsSummary] = useState(null);
+    const [installmentFilter, setInstallmentFilter] = useState('all'); // all | overdue | upcoming
+    const [installmentsLoading, setInstallmentsLoading] = useState(false);
+    const [payingUserId, setPayingUserId] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_PLAN);
@@ -140,20 +145,49 @@ export default function AdminVipPage() {
     const [forceDeleteInfo, setForceDeleteInfo] = useState(null);
     const [deleting, setDeleting] = useState(false);
 
+    const loadInstallments = async (filterVal = installmentFilter) => {
+        setInstallmentsLoading(true);
+        try {
+            const res = await api.get(`/admin/vip/installments?filter=${filterVal}`);
+            setInstallmentsData(res.data || []);
+            setInstallmentsSummary(res.summary || null);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setInstallmentsLoading(false);
+        }
+    };
+
+    const handleQuickPayInstallment = async (userId) => {
+        setPayingUserId(userId);
+        try {
+            const res = await api.post(`/admin/users/${userId}/vip/installment/pay`, { count: 1 });
+            notify(res.message);
+            await Promise.all([loadInstallments(installmentFilter), loadAll()]);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setPayingUserId(null);
+        }
+    };
+
     const loadAll = async () => {
         try {
-            const [pRes, cRes, oRes, hRes, lRes] = await Promise.all([
+            const [pRes, cRes, oRes, hRes, lRes, iRes] = await Promise.all([
                 api.get('/admin/vip-plans'),
                 api.get('/admin/vip/codecs'),
                 api.get('/admin/vip/overview'),
                 api.get('/admin/vip/history'),
                 api.get('/admin/vip/access-logs'),
+                api.get(`/admin/vip/installments?filter=${installmentFilter}`),
             ]);
             setPlans(pRes.data || []);
             setCodecs(cRes.data || []);
             setOverview(oRes);
             setHistory(hRes.data || []);
             setLogs(lRes.data || []);
+            setInstallmentsData(iRes.data || []);
+            setInstallmentsSummary(iRes.summary || null);
         } catch (err) {
             notify(err.message, 'error');
         }
@@ -587,6 +621,7 @@ export default function AdminVipPage() {
                 <div className="flex flex-wrap gap-2 bg-[#161e24] border border-[#2a343c] p-1.5 rounded-[14px]">
                     {[
                         { id: 'plans', label: `Paketler (${plans.length})`, icon: Crown },
+                        { id: 'installments', label: `Taksitli Üyelikler (${installmentsSummary?.total_active_users ?? installmentsData.length})`, icon: CalendarDays },
                         { id: 'overview', label: 'Raporlar & Özet', icon: BarChart3 },
                         { id: 'history', label: `İşlem Geçmişi (${history.length})`, icon: History },
                         { id: 'logs', label: `Engellenen İşlemler (${logs.length})`, icon: ShieldAlert },
@@ -895,6 +930,140 @@ export default function AdminVipPage() {
                             ))}
                         </tbody>
                     </table>
+                </div>
+            )}
+
+            {/* Tab: Taksitli Üyelikler */}
+            {tab === 'installments' && (
+                <div className="flex flex-col gap-5">
+                    {installmentsSummary && (
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-[12px]">
+                            <div className="bg-[#161e24] border border-[#2a343c] rounded-[14px] p-4">
+                                <div className="text-[#959ca3] text-[11px]">Aktif Taksitli Üye</div>
+                                <div className="font-bold text-[#f9f8ff] text-[20px] mt-1">
+                                    {installmentsSummary.total_active_users ?? 0}
+                                </div>
+                            </div>
+                            <div className={`bg-[#161e24] border rounded-[14px] p-4 ${installmentsSummary.overdue_users_count > 0 ? 'border-red-500/40 bg-red-500/5' : 'border-[#2a343c]'}`}>
+                                <div className="text-[#959ca3] text-[11px]">Geciken Üye</div>
+                                <div className={`font-bold text-[20px] mt-1 ${installmentsSummary.overdue_users_count > 0 ? 'text-red-400' : 'text-[#f9f8ff]'}`}>
+                                    {installmentsSummary.overdue_users_count ?? 0}
+                                </div>
+                            </div>
+                            <div className="bg-[#161e24] border border-[#2a343c] rounded-[14px] p-4">
+                                <div className="text-[#959ca3] text-[11px]">Geciken Taksit</div>
+                                <div className={`font-bold text-[20px] mt-1 ${installmentsSummary.total_overdue_installments > 0 ? 'text-red-400' : 'text-[#f9f8ff]'}`}>
+                                    {installmentsSummary.total_overdue_installments ?? 0}
+                                </div>
+                            </div>
+                            <div className="bg-[#161e24] border border-[#2a343c] rounded-[14px] p-4">
+                                <div className="text-[#959ca3] text-[11px]">7 Gün İçinde Vade</div>
+                                <div className="font-bold text-amber-400 text-[20px] mt-1">
+                                    {installmentsSummary.upcoming_7_days_count ?? 0}
+                                </div>
+                            </div>
+                            <div className="bg-[#161e24] border border-[#2a343c] rounded-[14px] p-4">
+                                <div className="text-[#959ca3] text-[11px]">Bekleyen Tutar</div>
+                                <div className="font-bold text-[#f5c518] text-[20px] mt-1">
+                                    ₺{Number(installmentsSummary.total_pending_amount ?? 0).toLocaleString('tr-TR')}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                            {[
+                                { id: 'all', label: 'Tümü' },
+                                { id: 'overdue', label: 'Gecikmiş' },
+                                { id: 'upcoming', label: 'Yaklaşan' },
+                            ].map((f) => (
+                                <button
+                                    key={f.id}
+                                    type="button"
+                                    onClick={() => {
+                                        setInstallmentFilter(f.id);
+                                        loadInstallments(f.id);
+                                    }}
+                                    className={`px-3.5 py-1.5 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                        installmentFilter === f.id
+                                            ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                            : 'bg-[#161e24] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff]'
+                                    }`}
+                                >
+                                    {f.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
+                        {installmentsLoading ? (
+                            <div className="p-8 text-center text-[13px] text-[#959ca3]">Yükleniyor...</div>
+                        ) : installmentsData.length === 0 ? (
+                            <div className="p-8 text-center text-[13px] text-[#959ca3]">
+                                Seçili filtrede aktif taksitli üyelik bulunmuyor.
+                            </div>
+                        ) : (
+                            <table className="w-full text-left border-collapse text-[13px]">
+                                <thead>
+                                    <tr className="border-b border-[#2a343c] text-[#959ca3] text-[12px]">
+                                        <th className="py-3 px-4">Kullanıcı</th>
+                                        <th className="py-3 px-4">Mevcut → Hedef Paket</th>
+                                        <th className="py-3 px-4">Ödenen / Toplam</th>
+                                        <th className="py-3 px-4">Sonraki Vade</th>
+                                        <th className="py-3 px-4">Durum</th>
+                                        <th className="py-3 px-4 text-right">Hızlı İşlem</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#2a343c]/50">
+                                    {installmentsData.map((row) => (
+                                        <tr key={row.user?.id}>
+                                            <td className="py-3 px-4">
+                                                <div className="font-semibold text-[#f9f8ff]">{row.user?.name || '—'}</div>
+                                                <div className="text-[11px] text-[#959ca3]">{row.user?.email || ''}</div>
+                                            </td>
+                                            <td className="py-3 px-4 text-[12px]">
+                                                <span className="text-[#959ca3]">{row.current_plan?.name || 'Paketsiz'}</span>
+                                                <span className="mx-1.5 text-[#f5c518]">→</span>
+                                                <span className="font-semibold text-[#f9f8ff]">{row.target_plan?.name || 'Belirtilmedi'}</span>
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <span className="font-bold text-[#f9f8ff]">{row.paid} / {row.total}</span>
+                                                <span className="ml-2 text-[11px] text-[#959ca3]">({row.remaining} kalan)</span>
+                                            </td>
+                                            <td className="py-3 px-4 text-[12px] whitespace-nowrap">
+                                                {row.next_due_date
+                                                    ? new Date(row.next_due_date).toLocaleDateString('tr-TR')
+                                                    : '—'}
+                                            </td>
+                                            <td className="py-3 px-4 whitespace-nowrap">
+                                                {row.overdue_count > 0 ? (
+                                                    <span className="px-2 py-0.5 rounded bg-red-500/15 text-red-400 font-bold text-[11px]">
+                                                        Gecikmiş ({row.overdue_count})
+                                                    </span>
+                                                ) : (
+                                                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 font-bold text-[11px]">
+                                                        Güncel
+                                                    </span>
+                                                )}
+                                            </td>
+                                            <td className="py-3 px-4 text-right whitespace-nowrap">
+                                                <button
+                                                    type="button"
+                                                    disabled={payingUserId === row.user?.id}
+                                                    onClick={() => handleQuickPayInstallment(row.user.id)}
+                                                    className="px-3 py-1.5 rounded-[9px] bg-[#f5c518] text-[#0e1518] font-bold text-[12px] hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                                >
+                                                    {payingUserId === row.user?.id ? 'İşleniyor...' : 'Sonraki Taksiti İşle (+1 Ay)'}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
+                    </div>
                 </div>
             )}
 
