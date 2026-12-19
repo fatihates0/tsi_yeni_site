@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2 } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -7,27 +7,66 @@ import { useApp } from '../../context/AppContext';
 const STATUS_BADGE = {
     active: { label: 'Aktif', cls: 'bg-emerald-500/15 text-emerald-400' },
     expired: { label: 'Süresi Doldu', cls: 'bg-red-500/15 text-red-400' },
-    revoked: { label: 'Sonlandırıldı', cls: 'bg-orange-500/15 text-orange-400' },
-    none: { label: 'Yok', cls: 'bg-[#1f2830] text-[#959ca3]' },
+    revoked: { label: 'İptal Edildi', cls: 'bg-orange-500/15 text-orange-400' },
+    none: { label: 'Paketsiz', cls: 'bg-[#1f2830] text-[#959ca3]' },
 };
 
-const LIMIT_FIELDS = [
-    { key: 'daily_convert_limit', label: 'Günlük Dönüştürme', min: 0 },
-    { key: 'weekly_convert_limit', label: 'Haftalık Dönüştürme', min: 0 },
-    { key: 'monthly_convert_limit', label: 'Aylık Dönüştürme', min: 0 },
+const HISTORY_ACTION_LABELS = {
+    assigned: 'Paket Atandı',
+    upgraded: 'Paket Yükseltildi',
+    downgraded: 'Paket Düşürüldü',
+    extended: 'Süre Uzatıldı',
+    shortened: 'Süre Kısaltıldı',
+    revoked: 'Paket Kaldırıldı',
+    expired: 'Süresi Doldu',
+    override_updated: 'Özel Limit / Bonus',
+};
+
+const QUOTA_LIMIT_GROUPS = [
+    {
+        title: 'Dönüştürme',
+        fields: [
+            { key: 'daily_convert_limit', label: 'Günlük Dönüştürme', min: 0 },
+            { key: 'weekly_convert_limit', label: 'Haftalık Dönüştürme', min: 0 },
+            { key: 'monthly_convert_limit', label: 'Aylık Dönüştürme', min: 0 },
+        ],
+    },
+    {
+        title: 'Talep',
+        fields: [
+            { key: 'daily_request_limit', label: 'Günlük Talep', min: 0 },
+            { key: 'weekly_request_limit', label: 'Haftalık Talep', min: 0 },
+            { key: 'monthly_request_limit', label: 'Aylık Talep', min: 0 },
+        ],
+    },
+    {
+        title: 'İndirme',
+        fields: [
+            { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0 },
+            { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0 },
+        ],
+    },
+    {
+        title: 'Sezon ZIP',
+        fields: [
+            { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0 },
+            { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0 },
+            { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0 },
+        ],
+    },
+];
+
+const TECHNICAL_LIMIT_FIELDS = [
     { key: 'concurrent_convert_limit', label: 'Eşzamanlı İş', min: 1 },
-    { key: 'daily_request_limit', label: 'Günlük Talep', min: 0 },
-    { key: 'weekly_request_limit', label: 'Haftalık Talep', min: 0 },
-    { key: 'monthly_request_limit', label: 'Aylık Talep', min: 0 },
-    { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0 },
-    { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0 },
-    { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0 },
-    { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0 },
-    { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0 },
     { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1 },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 0 },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 0 },
     { key: 'priority_level', label: 'Öncelik Seviyesi', min: 0 },
+];
+
+const LIMIT_FIELDS = [
+    ...QUOTA_LIMIT_GROUPS.flatMap((g) => g.fields),
+    ...TECHNICAL_LIMIT_FIELDS,
 ];
 
 const EMPTY_LIMIT_OVERRIDES = Object.fromEntries(
@@ -45,6 +84,8 @@ export default function AdminUsersPage() {
     const [loadingUsers, setLoadingUsers] = useState(false);
     const [selectedUser, setSelectedUser] = useState(null);
     const [vipDetail, setVipDetail] = useState(null);
+    const [vipTab, setVipTab] = useState('plan'); // plan | limits | history
+    const [confirmRemoveVip, setConfirmRemoveVip] = useState(false);
     const [assignForm, setAssignForm] = useState({
         vip_plan_id: '',
         starts_at: '',
@@ -164,40 +205,46 @@ export default function AdminUsersPage() {
         }
     };
 
+    const syncFormsFromDetail = (res) => {
+        const usr = res.user;
+        const custom = usr.vip_custom_limits || {};
+        setAssignForm({
+            vip_plan_id: usr.vip_plan_id || '',
+            starts_at: usr.vip_starts_at ? usr.vip_starts_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+            expires_at: usr.vip_expires_at ? usr.vip_expires_at.slice(0, 10) : '',
+            transfer_mode: 'keep_usage',
+            note: '',
+        });
+        const limitsState = {};
+        for (const f of LIMIT_FIELDS) {
+            if (Object.prototype.hasOwnProperty.call(custom, f.key)) {
+                if (custom[f.key] === null) {
+                    limitsState[f.key] = { mode: 'unlimited', value: '' };
+                } else {
+                    limitsState[f.key] = { mode: 'custom', value: String(custom[f.key]) };
+                }
+            } else {
+                limitsState[f.key] = { mode: 'inherit', value: '' };
+            }
+        }
+        setOverrideForm({
+            vip_bonus_convert: usr.vip_bonus_convert ?? 0,
+            vip_bonus_request: usr.vip_bonus_request ?? 0,
+            vip_bonus_download: usr.vip_bonus_download ?? 0,
+            limits: limitsState,
+            vip_notes: usr.vip_notes || '',
+        });
+    };
+
     const openVipModal = async (u) => {
         setSelectedUser(u);
         setVipDetail(null);
+        setVipTab('plan');
+        setConfirmRemoveVip(false);
         try {
             const res = await api.get(`/admin/users/${u.id}/vip`);
             setVipDetail(res);
-            const usr = res.user;
-            const custom = usr.vip_custom_limits || {};
-            setAssignForm({
-                vip_plan_id: usr.vip_plan_id || '',
-                starts_at: usr.vip_starts_at ? usr.vip_starts_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
-                expires_at: usr.vip_expires_at ? usr.vip_expires_at.slice(0, 10) : '',
-                transfer_mode: 'keep_usage',
-                note: '',
-            });
-            const limitsState = {};
-            for (const f of LIMIT_FIELDS) {
-                if (Object.prototype.hasOwnProperty.call(custom, f.key)) {
-                    if (custom[f.key] === null) {
-                        limitsState[f.key] = { mode: 'unlimited', value: '' };
-                    } else {
-                        limitsState[f.key] = { mode: 'custom', value: String(custom[f.key]) };
-                    }
-                } else {
-                    limitsState[f.key] = { mode: 'inherit', value: '' };
-                }
-            }
-            setOverrideForm({
-                vip_bonus_convert: usr.vip_bonus_convert ?? 0,
-                vip_bonus_request: usr.vip_bonus_request ?? 0,
-                vip_bonus_download: usr.vip_bonus_download ?? 0,
-                limits: limitsState,
-                vip_notes: usr.vip_notes || '',
-            });
+            syncFormsFromDetail(res);
         } catch (err) {
             notify(err.message, 'error');
         }
@@ -206,7 +253,26 @@ export default function AdminUsersPage() {
     const refreshModal = async (userId) => {
         const res = await api.get(`/admin/users/${userId}/vip`);
         setVipDetail(res);
+        setSelectedUser(res.user);
         setUsers((prev) => prev.map((u) => (u.id === userId ? res.user : u)));
+        syncFormsFromDetail(res);
+    };
+
+    const handleRemoveVip = async () => {
+        if (!selectedUser) return;
+        setSaving(true);
+        try {
+            const res = await api.post(`/admin/users/${selectedUser.id}/vip/assign`, {
+                vip_plan_id: null,
+            });
+            notify(res.message);
+            setConfirmRemoveVip(false);
+            await refreshModal(selectedUser.id);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSaving(false);
+        }
     };
 
     const handleAssign = async (e) => {
@@ -499,197 +565,483 @@ export default function AdminUsersPage() {
                 </div>
             )}
 
-            {selectedUser && (
-                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <h2 className="font-bold text-[20px]">{selectedUser.name} — VIP Yönetimi</h2>
-                                <p className="text-[12px] text-[#959ca3]">{selectedUser.email}</p>
-                            </div>
-                            <button onClick={() => setSelectedUser(null)} className="text-[#959ca3] hover:text-white cursor-pointer">
-                                <X className="size-5" />
-                            </button>
-                        </div>
+            {selectedUser && (() => {
+                const modalStatusKey = selectedUser.vip_status || 'none';
+                const modalStatus = STATUS_BADGE[modalStatusKey] || STATUS_BADGE.none;
+                const activePlanName = vipDetail?.vip_summary?.plan?.name || selectedUser.vip_plan_ref?.name || null;
+                const hasAssignedVip = Boolean(selectedUser.vip_plan_id) || modalStatusKey === 'active';
+                const activeOverrideCount = LIMIT_FIELDS.filter((f) => {
+                    const m = overrideForm.limits?.[f.key]?.mode;
+                    return m === 'unlimited' || m === 'custom';
+                }).length;
+                const hasBonus = Number(overrideForm.vip_bonus_convert) > 0
+                    || Number(overrideForm.vip_bonus_request) > 0
+                    || Number(overrideForm.vip_bonus_download) > 0;
 
-                        {!vipDetail ? (
-                            <p className="text-[13px] text-[#959ca3]">Yükleniyor...</p>
-                        ) : (
-                            <>
-                                {/* Live usage cards */}
-                                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                                    <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
-                                        <div className="text-[11px] text-[#959ca3]">Aylık Dönüştürme</div>
-                                        <div className="text-[18px] font-bold text-[#f5c518] mt-1">{fmtUsage(vipDetail.vip_summary.usage.convert.monthly)}</div>
-                                    </div>
-                                    <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
-                                        <div className="text-[11px] text-[#959ca3]">Aylık Talep</div>
-                                        <div className="text-[18px] font-bold text-[#f5c518] mt-1">{fmtUsage(vipDetail.vip_summary.usage.request.monthly)}</div>
-                                    </div>
-                                    <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
-                                        <div className="text-[11px] text-[#959ca3]">Aylık İndirme</div>
-                                        <div className="text-[18px] font-bold text-[#f5c518] mt-1">{fmtUsage(vipDetail.vip_summary.usage.download.monthly)}</div>
-                                    </div>
-                                    <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
-                                        <div className="text-[11px] text-[#959ca3]">Kalan Süre</div>
-                                        <div className="text-[18px] font-bold text-emerald-400 mt-1">
-                                            {vipDetail.vip_summary.is_lifetime
-                                                ? 'Süresiz'
-                                                : vipDetail.vip_summary.expires_at
-                                                    ? `${vipDetail.vip_summary.days_remaining} gün`
-                                                    : '—'}
-                                        </div>
-                                    </div>
-                                </div>
+                const setLimitMode = (key, mode) => {
+                    setOverrideForm((prev) => ({
+                        ...prev,
+                        limits: {
+                            ...prev.limits,
+                            [key]: {
+                                mode,
+                                value: mode === 'custom' ? (prev.limits?.[key]?.value || '') : '',
+                            },
+                        },
+                    }));
+                };
 
-                                {/* Assign / Change plan */}
-                                <form onSubmit={handleAssign} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-3">
-                                    <h3 className="font-bold text-[14px] flex items-center gap-2 text-[#f5c518]">
-                                        <Crown className="size-4" /> Paket Atama & Süre Yönetimi
-                                    </h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-[12px]">
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[#959ca3]">VIP Paket</span>
-                                            <select
-                                                value={assignForm.vip_plan_id}
-                                                onChange={(e) => setAssignForm({ ...assignForm, vip_plan_id: e.target.value })}
-                                                className={inputCls}
-                                            >
-                                                <option value="">VIP Yok / Sonlandır</option>
-                                                {plans.map((p) => (
-                                                    <option key={p.id} value={p.id}>
-                                                        {p.name} {!p.is_active ? '(Pasif)' : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[#959ca3]">Başlangıç Tarihi</span>
-                                            <input type="date" value={assignForm.starts_at} onChange={(e) => setAssignForm({ ...assignForm, starts_at: e.target.value })} className={inputCls} />
-                                        </label>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[#959ca3]">Bitiş Tarihi</span>
-                                            <input type="date" value={assignForm.expires_at} onChange={(e) => setAssignForm({ ...assignForm, expires_at: e.target.value })} className={inputCls} />
-                                        </label>
-                                        <label className="flex flex-col gap-1">
-                                            <span className="text-[#959ca3]">Kullanım Aktarımı</span>
-                                            <select value={assignForm.transfer_mode} onChange={(e) => setAssignForm({ ...assignForm, transfer_mode: e.target.value })} className={inputCls}>
-                                                <option value="keep_usage">Mevcut kullanımı koru</option>
-                                                <option value="reset">Sayaçları sıfırla</option>
-                                            </select>
-                                        </label>
-                                    </div>
-                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                        <div className="flex flex-wrap gap-1.5 text-[11px]">
-                                            <button type="button" onClick={() => handleExtend(7)} className="px-2.5 py-1.5 bg-[#1f2830] rounded-[8px] cursor-pointer">+7 Gün</button>
-                                            <button type="button" onClick={() => handleExtend(30)} className="px-2.5 py-1.5 bg-[#1f2830] rounded-[8px] cursor-pointer">+30 Gün</button>
-                                            <button type="button" onClick={() => handleExtend(90)} className="px-2.5 py-1.5 bg-[#1f2830] rounded-[8px] cursor-pointer">+90 Gün</button>
-                                            <button type="button" onClick={() => handleExtend(-7)} className="px-2.5 py-1.5 bg-red-500/15 text-red-400 rounded-[8px] cursor-pointer">-7 Gün</button>
-                                        </div>
-                                        <button type="submit" disabled={saving} className="px-5 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] cursor-pointer">
-                                            Kaydet & Uygula
-                                        </button>
-                                    </div>
-                                </form>
+                const renderLimitControl = (f) => {
+                    const entry = overrideForm.limits?.[f.key] || { mode: 'inherit', value: '' };
+                    const planLimit = vipDetail?.vip_summary?.limits?.[f.key];
+                    const planHint = planLimit === undefined
+                        ? null
+                        : (planLimit === null ? '∞' : planLimit);
 
-                                {/* Overrides & Bonus Credits */}
-                                <form onSubmit={handleOverrides} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-3">
-                                    <h3 className="font-bold text-[14px] flex items-center gap-2 text-[#f5c518]">
-                                        <ShieldCheck className="size-4" /> Kullanıcıya Özel Limit İstisnaları & Bonus Haklar
-                                    </h3>
-                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px]">
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus Dönüştürme</span><input type="number" min="0" value={overrideForm.vip_bonus_convert} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_convert: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus Talep</span><input type="number" min="0" value={overrideForm.vip_bonus_request} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_request: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Bonus İndirme</span><input type="number" min="0" value={overrideForm.vip_bonus_download} onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_download: e.target.value })} className={inputCls} /></label>
-                                        <label className="flex flex-col gap-1"><span className="text-[#959ca3]">Yönetici Notu</span><input value={overrideForm.vip_notes} onChange={(e) => setOverrideForm({ ...overrideForm, vip_notes: e.target.value })} className={inputCls} placeholder="Opsiyonel" /></label>
-                                        {LIMIT_FIELDS.map((f) => {
-                                            const entry = overrideForm.limits?.[f.key] || { mode: 'inherit', value: '' };
-                                            const isUnlimited = entry.mode === 'unlimited';
-                                            return (
-                                                <div key={f.key} className="flex flex-col gap-1">
-                                                    <div className="flex items-center justify-between gap-1">
-                                                        <span className="text-[#959ca3] truncate">{f.label}</span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setOverrideForm((prev) => ({
-                                                                    ...prev,
-                                                                    limits: {
-                                                                        ...prev.limits,
-                                                                        [f.key]: isUnlimited
-                                                                            ? { mode: 'inherit', value: '' }
-                                                                            : { mode: 'unlimited', value: '' },
-                                                                    },
-                                                                }))
-                                                            }
-                                                            title={isUnlimited ? 'Paket varsayılanına döndür' : 'Sınırsız (∞) yap'}
-                                                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer shrink-0 ${
-                                                                isUnlimited
-                                                                    ? 'bg-[#f5c518] text-[#0e1518]'
-                                                                    : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
-                                                            }`}
-                                                        >
-                                                            ∞
-                                                        </button>
-                                                    </div>
-                                                    <input
-                                                        type="number"
-                                                        min={f.min}
-                                                        disabled={isUnlimited}
-                                                        placeholder={isUnlimited ? 'Sınırsız (∞)' : 'Paket varsayılanı'}
-                                                        value={isUnlimited ? '' : entry.value}
-                                                        onChange={(e) => {
-                                                            const val = e.target.value;
-                                                            setOverrideForm((prev) => ({
-                                                                ...prev,
-                                                                limits: {
-                                                                    ...prev.limits,
-                                                                    [f.key]: val === ''
-                                                                        ? { mode: 'inherit', value: '' }
-                                                                        : { mode: 'custom', value: val },
-                                                                },
-                                                            }));
-                                                        }}
-                                                        className={`${inputCls} ${isUnlimited ? 'opacity-60 cursor-not-allowed' : ''}`}
-                                                    />
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                    <div className="flex justify-end">
-                                        <button type="submit" disabled={saving} className="px-5 py-2 bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] font-semibold text-[12px] rounded-[10px] cursor-pointer">
-                                            İstisnaları Kaydet
-                                        </button>
-                                    </div>
-                                </form>
-
-                                {/* History */}
-                                <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4">
-                                    <h3 className="font-bold text-[14px] flex items-center gap-2 mb-2">
-                                        <Clock className="size-4 text-[#f5c518]" /> VIP Geçmişi
-                                    </h3>
-                                    {(vipDetail.history || []).length === 0 ? (
-                                        <p className="text-[12px] text-[#959ca3]">Henüz VIP işlem kaydı bulunmuyor.</p>
-                                    ) : (
-                                        <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto text-[12px]">
-                                            {vipDetail.history.map((h) => (
-                                                <div key={h.id} className="flex items-center justify-between bg-[#161e24] rounded-[8px] px-3 py-1.5">
-                                                    <div>
-                                                        <strong className="text-[#f5c518]">{h.action}</strong>
-                                                        <span className="ml-2 text-[#959ca3]">{h.previous_plan?.name || '—'} → {h.plan?.name || 'Yok'}</span>
-                                                        {h.note && <span className="ml-2 text-[#959ca3]">({h.note})</span>}
-                                                    </div>
-                                                    <span className="text-[#959ca3] whitespace-nowrap">{new Date(h.created_at).toLocaleString('tr-TR')}</span>
-                                                </div>
-                                            ))}
-                                        </div>
+                    return (
+                        <div key={f.key} className="bg-[#161e24] border border-[#2a343c] rounded-[12px] p-3 flex flex-col gap-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="min-w-0">
+                                    <div className="text-[12px] font-medium text-[#f9f8ff] truncate">{f.label}</div>
+                                    {entry.mode === 'inherit' && planHint !== null && (
+                                        <div className="text-[10px] text-[#959ca3]">Etkin değer: {planHint}</div>
                                     )}
                                 </div>
-                            </>
-                        )}
+                                <div className="inline-flex items-center bg-[#0e1518] border border-[#2a343c] rounded-[8px] p-0.5 text-[10px] font-semibold shrink-0">
+                                    <button
+                                        type="button"
+                                        onClick={() => setLimitMode(f.key, 'inherit')}
+                                        className={`px-2 py-1 rounded-[6px] cursor-pointer transition-colors ${
+                                            entry.mode === 'inherit'
+                                                ? 'bg-[#2a343c] text-[#f9f8ff]'
+                                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                        }`}
+                                    >
+                                        Varsayılan
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLimitMode(f.key, 'unlimited')}
+                                        className={`px-2 py-1 rounded-[6px] cursor-pointer transition-colors ${
+                                            entry.mode === 'unlimited'
+                                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                        }`}
+                                        title="Sınırsız (∞)"
+                                    >
+                                        ∞ Sınırsız
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setLimitMode(f.key, 'custom')}
+                                        className={`px-2 py-1 rounded-[6px] cursor-pointer transition-colors ${
+                                            entry.mode === 'custom'
+                                                ? 'bg-emerald-500/20 text-emerald-300'
+                                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                        }`}
+                                    >
+                                        Özel
+                                    </button>
+                                </div>
+                            </div>
+
+                            {entry.mode === 'custom' && (
+                                <input
+                                    type="number"
+                                    min={f.min}
+                                    placeholder="Özel sayısal değer girin..."
+                                    value={entry.value}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        setOverrideForm((prev) => ({
+                                            ...prev,
+                                            limits: {
+                                                ...prev.limits,
+                                                [f.key]: { mode: 'custom', value: val },
+                                            },
+                                        }));
+                                    }}
+                                    className={inputCls}
+                                />
+                            )}
+                        </div>
+                    );
+                };
+
+                return (
+                    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                            {/* Header */}
+                            <div className="p-5 sm:p-6 border-b border-[#2a343c] flex flex-col gap-3 shrink-0">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="flex flex-col gap-1 min-w-0">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <h2 className="font-bold text-[19px] text-[#f9f8ff] truncate">{selectedUser.name}</h2>
+                                            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${modalStatus.cls}`}>
+                                                {modalStatus.label}
+                                            </span>
+                                            {activePlanName ? (
+                                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#f5c518]/15 text-[#f5c518]">
+                                                    <Crown className="size-3" /> {activePlanName}
+                                                </span>
+                                            ) : (
+                                                <span className="px-2.5 py-0.5 rounded-full text-[11px] bg-[#0e1518] text-[#959ca3]">
+                                                    Paketsiz
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[12px] text-[#959ca3] truncate">{selectedUser.email}</p>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        {hasAssignedVip && !confirmRemoveVip && (
+                                            <button
+                                                type="button"
+                                                disabled={saving}
+                                                onClick={() => setConfirmRemoveVip(true)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border border-red-500/40 text-red-400 hover:bg-red-500/15 text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                            >
+                                                <Trash2 className="size-3.5" /> Paketi Kaldır
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelectedUser(null);
+                                                setConfirmRemoveVip(false);
+                                            }}
+                                            className="p-1.5 rounded-[10px] text-[#959ca3] hover:text-white hover:bg-[#1f2830] cursor-pointer"
+                                            aria-label="Kapat"
+                                        >
+                                            <X className="size-5" />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {confirmRemoveVip && (
+                                    <div className="flex flex-wrap items-center justify-between gap-3 bg-red-500/10 border border-red-500/30 rounded-[12px] px-4 py-2.5 text-[12px]">
+                                        <span className="text-red-200">
+                                            <strong>{selectedUser.name}</strong> kullanıcısının VIP paketini kaldırmak istediğinize emin misiniz?
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                disabled={saving}
+                                                onClick={() => setConfirmRemoveVip(false)}
+                                                className="px-3 py-1 rounded-[8px] bg-[#1f2830] text-[#f9f8ff] font-semibold cursor-pointer"
+                                            >
+                                                Vazgeç
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={saving}
+                                                onClick={handleRemoveVip}
+                                                className="px-3 py-1 rounded-[8px] bg-red-500 text-white font-bold hover:brightness-110 disabled:opacity-50 cursor-pointer"
+                                            >
+                                                {saving ? 'Kaldırılıyor...' : 'Evet, Paketi Kaldır'}
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Body */}
+                            <div className="p-5 sm:p-6 overflow-y-auto flex flex-col gap-5">
+                                {!vipDetail ? (
+                                    <p className="text-[13px] text-[#959ca3]">Yükleniyor...</p>
+                                ) : (
+                                    <>
+                                        {/* Compact KPI Row */}
+                                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                <div className="text-[11px] text-[#959ca3]">Aylık Dönüştürme</div>
+                                                <div className="text-[18px] font-bold text-[#f5c518] mt-1">
+                                                    {fmtUsage(vipDetail.vip_summary.usage.convert.monthly)}
+                                                </div>
+                                            </div>
+                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                <div className="text-[11px] text-[#959ca3]">Aylık Talep</div>
+                                                <div className="text-[18px] font-bold text-[#f5c518] mt-1">
+                                                    {fmtUsage(vipDetail.vip_summary.usage.request.monthly)}
+                                                </div>
+                                            </div>
+                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                <div className="text-[11px] text-[#959ca3]">Aylık İndirme</div>
+                                                <div className="text-[18px] font-bold text-[#f5c518] mt-1">
+                                                    {fmtUsage(vipDetail.vip_summary.usage.download.monthly)}
+                                                </div>
+                                            </div>
+                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                                <div className="text-[11px] text-[#959ca3]">Kalan Süre / Sezon ZIP</div>
+                                                <div className="text-[16px] font-bold text-emerald-400 mt-1">
+                                                    {vipDetail.vip_summary.is_lifetime
+                                                        ? 'Süresiz'
+                                                        : vipDetail.vip_summary.expires_at
+                                                            ? `${vipDetail.vip_summary.days_remaining} gün`
+                                                            : '—'}
+                                                </div>
+                                                <div className="text-[11px] text-[#959ca3] mt-0.5">
+                                                    Sezon ZIP: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip?.monthly)}</strong>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* 3-Tab Switcher */}
+                                        <div className="flex flex-wrap gap-2 border-b border-[#2a343c] pb-3">
+                                            <button
+                                                type="button"
+                                                onClick={() => setVipTab('plan')}
+                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                                    vipTab === 'plan'
+                                                        ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                        : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <Crown className="size-3.5" /> Paket & Süre
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setVipTab('limits')}
+                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                                    vipTab === 'limits'
+                                                        ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                        : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <Sliders className="size-3.5" /> Bonus & Özel Limitler
+                                                {(activeOverrideCount > 0 || hasBonus) && (
+                                                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                                        vipTab === 'limits' ? 'bg-[#0e1518]/20 text-[#0e1518]' : 'bg-[#f5c518]/20 text-[#f5c518]'
+                                                    }`}>
+                                                        {activeOverrideCount + (hasBonus ? 1 : 0)}
+                                                    </span>
+                                                )}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setVipTab('history')}
+                                                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer transition-colors ${
+                                                    vipTab === 'history'
+                                                        ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                        : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <Clock className="size-3.5" /> VIP Geçmişi
+                                                {(vipDetail.history || []).length > 0 && (
+                                                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                                        vipTab === 'history' ? 'bg-[#0e1518]/20 text-[#0e1518]' : 'bg-[#1f2830] text-[#959ca3]'
+                                                    }`}>
+                                                        {vipDetail.history.length}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        </div>
+
+                                        {/* Tab 1: Paket & Süre */}
+                                        {vipTab === 'plan' && (
+                                            <form onSubmit={handleAssign} className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-4">
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[#959ca3]">VIP Paket</span>
+                                                        <select
+                                                            value={assignForm.vip_plan_id}
+                                                            onChange={(e) => setAssignForm({ ...assignForm, vip_plan_id: e.target.value })}
+                                                            className={inputCls}
+                                                        >
+                                                            <option value="">Paketsiz / Sonlandır</option>
+                                                            {plans.map((p) => (
+                                                                <option key={p.id} value={p.id}>
+                                                                    {p.name} {!p.is_active ? '(Pasif)' : ''}
+                                                                </option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[#959ca3]">Kullanım Aktarımı</span>
+                                                        <select
+                                                            value={assignForm.transfer_mode}
+                                                            onChange={(e) => setAssignForm({ ...assignForm, transfer_mode: e.target.value })}
+                                                            className={inputCls}
+                                                        >
+                                                            <option value="keep_usage">Mevcut kullanımı koru</option>
+                                                            <option value="reset">Sayaçları sıfırla</option>
+                                                        </select>
+                                                    </label>
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[#959ca3]">Başlangıç Tarihi</span>
+                                                        <input
+                                                            type="date"
+                                                            value={assignForm.starts_at}
+                                                            onChange={(e) => setAssignForm({ ...assignForm, starts_at: e.target.value })}
+                                                            className={inputCls}
+                                                        />
+                                                    </label>
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[#959ca3]">Bitiş Tarihi</span>
+                                                        <input
+                                                            type="date"
+                                                            value={assignForm.expires_at}
+                                                            onChange={(e) => setAssignForm({ ...assignForm, expires_at: e.target.value })}
+                                                            className={inputCls}
+                                                        />
+                                                    </label>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#2a343c]/60">
+                                                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                                        <span className="text-[#959ca3] mr-1">Hızlı Süre:</span>
+                                                        <button type="button" onClick={() => handleExtend(7)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+7 Gün</button>
+                                                        <button type="button" onClick={() => handleExtend(30)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+30 Gün</button>
+                                                        <button type="button" onClick={() => handleExtend(90)} className="px-2.5 py-1.5 bg-[#1f2830] hover:bg-[#2a343c] rounded-[8px] font-semibold cursor-pointer">+90 Gün</button>
+                                                        <button type="button" onClick={() => handleExtend(-7)} className="px-2.5 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-400 rounded-[8px] font-semibold cursor-pointer">-7 Gün</button>
+                                                    </div>
+                                                    <button
+                                                        type="submit"
+                                                        disabled={saving}
+                                                        className="px-5 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                                                    >
+                                                        {saving ? 'Kaydediliyor...' : 'Kaydet & Uygula'}
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        )}
+
+                                        {/* Tab 2: Bonus & Özel Limitler */}
+                                        {vipTab === 'limits' && (
+                                            <form onSubmit={handleOverrides} className="flex flex-col gap-4">
+                                                {/* Section 1: Bonus Haklar */}
+                                                <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-3">
+                                                    <h3 className="font-bold text-[13px] flex items-center gap-2 text-[#f5c518]">
+                                                        <Sparkles className="size-4" /> Bonus Haklar
+                                                    </h3>
+                                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-[12px]">
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">Bonus Dönüştürme</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                value={overrideForm.vip_bonus_convert}
+                                                                onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_convert: e.target.value })}
+                                                                className={inputCls}
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">Bonus Talep</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                value={overrideForm.vip_bonus_request}
+                                                                onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_request: e.target.value })}
+                                                                className={inputCls}
+                                                            />
+                                                        </label>
+                                                        <label className="flex flex-col gap-1">
+                                                            <span className="text-[#959ca3]">Bonus İndirme</span>
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                value={overrideForm.vip_bonus_download}
+                                                                onChange={(e) => setOverrideForm({ ...overrideForm, vip_bonus_download: e.target.value })}
+                                                                className={inputCls}
+                                                            />
+                                                        </label>
+                                                    </div>
+                                                </div>
+
+                                                {/* Section 2: Kota Limitleri */}
+                                                <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-4">
+                                                    <h3 className="font-bold text-[13px] flex items-center gap-2 text-[#f5c518]">
+                                                        <ShieldCheck className="size-4" /> Kota Limitleri
+                                                    </h3>
+                                                    <div className="flex flex-col gap-4">
+                                                        {QUOTA_LIMIT_GROUPS.map((group) => (
+                                                            <div key={group.title} className="flex flex-col gap-2">
+                                                                <div className="text-[11px] font-bold uppercase tracking-wider text-[#959ca3]">
+                                                                    {group.title}
+                                                                </div>
+                                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                                                    {group.fields.map(renderLimitControl)}
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
+
+                                                {/* Section 3: Teknik Limitler + Yönetici Notu */}
+                                                <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4 flex flex-col gap-3">
+                                                    <h3 className="font-bold text-[13px] flex items-center gap-2 text-[#f5c518]">
+                                                        <Sliders className="size-4" /> Teknik Limitler & Yönetici Notu
+                                                    </h3>
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                                        {TECHNICAL_LIMIT_FIELDS.map(renderLimitControl)}
+                                                    </div>
+                                                    <label className="flex flex-col gap-1 text-[12px] pt-1">
+                                                        <span className="text-[#959ca3]">Yönetici Notu</span>
+                                                        <input
+                                                            value={overrideForm.vip_notes}
+                                                            onChange={(e) => setOverrideForm({ ...overrideForm, vip_notes: e.target.value })}
+                                                            className={inputCls}
+                                                            placeholder="Bu kullanıcı için dahili yönetici notu (opsiyonel)"
+                                                        />
+                                                    </label>
+                                                </div>
+
+                                                <div className="flex justify-end">
+                                                    <button
+                                                        type="submit"
+                                                        disabled={saving}
+                                                        className="px-5 py-2 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] rounded-[10px] hover:brightness-105 disabled:opacity-50 cursor-pointer"
+                                                    >
+                                                        {saving ? 'Kaydediliyor...' : 'Bonus & Limitleri Kaydet'}
+                                                    </button>
+                                                </div>
+                                            </form>
+                                        )}
+
+                                        {/* Tab 3: VIP Geçmişi */}
+                                        {vipTab === 'history' && (
+                                            <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[16px] p-4">
+                                                {(vipDetail.history || []).length === 0 ? (
+                                                    <p className="text-[12px] text-[#959ca3] text-center py-6">
+                                                        Henüz VIP işlem kaydı bulunmuyor.
+                                                    </p>
+                                                ) : (
+                                                    <div className="flex flex-col gap-2 max-h-80 overflow-y-auto text-[12px]">
+                                                        {vipDetail.history.map((h) => (
+                                                            <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 bg-[#161e24] border border-[#2a343c]/60 rounded-[10px] px-3.5 py-2.5">
+                                                                <div className="flex flex-col gap-0.5">
+                                                                    <div className="flex flex-wrap items-center gap-2">
+                                                                        <span className="px-2 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] font-bold text-[11px]">
+                                                                            {HISTORY_ACTION_LABELS[h.action] || h.action}
+                                                                        </span>
+                                                                        <span className="text-[#f9f8ff]">
+                                                                            {h.previous_plan?.name || 'Paketsiz'} → {h.plan?.name || 'Paketsiz'}
+                                                                        </span>
+                                                                    </div>
+                                                                    {(h.note || h.actor?.name) && (
+                                                                        <div className="text-[11px] text-[#959ca3]">
+                                                                            {h.actor?.name ? `İşlemi yapan: ${h.actor.name}` : ''}
+                                                                            {h.actor?.name && h.note ? ' • ' : ''}
+                                                                            {h.note || ''}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                                <span className="text-[11px] text-[#959ca3] whitespace-nowrap">
+                                                                    {new Date(h.created_at).toLocaleString('tr-TR')}
+                                                                </span>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                    </>
+                                )}
+                            </div>
+                        </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
 
             {banTarget && (
                 <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
