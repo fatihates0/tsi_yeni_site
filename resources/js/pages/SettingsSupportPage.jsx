@@ -4,10 +4,19 @@ import { AudioWaveform, Camera, CheckCircle2, Crown, Download, History, KeyRound
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
-const USAGE_LABELS = {
-    convert: 'Ses Dönüştürme',
-    request: 'Ses Talebi',
-    download: 'İndirme',
+const USAGE_GROUPS = [
+    { key: 'convert', label: 'Ses Dönüştürme', periods: ['daily', 'weekly', 'monthly', 'concurrent'] },
+    { key: 'request', label: 'Ses Talebi', periods: ['daily', 'weekly', 'monthly'] },
+    { key: 'download', label: 'İndirme', periods: ['daily', 'monthly'] },
+    { key: 'zip', label: 'Sezon ZIP Oluşturma', periods: ['monthly'] },
+    { key: 'zip_download', label: 'Sezon ZIP İndirme', periods: ['daily', 'monthly'] },
+];
+
+const PERIOD_LABELS = {
+    daily: 'Günlük',
+    weekly: 'Haftalık',
+    monthly: 'Aylık',
+    concurrent: 'Eşzamanlı',
 };
 
 const VIP_ACTION_LABELS = {
@@ -167,9 +176,55 @@ export default function SettingsSupportPage() {
         navigate('/');
     };
 
-    const usageEntries = vipSummary?.usage
-        ? Object.entries(vipSummary.usage).filter(([, m]) => m && (m.effective_limit === null || m.effective_limit > 0))
-        : [];
+    const usageEntries = React.useMemo(() => {
+        if (!vipSummary?.usage) return [];
+        const isAdmin = vipSummary.status === 'admin';
+        const items = [];
+
+        for (const group of USAGE_GROUPS) {
+            const groupData = vipSummary.usage[group.key];
+            if (!groupData) continue;
+
+            if (isAdmin) {
+                items.push({
+                    key: group.key,
+                    label: group.label,
+                    used: groupData.monthly?.used ?? 0,
+                    limit: null,
+                });
+                continue;
+            }
+
+            let addedForGroup = false;
+            for (const period of group.periods) {
+                const metric = groupData[period];
+                if (!metric) continue;
+                const limit = period === 'concurrent' ? metric.limit : metric.effective_limit;
+                if (limit === null || limit === undefined) continue;
+                if ((group.key === 'zip' || group.key === 'zip_download') && limit === 0) continue;
+
+                const used = period === 'concurrent' ? (metric.active ?? 0) : (metric.used ?? 0);
+                items.push({
+                    key: `${group.key}.${period}`,
+                    label: `${group.label} (${PERIOD_LABELS[period]})`,
+                    used,
+                    limit,
+                });
+                addedForGroup = true;
+            }
+
+            if (!addedForGroup && (group.key === 'convert' || group.key === 'request' || group.key === 'download')) {
+                items.push({
+                    key: group.key,
+                    label: group.label,
+                    used: groupData.monthly?.used ?? 0,
+                    limit: null,
+                });
+            }
+        }
+
+        return items;
+    }, [vipSummary]);
 
     return (
         <div className="flex flex-col gap-[24px] w-full max-w-5xl">
@@ -206,7 +261,7 @@ export default function SettingsSupportPage() {
                         <h2 className="font-bold text-[#f9f8ff] text-[20px] truncate">{user.name}</h2>
                         <span className="inline-flex items-center gap-1 bg-[#1f2830] text-[#f5c518] text-[11px] font-bold px-2.5 py-0.5 rounded-[8px]">
                             {user.role === 'admin' ? <ShieldCheck className="size-3" /> : <Crown className="size-3" />}
-                            {user.role === 'admin' ? 'Yönetici' : (vipSummary?.plan_name || user.vip_plan || 'Standart Üye')}
+                            {user.role === 'admin' ? 'Yönetici' : (vipSummary?.plan?.name || user.vip_plan || 'Standart Üye')}
                         </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -279,15 +334,15 @@ export default function SettingsSupportPage() {
 
                     {usageEntries.length > 0 && (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            {usageEntries.map(([key, m]) => {
-                                const limit = m.effective_limit;
-                                const pct = limit ? Math.min(100, Math.round((m.used / limit) * 100)) : 0;
+                            {usageEntries.map((item) => {
+                                const limit = item.limit;
+                                const pct = limit && limit > 0 ? Math.min(100, Math.round((item.used / limit) * 100)) : 0;
                                 return (
-                                    <div key={key} className="bg-[#1f2830] rounded-[14px] p-4 flex flex-col gap-2">
-                                        <div className="flex items-center justify-between text-[12px]">
-                                            <span className="text-[#959ca3]">{USAGE_LABELS[key] || key}</span>
-                                            <span className="font-bold text-[#f9f8ff]">
-                                                {m.used} / {limit === null ? '∞' : limit}
+                                    <div key={item.key} className="bg-[#1f2830] rounded-[14px] p-4 flex flex-col gap-2">
+                                        <div className="flex items-center justify-between text-[12px] gap-2">
+                                            <span className="text-[#959ca3]">{item.label}</span>
+                                            <span className="font-bold text-[#f9f8ff] shrink-0">
+                                                {item.used} / {limit === null ? '∞' : limit}
                                             </span>
                                         </div>
                                         {limit !== null && (
