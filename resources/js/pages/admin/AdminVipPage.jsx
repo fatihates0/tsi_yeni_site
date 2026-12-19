@@ -6,6 +6,26 @@ import { useApp } from '../../context/AppContext';
 
 const CHANNEL_OPTIONS = ['2.0', '5.1', '7.1'];
 
+const CYCLE_LIMIT_FIELDS = [
+    { key: 'daily_convert_limit', label: 'Günlük Dönüştürme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'weekly_convert_limit', label: 'Haftalık Dönüştürme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'monthly_convert_limit', label: 'Aylık Dönüştürme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'concurrent_convert_limit', label: 'Eşzamanlı İş', min: 1, placeholder: 'Sınırsız' },
+    { key: 'daily_request_limit', label: 'Günlük Talep', min: 0, placeholder: 'Sınırsız' },
+    { key: 'weekly_request_limit', label: 'Haftalık Talep', min: 0, placeholder: 'Sınırsız' },
+    { key: 'monthly_request_limit', label: 'Aylık Talep', min: 0, placeholder: 'Sınırsız' },
+    { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1, placeholder: 'Sınırsız' },
+    { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0, placeholder: 'Sınırsız' },
+    { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
+    { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
+];
+
+const hasOwn = (obj, key) => Boolean(obj) && Object.prototype.hasOwnProperty.call(obj, key);
+
 const PRICING_CYCLE_OPTIONS = [
     { key: '1', label: '1 Aylık', shortLabel: '1 Ay' },
     { key: '3', label: '3 Aylık', shortLabel: '3 Ay' },
@@ -76,6 +96,7 @@ const EMPTY_PLAN = {
     is_active: true,
     sort_order: 0,
     audio_codec_ids: [],
+    cycle_overrides: {},
 };
 
 const ACTION_LABELS = {
@@ -103,6 +124,7 @@ export default function AdminVipPage() {
     const [saving, setSaving] = useState(false);
     const [codecFilter, setCodecFilter] = useState('');
     const [slugTouched, setSlugTouched] = useState(false);
+    const [activeCycle, setActiveCycle] = useState('base');
 
     const toSlug = (text) => {
         const trMap = { ğ: 'g', Ğ: 'g', ü: 'u', Ü: 'u', ş: 's', Ş: 's', ı: 'i', İ: 'i', ö: 'o', Ö: 'o', ç: 'c', Ç: 'c' };
@@ -143,15 +165,37 @@ export default function AdminVipPage() {
 
     const openCreate = () => {
         setEditingId(null);
-        setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS } });
+        setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS }, cycle_overrides: {} });
         setSlugTouched(false);
         setCodecFilter('');
+        setActiveCycle('base');
         setModalOpen(true);
+    };
+
+    const normalizeCycleOverrides = (raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const out = {};
+        for (const [cycleKey, ov] of Object.entries(raw)) {
+            if (!ov || typeof ov !== 'object' || Array.isArray(ov)) continue;
+            const copy = {};
+            for (const [k, v] of Object.entries(ov)) {
+                if (Array.isArray(v)) {
+                    copy[k] = [...v];
+                } else {
+                    copy[k] = v === null ? null : (typeof v === 'boolean' ? v : String(v));
+                }
+            }
+            if (Object.keys(copy).length > 0) {
+                out[cycleKey] = copy;
+            }
+        }
+        return out;
     };
 
     const openEdit = (plan) => {
         setEditingId(plan.id);
         setSlugTouched(false);
+        setActiveCycle('base');
         const resolvedPricing = resolvePlanPricingOptions(plan);
         setForm({
             name: plan.name || '',
@@ -187,6 +231,7 @@ export default function AdminVipPage() {
             is_active: plan.is_active !== false,
             sort_order: plan.sort_order ?? 0,
             audio_codec_ids: (plan.audio_codecs || []).map((c) => c.id),
+            cycle_overrides: normalizeCycleOverrides(plan.cycle_overrides),
         });
         setCodecFilter('');
         setModalOpen(true);
@@ -219,12 +264,54 @@ export default function AdminVipPage() {
                 pricingOptionsPayload.lifetime !== null &&
                 ['1', '3', '6', '12'].every((k) => pricingOptionsPayload[k] === null);
 
+            const cycleOverridesPayload = {};
+            for (const opt of PRICING_CYCLE_OPTIONS) {
+                if (pricingOptionsPayload[opt.key] === null) continue;
+                const rawOv = form.cycle_overrides?.[opt.key];
+                if (!rawOv || typeof rawOv !== 'object') continue;
+                const cleanedOv = {};
+                for (const lf of CYCLE_LIMIT_FIELDS) {
+                    if (hasOwn(rawOv, lf.key)) {
+                        if (rawOv[lf.key] === null) {
+                            cleanedOv[lf.key] = null;
+                        } else if (rawOv[lf.key] !== '' && rawOv[lf.key] !== undefined) {
+                            cleanedOv[lf.key] = Number(rawOv[lf.key]);
+                        }
+                    }
+                }
+                if (hasOwn(rawOv, 'priority_level') && rawOv.priority_level !== '' && rawOv.priority_level !== undefined) {
+                    cleanedOv.priority_level = Number(rawOv.priority_level) || 0;
+                }
+                if (hasOwn(rawOv, 'queue_name') && rawOv.queue_name) {
+                    cleanedOv.queue_name = rawOv.queue_name;
+                }
+                if (hasOwn(rawOv, 'allow_rollover')) {
+                    cleanedOv.allow_rollover = !!rawOv.allow_rollover;
+                }
+                if (hasOwn(rawOv, 'allowed_channels')) {
+                    cleanedOv.allowed_channels =
+                        Array.isArray(rawOv.allowed_channels) && rawOv.allowed_channels.length > 0
+                            ? rawOv.allowed_channels
+                            : null;
+                }
+                if (hasOwn(rawOv, 'all_codecs_allowed')) {
+                    cleanedOv.all_codecs_allowed = !!rawOv.all_codecs_allowed;
+                }
+                if (hasOwn(rawOv, 'audio_codec_ids')) {
+                    cleanedOv.audio_codec_ids = Array.isArray(rawOv.audio_codec_ids) ? rawOv.audio_codec_ids : [];
+                }
+                if (Object.keys(cleanedOv).length > 0) {
+                    cycleOverridesPayload[opt.key] = cleanedOv;
+                }
+            }
+
             const payload = {
                 name: form.name.trim(),
                 slug: form.slug.trim() || undefined,
                 badge: form.badge.trim() || null,
                 description: form.description.trim(),
                 pricing_options: pricingOptionsPayload,
+                cycle_overrides: cycleOverridesPayload,
                 currency: form.currency || 'TRY',
                 duration_days: onlyLifetime ? null : (nullIfEmpty(form.duration_days) ?? 30),
                 is_lifetime: onlyLifetime,
@@ -315,93 +402,176 @@ export default function AdminVipPage() {
         }
     };
 
+    const isBaseCycle = activeCycle === 'base';
+    const activeOverride = !isBaseCycle ? (form.cycle_overrides?.[activeCycle] || {}) : null;
+
+    const setCycleOverrideField = (key, value) => {
+        if (isBaseCycle) return;
+        setForm((prev) => {
+            const nextOverrides = { ...(prev.cycle_overrides || {}) };
+            const currentCycleOv = { ...(nextOverrides[activeCycle] || {}) };
+            if (value === undefined) {
+                delete currentCycleOv[key];
+            } else {
+                currentCycleOv[key] = value;
+            }
+            if (Object.keys(currentCycleOv).length === 0) {
+                delete nextOverrides[activeCycle];
+            } else {
+                nextOverrides[activeCycle] = currentCycleOv;
+            }
+            return { ...prev, cycle_overrides: nextOverrides };
+        });
+    };
+
+    const clearCycleOverrides = (cycleKey) => {
+        setForm((prev) => {
+            const nextOverrides = { ...(prev.cycle_overrides || {}) };
+            delete nextOverrides[cycleKey];
+            return { ...prev, cycle_overrides: nextOverrides };
+        });
+    };
+
+    const effectiveChannels = isBaseCycle
+        ? form.allowed_channels
+        : (hasOwn(activeOverride, 'allowed_channels') ? (activeOverride.allowed_channels || []) : form.allowed_channels);
+
+    const effectiveAllCodecs = isBaseCycle
+        ? form.all_codecs_allowed
+        : (hasOwn(activeOverride, 'all_codecs_allowed') ? !!activeOverride.all_codecs_allowed : form.all_codecs_allowed);
+
+    const effectiveCodecIds = isBaseCycle
+        ? form.audio_codec_ids
+        : (hasOwn(activeOverride, 'audio_codec_ids') ? (activeOverride.audio_codec_ids || []) : form.audio_codec_ids);
+
     const toggleCodec = (id) => {
-        setForm((prev) => ({
-            ...prev,
-            audio_codec_ids: prev.audio_codec_ids.includes(id)
-                ? prev.audio_codec_ids.filter((x) => x !== id)
-                : [...prev.audio_codec_ids, id],
-        }));
+        if (isBaseCycle) {
+            setForm((prev) => ({
+                ...prev,
+                audio_codec_ids: prev.audio_codec_ids.includes(id)
+                    ? prev.audio_codec_ids.filter((x) => x !== id)
+                    : [...prev.audio_codec_ids, id],
+            }));
+            return;
+        }
+        const nextIds = effectiveCodecIds.includes(id)
+            ? effectiveCodecIds.filter((x) => x !== id)
+            : [...effectiveCodecIds, id];
+        setCycleOverrideField('audio_codec_ids', nextIds);
     };
 
     const toggleChannel = (ch) => {
-        setForm((prev) => ({
-            ...prev,
-            allowed_channels: prev.allowed_channels.includes(ch)
-                ? prev.allowed_channels.filter((x) => x !== ch)
-                : [...prev.allowed_channels, ch],
-        }));
+        if (isBaseCycle) {
+            setForm((prev) => ({
+                ...prev,
+                allowed_channels: prev.allowed_channels.includes(ch)
+                    ? prev.allowed_channels.filter((x) => x !== ch)
+                    : [...prev.allowed_channels, ch],
+            }));
+            return;
+        }
+        const nextCh = effectiveChannels.includes(ch)
+            ? effectiveChannels.filter((x) => x !== ch)
+            : [...effectiveChannels, ch];
+        setCycleOverrideField('allowed_channels', nextCh);
     };
 
     const filteredCodecs = codecs.filter((c) =>
         c.name.toLowerCase().includes(codecFilter.trim().toLowerCase())
     );
 
+    const effectiveFormForPreview = (() => {
+        if (isBaseCycle) return form;
+        const merged = { ...form };
+        for (const lf of CYCLE_LIMIT_FIELDS) {
+            if (hasOwn(activeOverride, lf.key)) {
+                merged[lf.key] = activeOverride[lf.key] === null ? '' : String(activeOverride[lf.key]);
+            }
+        }
+        if (hasOwn(activeOverride, 'allowed_channels')) {
+            merged.allowed_channels = activeOverride.allowed_channels || [];
+        }
+        if (hasOwn(activeOverride, 'all_codecs_allowed')) {
+            merged.all_codecs_allowed = !!activeOverride.all_codecs_allowed;
+        }
+        if (hasOwn(activeOverride, 'audio_codec_ids')) {
+            merged.audio_codec_ids = activeOverride.audio_codec_ids || [];
+        }
+        if (hasOwn(activeOverride, 'queue_name')) {
+            merged.queue_name = activeOverride.queue_name;
+        }
+        if (hasOwn(activeOverride, 'allow_rollover')) {
+            merged.allow_rollover = !!activeOverride.allow_rollover;
+        }
+        return merged;
+    })();
+
     const previewFeatures = (() => {
+        const pf = effectiveFormForPreview;
         const items = [];
-        if (form.pricing_options?.lifetime !== null && form.pricing_options?.lifetime !== undefined) {
+        if (pf.pricing_options?.lifetime !== null && pf.pricing_options?.lifetime !== undefined) {
             items.push('Süresiz (Lifetime) üyelik seçeneği');
         }
-        const hasConvertAccess = form.monthly_convert_limit === '' || Number(form.monthly_convert_limit) > 0;
-        if (form.monthly_convert_limit === '') {
+        const hasConvertAccess = pf.monthly_convert_limit === '' || Number(pf.monthly_convert_limit) > 0;
+        if (pf.monthly_convert_limit === '') {
             items.push('Sınırsız aylık ses dönüştürme');
-        } else if (Number(form.monthly_convert_limit) > 0) {
-            items.push(`Aylık ${form.monthly_convert_limit} ses dönüştürme hakkı`);
+        } else if (Number(pf.monthly_convert_limit) > 0) {
+            items.push(`Aylık ${pf.monthly_convert_limit} ses dönüştürme hakkı`);
         }
-        if (hasConvertAccess && form.daily_convert_limit !== '' && Number(form.daily_convert_limit) > 0) {
-            items.push(`Günlük maks. ${form.daily_convert_limit} dönüştürme`);
+        if (hasConvertAccess && pf.daily_convert_limit !== '' && Number(pf.daily_convert_limit) > 0) {
+            items.push(`Günlük maks. ${pf.daily_convert_limit} dönüştürme`);
         }
-        if (hasConvertAccess && form.weekly_convert_limit !== '' && Number(form.weekly_convert_limit) > 0) {
-            items.push(`Haftalık maks. ${form.weekly_convert_limit} dönüştürme`);
+        if (hasConvertAccess && pf.weekly_convert_limit !== '' && Number(pf.weekly_convert_limit) > 0) {
+            items.push(`Haftalık maks. ${pf.weekly_convert_limit} dönüştürme`);
         }
-        if (form.monthly_request_limit === '') {
+        if (pf.monthly_request_limit === '') {
             items.push('Sınırsız aylık ses talebi');
-        } else if (Number(form.monthly_request_limit) > 0) {
-            items.push(`Aylık ${form.monthly_request_limit} ses talebi hakkı`);
+        } else if (Number(pf.monthly_request_limit) > 0) {
+            items.push(`Aylık ${pf.monthly_request_limit} ses talebi hakkı`);
         }
-        if (form.monthly_download_limit !== '' && Number(form.monthly_download_limit) > 0) {
-            items.push(`Aylık ${form.monthly_download_limit} ses indirme hakkı`);
+        if (pf.monthly_download_limit !== '' && Number(pf.monthly_download_limit) > 0) {
+            items.push(`Aylık ${pf.monthly_download_limit} ses indirme hakkı`);
         }
-        if (form.monthly_zip_limit === '') {
+        if (pf.monthly_zip_limit === '') {
             items.push('Sınırsız aylık sezon ZIP paketi');
-        } else if (Number(form.monthly_zip_limit) > 0) {
-            items.push(`Aylık ${form.monthly_zip_limit} sezon ZIP paketi hakkı`);
+        } else if (Number(pf.monthly_zip_limit) > 0) {
+            items.push(`Aylık ${pf.monthly_zip_limit} sezon ZIP paketi hakkı`);
         }
-        if (form.monthly_zip_download_limit === '') {
+        if (pf.monthly_zip_download_limit === '') {
             items.push('Sınırsız aylık sezon ZIP indirme');
-        } else if (Number(form.monthly_zip_download_limit) > 0) {
-            items.push(`Aylık ${form.monthly_zip_download_limit} sezon ZIP indirme hakkı`);
+        } else if (Number(pf.monthly_zip_download_limit) > 0) {
+            items.push(`Aylık ${pf.monthly_zip_download_limit} sezon ZIP indirme hakkı`);
         }
-        if (form.daily_zip_download_limit !== '' && Number(form.daily_zip_download_limit) > 0 && form.monthly_zip_download_limit !== '0') {
-            items.push(`Günlük maks. ${form.daily_zip_download_limit} sezon ZIP indirme`);
+        if (pf.daily_zip_download_limit !== '' && Number(pf.daily_zip_download_limit) > 0 && pf.monthly_zip_download_limit !== '0') {
+            items.push(`Günlük maks. ${pf.daily_zip_download_limit} sezon ZIP indirme`);
         }
-        if (hasConvertAccess && form.concurrent_convert_limit !== '' && Number(form.concurrent_convert_limit) > 0) {
-            items.push(`Eşzamanlı ${form.concurrent_convert_limit} dönüştürme işlemi`);
+        if (hasConvertAccess && pf.concurrent_convert_limit !== '' && Number(pf.concurrent_convert_limit) > 0) {
+            items.push(`Eşzamanlı ${pf.concurrent_convert_limit} dönüştürme işlemi`);
         }
         if (hasConvertAccess) {
-            items.push(form.queue_name === 'vip_convert' ? 'VIP öncelikli dönüştürme kuyruğu' : 'Standart dönüştürme kuyruğu');
+            items.push(pf.queue_name === 'vip_convert' ? 'VIP öncelikli dönüştürme kuyruğu' : 'Standart dönüştürme kuyruğu');
         }
-        if (form.max_file_size_mb !== '' && Number(form.max_file_size_mb) > 0) {
-            items.push(`Maks. ${form.max_file_size_mb} MB dosya boyutu`);
+        if (pf.max_file_size_mb !== '' && Number(pf.max_file_size_mb) > 0) {
+            items.push(`Maks. ${pf.max_file_size_mb} MB dosya boyutu`);
         }
-        if (form.min_bitrate_kbps !== '' && form.max_bitrate_kbps !== '') {
-            items.push(`${form.min_bitrate_kbps}–${form.max_bitrate_kbps} kbps bitrate aralığı`);
-        } else if (form.max_bitrate_kbps !== '') {
-            items.push(`Maks. ${form.max_bitrate_kbps} kbps bitrate desteği`);
-        } else if (form.min_bitrate_kbps !== '') {
-            items.push(`Min. ${form.min_bitrate_kbps} kbps bitrate desteği`);
+        if (pf.min_bitrate_kbps !== '' && pf.max_bitrate_kbps !== '') {
+            items.push(`${pf.min_bitrate_kbps}–${pf.max_bitrate_kbps} kbps bitrate aralığı`);
+        } else if (pf.max_bitrate_kbps !== '') {
+            items.push(`Maks. ${pf.max_bitrate_kbps} kbps bitrate desteği`);
+        } else if (pf.min_bitrate_kbps !== '') {
+            items.push(`Min. ${pf.min_bitrate_kbps} kbps bitrate desteği`);
         }
-        if (form.allowed_channels.length > 0) items.push(`İzinli kanallar: ${form.allowed_channels.join(', ')}`);
-        if (form.all_codecs_allowed) {
+        if (pf.allowed_channels.length > 0) items.push(`İzinli kanallar: ${pf.allowed_channels.join(', ')}`);
+        if (pf.all_codecs_allowed) {
             items.push('Tüm ses codec formatlarına tam erişim');
-        } else if (form.audio_codec_ids.length > 0) {
-            const names = codecs.filter((c) => form.audio_codec_ids.includes(c.id)).map((c) => c.name);
+        } else if (pf.audio_codec_ids.length > 0) {
+            const names = codecs.filter((c) => pf.audio_codec_ids.includes(c.id)).map((c) => c.name);
             const preview = names.slice(0, 5).join(', ');
             const extra = names.length > 5 ? ` +${names.length - 5} format` : '';
             items.push(`Codec erişimi: ${preview}${extra}`);
         }
-        items.push(form.billing_cycle_mode === 'calendar' ? 'Takvim ayına göre aylık kota yenileme' : 'VIP başlangıç tarihine göre aylık yenileme');
-        if (form.allow_rollover) items.push('Kullanılmayan aylık haklar sonraki aya devreder');
+        items.push(pf.billing_cycle_mode === 'calendar' ? 'Takvim ayına göre aylık kota yenileme' : 'VIP başlangıç tarihine göre aylık yenileme');
+        if (pf.allow_rollover) items.push('Kullanılmayan aylık haklar sonraki aya devreder');
         return items;
     })();
 
@@ -827,15 +997,19 @@ export default function AdminVipPage() {
                                                 <input
                                                     type="checkbox"
                                                     checked={enabled}
-                                                    onChange={(e) =>
+                                                    onChange={(e) => {
+                                                        const checked = e.target.checked;
+                                                        if (!checked && activeCycle === opt.key) {
+                                                            setActiveCycle('base');
+                                                        }
                                                         setForm((prev) => ({
                                                             ...prev,
                                                             pricing_options: {
                                                                 ...prev.pricing_options,
-                                                                [opt.key]: e.target.checked ? (prev.pricing_options?.[opt.key] ?? '0') : null,
+                                                                [opt.key]: checked ? (prev.pricing_options?.[opt.key] ?? '0') : null,
                                                             },
-                                                        }))
-                                                    }
+                                                        }));
+                                                    }}
                                                 />
                                             </label>
                                             <div className="relative">
@@ -880,25 +1054,171 @@ export default function AdminVipPage() {
                             </label>
                         </div>
 
+                        {/* Cycle Selector Bar for Per-Cycle Overrides */}
+                        {(() => {
+                            const enabledPricingCycles = PRICING_CYCLE_OPTIONS.filter(
+                                (opt) => form.pricing_options?.[opt.key] !== null && form.pricing_options?.[opt.key] !== undefined
+                            );
+                            const activeCycleLabel = isBaseCycle
+                                ? 'Genel (Varsayılan)'
+                                : (PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle);
+                            const activeOverrideCount = !isBaseCycle && activeOverride ? Object.keys(activeOverride).length : 0;
+
+                            return (
+                                <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <h3 className="font-bold text-[14px] text-[#f5c518]">Döngü Bazlı Limit & Codec Ayarları</h3>
+                                            <p className="text-[11px] text-[#959ca3]">
+                                                {isBaseCycle
+                                                    ? 'Tüm döngüler için geçerli varsayılan limit ve codec ayarlarını düzenliyorsunuz.'
+                                                    : `${activeCycleLabel} döngüsü için özel limit/codec tanımlayın; boş bırakılanlar Genel'den miras alınır.`}
+                                            </p>
+                                        </div>
+                                        {!isBaseCycle && activeOverrideCount > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => clearCycleOverrides(activeCycle)}
+                                                className="px-3 py-1.5 rounded-[9px] bg-[#1f2830] hover:bg-red-500/20 hover:text-red-400 text-[#959ca3] text-[11px] font-semibold cursor-pointer transition-colors"
+                                            >
+                                                Genel'den Miras Al / Temizle ({activeOverrideCount})
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1.5 rounded-[12px]">
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveCycle('base')}
+                                            className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer ${
+                                                isBaseCycle
+                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                    : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                            }`}
+                                        >
+                                            Genel (Varsayılan)
+                                        </button>
+                                        {enabledPricingCycles.map((opt) => {
+                                            const active = activeCycle === opt.key;
+                                            const ovCount = form.cycle_overrides?.[opt.key]
+                                                ? Object.keys(form.cycle_overrides[opt.key]).length
+                                                : 0;
+                                            return (
+                                                <button
+                                                    key={opt.key}
+                                                    type="button"
+                                                    onClick={() => setActiveCycle(opt.key)}
+                                                    className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                                        active
+                                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                                            : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                                    }`}
+                                                >
+                                                    <span>{opt.label}</span>
+                                                    {ovCount > 0 && (
+                                                        <span
+                                                            className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                                                                active
+                                                                    ? 'bg-[#0e1518]/20 text-[#0e1518]'
+                                                                    : 'bg-[#f5c518]/20 text-[#f5c518]'
+                                                            }`}
+                                                        >
+                                                            {ovCount}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
                         {/* Limits */}
-                        <div className="border-t border-[#2a343c] pt-4">
-                            <h3 className="font-bold text-[14px] text-[#f5c518] mb-3">Kullanım Limitleri (Boş bırakılırsa sınırsız)</h3>
+                        <div className="pt-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                <h3 className="font-bold text-[14px] text-[#f5c518]">
+                                    Kullanım Limitleri {isBaseCycle ? '(Boş bırakılırsa sınırsız)' : '(Döngü Özel)'}
+                                </h3>
+                            </div>
                             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[12px]">
-                                <Field label="Günlük Dönüştürme"><input type="number" min="0" value={form.daily_convert_limit} onChange={(e) => setForm({ ...form, daily_convert_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Haftalık Dönüştürme"><input type="number" min="0" value={form.weekly_convert_limit} onChange={(e) => setForm({ ...form, weekly_convert_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Aylık Dönüştürme"><input type="number" min="0" value={form.monthly_convert_limit} onChange={(e) => setForm({ ...form, monthly_convert_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Eşzamanlı İş"><input type="number" min="1" value={form.concurrent_convert_limit} onChange={(e) => setForm({ ...form, concurrent_convert_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Günlük Talep"><input type="number" min="0" value={form.daily_request_limit} onChange={(e) => setForm({ ...form, daily_request_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Haftalık Talep"><input type="number" min="0" value={form.weekly_request_limit} onChange={(e) => setForm({ ...form, weekly_request_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Aylık Talep"><input type="number" min="0" value={form.monthly_request_limit} onChange={(e) => setForm({ ...form, monthly_request_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Maks. Boyut (MB)"><input type="number" min="1" value={form.max_file_size_mb} onChange={(e) => setForm({ ...form, max_file_size_mb: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Günlük İndirme"><input type="number" min="0" value={form.daily_download_limit} onChange={(e) => setForm({ ...form, daily_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Aylık İndirme"><input type="number" min="0" value={form.monthly_download_limit} onChange={(e) => setForm({ ...form, monthly_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Aylık Sezon ZIP"><input type="number" min="0" value={form.monthly_zip_limit} onChange={(e) => setForm({ ...form, monthly_zip_limit: e.target.value })} className={inputCls} placeholder="Sınırsız" /></Field>
-                                <Field label="Günlük ZIP İndirme"><input type="number" min="0" value={form.daily_zip_download_limit} onChange={(e) => setForm({ ...form, daily_zip_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız (0=Kapalı)" /></Field>
-                                <Field label="Aylık ZIP İndirme"><input type="number" min="0" value={form.monthly_zip_download_limit} onChange={(e) => setForm({ ...form, monthly_zip_download_limit: e.target.value })} className={inputCls} placeholder="Sınırsız (0=Kapalı)" /></Field>
-                                <Field label="Min. Bitrate (kbps)"><input type="number" min="16" value={form.min_bitrate_kbps} onChange={(e) => setForm({ ...form, min_bitrate_kbps: e.target.value })} className={inputCls} placeholder="Yok" /></Field>
-                                <Field label="Maks. Bitrate (kbps)"><input type="number" min="16" value={form.max_bitrate_kbps} onChange={(e) => setForm({ ...form, max_bitrate_kbps: e.target.value })} className={inputCls} placeholder="Yok" /></Field>
+                                {CYCLE_LIMIT_FIELDS.map((lf) => {
+                                    if (isBaseCycle) {
+                                        return (
+                                            <Field key={lf.key} label={lf.label}>
+                                                <input
+                                                    type="number"
+                                                    min={lf.min}
+                                                    value={form[lf.key]}
+                                                    onChange={(e) => setForm({ ...form, [lf.key]: e.target.value })}
+                                                    className={inputCls}
+                                                    placeholder={lf.placeholder}
+                                                />
+                                            </Field>
+                                        );
+                                    }
+
+                                    const isOverridden = hasOwn(activeOverride, lf.key);
+                                    const ovVal = activeOverride[lf.key];
+                                    const isExplicitUnlimited = isOverridden && ovVal === null;
+                                    const baseDisplay =
+                                        form[lf.key] === '' || form[lf.key] === null || form[lf.key] === undefined
+                                            ? lf.placeholder
+                                            : form[lf.key];
+
+                                    return (
+                                        <div key={lf.key} className="flex flex-col gap-1">
+                                            <div className="flex items-center justify-between gap-1">
+                                                <span className="text-[11px] font-medium text-[#959ca3] truncate">{lf.label}</span>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    {isOverridden ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setCycleOverrideField(lf.key, undefined)}
+                                                            title="Genel'den miras al"
+                                                            className="text-[10px] px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] hover:bg-red-500/20 hover:text-red-400 cursor-pointer"
+                                                        >
+                                                            Özel ×
+                                                        </button>
+                                                    ) : (
+                                                        form[lf.key] !== '' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setCycleOverrideField(lf.key, null)}
+                                                                title="Bu döngü için sınırsız yap"
+                                                                className="text-[10px] px-1.5 py-0.5 rounded bg-[#1f2830] text-[#959ca3] hover:text-[#f5c518] cursor-pointer"
+                                                            >
+                                                                ∞
+                                                            </button>
+                                                        )
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {isExplicitUnlimited ? (
+                                                <div className={`${inputCls} flex items-center justify-between border-[#f5c518]/60 text-[#f5c518] font-semibold`}>
+                                                    <span>Sınırsız</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setCycleOverrideField(lf.key, undefined)}
+                                                        className="text-[11px] text-[#959ca3] hover:text-white cursor-pointer"
+                                                    >
+                                                        Miras
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <input
+                                                    type="number"
+                                                    min={lf.min}
+                                                    value={isOverridden ? (ovVal ?? '') : ''}
+                                                    onChange={(e) =>
+                                                        setCycleOverrideField(lf.key, e.target.value === '' ? undefined : e.target.value)
+                                                    }
+                                                    className={`${inputCls} ${isOverridden ? 'border-[#f5c518]/60' : ''}`}
+                                                    placeholder={`Miras: ${baseDisplay}`}
+                                                />
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </div>
 
                             <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px]">
@@ -909,7 +1229,7 @@ export default function AdminVipPage() {
                                         type="button"
                                         onClick={() => toggleChannel(ch)}
                                         className={`px-3 py-1 rounded-[8px] font-semibold cursor-pointer border ${
-                                            form.allowed_channels.includes(ch)
+                                            effectiveChannels.includes(ch)
                                                 ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518]'
                                                 : 'bg-[#0e1518] text-[#959ca3] border-[#2a343c]'
                                         }`}
@@ -917,24 +1237,53 @@ export default function AdminVipPage() {
                                         {ch}
                                     </button>
                                 ))}
+                                {!isBaseCycle && hasOwn(activeOverride, 'allowed_channels') && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setCycleOverrideField('allowed_channels', undefined)}
+                                        className="text-[11px] px-2 py-0.5 rounded bg-[#1f2830] text-[#f5c518] hover:text-red-400 cursor-pointer"
+                                    >
+                                        Genel'den Al ×
+                                    </button>
+                                )}
                             </div>
                         </div>
 
                         {/* Codec Permissions */}
                         <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h3 className="font-bold text-[14px] text-[#f5c518]">İzin Verilen Ses Codec Formatları</h3>
+                                <div className="flex items-center gap-2">
+                                    <h3 className="font-bold text-[14px] text-[#f5c518]">İzin Verilen Ses Codec Formatları</h3>
+                                    {!isBaseCycle && (hasOwn(activeOverride, 'all_codecs_allowed') || hasOwn(activeOverride, 'audio_codec_ids')) && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setCycleOverrideField('all_codecs_allowed', undefined);
+                                                setCycleOverrideField('audio_codec_ids', undefined);
+                                            }}
+                                            className="text-[11px] px-2 py-0.5 rounded bg-[#1f2830] text-[#f5c518] hover:text-red-400 cursor-pointer"
+                                        >
+                                            Genel'den Al ×
+                                        </button>
+                                    )}
+                                </div>
                                 <label className="flex items-center gap-2 text-[13px] cursor-pointer">
                                     <input
                                         type="checkbox"
-                                        checked={form.all_codecs_allowed}
-                                        onChange={(e) => setForm({ ...form, all_codecs_allowed: e.target.checked })}
+                                        checked={effectiveAllCodecs}
+                                        onChange={(e) => {
+                                            if (isBaseCycle) {
+                                                setForm({ ...form, all_codecs_allowed: e.target.checked });
+                                            } else {
+                                                setCycleOverrideField('all_codecs_allowed', e.target.checked);
+                                            }
+                                        }}
                                     />
                                     Tüm codeclere izin ver (sonradan eklenenler dahil)
                                 </label>
                             </div>
 
-                            {!form.all_codecs_allowed && (
+                            {!effectiveAllCodecs && (
                                 <>
                                     <div className="flex items-center gap-2">
                                         <input
@@ -945,14 +1294,27 @@ export default function AdminVipPage() {
                                         />
                                         <button
                                             type="button"
-                                            onClick={() => setForm({ ...form, audio_codec_ids: codecs.map((c) => c.id) })}
+                                            onClick={() => {
+                                                const allIds = codecs.map((c) => c.id);
+                                                if (isBaseCycle) {
+                                                    setForm({ ...form, audio_codec_ids: allIds });
+                                                } else {
+                                                    setCycleOverrideField('audio_codec_ids', allIds);
+                                                }
+                                            }}
                                             className="px-3 py-2 bg-[#1f2830] rounded-[10px] text-[12px] whitespace-nowrap cursor-pointer"
                                         >
                                             Tümünü Seç
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setForm({ ...form, audio_codec_ids: [] })}
+                                            onClick={() => {
+                                                if (isBaseCycle) {
+                                                    setForm({ ...form, audio_codec_ids: [] });
+                                                } else {
+                                                    setCycleOverrideField('audio_codec_ids', []);
+                                                }
+                                            }}
                                             className="px-3 py-2 bg-[#1f2830] rounded-[10px] text-[12px] whitespace-nowrap cursor-pointer"
                                         >
                                             Temizle
@@ -960,7 +1322,7 @@ export default function AdminVipPage() {
                                     </div>
                                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-56 overflow-y-auto bg-[#0e1518]/60 p-3 rounded-[12px] border border-[#2a343c]">
                                         {filteredCodecs.map((c) => {
-                                            const selected = form.audio_codec_ids.includes(c.id);
+                                            const selected = effectiveCodecIds.includes(c.id);
                                             return (
                                                 <button
                                                     key={c.id}
@@ -984,7 +1346,9 @@ export default function AdminVipPage() {
 
                         <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2">
                             <div className="flex items-center justify-between">
-                                <h3 className="font-bold text-[13px] text-[#f5c518]">Vitrin Özellikleri (Otomatik Önizleme)</h3>
+                                <h3 className="font-bold text-[13px] text-[#f5c518]">
+                                    Vitrin Özellikleri (Otomatik Önizleme — {isBaseCycle ? 'Genel' : (PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle)})
+                                </h3>
                                 <span className="text-[11px] text-[#959ca3]">Limit ve codec ayarlarından canlı üretilir</span>
                             </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 text-[12px] text-[#f9f8ff]">
