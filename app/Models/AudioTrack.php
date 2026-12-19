@@ -78,10 +78,12 @@ class AudioTrack extends Model
                 });
             }
 
-            if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged(['probe_status', 'file_path', 'bitrate']))) {
-                $media = $track->mediaItem;
-                if ($media) {
-                    app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
+            if ($track->mediaItem && ($track->wasRecentlyCreated || ($track->probe_status === 'done' && $track->wasChanged(['probe_status', 'file_path', 'bitrate'])))) {
+                $fulfillment = app(AudioRequestFulfillment::class);
+                if ($track->probe_status === 'done') {
+                    $fulfillment->completeLinkedRequests($track->mediaItem);
+                } else {
+                    $fulfillment->syncWithMedia($track->mediaItem);
                 }
             }
         });

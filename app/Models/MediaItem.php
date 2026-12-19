@@ -24,8 +24,14 @@ class MediaItem extends Model
 
     protected static function booted(): void
     {
+        static::created(function (MediaItem $media) {
+            app(AudioRequestFulfillment::class)->syncWithMedia($media);
+        });
+
         static::updated(function (MediaItem $media) {
-            if ($media->wasChanged('status') && $media->status === 'published') {
+            if ($media->wasChanged('imdb_id')) {
+                app(AudioRequestFulfillment::class)->syncWithMedia($media);
+            } elseif ($media->wasChanged('status') && $media->status === 'published') {
                 app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
             }
         });

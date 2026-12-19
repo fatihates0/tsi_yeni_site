@@ -418,17 +418,7 @@ class AudioRequestController extends Controller
             FetchImdbMetadataJob::dispatch('media_item', $media->id, $imdbId)->onQueue('imdb_veri_cek');
         }
 
-        AudioRequest::whereRaw('LOWER(imdb_id) = ?', [$imdbId])
-            ->where('request_kind', $record->request_kind)
-            ->whereIn('status', AudioRequestFulfillment::OPEN_STATUSES)
-            ->update([
-                'media_item_id' => $media->id,
-                'title' => DB::raw("COALESCE(NULLIF(title, ''), ".DB::getPdo()->quote($media->title).')'),
-                'poster_url' => DB::raw("COALESCE(NULLIF(poster_url, ''), ".DB::getPdo()->quote($media->poster_url).')'),
-                'status' => 'in_progress',
-            ]);
-
-        $fulfillment->completeLinkedRequests($media);
+        $fulfillment->syncWithMedia($media);
         $fresh = $record->fresh('user:id,name,email');
         $isReady = $fresh->status === 'completed';
 

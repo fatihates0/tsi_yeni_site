@@ -50,10 +50,39 @@ class AudioRequestFulfillment
         });
     }
 
+    public function syncWithMedia(MediaItem $media): void
+    {
+        $imdbId = strtolower(trim((string) $media->imdb_id));
+
+        if ($imdbId !== '') {
+            $baseQuery = AudioRequest::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])
+                ->whereIn('status', self::OPEN_STATUSES);
+
+            (clone $baseQuery)->update([
+                'media_item_id' => $media->id,
+                'status' => 'in_progress',
+            ]);
+
+            if ($media->title) {
+                AudioRequest::where('media_item_id', $media->id)
+                    ->where(fn (Builder $q) => $q->whereNull('title')->orWhere('title', ''))
+                    ->update(['title' => $media->title]);
+            }
+
+            if ($media->poster_url) {
+                AudioRequest::where('media_item_id', $media->id)
+                    ->where(fn (Builder $q) => $q->whereNull('poster_url')->orWhere('poster_url', ''))
+                    ->update(['poster_url' => $media->poster_url]);
+            }
+        }
+
+        $this->completeLinkedRequests($media);
+    }
+
     public function completeLinkedRequests(MediaItem $media): void
     {
         $requests = AudioRequest::where('media_item_id', $media->id)
-            ->where('status', 'in_progress');
+            ->whereIn('status', self::OPEN_STATUSES);
 
         foreach ((clone $requests)->distinct()->pluck('request_kind') as $kind) {
             if ($this->hasReadyTrack($media, $kind)) {
