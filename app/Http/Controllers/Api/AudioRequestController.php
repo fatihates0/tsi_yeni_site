@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\FetchImdbMetadataJob;
 use App\Models\AudioRequest;
 use App\Models\MediaItem;
+use App\Models\User;
 use App\Services\AudioRequestFulfillment;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -218,48 +219,72 @@ class AudioRequestController extends Controller
             $requestKind = 'new_content';
         }
 
-        $dup = AudioRequest::where('user_id', $user->id)
-            ->whereRaw('LOWER(imdb_id) = ?', [$imdbId])
-            ->where('request_kind', $requestKind)
-            ->whereIn('status', ['pending', 'reviewing', 'in_progress'])
-            ->exists();
+        $result = DB::transaction(function () use ($user, $imdbId, $requestKind, $media, $vip, $request): array {
+            $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-        if ($dup) {
-            return response()->json(['message' => 'Bu içerik için aynı türde zaten bekleyen bir isteğiniz var.'], 422);
-        }
+            $dup = AudioRequest::where('user_id', $account->id)
+                ->whereRaw('LOWER(imdb_id) = ?', [$imdbId])
+                ->where('request_kind', $requestKind)
+                ->whereIn('status', ['pending', 'reviewing', 'in_progress'])
+                ->exists();
 
-        $existingOpen = AudioRequest::whereRaw('LOWER(imdb_id) = ?', [$imdbId])
-            ->where('request_kind', $requestKind)
-            ->whereIn('status', ['pending', 'reviewing', 'in_progress'])
-            ->first();
-
-        $costsQuota = $existingOpen === null;
-
-        if ($costsQuota) {
-            $vipError = $vip->checkCanRequest($user, $request->ip());
-            if ($vipError !== null) {
-                return response()->json(['message' => $vipError], 403);
+            if ($dup) {
+                return [
+                    'error' => 'Bu içerik için aynı türde zaten bekleyen bir isteğiniz var.',
+                    'status' => 422,
+                ];
             }
+
+            $existingOpen = AudioRequest::whereRaw('LOWER(imdb_id) = ?', [$imdbId])
+                ->where('request_kind', $requestKind)
+                ->whereIn('status', ['pending', 'reviewing', 'in_progress'])
+                ->first();
+
+            $costsQuota = $existingOpen === null;
+
+            if ($costsQuota) {
+                $vipError = $vip->checkCanRequest($account, $request->ip());
+                if ($vipError !== null) {
+                    return [
+                        'error' => $vipError,
+                        'status' => 403,
+                    ];
+                }
+            }
+
+            $record = AudioRequest::create([
+                'user_id' => $account->id,
+                'imdb_id' => $imdbId,
+                'request_kind' => $requestKind,
+                'media_item_id' => $media?->id ?? $existingOpen?->media_item_id,
+                'title' => $media?->title ?? $existingOpen?->title,
+                'poster_url' => $media?->poster_url ?? $existingOpen?->poster_url,
+                'media_type' => $media?->type ?? $existingOpen?->media_type,
+                'release_year' => $media?->release_year ?? $existingOpen?->release_year,
+                'status' => $existingOpen?->status ?? 'pending',
+            ]);
+
+            if ($costsQuota && $account->role !== 'admin') {
+                $vip->incrementUsageAtomic($account, 'request');
+            }
+
+            return [
+                'record' => $record,
+                'costs_quota' => $costsQuota,
+                'existing_open' => $existingOpen !== null,
+                'account' => $account,
+            ];
+        }, 3);
+
+        if (isset($result['error'])) {
+            return response()->json(['message' => $result['error']], $result['status']);
         }
 
-        $record = AudioRequest::create([
-            'user_id' => $user->id,
-            'imdb_id' => $imdbId,
-            'request_kind' => $requestKind,
-            'media_item_id' => $media?->id ?? $existingOpen?->media_item_id,
-            'title' => $media?->title ?? $existingOpen?->title,
-            'poster_url' => $media?->poster_url ?? $existingOpen?->poster_url,
-            'media_type' => $media?->type ?? $existingOpen?->media_type,
-            'release_year' => $media?->release_year ?? $existingOpen?->release_year,
-            'status' => $existingOpen?->status ?? 'pending',
-        ]);
+        $record = $result['record'];
+        $costsQuota = $result['costs_quota'];
 
-        if (! $media && ! $existingOpen) {
+        if (! $media && ! $result['existing_open']) {
             FetchImdbMetadataJob::dispatch('audio_request', $record->id, $imdbId)->onQueue('imdb_veri_cek');
-        }
-
-        if ($costsQuota && $user->role !== 'admin') {
-            $vip->incrementUsageAtomic($user, 'request');
         }
 
         $message = $costsQuota
@@ -272,7 +297,7 @@ class AudioRequestController extends Controller
             'message' => $message,
             'charged_quota' => $costsQuota,
             'data' => $record,
-            'vip_summary' => $vip->buildUserSummary($user->fresh()),
+            'vip_summary' => $vip->buildUserSummary($result['account']->fresh()),
         ], 201);
     }
 

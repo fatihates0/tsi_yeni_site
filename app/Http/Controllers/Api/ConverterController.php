@@ -97,12 +97,21 @@ class ConverterController extends Controller
         ])->findOrFail($session['audio_track_id']);
 
         $user = $request->user();
+        $vip = app(VipAccessService::class);
+        $trackRules = $rules->buildOptionsForTrack($track);
+        if ($user) {
+            $trackRules['codecs'] = array_map(function (array $codec) use ($vip, $user): array {
+                $codec['vip_allowed'] = $vip->canAccessCodec($user, $codec['codec']);
+
+                return $codec;
+            }, $trackRules['codecs']);
+        }
 
         return response()->json([
             'uuid' => $uuid,
             'track' => $track->makeHidden(['public_url', 'file_path', 'storage_server_id']),
-            'rules' => $rules->buildOptionsForTrack($track),
-            'vip_summary' => $user ? app(VipAccessService::class)->buildUserSummary($user) : null,
+            'rules' => $trackRules,
+            'vip_summary' => $user ? $vip->buildUserSummary($user) : null,
         ]);
     }
 
