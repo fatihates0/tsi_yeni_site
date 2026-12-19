@@ -262,7 +262,6 @@ export default function AudioRequestsPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
-                        <PlusCircle className="size-6 text-[#f5c518]" />
                         Ses İstek
                     </h1>
                     <p className="text-[13px] text-[#959ca3] mt-0.5">
@@ -273,8 +272,8 @@ export default function AudioRequestsPage() {
                 {quota && (
                     <div
                         className={`bg-[#1f2830] border px-3.5 py-2 rounded-[12px] text-[13px] font-semibold ${quota.exhausted
-                                ? 'border-[#ef4444]/40 text-[#f87171]'
-                                : 'border-[#2a343c] text-[#f5c518]'
+                            ? 'border-[#ef4444]/40 text-[#f87171]'
+                            : 'border-[#2a343c] text-[#f5c518]'
                             }`}
                     >
                         {quota.text}
@@ -344,8 +343,8 @@ export default function AudioRequestsPage() {
                 {checkResult && checkResult.can_request && (
                     <div
                         className={`border rounded-[16px] p-4 flex flex-wrap items-center justify-between gap-4 ${checkResult.request_kind === 'high_bitrate'
-                                ? 'bg-[#f59e0b]/10 border-[#f59e0b]/35'
-                                : 'bg-[#22c55e]/10 border-[#22c55e]/35'
+                            ? 'bg-[#f59e0b]/10 border-[#f59e0b]/35'
+                            : 'bg-[#22c55e]/10 border-[#22c55e]/35'
                             }`}
                     >
                         <div className="flex items-center gap-3 min-w-0">

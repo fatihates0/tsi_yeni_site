@@ -66,9 +66,6 @@ export default function RecentCommentsPage() {
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
-                    <div className="size-10 rounded-[12px] bg-[#f5c518]/15 border border-[#f5c518]/25 flex items-center justify-center">
-                        <MessageSquare className="size-5 text-[#f5c518]" />
-                    </div>
                     <div>
                         <h1 className="font-bold text-[#f9f8ff] text-[22px] leading-tight">Son Yorumlar</h1>
                         <p className="text-[#959ca3] text-[13px]">Kullanıcıların içeriklere yaptığı en güncel yorumlar</p>

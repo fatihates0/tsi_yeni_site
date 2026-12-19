@@ -142,7 +142,7 @@ export default function NotificationsPage() {
                     emitNotificationsUpdated();
                     loadNotifications(page, filter);
                 })
-                .catch(() => {});
+                .catch(() => { });
         }
         if (expired || !item.data?.url) return;
 
@@ -172,26 +172,36 @@ export default function NotificationsPage() {
 
     if (authLoading) {
         return (
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 text-center text-[13px] text-[#959ca3]">
-                Yükleniyor...
+            <div className="flex flex-col gap-[24px] w-full">
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] p-10 text-center text-[13px] text-[#959ca3]">
+                    Yükleniyor...
+                </div>
             </div>
         );
     }
 
     if (!user) {
         return (
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14 text-center">
-                <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-8 flex flex-col items-center gap-4">
-                    <Bell className="size-10 text-[#f5c518]" />
-                    <h1 className="text-[22px] font-bold text-[#f9f8ff]">Bildirimler</h1>
-                    <p className="text-[14px] text-[#959ca3]">
-                        Bildirimlerinizi görüntülemek ve yönetmek için giriş yapmalısınız.
-                    </p>
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] p-10 text-center flex flex-col items-center gap-4 max-w-lg mx-auto mt-8">
+                <div className="size-12 rounded-[14px] bg-[#f5c518]/15 flex items-center justify-center">
+                    <Bell className="size-6 text-[#f5c518]" />
+                </div>
+                <h1 className="font-bold text-[22px] text-[#f9f8ff]">Bildirimler</h1>
+                <p className="text-[13px] text-[#959ca3]">
+                    Bildirimlerinizi görüntülemek ve yönetmek için lütfen giriş yapın.
+                </p>
+                <div className="flex gap-3 pt-1">
                     <Link
                         to="/login"
-                        className="mt-1 px-5 py-2.5 rounded-[12px] bg-[#f5c518] text-[#0e1518] text-[13px] font-semibold hover:brightness-105 transition"
+                        className="bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px]"
                     >
                         Giriş Yap
+                    </Link>
+                    <Link
+                        to="/register"
+                        className="bg-[#1f2830] text-[#f9f8ff] font-medium text-[13px] px-5 py-2.5 rounded-[12px]"
+                    >
+                        Kayıt Ol
                     </Link>
                 </div>
             </div>
@@ -201,27 +211,22 @@ export default function NotificationsPage() {
     const readCount = Math.max(0, totalCount - unreadCount);
 
     return (
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-10 flex flex-col gap-6">
+        <div className="flex flex-col gap-[24px] w-full">
             {/* Header */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex items-start gap-3.5">
-                    <div className="size-11 rounded-[14px] bg-[#f5c518]/15 text-[#f5c518] flex items-center justify-center shrink-0">
-                        <Bell className="size-5" />
-                    </div>
-                    <div>
-                        <h1 className="text-[20px] sm:text-[22px] font-bold text-[#f9f8ff] leading-tight">
-                            Bildirimlerim
-                        </h1>
-                        <p className="text-[13px] text-[#959ca3] mt-1">
-                            Toplam <span className="text-[#f9f8ff] font-medium">{totalCount}</span> bildirim
-                            {unreadCount > 0 && (
-                                <>
-                                    {' '}•{' '}
-                                    <span className="text-[#f5c518] font-medium">{unreadCount} okunmamış</span>
-                                </>
-                            )}
-                        </p>
-                    </div>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
+                        Bildirimlerim
+                    </h1>
+                    <p className="text-[13px] text-[#959ca3] mt-0.5">
+                        Toplam <span className="text-[#f9f8ff] font-medium">{totalCount}</span> bildirim
+                        {unreadCount > 0 && (
+                            <>
+                                {' '}•{' '}
+                                <span className="text-[#f5c518] font-medium">{unreadCount} okunmamış</span>
+                            </>
+                        )}
+                    </p>
                 </div>
 
                 {/* Bulk actions */}
@@ -294,11 +299,10 @@ export default function NotificationsPage() {
                         setFilter('all');
                         setPage(1);
                     }}
-                    className={`px-4 py-2 rounded-[12px] text-[13px] font-medium transition cursor-pointer ${
-                        filter === 'all'
+                    className={`px-4 py-2 rounded-[12px] text-[13px] font-semibold transition cursor-pointer ${filter === 'all'
                             ? 'bg-[#f5c518] text-[#0e1518]'
                             : 'bg-[#161e24] text-[#959ca3] border border-[#2a343c] hover:text-[#f9f8ff]'
-                    }`}
+                        }`}
                 >
                     Tümü ({totalCount})
                 </button>
@@ -308,18 +312,17 @@ export default function NotificationsPage() {
                         setFilter('unread');
                         setPage(1);
                     }}
-                    className={`px-4 py-2 rounded-[12px] text-[13px] font-medium transition cursor-pointer ${
-                        filter === 'unread'
+                    className={`px-4 py-2 rounded-[12px] text-[13px] font-semibold transition cursor-pointer ${filter === 'unread'
                             ? 'bg-[#f5c518] text-[#0e1518]'
                             : 'bg-[#161e24] text-[#959ca3] border border-[#2a343c] hover:text-[#f9f8ff]'
-                    }`}
+                        }`}
                 >
                     Okunmamış ({unreadCount})
                 </button>
             </div>
 
             {/* List */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] overflow-hidden">
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] overflow-hidden w-full">
                 {loading ? (
                     <div className="p-10 text-center text-[13px] text-[#959ca3]">
                         Bildirimler yükleniyor...
@@ -348,9 +351,8 @@ export default function NotificationsPage() {
                             return (
                                 <div
                                     key={item.id}
-                                    className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                                        isUnread ? 'bg-[#1a242b]' : 'hover:bg-[#1a232a]/60'
-                                    }`}
+                                    className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${isUnread ? 'bg-[#1a242b]' : 'hover:bg-[#1a232a]/60'
+                                        }`}
                                 >
                                     <button
                                         type="button"
@@ -358,16 +360,14 @@ export default function NotificationsPage() {
                                         className="flex items-start gap-3.5 text-left min-w-0 flex-1 cursor-pointer group"
                                     >
                                         <span
-                                            className={`mt-1.5 size-2.5 rounded-full shrink-0 ${
-                                                isUnread ? 'bg-[#f5c518]' : 'bg-[#2a343c]'
-                                            }`}
+                                            className={`mt-1.5 size-2.5 rounded-full shrink-0 ${isUnread ? 'bg-[#f5c518]' : 'bg-[#2a343c]'
+                                                }`}
                                         />
                                         <div className="min-w-0 flex-1">
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span
-                                                    className={`text-[14px] font-semibold group-hover:underline ${
-                                                        isUnread ? 'text-[#f5c518]' : 'text-[#f9f8ff]'
-                                                    }`}
+                                                    className={`text-[14px] font-semibold group-hover:underline ${isUnread ? 'text-[#f5c518]' : 'text-[#f9f8ff]'
+                                                        }`}
                                                 >
                                                     {item.data?.title || 'Bildirim'}
                                                 </span>

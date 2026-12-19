@@ -244,11 +244,11 @@ export default function SupportCenterPage() {
             setActiveRequest((prev) =>
                 prev
                     ? {
-                          ...prev,
-                          status: res.request?.status || prev.status,
-                          last_reply_at: res.request?.last_reply_at || prev.last_reply_at,
-                          public_messages: [...(prev.public_messages || []), res.data],
-                      }
+                        ...prev,
+                        status: res.request?.status || prev.status,
+                        last_reply_at: res.request?.last_reply_at || prev.last_reply_at,
+                        public_messages: [...(prev.public_messages || []), res.data],
+                    }
                     : prev
             );
         } catch (err) {
@@ -359,11 +359,10 @@ export default function SupportCenterPage() {
                                         <span>{formatSupportDate(msg.created_at)}</span>
                                     </div>
                                     <div
-                                        className={`px-4 py-3 rounded-[16px] text-[14px] leading-relaxed whitespace-pre-wrap break-words ${
-                                            staff
+                                        className={`px-4 py-3 rounded-[16px] text-[14px] leading-relaxed whitespace-pre-wrap break-words ${staff
                                                 ? 'bg-[#1a2329] border border-[#f5c518]/35 text-[#f9f8ff]'
                                                 : 'bg-[#263038] border border-[#2a343c] text-[#f9f8ff]'
-                                        }`}
+                                            }`}
                                     >
                                         {msg.body && <div>{msg.body}</div>}
                                         {msg.attachment_path && (
@@ -488,7 +487,6 @@ export default function SupportCenterPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                     <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
-                        <LifeBuoy className="size-6 text-[#f5c518]" />
                         Destek Merkezi
                     </h1>
                     <p className="text-[13px] text-[#959ca3] mt-0.5">
@@ -513,11 +511,10 @@ export default function SupportCenterPage() {
                         <button
                             key={tab.value}
                             onClick={() => setStatusFilter(tab.value)}
-                            className={`px-4 py-2 rounded-[14px] text-[13px] cursor-pointer transition-colors ${
-                                statusFilter === tab.value
+                            className={`px-4 py-2 rounded-[14px] text-[13px] cursor-pointer transition-colors ${statusFilter === tab.value
                                     ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                     : 'bg-[#1f2830] text-[#f9f8ff] hover:bg-[#263038]'
-                            }`}
+                                }`}
                         >
                             {tab.label}
                         </button>
@@ -565,11 +562,10 @@ export default function SupportCenterPage() {
                                 key={req.id}
                                 type="button"
                                 onClick={() => openRequest(req.uuid)}
-                                className={`text-left w-full px-5 py-4 rounded-[16px] border flex items-center justify-between gap-4 cursor-pointer transition-colors ${
-                                    unread > 0
+                                className={`text-left w-full px-5 py-4 rounded-[16px] border flex items-center justify-between gap-4 cursor-pointer transition-colors ${unread > 0
                                         ? 'bg-[#1a2329] border-[#f5c518]/60 hover:border-[#f5c518]'
                                         : 'bg-[#161e24] border-[#2a343c] hover:border-[#3c4a55]'
-                                }`}
+                                    }`}
                             >
                                 <div className="min-w-0 flex-1 flex flex-col gap-1">
                                     <div className="flex items-center gap-2 flex-wrap">

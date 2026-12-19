@@ -141,23 +141,10 @@ export default function Layout({ children }) {
         refreshInbox();
     }, [refreshInbox]);
 
-    const openNotifDropdown = useCallback(async () => {
+    const openNotifDropdown = useCallback(() => {
         setNotifOpen(true);
-        if (!user?.id) return;
-        try {
-            const res = await api.get('/notifications?filter=unread');
-            setInbox(res);
-            if ((res.data?.length ?? 0) > 0 || (res.unread_count ?? 0) > 0) {
-                api.post('/notifications/read-all')
-                    .then(() => {
-                        setInbox((prev) => ({ ...prev, unread_count: 0 }));
-                    })
-                    .catch(() => {});
-            }
-        } catch {
-            // Keep the last successful refresh visible.
-        }
-    }, [user?.id]);
+        refreshInbox();
+    }, [refreshInbox]);
 
     const readNotification = async (id = null) => {
         try {
