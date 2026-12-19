@@ -6,6 +6,7 @@ use App\Models\AudioCodec;
 use App\Models\AudioTrack;
 use App\Models\MediaItem;
 use App\Models\User;
+use App\Models\VipAccessLog;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
@@ -435,5 +436,142 @@ class VipAccessSystemTest extends TestCase
         $this->assertSame('Diamond VIP', $fresh->vip_plan);
         $this->assertSame($plan->id, $fresh->vip_plan_id);
         $this->assertSame('active', $fresh->vip_status);
+    }
+
+    public function test_admin_delete_vip_plan_blocks_without_force_and_succeeds_with_force(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $codec = AudioCodec::firstOrCreate(
+            ['name' => 'EAC3'],
+            ['is_active' => true, 'sort_order' => 2]
+        );
+
+        $plan = VipPlan::create([
+            'name' => 'Temp VIP',
+            'slug' => 'temp-vip',
+            'description' => 'Temporary VIP plan',
+            'features' => [],
+            'monthly_price' => 150,
+            'yearly_price' => 1500,
+            'is_active' => true,
+        ]);
+        $plan->audioCodecs()->sync([$codec->id]);
+
+        $activeUser = User::factory()->create([
+            'vip_plan' => $plan->name,
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDays(3),
+            'vip_expires_at' => now()->addDays(27),
+        ]);
+
+        $expiredUser = User::factory()->create([
+            'vip_plan' => $plan->name,
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'expired',
+            'vip_expires_at' => now()->subDay(),
+        ]);
+
+        VipSubscriptionHistory::create([
+            'user_id' => $activeUser->id,
+            'vip_plan_id' => $plan->id,
+            'previous_plan_id' => $plan->id,
+            'actor_id' => $admin->id,
+            'action' => 'assigned',
+        ]);
+
+        VipAccessLog::create([
+            'user_id' => $activeUser->id,
+            'vip_plan_id' => $plan->id,
+            'action' => 'convert_denied',
+            'reason' => 'quota_exceeded',
+        ]);
+
+        // Blocked without force when active users exist.
+        $this->actingAs($admin)
+            ->deleteJson("/api/admin/vip-plans/{$plan->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('active_users_count', 1)
+            ->assertJsonPath('requires_force', true);
+
+        $this->assertDatabaseHas('vip_plans', ['id' => $plan->id]);
+
+        // Succeeds with force=1, detaching active & expired users and nullifying FKs.
+        $this->actingAs($admin)
+            ->deleteJson("/api/admin/vip-plans/{$plan->id}?force=1")
+            ->assertOk()
+            ->assertJsonPath('deleted_id', $plan->id)
+            ->assertJsonPath('detached_users_count', 2)
+            ->assertJsonPath('reassigned_plan_id', null);
+
+        $this->assertDatabaseMissing('vip_plans', ['id' => $plan->id]);
+        $this->assertDatabaseMissing('vip_plan_audio_codec', ['vip_plan_id' => $plan->id]);
+
+        $freshActive = $activeUser->fresh();
+        $this->assertNull($freshActive->vip_plan_id);
+        $this->assertSame('Standart Üye', $freshActive->vip_plan);
+        $this->assertSame('revoked', $freshActive->vip_status);
+        $this->assertNull($freshActive->vip_expires_at);
+
+        $freshExpired = $expiredUser->fresh();
+        $this->assertNull($freshExpired->vip_plan_id);
+        $this->assertSame('Standart Üye', $freshExpired->vip_plan);
+        $this->assertSame('expired', $freshExpired->vip_status);
+
+        $this->assertDatabaseHas('vip_subscriptions_history', [
+            'user_id' => $activeUser->id,
+            'action' => 'revoked',
+            'vip_plan_id' => null,
+        ]);
+    }
+
+    public function test_admin_can_remove_user_vip_package_with_null_plan_id(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $plan = VipPlan::create([
+            'name' => 'Platinum VIP',
+            'slug' => 'platinum-vip',
+            'description' => 'Platinum VIP plan',
+            'features' => [],
+            'monthly_price' => 300,
+            'yearly_price' => 3000,
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create([
+            'vip_plan' => $plan->name,
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDays(5),
+            'vip_expires_at' => now()->addDays(25),
+        ]);
+
+        $res = $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                'vip_plan_id' => null,
+                'note' => 'Admin tarafından kaldırıldı',
+            ])
+            ->assertOk();
+
+        $res->assertJsonPath('data.vip_plan_id', null)
+            ->assertJsonPath('data.vip_status', 'revoked')
+            ->assertJsonPath('data.vip_plan', 'Standart Üye')
+            ->assertJsonPath('vip_summary.status', 'revoked')
+            ->assertJsonPath('vip_summary.plan', null);
+
+        $fresh = $user->fresh();
+        $this->assertNull($fresh->vip_plan_id);
+        $this->assertSame('revoked', $fresh->vip_status);
+        $this->assertSame('Standart Üye', $fresh->vip_plan);
+        $this->assertNull($fresh->vip_starts_at);
+        $this->assertNull($fresh->vip_expires_at);
+
+        $this->assertDatabaseHas('vip_subscriptions_history', [
+            'user_id' => $user->id,
+            'vip_plan_id' => null,
+            'previous_plan_id' => $plan->id,
+            'action' => 'revoked',
+            'note' => 'Admin tarafından kaldırıldı',
+        ]);
     }
 }

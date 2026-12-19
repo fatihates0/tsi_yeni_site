@@ -16,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class AdminVipController extends Controller
 {
@@ -85,19 +86,69 @@ class AdminVipController extends Controller
         ]);
     }
 
-    public function planDestroy(int $id): JsonResponse
+    public function planDestroy(Request $request, int $id, VipAccessService $vip): JsonResponse
     {
         $plan = VipPlan::findOrFail($id);
-        $activeUsers = User::where('vip_plan_id', $plan->id)->where('vip_status', 'active')->count();
-        if ($activeUsers > 0) {
+
+        $validated = $request->validate([
+            'reassign_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id', Rule::notIn([$plan->id])],
+        ]);
+
+        $force = $request->boolean('force');
+        $reassignPlan = ! empty($validated['reassign_plan_id'])
+            ? VipPlan::findOrFail($validated['reassign_plan_id'])
+            : null;
+
+        $activeUsersCount = User::where('vip_plan_id', $plan->id)
+            ->where('vip_status', 'active')
+            ->count();
+
+        if (! $force && ! $reassignPlan && $activeUsersCount > 0) {
             return response()->json([
-                'message' => "Bu pakete bağlı {$activeUsers} aktif kullanıcı bulunuyor. Silmeden önce kullanıcıları başka pakete taşıyın veya paketi pasife alın.",
+                'message' => "Bu pakete bağlı {$activeUsersCount} aktif kullanıcı bulunuyor. Yine de silerseniz kullanıcılar paketsiz (Standart) duruma alınacaktır.",
+                'active_users_count' => $activeUsersCount,
+                'requires_force' => true,
             ], 422);
         }
 
-        $plan->delete();
+        $detachedUsersCount = DB::transaction(function () use ($plan, $reassignPlan, $vip, $request) {
+            $totalUsers = User::where('vip_plan_id', $plan->id)->count();
 
-        return response()->json(['message' => 'VIP paketi silindi.']);
+            $activeUsers = User::where('vip_plan_id', $plan->id)
+                ->where('vip_status', 'active')
+                ->get();
+
+            $note = $reassignPlan
+                ? "VIP paketi silindi ({$plan->name}), kullanıcı {$reassignPlan->name} paketine aktarıldı."
+                : "VIP paketi silindi ({$plan->name}), kullanıcı paketsiz duruma alındı.";
+
+            foreach ($activeUsers as $activeUser) {
+                $vip->assignPlan($activeUser, $reassignPlan, ['note' => $note], $request->user());
+            }
+
+            // Detach any remaining non-active users (expired, revoked, none) referencing this plan.
+            User::where('vip_plan_id', $plan->id)->update([
+                'vip_plan_id' => null,
+                'vip_plan' => 'Standart Üye',
+            ]);
+
+            $plan->audioCodecs()->detach();
+
+            VipSubscriptionHistory::where('vip_plan_id', $plan->id)->update(['vip_plan_id' => null]);
+            VipSubscriptionHistory::where('previous_plan_id', $plan->id)->update(['previous_plan_id' => null]);
+            VipAccessLog::where('vip_plan_id', $plan->id)->update(['vip_plan_id' => null]);
+
+            $plan->delete();
+
+            return $totalUsers;
+        });
+
+        return response()->json([
+            'message' => 'VIP paketi silindi.',
+            'deleted_id' => $plan->id,
+            'detached_users_count' => $detachedUsersCount,
+            'reassigned_plan_id' => $reassignPlan?->id,
+        ]);
     }
 
     public function planToggleActive(int $id): JsonResponse
