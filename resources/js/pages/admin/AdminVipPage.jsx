@@ -67,6 +67,9 @@ export default function AdminVipPage() {
     const [form, setForm] = useState(EMPTY_PLAN);
     const [saving, setSaving] = useState(false);
     const [codecFilter, setCodecFilter] = useState('');
+    const [deleteTarget, setDeleteTarget] = useState(null);
+    const [forceDeleteInfo, setForceDeleteInfo] = useState(null);
+    const [deleting, setDeleting] = useState(false);
 
     const loadAll = async () => {
         try {
@@ -207,14 +210,39 @@ export default function AdminVipPage() {
         }
     };
 
-    const deletePlan = async (plan) => {
-        if (!confirm(`"${plan.name}" paketini silmek istediğinize emin misiniz?`)) return;
+    const openDeleteDialog = (plan) => {
+        setDeleteTarget(plan);
+        setForceDeleteInfo(null);
+    };
+
+    const closeDeleteDialog = () => {
+        if (deleting) return;
+        setDeleteTarget(null);
+        setForceDeleteInfo(null);
+    };
+
+    const confirmDeletePlan = async (force = false) => {
+        if (!deleteTarget) return;
+        setDeleting(true);
         try {
-            const res = await api.delete(`/admin/vip-plans/${plan.id}`);
-            notify(res.message);
+            const suffix = force ? '?force=1' : '';
+            const res = await api.delete(`/admin/vip-plans/${deleteTarget.id}${suffix}`);
+            setPlans((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+            setDeleteTarget(null);
+            setForceDeleteInfo(null);
+            notify(res.message || 'VIP paketi silindi.');
             loadAll();
         } catch (err) {
-            notify(err.message, 'error');
+            if (!force && err?.status === 422 && (err?.data?.active_users_count > 0 || err?.data?.requires_force)) {
+                setForceDeleteInfo({
+                    count: err.data.active_users_count ?? 0,
+                    message: err.data.message,
+                });
+            } else {
+                notify(err.message, 'error');
+            }
+        } finally {
+            setDeleting(false);
         }
     };
 
@@ -453,11 +481,12 @@ export default function AdminVipPage() {
                                     <Power className="size-4" />
                                 </button>
                                 <button
-                                    onClick={() => deletePlan(p)}
-                                    className="flex items-center justify-center bg-[#1f2830] hover:bg-red-500/20 text-red-400 p-2 rounded-[10px] cursor-pointer"
+                                    type="button"
+                                    onClick={() => openDeleteDialog(p)}
+                                    className="inline-flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 text-red-400 px-3 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer"
                                     title="Sil"
                                 >
-                                    <Trash2 className="size-4" />
+                                    <Trash2 className="size-3.5" /> Sil
                                 </button>
                             </div>
                         </div>
@@ -829,6 +858,80 @@ export default function AdminVipPage() {
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {/* Plan Delete / Force-Delete Confirmation Dialog */}
+            {deleteTarget && (
+                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] w-full max-w-md p-6 flex flex-col gap-4">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-2 rounded-[10px] bg-red-500/15 text-red-400">
+                                    <ShieldAlert className="size-5" />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-[17px] text-[#f9f8ff]">
+                                        {forceDeleteInfo ? 'Aktif Kullanıcılar Bulundu' : 'VIP Paketini Sil'}
+                                    </h3>
+                                    <p className="text-[12px] text-[#959ca3]">{deleteTarget.name}</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={closeDeleteDialog}
+                                className="text-[#959ca3] hover:text-white cursor-pointer disabled:opacity-50"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        {forceDeleteInfo ? (
+                            <div className="bg-red-500/10 border border-red-500/30 rounded-[12px] p-3.5 text-[13px] text-red-200 leading-relaxed">
+                                <p>
+                                    Bu pakete bağlı <strong className="text-white">{forceDeleteInfo.count} aktif kullanıcı</strong> bulunuyor.
+                                </p>
+                                <p className="mt-1.5 text-[12px] text-red-200/80">
+                                    Paketi zorla silerseniz tüm bağlı kullanıcılar paketsiz (Standart) duruma alınacaktır. Devam etmek istiyor musunuz?
+                                </p>
+                            </div>
+                        ) : (
+                            <p className="text-[13px] text-[#959ca3] leading-relaxed">
+                                <strong className="text-[#f9f8ff]">"{deleteTarget.name}"</strong> paketini silmek istediğinize emin misiniz? Bu işlem geri alınamaz.
+                            </p>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                disabled={deleting}
+                                onClick={closeDeleteDialog}
+                                className="px-4 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                                İptal
+                            </button>
+                            {forceDeleteInfo ? (
+                                <button
+                                    type="button"
+                                    disabled={deleting}
+                                    onClick={() => confirmDeletePlan(true)}
+                                    className="px-4 py-2 rounded-[10px] bg-red-500 hover:brightness-110 text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                    {deleting ? 'Siliniyor...' : 'Zorla Sil'}
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    disabled={deleting}
+                                    onClick={() => confirmDeletePlan(false)}
+                                    className="px-4 py-2 rounded-[10px] bg-red-500 hover:brightness-110 text-white text-[12px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                    {deleting ? 'Siliniyor...' : 'Evet, Sil'}
+                                </button>
+                            )}
+                        </div>
+                    </div>
                 </div>
             )}
         </AdminLayout>
