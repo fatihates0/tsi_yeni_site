@@ -475,7 +475,7 @@ class MediaController extends Controller
 
         foreach ($tracks as $track) {
             $track->setRelation('mediaItem', $media);
-            $downloads->authorize($user, $track, $request->ip());
+            $downloads->authorize($user, $track, $request->ip(), false);
         }
 
         $archiveName = sprintf('%s_S%02d_TR_Pack.zip', $media->slug, $season);
@@ -483,22 +483,26 @@ class MediaController extends Controller
         $sourceServerIds = $tracks->pluck('storage_server_id')->filter()->countBy()->sortDesc()->keys()->all();
 
         [$archive, $enqueue] = DB::transaction(function () use ($request, $user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds, $vip): array {
+            $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $archive = SeasonArchive::where('destination_key', $destination)->lockForUpdate()->first();
             $active = $archive && in_array($archive->status, ['queued', 'processing'], true);
             $ready = $archive?->status === 'ready' && $archive->expires_at?->isFuture();
 
             if (($active || $ready) && $archive->track_ids === $trackIds) {
-                $archive->requesters()->syncWithoutDetaching([$user->id]);
+                if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
+                    abort(429, $denial);
+                }
+                $archive->requesters()->syncWithoutDetaching([$account->id]);
 
                 return [$archive, false];
             }
 
             abort_if($active, 409, 'Sezonun önceki paketi hazırlanıyor. Tamamlandığında tekrar deneyin.');
 
-            if ($denial = $vip->checkCanCreateSeasonArchive($user, $request->ip())) {
+            if ($denial = $vip->checkCanCreateSeasonArchive($account, $request->ip())) {
                 abort(429, $denial);
             }
-            if ($denial = $vip->checkCanDownloadSeasonArchive($user, $request->ip())) {
+            if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
                 abort(429, $denial);
             }
 
@@ -536,7 +540,9 @@ class MediaController extends Controller
                 $job->failed($error);
                 throw $error;
             }
-            $vip->incrementUsageAtomic($user, 'zip');
+            if ($user->role !== 'admin') {
+                $vip->incrementUsageAtomic($user, 'zip');
+            }
             $archive->refresh();
         }
 
@@ -562,33 +568,31 @@ class MediaController extends Controller
             $tracks = AudioTrack::with('mediaItem')->where('media_item_id', $archive->media_item_id)
                 ->whereIn('id', $archive->track_ids)->get();
             abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
-            $user = $request->user();
-            if ($denial = $vip->checkCanDownloadSeasonArchive($user, $request->ip())) {
+            $account = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
+            if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
                 abort(429, $denial);
             }
             foreach ($tracks as $track) {
-                $downloads->authorize($user, $track, $request->ip());
+                $downloads->authorize($account, $track, $request->ip(), false);
             }
 
             $response = $downloads->seasonArchiveResponse($archive);
 
-            $downloads->record($user, $tracks, $request->ip(), function () use ($user, $archive, $tracks, $vip) {
-                if ($user->role !== 'admin') {
-                    $vip->incrementUsageAtomic($user, 'zip_download');
-                }
-                $downloadedAt = now();
-                $archive->update(['last_download_at' => $downloadedAt, 'expires_at' => $downloadedAt->copy()->addDays(3)]);
-                $media = $tracks->first()->mediaItem;
-                $media->increment('download_count');
-                DownloadLog::create([
-                    'user_id' => $user->id,
-                    'media_item_id' => $media->id,
-                    'title' => "{$media->title} (Sezon {$archive->season} ZIP)",
-                    'format_label' => "ZIP • {$tracks->count()} Ses",
-                    'progress' => 100,
-                    'poster_url' => $media->poster_url,
-                ]);
-            });
+            if ($account->role !== 'admin') {
+                $vip->incrementUsageAtomic($account, 'zip_download');
+            }
+            $downloadedAt = now();
+            $archive->update(['last_download_at' => $downloadedAt, 'expires_at' => $downloadedAt->copy()->addDays(3)]);
+            $media = $tracks->first()->mediaItem;
+            $media->increment('download_count');
+            DownloadLog::create([
+                'user_id' => $account->id,
+                'media_item_id' => $media->id,
+                'title' => "{$media->title} (Sezon {$archive->season} ZIP)",
+                'format_label' => "ZIP • {$tracks->count()} Ses",
+                'progress' => 100,
+                'poster_url' => $media->poster_url,
+            ]);
 
             return $response;
         }, 3);
