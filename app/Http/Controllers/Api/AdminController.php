@@ -605,11 +605,11 @@ class AdminController extends Controller
         }
 
         if ($trackMap->isNotEmpty()) {
-            $replicas = GatewayFileReplica::where('replicable_type', AudioTrack::class)
-                ->whereIn('replicable_id', $trackMap->keys())
+            $replicas = GatewayFileReplica::where('fileable_type', AudioTrack::class)
+                ->whereIn('fileable_id', $trackMap->keys())
                 ->get();
             foreach ($replicas as $replica) {
-                $track = $trackMap->get($replica->replicable_id);
+                $track = $trackMap->get($replica->fileable_id);
                 $push($replica->gateway_server_id, $replica->file_path ?: $track?->file_path);
             }
         }
