@@ -96,7 +96,7 @@ class SubtitleStorageService
             }
 
             $exists = $gateway
-                ? (bool) (($this->gateways->statFile($gateway, ['path' => $relativePath])['exists'] ?? false))
+                ? (bool) (($this->gateways->existsBatch($gateway, [$relativePath])['results'][$relativePath] ?? false))
                 : Storage::disk('local')->exists($relativePath);
 
             if (! $exists) {

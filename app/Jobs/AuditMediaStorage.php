@@ -108,9 +108,9 @@ class AuditMediaStorage implements ShouldQueue
 
         try {
             if ($file->gatewayServer) {
-                $stat = $gateways->statFile($file->gatewayServer, ['path' => $file->file_path]);
+                $res = $gateways->existsBatch($file->gatewayServer, [$file->file_path]);
 
-                return ! empty($stat['exists']) ? null : 'missing';
+                return ! empty($res['results'][$file->file_path]) ? null : 'missing';
             }
 
             return Storage::disk('local')->exists($file->file_path) ? null : 'missing';

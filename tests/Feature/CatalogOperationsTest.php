@@ -90,8 +90,8 @@ class CatalogOperationsTest extends TestCase
         ]);
         $missing = $this->track($media, ['file_path' => 'missing.ac3']);
         $this->track($media, ['gateway_server_id' => $gateway->id, 'file_path' => 'remote.ac3']);
-        $this->mock(GatewayClientService::class)->shouldReceive('statFile')->once()->withArgs(
-            fn (GatewayServer $checked, array $payload) => $checked->id === $gateway->id && ($payload['path'] ?? null) === 'remote.ac3'
+        $this->mock(GatewayClientService::class)->shouldReceive('existsBatch')->once()->withArgs(
+            fn (GatewayServer $checked, array $paths) => $checked->id === $gateway->id && $paths === ['remote.ac3']
         )->andThrow(new RuntimeException('Gateway unavailable'));
 
         $this->actingAs($admin)->postJson('/api/admin/storage-audit')->assertAccepted()->assertJsonPath('data.status', 'running');

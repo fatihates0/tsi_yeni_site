@@ -212,7 +212,7 @@ class TrackSubtitleTest extends TestCase
         $oldPath = 'files/tt0903747/subtitles/S02E01.Forced.srt';
         $newPath = 'files/tt0903747/subtitles/Series.S02E01.Forced.srt';
         $gateways = $this->partialMock(GatewayClientService::class);
-        $gateways->shouldReceive('statFile')->twice()->andReturn(['exists' => false]);
+        $gateways->shouldReceive('existsBatch')->twice()->andReturn(['results' => []]);
         $gateways->shouldReceive('uploadFile')->once()->withArgs(fn ($target, $temp, $key) => $target->id === $gateway->id && $key === $oldPath)
             ->andReturn(['ok' => true]);
         $gateways->shouldReceive('renameFile')->once()->withArgs(fn ($target, $payload) => $target->id === $gateway->id && ($payload['old_path'] ?? null) === $oldPath && ($payload['new_path'] ?? null) === $newPath)
@@ -253,7 +253,7 @@ class TrackSubtitleTest extends TestCase
             'extension' => 'srt', 'is_forced' => false,
         ]);
         $gateways = $this->partialMock(GatewayClientService::class);
-        $gateways->shouldReceive('statFile')->once()->andReturn(['exists' => false]);
+        $gateways->shouldReceive('existsBatch')->once()->andReturn(['results' => []]);
         $gateways->shouldReceive('renameFile')->once()->andThrow(new \RuntimeException('Rename failed'));
 
         $track = AudioTrack::create([
