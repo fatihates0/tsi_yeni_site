@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TSI Gateway — Online SSH Kurulum Asistanı</title>
+<!--__TSI_BRIDGE_INJECT__-->
+<style>
+  :root {
+    --bg: #0e1518;
+    --card: #161e24;
+    --card-2: #1f2830;
+    --input: #0b1114;
+    --border: #2a343c;
+    --border-soft: #222c34;
+    --text: #f9f8ff;
+    --muted: #959ca3;
+    --dim: #6c7782;
+    --gold: #f5c518;
+    --gold-hover: #ffd43b;
+    --gold-soft: rgba(245, 197, 24, 0.12);
+    --green: #4ade80;
+    --green-soft: rgba(74, 222, 128, 0.12);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.14);
+    --blue: #60a5fa;
+    --blue-soft: rgba(96, 165, 250, 0.12);
+    --radius: 16px;
+    --radius-sm: 10px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: radial-gradient(circle at 10% 0%, rgba(245, 197, 24, 0.06), transparent 36%), var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3b4752; }
+
+  .topbar {
+    position: sticky; top: 0; z-index: 40;
+    background: rgba(14, 21, 24, 0.94);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+  }
+  .topbar-inner {
+    max-width: 1280px; margin: 0 auto; padding: 13px 22px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-logo {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--gold), #d99f00);
+    color: var(--bg); display: grid; place-items: center;
+    font-weight: 800; font-size: 15px; flex-shrink: 0;
+    box-shadow: 0 4px 16px rgba(245, 197, 24, 0.25);
+  }
+  .brand-title { font-size: 16px; font-weight: 700; }
+  .brand-sub { font-size: 12px; color: var(--muted); }
+  .top-badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    white-space: nowrap;
+  }
+  .badge-green { background: var(--green-soft); border-color: rgba(74, 222, 128, 0.35); color: var(--green); }
+  .badge-gold { background: var(--gold-soft); border-color: rgba(245, 197, 24, 0.35); color: var(--gold); }
+  .badge-red { background: var(--red-soft); border-color: rgba(248, 113, 113, 0.45); color: var(--red); }
+  .badge-blue { background: var(--blue-soft); border-color: rgba(96, 165, 250, 0.35); color: var(--blue); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .wrap {
+    max-width: 1280px; margin: 0 auto; padding: 22px 22px 48px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .wrap > *, .panel > * { flex: 0 0 auto; }
+
+  /* Stepper */
+  .stepper {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+    background: var(--card); border: 1px solid var(--border);
+    padding: 8px; border-radius: 16px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  }
+  @media (max-width: 860px) { .stepper { grid-template-columns: 1fr 1fr; } }
+  .step-btn {
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    padding: 10px 12px; border-radius: 11px; cursor: pointer;
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    font-family: inherit; transition: all 0.15s;
+  }
+  .step-btn:hover { background: var(--card-2); color: var(--text); }
+  .step-btn.active { background: var(--gold-soft); border-color: rgba(245, 197, 24, 0.45); color: var(--text); }
+  .step-btn.done .step-circle { background: var(--green); color: #052010; border-color: var(--green); }
+  .step-btn.active .step-circle { background: var(--gold); color: var(--bg); border-color: var(--gold); }
+  .step-circle {
+    width: 26px; height: 26px; border-radius: 50%; flex-shrink: 0;
+    border: 1px solid var(--border); background: var(--input); color: var(--muted);
+    display: grid; place-items: center; font-size: 12px; font-weight: 700;
+  }
+  .step-meta { min-width: 0; }
+  .step-meta strong { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step-meta span { display: block; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .panel { display: none; flex-direction: column; gap: 16px; }
+  .panel.active { display: flex; }
+
+  .card {
+    flex: 0 0 auto;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  }
+  .card-head {
+    padding: 14px 18px; background: rgba(31, 40, 48, 0.55);
+    border-bottom: 1px solid var(--border-soft);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .card-head h2 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card-head h2 svg { color: var(--gold); }
+  .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .card-body { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+
+  .alert {
+    flex: 0 0 auto; display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 15px; border-radius: 12px; font-size: 12.8px; border: 1px solid;
+  }
+  .alert-warn { background: var(--gold-soft); border-color: rgba(245, 197, 24, 0.38); color: #fde68a; }
+  .alert-danger { background: var(--red-soft); border-color: rgba(248, 113, 113, 0.45); color: #fecaca; }
+  .alert-ok { background: var(--green-soft); border-color: rgba(74, 222, 128, 0.38); color: #bbf7d0; }
+  .alert-info { background: var(--blue-soft); border-color: rgba(96, 165, 250, 0.38); color: #bfdbfe; }
+
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { .grid-3, .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; } }
+
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; gap: 6px; }
+  .field .hint { font-size: 11px; color: var(--dim); font-weight: 500; }
+  input[type="text"], input[type="password"], input[type="number"], input[type="url"], input[type="email"], select, textarea {
+    width: 100%; padding: 10px 12px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--input); color: var(--text);
+    font-family: inherit; font-size: 13px; outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  select {
+    appearance: none; -webkit-appearance: none; padding-right: 34px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23959ca3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 11px center;
+  }
+  select option { background: #161e24; color: #f9f8ff; }
+  input:focus, select:focus, textarea:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(245, 197, 24, 0.14); }
+  .mono { font-family: var(--mono); font-size: 12.2px; }
+
+  .seg {
+    display: inline-grid; grid-template-columns: repeat(2, 1fr);
+    background: var(--input); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 3px; gap: 3px; width: 100%;
+  }
+  .seg-3 { grid-template-columns: repeat(3, 1fr); }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 8px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 600;
+    cursor: pointer; font-family: inherit; transition: all 0.15s;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active { background: var(--gold); color: var(--bg); }
+
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; background: var(--card-2);
+    border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .toggle-row strong { display: block; font-size: 13px; }
+  .toggle-row span { display: block; font-size: 11.5px; color: var(--muted); }
+  .toggle-row input { width: 18px; height: 18px; accent-color: var(--gold); cursor: pointer; flex-shrink: 0; }
+  .toggle-row.danger { background: var(--red-soft); border-color: rgba(248, 113, 113, 0.45); }
+  .toggle-row.danger input { accent-color: var(--red); }
+
+  .btn {
+    border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+    padding: 9px 15px; border-radius: 10px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    font-family: inherit; transition: all 0.15s;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--gold); border-color: var(--gold); color: var(--bg); }
+  .btn-primary:hover:not(:disabled) { background: var(--gold-hover); border-color: var(--gold-hover); color: var(--bg); }
+  .btn-danger { background: var(--red-soft); border-color: rgba(248, 113, 113, 0.5); color: var(--red); }
+  .btn-danger:hover:not(:disabled) { background: var(--red); color: #190909; }
+  .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+
+  .actions-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-top: 6px;
+  }
+
+  /* Stat & Disk Cards */
+  .stat {
+    background: var(--card-2); border: 1px solid var(--border-soft);
+    border-radius: 12px; padding: 12px 14px;
+  }
+  .stat-k { font-size: 11px; text-transform: uppercase; letter-spacing: 0.45px; color: var(--muted); font-weight: 700; }
+  .stat-v { margin-top: 4px; font-size: 14px; font-weight: 700; font-family: var(--mono); color: var(--text); word-break: break-word; }
+  .stat-v.gold { color: var(--gold); }
+  .stat-v.green { color: var(--green); }
+
+  .disk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+  .disk-card {
+    background: var(--card-2); border: 2px solid var(--border);
+    border-radius: 14px; padding: 14px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 9px;
+    transition: all 0.15s;
+  }
+  .disk-card:hover { border-color: #4b5c69; }
+  .disk-card.selected { border-color: var(--gold); background: rgba(245, 197, 24, 0.06); }
+  .disk-check {
+    width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0;
+    border: 1.5px solid var(--border); background: var(--input);
+    display: grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--bg);
+  }
+  .disk-card.selected .disk-check { background: var(--gold); border-color: var(--gold); }
+  .pool-box {
+    background: rgba(11, 17, 20, 0.65); border: 1px solid var(--border);
+    border-radius: 14px; padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .pool-box-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .pool-box-head h3 { margin: 0; font-size: 13.5px; color: var(--gold); }
+  .pool-row {
+    display: grid; grid-template-columns: minmax(140px, 1.2fr) minmax(180px, 2fr) 140px auto;
+    gap: 10px; align-items: center;
+    padding: 9px 12px; background: var(--card-2);
+    border: 1px solid var(--border-soft); border-radius: 10px;
+  }
+  @media (max-width: 780px) { .pool-row { grid-template-columns: 1fr; } }
+  .pool-row code { font-family: var(--mono); font-size: 12px; color: #dbe7f3; word-break: break-all; }
+  .disk-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .disk-mount { font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--text); }
+  .disk-dev { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .bar-track { height: 8px; background: var(--input); border-radius: 999px; overflow: hidden; border: 1px solid var(--border-soft); }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--green), var(--gold)); }
+  .disk-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+  .tool-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tool-pill {
+    padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    border: 1px solid var(--border); background: var(--card-2); color: var(--muted);
+    display: inline-flex; align-items: center; gap: 6px;
+  }
+  .tool-pill.ok { border-color: rgba(74, 222, 128, 0.35); background: var(--green-soft); color: var(--green); }
+
+  /* Terminal & Progress */
+  .progress-track { height: 10px; background: var(--input); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--gold), var(--green)); transition: width 0.25s ease; }
+
+  .terminal {
+    background: #070b0d; border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.6;
+    max-height: 400px; min-height: 180px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .log-info { color: var(--gold); font-weight: 600; }
+  .log-step { color: var(--blue); font-weight: 700; margin-top: 6px; display: block; }
+  .log-err { color: var(--red); }
+  .log-ok { color: var(--green); font-weight: 700; }
+  .log-out { color: #d5dde5; }
+
+  pre.preview {
+    margin: 0; padding: 14px 16px; background: #0a1013; color: #dbe7f3;
+    font-family: var(--mono); font-size: 12px; line-height: 1.55;
+    border-radius: 10px; border: 1px solid var(--border-soft);
+    overflow-x: auto; max-height: 360px;
+  }
+
+  .manage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .spinner {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid rgba(14, 21, 24, 0.25); border-top-color: currentColor;
+    animation: spin 0.7s linear infinite; display: inline-block;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast {
+    position: fixed; right: 22px; bottom: 22px; z-index: 99;
+    background: var(--card-2); border: 1px solid var(--gold); color: var(--text);
+    padding: 11px 16px; border-radius: 12px; font-size: 13px; font-weight: 600;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    opacity: 0; transform: translateY(10px); pointer-events: none; transition: all 0.2s;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-logo">TSI</div>
+      <div>
+        <div class="brand-title">TSI Gateway — Online SSH Kurulum Asistanı</div>
+        <div class="brand-sub">Sunucuyu analiz eder, diskleri inceler ve sorularla canlı kurulum yapar</div>
+      </div>
+    </div>
+    <div class="top-badges">
+      <span class="badge" id="bridgeBadge"><span class="dot"></span>Köprü Kontrol Ediliyor</span>
+      <span class="badge badge-gold hidden" id="hostBadge"></span>
+      <span class="badge badge-blue hidden" id="binaryBadge">Yerel Linux İkili Hazır</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div id="offlineBanner" class="alert alert-warn hidden">
+    <div>
+      <strong>Yerel SSH Köprüsü (`tsi-installer.exe`) Çalışmıyor.</strong><br>
+      Web tarayıcıları güvenlik nedeniyle doğrudan SSH (port 22) bağlantısı açamaz. Canlı bağlantı, disk analizi ve otomatik kurulum için <code>tsi_gateway/tsi-installer.exe</code> dosyasını çift tıklayarak çalıştırın — bu sayfa otomatik olarak yerel SSH köprüsüyle açılır.
+    </div>
+  </div>
+
+  <!-- Stepper -->
+  <nav class="stepper" id="stepper">
+    <button type="button" class="step-btn active" data-step="1">
+      <span class="step-circle">1</span>
+      <span class="step-meta"><strong>SSH Bağlantısı</strong><span>Sunucuya bağlan</span></span>
+    </button>
+    <button type="button" class="step-btn" data-step="2">
+      <span class="step-circle">2</span>
+      <span class="step-meta"><strong>Sunucu &amp; Diskler</strong><span>Donanımı incele</span></span>
+    </button>
+    <button type="button" class="step-btn" data-step="3">
+      <span class="step-circle">3</span>
+      <span class="step-meta"><strong>Kurulum Soruları</strong><span>Tercihleri yanıtla</span></span>
+    </button>
+    <button type="button" class="step-btn" data-step="4">
+      <span class="step-circle">4</span>
+      <span class="step-meta"><strong>Canlı Kurulum</strong><span>Otomatik uygula</span></span>
+    </button>
+    <button type="button" class="step-btn" data-step="5">
+      <span class="step-circle">5</span>
+      <span class="step-meta"><strong>Yönetim &amp; Kaldır</strong><span>Bakım / temizlik</span></span>
+    </button>
+  </nav>
+
+  <!-- STEP 1: SSH -->
+  <section class="panel active" id="panel-1">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="6 9 10 12 6 15"/><line x1="12" y1="15" x2="18" y2="15"/></svg> 1. Uzak Sunucu SSH Bilgileri</h2>
+          <p>Şifre ve anahtar bilgileriniz yalnızca RAM'de tutulur; hiçbir yere kaydedilmez.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="grid-3">
+          <div class="field">
+            <label for="sshHost">Sunucu IP / Hostname</label>
+            <input id="sshHost" type="text" class="mono" placeholder="203.0.113.10 veya gw1.site.com">
+          </div>
+          <div class="field">
+            <label for="sshPort">SSH Portu</label>
+            <input id="sshPort" type="number" min="1" max="65535" value="22" class="mono">
+          </div>
+          <div class="field">
+            <label for="sshUser">Kullanıcı Adı</label>
+            <input id="sshUser" type="text" value="root" class="mono">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Kimlik Doğrulama Yöntemi</label>
+          <div class="seg" id="authSeg">
+            <button type="button" data-auth="password" class="active">Şifre ile</button>
+            <button type="button" data-auth="key">SSH Private Key (PEM)</button>
+          </div>
+        </div>
+
+        <div id="authPassBox" class="field">
+          <label for="sshPassword">SSH Şifresi</label>
+          <input id="sshPassword" type="password" placeholder="Sunucu şifrenizi girin">
+        </div>
+
+        <div id="authKeyBox" class="hidden" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="field">
+            <label for="sshKey">Private Key İçeriği <span class="hint">OpenSSH / PEM</span></label>
+            <textarea id="sshKey" rows="6" class="mono" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+          </div>
+          <div class="field">
+            <label for="sshPassphrase">Anahtar Parolası <span class="hint">(varsa)</span></label>
+            <input id="sshPassphrase" type="password" placeholder="Boş bırakılabilir">
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <div>
+            <strong>sudo Kullan (root dışı kullanıcılar için)</strong>
+            <span>Kullanıcı root değilse komutları `sudo -n` ile çalıştırır</span>
+          </div>
+          <input id="sshSudo" type="checkbox">
+        </label>
+
+        <div id="probeError" class="alert alert-danger hidden"></div>
+
+        <div class="actions-bar">
+          <span style="font-size:12px;color:var(--muted)">İlk adımda sunucuda hiçbir değişiklik yapılmaz; yalnızca salt-okunur analiz çalışır.</span>
+          <button type="button" class="btn btn-primary" id="btnConnect">
+            Bağlan &amp; Sunucuyu Analiz Et →
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 2: PROBE RESULTS & DISK PICKER -->
+  <section class="panel" id="panel-2">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/></svg> 2. Sunucu Donanım &amp; Yazılım Özeti</h2>
+          <p id="probeSubtitle">Bağlanıldığında otomatik doldurulur.</p>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnReprobe">Yeniden Analiz Et</button>
+      </div>
+      <div class="card-body">
+        <div id="probeWarnings" style="display:flex;flex-direction:column;gap:8px;"></div>
+        <div class="grid-4" id="sysStats"></div>
+        <div class="field">
+          <label>Tespit Edilen Araçlar &amp; Servisler</label>
+          <div class="tool-pills" id="toolPills"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg> Depolama Havuzu — Diskleri Seçin</h2>
+          <p>Birden fazla diske tıklayıp tek bir mantıksal havuzda birleştirebilirsiniz. Gateway yeni dosyaları en çok boş alanı olan diske yazar, okumayı tüm havuzda yapar.</p>
+        </div>
+        <span class="badge badge-gold" id="poolTotalBadge">Havuz: 0 Disk · 0 GB</span>
+      </div>
+      <div class="card-body">
+        <div class="disk-grid" id="diskGrid"></div>
+        <div id="poolConfigBox" class="pool-box hidden">
+          <div class="pool-box-head">
+            <h3>Havuz Ayarları</h3>
+            <span style="font-size:12px;color:var(--muted)">0 GB girilirse ilgili diskin boş alanının tamamı kullanılır</span>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="poolName">Havuz Adı <span class="hint">(klasör &amp; yapılandırma adı)</span></label>
+              <input id="poolName" type="text" class="mono" value="tsi-havuz" placeholder="tsi-havuz">
+            </div>
+            <div class="field">
+              <label>Toplam Ayrılan Havuz Kapasitesi</label>
+              <div class="stat" style="padding:9px 12px;display:flex;align-items:center;justify-content:space-between;">
+                <span class="stat-v green" id="poolCapText" style="margin:0;">0 GB</span>
+                <span class="hint" id="poolDiskCountText">0 disk seçili</span>
+              </div>
+            </div>
+          </div>
+          <div id="poolRows" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+        <div id="unmountedBox" class="hidden"></div>
+        <div class="actions-bar">
+          <button type="button" class="btn" data-goto="1">← Geri</button>
+          <button type="button" class="btn btn-primary" data-goto="3">Sorulara Geç →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 3: INTERACTIVE QUESTIONS -->
+  <section class="panel" id="panel-3">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 3. Kurulum Soruları (Analize Göre Önerilen Değerler)</h2>
+          <p>Tüm değerler sunucunuzun disk, CPU ve RAM kapasitesine göre otomatik önerilmiştir.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="grid-2">
+          <div class="field">
+            <label for="cfgMediaDir">Soru 1 — Medya dosyaları nerede tutulsun?</label>
+            <input id="cfgMediaDir" type="text" class="mono" value="/srv/tsi/media">
+          </div>
+          <div class="field">
+            <label for="cfgZipDir">ZIP önbellek dizini</label>
+            <input id="cfgZipDir" type="text" class="mono" value="/srv/tsi/zip-cache">
+          </div>
+          <div class="field">
+            <label for="cfgUploadDir">Doğrudan yükleme (upload) dizini</label>
+            <input id="cfgUploadDir" type="text" class="mono" value="/srv/tsi/uploads">
+          </div>
+          <div class="field">
+            <label for="cfgTempDir">Geçici işlem dizini <span class="hint">Log: /var/log/tsi-gateway</span></label>
+            <input id="cfgTempDir" type="text" class="mono" value="/srv/tsi/tmp">
+          </div>
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--border-soft);margin:4px 0;">
+
+        <div class="field">
+          <label>Soru 2 — Gateway nasıl yayınlansın? (SSL / TLS Modu)</label>
+          <div class="seg seg-3" id="sslSeg">
+            <button type="button" data-ssl="none" class="active">HTTP (Direkt IP)</button>
+            <button type="button" data-ssl="acme">Let's Encrypt (Domain)</button>
+            <button type="button" data-ssl="custom">Özel SSL Sertifikası</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="cfgListenPort">Dinleme Portu</label>
+            <input id="cfgListenPort" type="number" value="8080" class="mono">
+          </div>
+          <div class="field">
+            <label for="cfgFirewall">Güvenlik Duvarı Kuralı</label>
+            <select id="cfgFirewall">
+              <option value="auto">Otomatik (UFW / firewalld algıla)</option>
+              <option value="ufw">UFW</option>
+              <option value="firewalld">firewalld</option>
+              <option value="none">Dokunma / Atla</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="sslAcmeFields" class="grid-2 hidden">
+          <div class="field"><label for="cfgSslDomain">Domain</label><input id="cfgSslDomain" type="text" class="mono" placeholder="gw1.site.com"></div>
+          <div class="field"><label for="cfgSslEmail">E-posta</label><input id="cfgSslEmail" type="email" placeholder="admin@site.com"></div>
+        </div>
+        <div id="sslCustomFields" class="grid-2 hidden">
+          <div class="field"><label for="cfgSslCert">Fullchain Yolu</label><input id="cfgSslCert" type="text" class="mono" placeholder="/etc/ssl/certs/gw.pem"></div>
+          <div class="field"><label for="cfgSslKey">Private Key Yolu</label><input id="cfgSslKey" type="text" class="mono" placeholder="/etc/ssl/private/gw.key"></div>
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--border-soft);margin:4px 0;">
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="cfgMainAppUrl">Soru 3 — Ana Uygulama (Laravel) URL</label>
+            <input id="cfgMainAppUrl" type="url" class="mono" value="https://turkcesesindir.com">
+          </div>
+          <div class="field">
+            <label for="cfgGatewayName">Gateway Adı</label>
+            <input id="cfgGatewayName" type="text" class="mono" value="gw-node-01">
+          </div>
+        </div>
+        <div class="field">
+          <label for="cfgRegToken">Tek Kullanımlık Kayıt Anahtarı <span class="hint">(Admin panelden alınan; boşsa sonra kaydedilir)</span></label>
+          <input id="cfgRegToken" type="text" class="mono" placeholder="İsteğe bağlı">
+        </div>
+
+        <hr style="border:0;border-top:1px solid var(--border-soft);margin:4px 0;">
+
+        <div class="grid-4">
+          <div class="field"><label for="cfgGlobalMbps">Global Hız (Mbps) <span class="hint">0=sınırsız</span></label><input id="cfgGlobalMbps" type="number" min="0" value="0" class="mono"></div>
+          <div class="field"><label for="cfgMaxDownloads">Maks. İndirme</label><input id="cfgMaxDownloads" type="number" min="1" value="1000" class="mono"></div>
+          <div class="field"><label for="cfgZipConcurrent">ZIP Eş Zamanlı</label><input id="cfgZipConcurrent" type="number" min="1" value="4" class="mono"></div>
+          <div class="field"><label for="cfgAnalysisWorkers">Analiz Worker</label><input id="cfgAnalysisWorkers" type="number" min="1" value="2" class="mono"></div>
+        </div>
+        <div class="grid-3">
+          <div class="field"><label for="cfgZipMaxGb">ZIP Cache Limiti (GB)</label><input id="cfgZipMaxGb" type="number" min="1" value="50" class="mono"></div>
+          <div class="field"><label for="cfgMetricsPort">Prometheus Portu</label><input id="cfgMetricsPort" type="number" value="9090" class="mono"></div>
+          <div class="field"><label for="cfgTrustedProxies">Trusted Proxies</label><input id="cfgTrustedProxies" type="text" value="127.0.0.1/32,::1/128" class="mono"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="cfgBinarySource">Soru 4 — Gateway İkili (Binary) Kaynağı</label>
+            <select id="cfgBinarySource">
+              <option value="local">Otomatik (Yerel tsi-gateway-linux-amd64 yükle)</option>
+              <option value="url">URL'den indir</option>
+              <option value="skip">Sunucudaki mevcut ikiliyi kullan / atla</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfgBinaryUrl">İkili İndirme URL <span class="hint">(URL seçiliyse)</span></label>
+            <input id="cfgBinaryUrl" type="url" class="mono" placeholder="https://.../tsi-gateway-linux-amd64">
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <label class="toggle-row">
+            <div><strong>Prometheus /metrics Aktif</strong><span>Yalnızca 127.0.0.1 üzerinde dinler</span></div>
+            <input id="cfgEnableMetrics" type="checkbox" checked>
+          </label>
+          <label class="toggle-row">
+            <div><strong>mediainfo Kur</strong><span>Ek ses başlık bilgisi için</span></div>
+            <input id="cfgMediainfo" type="checkbox" checked>
+          </label>
+        </div>
+
+        <div class="actions-bar">
+          <button type="button" class="btn" data-goto="2">← Geri</button>
+          <button type="button" class="btn btn-primary" id="btnToSummary">Özeti &amp; Yapılandırmayı Gör →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 4: SUMMARY & LIVE INSTALL -->
+  <section class="panel" id="panel-4">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg> 4. Özet &amp; Canlı Uzaktan Kurulum</h2>
+          <p>Kurulum başladığında her adım ve sunucu çıktısı aşağıda anlık olarak akacaktır.</p>
+        </div>
+        <button type="button" class="btn btn-primary" id="btnInstall">🚀 Canlı Kurulumu Başlat</button>
+      </div>
+      <div class="card-body">
+        <div class="grid-4" id="summaryCards"></div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px;">
+            <span id="installStepText">Hazır — Kurulumu başlatabilirsiniz</span>
+            <span id="installPct">0%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" id="installBar"></div></div>
+        </div>
+        <div class="terminal" id="installTerm"><span class="log-info">Kurulum çıktıları burada görünecektir...</span></div>
+        <div class="field">
+          <label>Oluşturulacak <code>/etc/tsi-gateway/config.yaml</code> Önizlemesi</label>
+          <pre class="preview" id="yamlPreview">Önizleme yükleniyor...</pre>
+        </div>
+        <div class="actions-bar">
+          <button type="button" class="btn" data-goto="3">← Geri</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm" id="btnCopyTerm">Terminali Kopyala</button>
+            <button type="button" class="btn" data-goto="5">Yönetim &amp; Kaldırma →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- STEP 5: MANAGE & UNINSTALL -->
+  <section class="panel" id="panel-5">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 5. Uzaktan Yönetim &amp; Sorunsuz Kaldırma</h2>
+          <p>Bağlı sunucuda tek tıkla bakım, log, teşhis veya güvenli kaldırma yapın.</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="manage-grid">
+          <button type="button" class="btn" data-manage="status">Durum (status)</button>
+          <button type="button" class="btn" data-manage="healthcheck">Sağlık (/healthz)</button>
+          <button type="button" class="btn" data-manage="logs">Son 80 Log</button>
+          <button type="button" class="btn" data-manage="diagnostics">Sistem Teşhisi</button>
+          <button type="button" class="btn" data-manage="restart">Yeniden Başlat</button>
+          <button type="button" class="btn" data-manage="reload">Canlı Yenile (HUP)</button>
+          <button type="button" class="btn" data-manage="start">Başlat</button>
+          <button type="button" class="btn" data-manage="stop">Durdur</button>
+          <button type="button" class="btn" data-manage="rollback">Geri Al (Rollback)</button>
+        </div>
+        <div class="terminal" id="manageTerm"><span class="log-info">Yönetim veya kaldırma çıktıları burada görünecektir...</span></div>
+
+        <label class="toggle-row danger">
+          <div>
+            <strong>Medya dosyalarını da kalıcı olarak sil (--purge-media)</strong>
+            <span>İşaretsiz bırakılırsa yalnızca servis/config/log kaldırılır, medya dosyalarınız korunur.</span>
+          </div>
+          <input id="chkPurgeMedia" type="checkbox">
+        </label>
+        <div class="actions-bar">
+          <button type="button" class="btn" data-goto="4">← Geri</button>
+          <button type="button" class="btn btn-danger" id="btnUninstall">Gateway'i Sunucudan Kaldır</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+  const bridge = window.__TSI_INSTALLER__ || { online: false, token: "" };
+  let authMode = "password";
+  let sslMode = "none";
+  let probeData = null;
+  let selectedPool = []; // [{ mount_point, name, max_gb, avail_bytes, primary }]
+  let busy = false;
+
+  const slugify = (s) => {
+    const map = { ğ: "g", ü: "u", ş: "s", ı: "i", ö: "o", ç: "c" };
+    return String(s || "").toLowerCase().trim()
+      .replace(/[ğüşıöç]/g, (c) => map[c] || c)
+      .replace(/[^a-z0-9_-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "tsi-havuz";
+  };
+
+  const poolMountPath = (mountPoint, poolSlug) => {
+    const base = mountPoint === "/" ? "/srv" : mountPoint.replace(/\/+$/, "");
+    return `${base}/${poolSlug}`;
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtBytes = (b) => {
+    if (!b || b <= 0) return "0 B";
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0, v = Number(b);
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (v >= 100 || i === 0 ? v.toFixed(0) : v.toFixed(1)) + " " + u[i];
+  };
+
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove("show"), 2600);
+  }
+
+  function gotoStep(n) {
+    document.querySelectorAll(".step-btn").forEach((b) => {
+      const s = Number(b.dataset.step);
+      b.classList.toggle("active", s === n);
+    });
+    document.querySelectorAll(".panel").forEach((p) => {
+      p.classList.toggle("active", p.id === "panel-" + n);
+    });
+    if (n === 4) refreshPreview();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function getSSH() {
+    return {
+      host: $("sshHost").value.trim(),
+      port: Number($("sshPort").value) || 22,
+      user: $("sshUser").value.trim() || "root",
+      auth_mode: authMode,
+      password: $("sshPassword").value,
+      private_key: $("sshKey").value,
+      passphrase: $("sshPassphrase").value,
+      use_sudo: $("sshSudo").checked
+    };
+  }
+
+  function getConfig() {
+    const poolSlug = slugify($("poolName").value);
+    const poolMounts = selectedPool.map((p, i) => ({
+      name: p.name || ("disk-" + (i + 1)),
+      mount_point: p.mount_point,
+      path: poolMountPath(p.mount_point, poolSlug),
+      max_gb: Number(p.max_gb) || 0,
+      primary: i === 0
+    }));
+    const poolMaxGB = poolMounts.length && poolMounts.every((m) => m.max_gb > 0)
+      ? poolMounts.reduce((s, m) => s + m.max_gb, 0)
+      : 0;
+    return {
+      host: $("sshHost").value.trim(),
+      listen_port: Number($("cfgListenPort").value) || (sslMode === "none" ? 8080 : 443),
+      ssl_mode: sslMode,
+      ssl_domain: $("cfgSslDomain").value.trim(),
+      ssl_email: $("cfgSslEmail").value.trim(),
+      ssl_cert: $("cfgSslCert").value.trim(),
+      ssl_key: $("cfgSslKey").value.trim(),
+      main_app_url: $("cfgMainAppUrl").value.trim(),
+      gateway_name: $("cfgGatewayName").value.trim() || "gw-node-01",
+      reg_token: $("cfgRegToken").value.trim(),
+      pool_name: poolSlug,
+      pool_max_gb: poolMaxGB,
+      pool_mounts: poolMounts,
+      media_dir: poolMounts.length ? poolMounts[0].path : $("cfgMediaDir").value.trim(),
+      zip_cache_dir: $("cfgZipDir").value.trim(),
+      upload_dir: $("cfgUploadDir").value.trim(),
+      temp_dir: $("cfgTempDir").value.trim(),
+      log_dir: "/var/log/tsi-gateway",
+      zip_max_gb: Number($("cfgZipMaxGb").value) || 50,
+      global_mbps: Number($("cfgGlobalMbps").value) || 0,
+      max_downloads: Number($("cfgMaxDownloads").value) || 1000,
+      zip_concurrent: Number($("cfgZipConcurrent").value) || 4,
+      analysis_workers: Number($("cfgAnalysisWorkers").value) || 2,
+      trusted_proxies: $("cfgTrustedProxies").value.trim(),
+      firewall_mode: $("cfgFirewall").value,
+      enable_metrics: $("cfgEnableMetrics").checked,
+      metrics_port: Number($("cfgMetricsPort").value) || 9090,
+      install_mediainfo: $("cfgMediainfo").checked,
+      binary_source: $("cfgBinarySource").value,
+      binary_url: $("cfgBinaryUrl").value.trim()
+    };
+  }
+
+  async function initBridge() {
+    const b = $("bridgeBadge");
+    if (!bridge.online) {
+      b.className = "badge badge-red";
+      b.innerHTML = '<span class="dot"></span>Çevrimdışı (Köprü Yok)';
+      $("offlineBanner").classList.remove("hidden");
+      return;
+    }
+    try {
+      const r = await fetch("/api/ping");
+      const d = await r.json();
+      b.className = "badge badge-green";
+      b.innerHTML = '<span class="dot"></span>SSH Köprüsü Hazır';
+      if (d.has_local_binary) $("binaryBadge").classList.remove("hidden");
+    } catch {
+      b.className = "badge badge-red";
+      b.innerHTML = '<span class="dot"></span>Köprü Erişilemiyor';
+    }
+  }
+
+  function appendTerm(termEl, ev) {
+    const span = document.createElement("span");
+    if (ev.type === "step") {
+      span.className = "log-step";
+      span.textContent = `\n[${ev.step}/${ev.total}] ${ev.title}\n`;
+    } else if (ev.type === "done") {
+      span.className = "log-ok";
+      span.textContent = `\n✓ ${ev.title}${ev.message ? " — " + ev.message : ""}\n`;
+    } else if (ev.type === "error") {
+      span.className = "log-err";
+      span.textContent = `\n✗ HATA: ${ev.message}\n`;
+    } else if (ev.stream === "stderr") {
+      span.className = "log-err";
+      span.textContent = ev.message + "\n";
+    } else if (ev.stream === "info") {
+      span.className = "log-info";
+      span.textContent = "› " + ev.message + "\n";
+    } else {
+      span.className = "log-out";
+      span.textContent = ev.message + "\n";
+    }
+    termEl.appendChild(span);
+    termEl.scrollTop = termEl.scrollHeight;
+  }
+
+  async function runProbe() {
+    if (!bridge.online) { toast("Önce tsi-installer.exe dosyasını çalıştırın"); return; }
+    if (busy) return;
+    $("probeError").classList.add("hidden");
+    const btn = $("btnConnect");
+    busy = true;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Bağlanılıyor &amp; Analiz Ediliyor...';
+    try {
+      const resp = await fetch("/api/probe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Installer-Token": bridge.token },
+        body: JSON.stringify({ ssh: getSSH() })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || "Analiz başarısız");
+      probeData = data;
+      renderProbe(data);
+      applyRecommendations(data);
+      $("hostBadge").textContent = data.hostname || $("sshHost").value.trim();
+      $("hostBadge").classList.remove("hidden");
+      document.querySelector('[data-step="1"]').classList.add("done");
+      gotoStep(2);
+      toast("Sunucu analizi tamamlandı!");
+    } catch (e) {
+      $("probeError").textContent = e.message;
+      $("probeError").classList.remove("hidden");
+    } finally {
+      busy = false;
+      btn.disabled = false;
+      btn.textContent = "Bağlan & Sunucuyu Analiz Et →";
+    }
+  }
+
+  function renderProbe(d) {
+    $("probeSubtitle").textContent = `${d.hostname} · ${d.os_pretty || d.os_id} · ${d.arch} · Kernel ${d.kernel} · ${d.uptime}`;
+    const w = $("probeWarnings");
+    w.innerHTML = (d.warnings || []).map((x) => `<div class="alert alert-warn">${esc(x)}</div>`).join("");
+
+    $("sysStats").innerHTML = [
+      ["İşletim Sistemi", d.os_pretty || d.os_id, ""],
+      ["İşlemci (CPU)", `${d.cpu_cores} Çekirdek`, "gold"],
+      ["Bellek (RAM)", `${fmtBytes(d.ram_avail_bytes)} boş / ${fmtBytes(d.ram_total_bytes)}`, "green"],
+      ["Mevcut Gateway", d.existing_active ? (d.existing_version || "Aktif") : (d.existing_service ? "Kurulu (Pasif)" : "Kurulu Değil"), d.existing_active ? "green" : ""]
+    ].map(([k, v, cls]) => `<div class="stat"><div class="stat-k">${esc(k)}</div><div class="stat-v ${cls}">${esc(v)}</div></div>`).join("");
+
+    const t = d.tools || {};
+    const pills = [
+      ["ffmpeg", t.ffmpeg], ["ffprobe", t.ffprobe], ["mediainfo", t.mediainfo],
+      ["Go", t.go], ["Docker", t.docker], ["UFW", t.ufw ? "Var" : ""],
+      ["firewalld", t.firewalld ? "Var" : ""], ["systemd", t.systemctl ? "Var" : ""],
+      ["certbot", t.certbot ? "Var" : ""]
+    ];
+    $("toolPills").innerHTML = pills.map(([name, val]) =>
+      `<span class="tool-pill ${val ? "ok" : ""}">${val ? "✓" : "○"} ${esc(name)}${val ? ": " + esc(val) : ""}</span>`
+    ).join("");
+
+    initPoolFromProbe(d);
+    renderDisks(d.disks || []);
+
+    const unm = $("unmountedBox");
+    if (d.unmounted_devices && d.unmounted_devices.length) {
+      unm.classList.remove("hidden");
+      unm.innerHTML = `<div class="alert alert-info"><div><strong>Bağlanmamış (Unmounted) Diskler Tespit Edildi:</strong><br>` +
+        d.unmounted_devices.map((x) => `<code>${esc(x.path)}</code> — ${fmtBytes(x.size_bytes)} (${esc(x.fs_type || "ham")} ${esc(x.model || "")})`).join("<br>") +
+        `</div></div>`;
+    } else {
+      unm.classList.add("hidden");
+    }
+  }
+
+  function initPoolFromProbe(d) {
+    const disks = d.disks || [];
+    const recMount = d.recommendations?.best_mount || (disks[0]?.mount_point || "/");
+    const recDisk = disks.find((x) => x.mount_point === recMount) || disks[0];
+    if (recDisk) {
+      const defGB = Math.max(1, Math.floor((recDisk.avail_bytes / 1073741824) * 0.85));
+      selectedPool = [{
+        mount_point: recDisk.mount_point,
+        name: "disk-1",
+        max_gb: defGB,
+        avail_bytes: recDisk.avail_bytes,
+        primary: true
+      }];
+    } else {
+      selectedPool = [];
+    }
+    syncPoolDirsToInputs();
+  }
+
+  function syncPoolDirsToInputs() {
+    if (!selectedPool.length) return;
+    const poolSlug = slugify($("poolName").value);
+    const primaryBase = poolMountPath(selectedPool[0].mount_point, poolSlug);
+    $("cfgMediaDir").value = primaryBase;
+    $("cfgZipDir").value = primaryBase + "/.zip-cache";
+    $("cfgUploadDir").value = primaryBase + "/.uploads";
+    $("cfgTempDir").value = primaryBase + "/.tmp";
+  }
+
+  function renderPoolBox() {
+    const box = $("poolConfigBox");
+    if (!selectedPool.length) {
+      box.classList.add("hidden");
+      $("poolTotalBadge").textContent = "Havuz: 0 Disk · 0 GB";
+      return;
+    }
+    box.classList.remove("hidden");
+    const poolSlug = slugify($("poolName").value);
+    let totalGB = 0;
+    let hasUnlimited = false;
+    selectedPool.forEach((p) => {
+      const g = Number(p.max_gb) || 0;
+      if (g > 0) totalGB += g;
+      else {
+        hasUnlimited = true;
+        totalGB += Math.floor((p.avail_bytes || 0) / 1073741824);
+      }
+    });
+    const capLabel = (hasUnlimited ? "~" : "") + totalGB + " GB" + (hasUnlimited ? " (limitsiz disk var)" : "");
+    $("poolCapText").textContent = capLabel;
+    $("poolDiskCountText").textContent = selectedPool.length + " disk havuzda";
+    $("poolTotalBadge").textContent = `Havuz (${poolSlug}): ${selectedPool.length} Disk · ${totalGB} GB`;
+
+    $("poolRows").innerHTML = selectedPool.map((p, i) => {
+      const availGB = Math.floor((p.avail_bytes || 0) / 1073741824);
+      const mp = poolMountPath(p.mount_point, poolSlug);
+      return `<div class="pool-row">
+        <div>
+          <strong style="font-size:12.5px;">${esc(p.mount_point)}</strong>
+          <div style="font-size:11px;color:var(--muted);">${i === 0 ? "Birincil disk" : "Ek havuz diski"} · Boş: ${availGB} GB</div>
+        </div>
+        <code>${esc(mp)}</code>
+        <div class="field" style="gap:2px;">
+          <input type="number" min="0" max="${Math.max(1, availGB)}" class="mono" data-pool-gb="${i}" value="${p.max_gb}" title="0 = diskin tamamı">
+          <span class="hint">GB (0 = tümü)</span>
+        </div>
+        <button type="button" class="btn btn-sm" data-pool-rm="${i}" ${selectedPool.length === 1 ? "disabled" : ""}>Çıkar</button>
+      </div>`;
+    }).join("");
+  }
+
+  function renderDisks(disks) {
+    const selectedSet = new Set(selectedPool.map((p) => p.mount_point));
+    $("diskGrid").innerHTML = disks.map((dk, i) => {
+      const sel = selectedSet.has(dk.mount_point);
+      return `<div class="disk-card ${sel ? "selected" : ""}" data-disk-idx="${i}">
+        <div class="disk-top">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <span class="disk-check">${sel ? "✓" : ""}</span>
+            <span class="disk-mount">${esc(dk.mount_point)}</span>
+          </div>
+          ${dk.recommended ? '<span class="badge badge-gold">ÖNERİLEN</span>' : `<span class="badge">${esc(dk.fs_type)}</span>`}
+        </div>
+        <div class="disk-dev">${esc(dk.device)} · ${esc(dk.fs_type)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.round(dk.used_percent))}%"></div></div>
+        <div class="disk-meta"><span>Boş: <strong style="color:var(--green)">${fmtBytes(dk.avail_bytes)}</strong></span><span>Toplam: ${fmtBytes(dk.total_bytes)} (${Math.round(dk.used_percent)}%)</span></div>
+      </div>`;
+    }).join("") || '<div class="alert alert-warn">Kullanılabilir mount edilmiş disk bulunamadı.</div>';
+    renderPoolBox();
+  }
+
+  function applyRecommendations(d) {
+    const r = d.recommendations || {};
+    if (!selectedPool.length && r.media_dir) $("cfgMediaDir").value = r.media_dir;
+    if (r.zip_max_gb) $("cfgZipMaxGb").value = r.zip_max_gb;
+    if (r.analysis_workers) $("cfgAnalysisWorkers").value = r.analysis_workers;
+    if (r.max_downloads) $("cfgMaxDownloads").value = r.max_downloads;
+    if (r.zip_concurrent) $("cfgZipConcurrent").value = r.zip_concurrent;
+    if (r.firewall_mode) $("cfgFirewall").value = r.firewall_mode;
+    if (d.hostname) $("cfgGatewayName").value = "gw-" + d.hostname.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 24);
+  }
+
+  async function refreshPreview() {
+    const cfg = getConfig();
+    const scheme = cfg.ssl_mode === "none" ? "http" : "https";
+    const pub = `${scheme}://${cfg.ssl_mode === "acme" && cfg.ssl_domain ? cfg.ssl_domain : cfg.host}:${cfg.listen_port}`;
+    const poolLabel = cfg.pool_mounts && cfg.pool_mounts.length
+      ? `${cfg.pool_name} (${cfg.pool_mounts.length} disk${cfg.pool_max_gb > 0 ? " · " + cfg.pool_max_gb + " GB" : ""})`
+      : cfg.media_dir;
+    $("summaryCards").innerHTML = [
+      ["Hedef Sunucu", pub, "gold"],
+      ["Depolama Havuzu", poolLabel, "green"],
+      ["Analiz / ZIP", `${cfg.analysis_workers} worker / ${cfg.zip_concurrent} zip`, ""],
+      ["İkili Kaynağı", cfg.binary_source === "local" ? "Yerel Otomatik" : (cfg.binary_source === "url" ? "URL" : "Atla"), ""]
+    ].map(([k, v, cls]) => `<div class="stat"><div class="stat-k">${esc(k)}</div><div class="stat-v ${cls}">${esc(v)}</div></div>`).join("");
+
+    if (!bridge.online) {
+      $("yamlPreview").textContent = "# Önizleme için tsi-installer.exe ile açın.";
+      return;
+    }
+    try {
+      const r = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Installer-Token": bridge.token },
+        body: JSON.stringify(cfg)
+      });
+      const d = await r.json();
+      $("yamlPreview").textContent = d.config_yaml || "";
+    } catch {}
+  }
+
+  async function streamAction(payload, termEl, onStep) {
+    if (!bridge.online) { toast("Önce tsi-installer.exe dosyasını çalıştırın"); return; }
+    if (busy) { toast("Başka bir işlem devam ediyor"); return; }
+    busy = true;
+    termEl.innerHTML = "";
+    try {
+      const resp = await fetch("/api/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Installer-Token": bridge.token },
+        body: JSON.stringify(payload)
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || ("HTTP " + resp.status));
+      }
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) !== -1) {
+          const chunk = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          for (const line of chunk.split("\n")) {
+            if (!line.startsWith("data: ")) continue;
+            try {
+              const ev = JSON.parse(line.slice(6));
+              appendTerm(termEl, ev);
+              if (onStep) onStep(ev);
+            } catch {}
+          }
+        }
+      }
+    } catch (e) {
+      appendTerm(termEl, { type: "error", message: e.message });
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Wire UI Events
+  document.querySelectorAll(".step-btn").forEach((b) => b.addEventListener("click", () => gotoStep(Number(b.dataset.step))));
+  document.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => gotoStep(Number(b.dataset.goto))));
+
+  document.querySelectorAll("#authSeg button").forEach((b) => b.addEventListener("click", () => {
+    authMode = b.dataset.auth;
+    document.querySelectorAll("#authSeg button").forEach((x) => x.classList.toggle("active", x === b));
+    $("authPassBox").classList.toggle("hidden", authMode !== "password");
+    $("authKeyBox").classList.toggle("hidden", authMode !== "key");
+  }));
+
+  document.querySelectorAll("#sslSeg button").forEach((b) => b.addEventListener("click", () => {
+    sslMode = b.dataset.ssl;
+    document.querySelectorAll("#sslSeg button").forEach((x) => x.classList.toggle("active", x === b));
+    $("sslAcmeFields").classList.toggle("hidden", sslMode !== "acme");
+    $("sslCustomFields").classList.toggle("hidden", sslMode !== "custom");
+    if (sslMode === "none" && Number($("cfgListenPort").value) === 443) $("cfgListenPort").value = 8080;
+    if (sslMode !== "none" && Number($("cfgListenPort").value) === 8080) $("cfgListenPort").value = 443;
+  }));
+
+  $("diskGrid").addEventListener("click", (e) => {
+    const card = e.target.closest("[data-disk-idx]");
+    if (!card || !probeData) return;
+    const dk = probeData.disks[Number(card.dataset.diskIdx)];
+    if (!dk) return;
+    const existingIdx = selectedPool.findIndex((p) => p.mount_point === dk.mount_point);
+    if (existingIdx >= 0) {
+      if (selectedPool.length === 1) {
+        toast("Havuzda en az 1 disk kalmalıdır");
+        return;
+      }
+      selectedPool.splice(existingIdx, 1);
+      selectedPool.forEach((p, i) => { p.name = "disk-" + (i + 1); p.primary = i === 0; });
+    } else {
+      const defGB = Math.max(1, Math.floor((dk.avail_bytes / 1073741824) * 0.85));
+      selectedPool.push({
+        mount_point: dk.mount_point,
+        name: "disk-" + (selectedPool.length + 1),
+        max_gb: defGB,
+        avail_bytes: dk.avail_bytes,
+        primary: selectedPool.length === 0
+      });
+    }
+    syncPoolDirsToInputs();
+    renderDisks(probeData.disks);
+  });
+
+  $("poolName").addEventListener("input", () => {
+    syncPoolDirsToInputs();
+    renderPoolBox();
+  });
+
+  $("poolRows").addEventListener("input", (e) => {
+    const inp = e.target.closest("[data-pool-gb]");
+    if (!inp) return;
+    const idx = Number(inp.dataset.poolGb);
+    if (selectedPool[idx]) {
+      selectedPool[idx].max_gb = Math.max(0, Number(inp.value) || 0);
+      renderPoolBox();
+    }
+  });
+
+  $("poolRows").addEventListener("click", (e) => {
+    const rm = e.target.closest("[data-pool-rm]");
+    if (!rm || selectedPool.length <= 1) return;
+    selectedPool.splice(Number(rm.dataset.poolRm), 1);
+    selectedPool.forEach((p, i) => { p.name = "disk-" + (i + 1); p.primary = i === 0; });
+    syncPoolDirsToInputs();
+    if (probeData) renderDisks(probeData.disks);
+    else renderPoolBox();
+  });
+
+  $("btnConnect").addEventListener("click", runProbe);
+  $("btnReprobe").addEventListener("click", runProbe);
+  $("btnToSummary").addEventListener("click", () => {
+    document.querySelector('[data-step="3"]').classList.add("done");
+    gotoStep(4);
+  });
+
+  $("btnInstall").addEventListener("click", () => {
+    if (!confirm("Seçilen yapılandırma ile uzak sunucuya canlı kurulum başlatılsın mı?")) return;
+    $("installBar").style.width = "0%";
+    $("installPct").textContent = "0%";
+    $("installStepText").textContent = "Başlatılıyor...";
+    streamAction({ action: "install", ssh: getSSH(), config: getConfig() }, $("installTerm"), (ev) => {
+      if (ev.type === "step" && ev.total) {
+        const pct = Math.round(((ev.step - 1) / ev.total) * 100);
+        $("installBar").style.width = pct + "%";
+        $("installPct").textContent = pct + "%";
+        $("installStepText").textContent = `[${ev.step}/${ev.total}] ${ev.title}`;
+      } else if (ev.type === "done") {
+        $("installBar").style.width = "100%";
+        $("installPct").textContent = "100%";
+        $("installStepText").textContent = "Tamamlandı!";
+        document.querySelector('[data-step="4"]').classList.add("done");
+        toast("Kurulum tamamlandı!");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-manage]").forEach((btn) => btn.addEventListener("click", () => {
+    streamAction({ action: "manage", manage_cmd: btn.dataset.manage, ssh: getSSH(), config: getConfig() }, $("manageTerm"));
+  }));
+
+  $("btnUninstall").addEventListener("click", () => {
+    const purge = $("chkPurgeMedia").checked;
+    if (purge) {
+      const conf = prompt("DİKKAT! Medya dosyaları kalıcı olarak silinecek. Onaylamak için MEDYA-SIL yazın:");
+      if (conf !== "MEDYA-SIL") { toast("Kaldırma iptal edildi"); return; }
+    } else if (!confirm("TSI Gateway servisi kaldırılsın mı? (Medya dosyalarınız korunacak)")) {
+      return;
+    }
+    streamAction({ action: "uninstall", purge_media: purge, ssh: getSSH(), config: getConfig() }, $("manageTerm"));
+  });
+
+  $("btnCopyTerm").addEventListener("click", async () => {
+    await navigator.clipboard.writeText($("installTerm").innerText);
+    toast("Terminal çıktısı kopyalandı");
+  });
+
+  initBridge();
+})();
+</script>
+</body>
+</html>

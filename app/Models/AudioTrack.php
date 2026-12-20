@@ -9,6 +9,7 @@ use App\Services\SubtitleStorageService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -112,6 +113,16 @@ class AudioTrack extends Model
     public function storageServer(): BelongsTo
     {
         return $this->belongsTo(StorageServer::class);
+    }
+
+    public function gatewayServer(): BelongsTo
+    {
+        return $this->belongsTo(GatewayServer::class);
+    }
+
+    public function replicas(): MorphMany
+    {
+        return $this->morphMany(GatewayFileReplica::class, 'fileable');
     }
 
     public function audioSourceRef(): BelongsTo

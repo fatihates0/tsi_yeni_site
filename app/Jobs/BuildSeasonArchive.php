@@ -8,6 +8,7 @@ use App\Models\StorageServer;
 use App\Models\User;
 use App\Notifications\MediaReadyNotification;
 use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
@@ -56,12 +57,50 @@ class BuildSeasonArchive implements ShouldQueue
             return;
         }
 
-        $archive = SeasonArchive::with('storageServer')->where('uuid', $this->uuid)->firstOrFail();
+        $archive = SeasonArchive::with(['storageServer', 'gatewayServer'])->where('uuid', $this->uuid)->firstOrFail();
         $server = $archive->storageServer;
         if (! $archive->destination_key) {
             $this->failed(null);
 
             return;
+        }
+
+        if ($archive->gatewayServer && $archive->gatewayServer->effectiveBaseUrl() && $archive->gatewayServer->api_secret) {
+            $tracks = AudioTrack::whereIn('id', $archive->track_ids)->get()->keyBy('id');
+            $items = [];
+            foreach ($archive->track_ids as $trackId) {
+                $track = $tracks->get($trackId);
+                if (! $track || $track->probe_status !== 'done' || ! $track->file_path) {
+                    $this->failed(null);
+
+                    return;
+                }
+                $fileName = basename(str_replace('\\', '/', (string) $track->file_name));
+                $items[] = [
+                    'path' => (string) $track->file_path,
+                    'name' => "{$track->id}-{$fileName}",
+                ];
+            }
+
+            try {
+                app(GatewayClientService::class)->submitZipBuild($archive->gatewayServer, [
+                    'archive_uuid' => (string) $archive->uuid,
+                    'dest_path' => (string) $archive->destination_key,
+                    'archive_name' => (string) $archive->archive_name,
+                    'mode' => 'store',
+                    'items' => $items,
+                    'callback_url' => url('/api/gateway/v1/callbacks/zip'),
+                ]);
+
+                $archive->update(['stage' => 'Gateway ZIP oluşturma kuyruğuna gönderildi']);
+
+                return;
+            } catch (Throwable $gatewayError) {
+                report($gatewayError);
+                $this->failed($gatewayError);
+
+                return;
+            }
         }
 
         $disk = Storage::disk('local');

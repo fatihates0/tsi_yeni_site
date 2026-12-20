@@ -6,6 +6,7 @@ use App\Models\AudioTrack;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use App\Services\SiteSettingsService;
 use App\Services\TrackTaxonomyMatcher;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -78,11 +79,38 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $track = AudioTrack::with(['storageServer', 'mediaItem'])->find($this->audioTrackId);
+        $track = AudioTrack::with(['storageServer', 'gatewayServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
             $this->failed(null);
 
             return;
+        }
+
+        if ($track->gatewayServer && $track->gatewayServer->effectiveBaseUrl() && $track->gatewayServer->api_secret) {
+            if ($this->preserveFilePath) {
+                Cache::put("track_probe_preserve_path:{$track->id}", true, 3600);
+            } else {
+                Cache::forget("track_probe_preserve_path:{$track->id}");
+            }
+
+            try {
+                app(GatewayClientService::class)->submitAnalysis($track->gatewayServer, [
+                    'track_id' => (int) $track->id,
+                    'path' => (string) $track->file_path,
+                    'file_name' => (string) $track->file_name,
+                    'file_size_bytes' => $this->fileSizeBytes,
+                    'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
+                ]);
+
+                $track->update(['probe_stage' => 'Gateway analiz kuyruğuna gönderildi']);
+
+                return;
+            } catch (Throwable $gatewayError) {
+                report($gatewayError);
+                $this->failed($gatewayError);
+
+                return;
+            }
         }
 
         if (! $siteSettings->shouldRunFfprobeForExtension((string) $track->file_name)) {

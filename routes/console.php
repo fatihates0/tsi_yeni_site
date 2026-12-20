@@ -31,6 +31,11 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->everyMinute()
         ->withoutOverlapping(35)
         ->runInBackground();
+
+    Schedule::command('queue:work --queue=dosya_guncelle --stop-when-empty --max-time=600 --timeout=300 --tries=2')
+        ->everyMinute()
+        ->withoutOverlapping(15)
+        ->runInBackground();
 }
 
 Schedule::call([RunStorageTransfer::class, 'dispatchDue'])->name('dispatch-storage-transfers')->everyMinute()->onOneServer();

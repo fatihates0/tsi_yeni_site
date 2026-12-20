@@ -3,10 +3,14 @@
 namespace App\Services;
 
 use App\Models\AudioTrack;
+use App\Models\ConversionJob;
+use App\Models\GatewayServer;
 use App\Models\SeasonArchive;
 use App\Models\StorageServer;
+use App\Models\TrackSubtitle;
 use App\Models\User;
 use Closure;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -17,6 +21,8 @@ class MediaDownloadService
     public function __construct(
         private readonly VipAccessService $vip,
         private readonly ExternalStorageService $storage,
+        private readonly GatewaySelectorService $gatewaySelector,
+        private readonly GatewayTokenService $gatewayTokens,
     ) {}
 
     public function authorize(?User $user, AudioTrack $track, ?string $ip, bool $checkQuota = true): void
@@ -27,6 +33,144 @@ class MediaDownloadService
 
         $error = $this->vip->checkCanDownload($user, $track, $ip, $checkQuota);
         abort_if($error !== null, 403, $error);
+    }
+
+    /**
+     * Resolve the best healthy Gateway server for a model, or null to use legacy storage fallback.
+     *
+     * @return array{gateway: GatewayServer, file_path: string}|null
+     */
+    public function resolveGateway(Model $model): ?array
+    {
+        return $this->gatewaySelector->selectForModel($model);
+    }
+
+    /**
+     * Issue a signed Gateway download URL for an audio track, or null when no healthy gateway applies.
+     *
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueTrackGatewayDownload(User $user, AudioTrack $track, ?string $ip = null): ?array
+    {
+        $selected = $this->resolveGateway($track);
+        if (! $selected) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.download_token_ttl_seconds', 900);
+        $issued = $this->gatewayTokens->issueDownloadUrl($selected['gateway'], [
+            'uid' => (int) $user->id,
+            'kind' => 'track',
+            'path' => $selected['file_path'],
+            'name' => $track->file_name ?: basename($selected['file_path']),
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+            'track_id' => (int) $track->id,
+        ]);
+
+        $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
+    }
+
+    /**
+     * Issue a signed Gateway download URL for a subtitle file, or null when no healthy gateway applies.
+     *
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueSubtitleGatewayDownload(User $user, TrackSubtitle $subtitle, ?string $ip = null): ?array
+    {
+        $selected = $this->resolveGateway($subtitle);
+        if (! $selected) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.subtitle_token_ttl_seconds', 900);
+        $issued = $this->gatewayTokens->issueDownloadUrl($selected['gateway'], [
+            'uid' => (int) $user->id,
+            'kind' => 'subtitle',
+            'path' => $selected['file_path'],
+            'name' => $subtitle->file_name ?: basename($selected['file_path']),
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+            'track_id' => $subtitle->audio_track_id ? (int) $subtitle->audio_track_id : null,
+        ]);
+
+        $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
+    }
+
+    /**
+     * Issue a signed Gateway download URL for a cached season archive ZIP.
+     *
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueSeasonArchiveGatewayDownload(User $user, SeasonArchive $archive, ?string $ip = null): ?array
+    {
+        $selected = $this->resolveGateway($archive);
+        if (! $selected) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
+        $issued = $this->gatewayTokens->issueDownloadUrl($selected['gateway'], [
+            'uid' => (int) $user->id,
+            'kind' => 'zip_cached',
+            'path' => $selected['file_path'],
+            'name' => $archive->archive_name ?: basename($selected['file_path']),
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+            'archive_uuid' => (string) $archive->uuid,
+        ]);
+
+        $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
+    }
+
+    /**
+     * Issue a signed Gateway download URL for a completed conversion job output.
+     *
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueConvertGatewayDownload(User $user, ConversionJob $job, ?string $ip = null): ?array
+    {
+        $selected = $this->resolveGateway($job);
+        if (! $selected) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.convert_token_ttl_seconds', 14400);
+        $issued = $this->gatewayTokens->issueDownloadUrl($selected['gateway'], [
+            'uid' => (int) $user->id,
+            'kind' => 'convert',
+            'path' => $selected['file_path'],
+            'name' => $job->output_file ?: basename($selected['file_path']),
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+            'track_id' => $job->audio_track_id ? (int) $job->audio_track_id : null,
+        ]);
+
+        $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
     }
 
     public function assertFileExists(?StorageServer $server, ?string $path, ?string $externalUrl = null): void
@@ -83,5 +227,14 @@ class MediaDownloadService
             }
             $record();
         }, 3);
+    }
+
+    private function tokenBoundIp(?string $ip): ?string
+    {
+        if (! config('gateway.bind_token_ip', false) || ! $ip) {
+            return null;
+        }
+
+        return $ip;
     }
 }

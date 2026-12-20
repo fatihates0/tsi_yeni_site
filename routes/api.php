@@ -9,6 +9,8 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\FavoriteController;
+use App\Http\Controllers\Api\GatewayAdminController;
+use App\Http\Controllers\Api\GatewayCallbackController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
@@ -86,6 +88,20 @@ Route::get('/auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmai
     ->name('verification.verify');
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::get('/auth/me', [AuthController::class, 'me']);
+
+// Go Gateway S2S & Callback Endpoints (CSRF-exempt; HMAC-verified except /register)
+Route::prefix('gateway/v1')->group(function () {
+    Route::post('/register', [GatewayCallbackController::class, 'register']);
+
+    Route::middleware('gateway.signature')->group(function () {
+        Route::post('/heartbeat', [GatewayCallbackController::class, 'heartbeat']);
+        Route::post('/telemetry', [GatewayCallbackController::class, 'telemetry']);
+        Route::post('/callbacks/analysis', [GatewayCallbackController::class, 'analysisCallback']);
+        Route::post('/callbacks/zip', [GatewayCallbackController::class, 'zipCallback']);
+        Route::post('/callbacks/upload', [GatewayCallbackController::class, 'uploadCallback']);
+        Route::post('/callbacks/transfer', [GatewayCallbackController::class, 'transferCallback']);
+    });
+});
 
 // Admin Panel API Endpoints (Admin Only + Fine-Grained RBAC)
 Route::prefix('admin')->middleware('admin')->group(function () {
@@ -221,6 +237,29 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::delete('/rbac/admins/{id}', [AdminRbacController::class, 'destroyAdmin'])->whereNumber('id')->middleware('permission:rbac.admins.delete');
     Route::get('/rbac/admins/{id}/permissions', [AdminRbacController::class, 'adminPermissions'])->whereNumber('id')->middleware('permission:rbac.admins.view|rbac.admins.edit');
     Route::put('/rbac/admins/{id}/permissions', [AdminRbacController::class, 'updateAdminPermissions'])->whereNumber('id')->middleware('permission:rbac.admins.edit');
+
+    // Go Gateway Servers & Traffic Management
+    Route::get('/gateways/alerts', [GatewayAdminController::class, 'alerts'])->middleware('permission:gateways.view');
+    Route::post('/gateways/alerts/{alertId}/acknowledge', [GatewayAdminController::class, 'acknowledgeAlert'])->whereNumber('alertId')->middleware('permission:gateways.manage');
+    Route::post('/gateways/upload-token', [GatewayAdminController::class, 'issueUploadToken'])->middleware('permission:gateways.manage|media.tracks.manage');
+    Route::post('/gateways/transfer', [GatewayAdminController::class, 'transfer'])->middleware('permission:gateways.manage');
+
+    Route::get('/gateways', [GatewayAdminController::class, 'index'])->middleware('permission:gateways.view');
+    Route::post('/gateways', [GatewayAdminController::class, 'store'])->middleware('permission:gateways.manage');
+    Route::put('/gateways/{id}', [GatewayAdminController::class, 'update'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::delete('/gateways/{id}', [GatewayAdminController::class, 'destroy'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::post('/gateways/{id}/status', [GatewayAdminController::class, 'updateStatus'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::post('/gateways/{id}/registration-token', [GatewayAdminController::class, 'generateRegistrationToken'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::post('/gateways/{id}/rotate-keys', [GatewayAdminController::class, 'rotateKeys'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::post('/gateways/{id}/revoke-keys', [GatewayAdminController::class, 'revokeKeys'])->whereNumber('id')->middleware('permission:gateways.manage');
+    Route::post('/gateways/{id}/test', [GatewayAdminController::class, 'testConnection'])->whereNumber('id')->middleware('permission:gateways.test');
+
+    Route::get('/traffic/summary', [GatewayAdminController::class, 'trafficSummary'])->middleware('permission:gateways.traffic.view');
+    Route::get('/traffic/stats', [GatewayAdminController::class, 'trafficStats'])->middleware('permission:gateways.traffic.view');
+    Route::get('/traffic/downloads', [GatewayAdminController::class, 'activeDownloads'])->middleware('permission:gateways.traffic.view');
+    Route::post('/traffic/downloads/{id}/terminate', [GatewayAdminController::class, 'terminateDownload'])->middleware('permission:gateways.traffic.manage');
+    Route::post('/traffic/users/{userId}/revoke', [GatewayAdminController::class, 'revokeUserDownloads'])->whereNumber('userId')->middleware('permission:gateways.traffic.manage');
+    Route::post('/traffic/users/{userId}/speed-override', [GatewayAdminController::class, 'setUserSpeedOverride'])->whereNumber('userId')->middleware('permission:gateways.traffic.manage');
 
     // Audit Logs
     Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])->middleware('permission:audit_logs.view');

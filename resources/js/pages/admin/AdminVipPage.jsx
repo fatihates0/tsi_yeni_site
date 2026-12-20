@@ -18,9 +18,15 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1, placeholder: 'Sınırsız' },
     { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0, placeholder: 'Sınırsız' },
     { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'max_download_speed_kbps', label: 'Maksimum İndirme Hızı (KB/s)', min: 0, placeholder: 'Sınırsız (0=Limitsiz)' },
+    { key: 'max_concurrent_downloads', label: 'Eş Zamanlı İndirme', min: 1, placeholder: 'Sınırsız' },
+    { key: 'max_connections_per_download', label: 'İndirme Başına Bağlantı (IDM)', min: 1, placeholder: 'Sınırsız' },
+    { key: 'download_priority', label: 'İndirme Önceliği', min: 0, placeholder: '0 (Normal)' },
     { key: 'monthly_zip_limit', label: 'Aylık ZIP Paketleme', min: 0, placeholder: 'Sınırsız' },
     { key: 'daily_zip_download_limit', label: 'Günlük Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'monthly_zip_download_limit', label: 'Aylık Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'max_zip_size_mb', label: 'Maks. ZIP Boyutu (MB)', min: 1, placeholder: 'Sınırsız' },
+    { key: 'max_zip_file_count', label: 'Maks. ZIP Dosya Sayısı', min: 1, placeholder: 'Sınırsız' },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
 ];
@@ -47,14 +53,14 @@ const FEATURE_GROUPS = [
         title: 'Ses İndirme',
         offHint: 'Kapalı — kullanıcılar bu pakette tekil ses dosyası indiremez.',
         quotaKeys: ['daily_download_limit', 'monthly_download_limit'],
-        extraKeys: [],
+        extraKeys: ['max_download_speed_kbps', 'max_concurrent_downloads', 'max_connections_per_download', 'download_priority'],
     },
     {
         id: 'zip',
         title: 'ZIP Paketleme & Paketli ZIP İndirme',
         offHint: 'Kapalı — kullanıcılar bu pakette ZIP paketleme ve paketli ZIP indirme yapamaz.',
         quotaKeys: ['monthly_zip_limit', 'daily_zip_download_limit', 'monthly_zip_download_limit'],
-        extraKeys: [],
+        extraKeys: ['max_zip_size_mb', 'max_zip_file_count'],
     },
 ];
 
@@ -118,9 +124,15 @@ const EMPTY_PLAN = {
     monthly_request_limit: '',
     daily_download_limit: '',
     monthly_download_limit: '',
+    max_download_speed_kbps: '',
+    max_concurrent_downloads: '',
+    max_connections_per_download: '',
+    download_priority: '',
     monthly_zip_limit: '',
     daily_zip_download_limit: '',
     monthly_zip_download_limit: '',
+    max_zip_size_mb: '',
+    max_zip_file_count: '',
     concurrent_convert_limit: '',
     max_file_size_mb: '',
     min_bitrate_kbps: '',
@@ -297,9 +309,15 @@ export default function AdminVipPage() {
             monthly_request_limit: plan.monthly_request_limit ?? '',
             daily_download_limit: plan.daily_download_limit ?? '',
             monthly_download_limit: plan.monthly_download_limit ?? '',
+            max_download_speed_kbps: plan.max_download_speed_kbps ?? '',
+            max_concurrent_downloads: plan.max_concurrent_downloads ?? '',
+            max_connections_per_download: plan.max_connections_per_download ?? '',
+            download_priority: plan.download_priority ?? '',
             monthly_zip_limit: plan.monthly_zip_limit ?? '',
             daily_zip_download_limit: plan.daily_zip_download_limit ?? '',
             monthly_zip_download_limit: plan.monthly_zip_download_limit ?? '',
+            max_zip_size_mb: plan.max_zip_size_mb ?? '',
+            max_zip_file_count: plan.max_zip_file_count ?? '',
             concurrent_convert_limit: plan.concurrent_convert_limit ?? '',
             max_file_size_mb: plan.max_file_size_mb ?? '',
             min_bitrate_kbps: plan.min_bitrate_kbps ?? '',
@@ -424,9 +442,15 @@ export default function AdminVipPage() {
                 monthly_request_limit: nullIfEmpty(form.monthly_request_limit),
                 daily_download_limit: nullIfEmpty(form.daily_download_limit),
                 monthly_download_limit: nullIfEmpty(form.monthly_download_limit),
+                max_download_speed_kbps: nullIfEmpty(form.max_download_speed_kbps),
+                max_concurrent_downloads: nullIfEmpty(form.max_concurrent_downloads),
+                max_connections_per_download: nullIfEmpty(form.max_connections_per_download),
+                download_priority: nullIfEmpty(form.download_priority),
                 monthly_zip_limit: nullIfEmpty(form.monthly_zip_limit),
                 daily_zip_download_limit: nullIfEmpty(form.daily_zip_download_limit),
                 monthly_zip_download_limit: nullIfEmpty(form.monthly_zip_download_limit),
+                max_zip_size_mb: nullIfEmpty(form.max_zip_size_mb),
+                max_zip_file_count: nullIfEmpty(form.max_zip_file_count),
                 concurrent_convert_limit: nullIfEmpty(form.concurrent_convert_limit),
                 max_file_size_mb: nullIfEmpty(form.max_file_size_mb),
                 min_bitrate_kbps: nullIfEmpty(form.min_bitrate_kbps),
@@ -628,6 +652,27 @@ export default function AdminVipPage() {
         if (pf.monthly_download_limit !== '' && Number(pf.monthly_download_limit) > 0) {
             items.push(`Aylık ${pf.monthly_download_limit} ses indirme hakkı`);
         }
+        if (pf.max_download_speed_kbps !== '' && Number(pf.max_download_speed_kbps) > 0) {
+            const kbps = Number(pf.max_download_speed_kbps);
+            items.push(`Maks. indirme hızı: ${kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${kbps} KB/s`}`);
+        } else if (pf.max_download_speed_kbps === '0') {
+            items.push('Sınırsız indirme hızı');
+        }
+        if (pf.max_concurrent_downloads !== '' && Number(pf.max_concurrent_downloads) > 0) {
+            items.push(`Eş zamanlı ${pf.max_concurrent_downloads} indirme`);
+        }
+        if (pf.max_connections_per_download !== '' && Number(pf.max_connections_per_download) > 0) {
+            items.push(`İndirme başına maks. ${pf.max_connections_per_download} bağlantı (IDM)`);
+        }
+        if (pf.max_zip_size_mb !== '' && Number(pf.max_zip_size_mb) > 0) {
+            items.push(`Maks. ${pf.max_zip_size_mb} MB ZIP boyutu`);
+        }
+        if (pf.max_zip_file_count !== '' && Number(pf.max_zip_file_count) > 0) {
+            items.push(`ZIP başına maks. ${pf.max_zip_file_count} dosya`);
+        }
+        if (pf.download_priority !== '' && Number(pf.download_priority) > 0) {
+            items.push(`İndirme önceliği: ${pf.download_priority}`);
+        }
         if (pf.monthly_zip_limit === '') {
             items.push('Sınırsız aylık ZIP paketleme');
         } else if (Number(pf.monthly_zip_limit) > 0) {
@@ -797,6 +842,8 @@ export default function AdminVipPage() {
                                 <div><span className="text-[#959ca3]">ZIP İndirme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_download_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Eşzamanlı İş:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.concurrent_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Maks. Boyut:</span> <strong className="text-[#f9f8ff]">{p.max_file_size_mb ? `${p.max_file_size_mb} MB` : 'Sınırsız'}</strong></div>
+                                <div><span className="text-[#959ca3]">İndirme Hızı:</span> <strong className="text-[#f9f8ff]">{p.max_download_speed_kbps > 0 ? (p.max_download_speed_kbps >= 1024 ? `${(p.max_download_speed_kbps / 1024).toFixed(1)} MB/s` : `${p.max_download_speed_kbps} KB/s`) : 'Limitsiz'}</strong></div>
+                                <div><span className="text-[#959ca3]">Eş Z. İndirme / IDM:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.max_concurrent_downloads)} / {fmtLimit(p.max_connections_per_download)}</strong></div>
                                 <div><span className="text-[#959ca3]">Kuyruk:</span> <strong className="text-[#f9f8ff]">{p.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}</strong></div>
                                 <div><span className="text-[#959ca3]">Döngü:</span> <strong className="text-[#f9f8ff]">{p.billing_cycle_mode === 'calendar' ? 'Takvim Ayı' : 'Başlangıç'}</strong></div>
                                 <div><span className="text-[#959ca3]">Kullanıcı:</span> <strong className="text-[#f5c518]">{p.users_count ?? 0}</strong></div>

@@ -38,6 +38,11 @@ class SeasonArchive extends Model
         return $this->belongsTo(StorageServer::class);
     }
 
+    public function gatewayServer(): BelongsTo
+    {
+        return $this->belongsTo(GatewayServer::class);
+    }
+
     public function requesters(): BelongsToMany
     {
         return $this->belongsToMany(User::class);

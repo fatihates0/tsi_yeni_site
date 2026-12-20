@@ -18,6 +18,8 @@ import {
     ShieldCheck,
     KeyRound,
     ScrollText,
+    Network,
+    Activity,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -35,6 +37,8 @@ const ADMIN_NAV = [
     { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
     { to: '/admin/users', label: 'Üyeler', icon: Users, permission: 'users.view' },
     { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive, permission: 'storage.view' },
+    { to: '/admin/gateways', label: 'Gateway Sunucuları', icon: Network, permission: 'gateways.view' },
+    { to: '/admin/traffic', label: 'Trafik & İndirmeler', icon: Activity, permission: 'gateways.traffic.view' },
     { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings, permission: 'settings.view' },
     { to: '/admin/admins', label: 'Yöneticiler', icon: ShieldCheck, permission: 'rbac.admins.view' },
     { to: '/admin/roles', label: 'Roller & Yetkiler', icon: KeyRound, permission: 'rbac.roles.view' },

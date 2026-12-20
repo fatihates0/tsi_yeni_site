@@ -35,4 +35,9 @@ class ConversionJob extends Model
     {
         return $this->belongsTo(StorageServer::class);
     }
+
+    public function gatewayServer(): BelongsTo
+    {
+        return $this->belongsTo(GatewayServer::class);
+    }
 }

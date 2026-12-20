@@ -380,8 +380,22 @@ class MediaController extends Controller
 
     public function downloadTrack(Request $request, int $trackId, MediaDownloadService $downloads): JsonResponse
     {
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
-        $downloads->authorize($request->user(), $track, $request->ip());
+        $track = AudioTrack::with(['mediaItem', 'storageServer', 'gatewayServer'])->findOrFail($trackId);
+        $user = $request->user();
+        $downloads->authorize($user, $track, $request->ip());
+
+        $gatewayDownload = $downloads->issueTrackGatewayDownload($user, $track, $request->ip());
+        if ($gatewayDownload !== null) {
+            return response()->json([
+                'message' => "{$track->file_name} indiriliyor...",
+                'file_name' => $track->file_name,
+                'file_size' => $track->file_size_text,
+                'cdn_url' => $gatewayDownload['url'],
+                'expires_at' => $gatewayDownload['expires_at'],
+                'is_direct' => true,
+            ]);
+        }
+
         $downloads->assertFileExists($track->storageServer, $track->file_path, $track->public_url);
 
         return response()->json([
@@ -395,7 +409,7 @@ class MediaController extends Controller
 
     public function streamTrack(Request $request, int $trackId, ExternalStorageService $storage, MediaDownloadService $downloads): mixed
     {
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['mediaItem', 'storageServer', 'gatewayServer'])->findOrFail($trackId);
         $user = $request->user();
         $key = "audio_download.{$user?->id}.{$trackId}";
         $range = $request->header('Range');
@@ -404,6 +418,17 @@ class MediaController extends Controller
             && $request->session()->get($key, 0) > now()->timestamp;
 
         $downloads->authorize($user, $track, $request->ip(), ! $continuation);
+
+        $gatewayDownload = $downloads->issueTrackGatewayDownload($user, $track, $request->ip());
+        if ($gatewayDownload !== null) {
+            if ($request->isMethod('GET') && ! $continuation) {
+                $downloads->record($user, [$track], $request->ip(), fn () => $this->recordDownload($request, $track));
+                $request->session()->put($key, now()->addMinutes(15)->timestamp);
+            }
+
+            return redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'private, no-store');
+        }
+
         $server = $track->storageServer;
         $downloads->assertFileExists($server, $track->file_path, $track->public_url);
 
@@ -429,10 +454,16 @@ class MediaController extends Controller
 
     public function streamSubtitle(Request $request, int $subtitleId, ExternalStorageService $storage, MediaDownloadService $downloads): mixed
     {
-        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])
+        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer', 'gatewayServer'])
             ->whereNotNull('audio_track_id')
             ->findOrFail($subtitleId);
-        $downloads->authorize($request->user(), $subtitle->audioTrack, $request->ip(), false);
+        $user = $request->user();
+        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false);
+
+        $gatewayDownload = $downloads->issueSubtitleGatewayDownload($user, $subtitle, $request->ip());
+        if ($gatewayDownload !== null) {
+            return redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'private, no-store');
+        }
 
         $server = $subtitle->storageServer;
         $downloads->assertFileExists($server, $subtitle->file_path);
@@ -561,15 +592,26 @@ class MediaController extends Controller
     {
         abort_unless($request->isMethod('GET'), 405);
 
-        return DB::transaction(function () use ($request, $uuid, $downloads, $vip): Response {
-            $archive = $this->ownedSeasonArchive($request, $uuid)->with('storageServer')->lockForUpdate()->first();
-            abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
-            abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
-            abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
+        // Step 1: Resolve archive & validate without holding DB locks across network calls.
+        $archive = $this->ownedSeasonArchive($request, $uuid)
+            ->with(['storageServer', 'gatewayServer'])
+            ->first();
+        abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
+        abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
+        abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
 
-            $tracks = AudioTrack::with('mediaItem')->where('media_item_id', $archive->media_item_id)
-                ->whereIn('id', $archive->track_ids)->get();
-            abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
+        $tracks = AudioTrack::with('mediaItem')->where('media_item_id', $archive->media_item_id)
+            ->whereIn('id', $archive->track_ids)->get();
+        abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
+
+        // Step 2: Prepare response outside DB transaction (zero locks during remote storage/gateway calls).
+        $gatewayDownload = $downloads->issueSeasonArchiveGatewayDownload($request->user(), $archive, $request->ip());
+        $response = $gatewayDownload !== null
+            ? redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'private, no-store')
+            : $downloads->seasonArchiveResponse($archive);
+
+        // Step 3: Atomically check/increment VIP quota and record download metadata.
+        DB::transaction(function () use ($request, $archive, $tracks, $downloads, $vip): void {
             $account = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
             if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
                 abort(429, $denial);
@@ -577,8 +619,6 @@ class MediaController extends Controller
             foreach ($tracks as $track) {
                 $downloads->authorize($account, $track, $request->ip(), false);
             }
-
-            $response = $downloads->seasonArchiveResponse($archive);
 
             if ($account->role !== 'admin') {
                 $vip->incrementUsageAtomic($account, 'zip_download');
@@ -595,9 +635,9 @@ class MediaController extends Controller
                 'progress' => 100,
                 'poster_url' => $media->poster_url,
             ]);
-
-            return $response;
         }, 3);
+
+        return $response;
     }
 
     private function ownedSeasonArchive(Request $request, string $uuid): Builder

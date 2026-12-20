@@ -33,6 +33,8 @@ import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
+import AdminGatewaysPage from './pages/admin/AdminGatewaysPage';
+import AdminTrafficPage from './pages/admin/AdminTrafficPage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 import AdminAdminsPage from './pages/admin/AdminAdminsPage';
 import AdminRolesPage from './pages/admin/AdminRolesPage';
@@ -65,6 +67,8 @@ function App() {
                     <Route path="/admin/users" element={<ProtectedAdminRoute permission="users.view"><AdminUsersPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/vip" element={<ProtectedAdminRoute permission="vip.view"><AdminVipPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/storage" element={<ProtectedAdminRoute permission="storage.view"><AdminStoragePage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/gateways" element={<ProtectedAdminRoute permission="gateways.view"><AdminGatewaysPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/traffic" element={<ProtectedAdminRoute permission="gateways.traffic.view"><AdminTrafficPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/settings" element={<ProtectedAdminRoute permission="settings.view"><AdminSettingsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/admins" element={<ProtectedAdminRoute permission="rbac.admins.view"><AdminAdminsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/roles" element={<ProtectedAdminRoute permission="rbac.roles.view"><AdminRolesPage /></ProtectedAdminRoute>} />

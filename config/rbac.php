@@ -402,6 +402,46 @@ return [
                 ],
             ],
         ],
+        'gateways' => [
+            'label' => 'Gateway Sunucuları & Trafik',
+            'permissions' => [
+                'gateways.view' => [
+                    'page' => 'gateways',
+                    'action' => 'view',
+                    'label' => 'Gateway Sunucularını Görüntüle',
+                    'description' => 'Go Gateway sunucularını, metriklerini ve uyarılarını görüntüler.',
+                    'is_sensitive' => false,
+                ],
+                'gateways.manage' => [
+                    'page' => 'gateways',
+                    'action' => 'manage',
+                    'label' => 'Gateway Sunucularını Yönet',
+                    'description' => 'Gateway sunucusu ekler, düzenler, anahtar yeniler, kayıt tokeni üretir veya replikasyon başlatır.',
+                    'is_sensitive' => true,
+                ],
+                'gateways.test' => [
+                    'page' => 'gateways',
+                    'action' => 'test',
+                    'label' => 'Gateway Bağlantısını Test Et',
+                    'description' => 'Gateway sunucularına canlı durum ve HMAC bağlantı testi yapar.',
+                    'is_sensitive' => false,
+                ],
+                'gateways.traffic.view' => [
+                    'page' => 'traffic',
+                    'action' => 'traffic_view',
+                    'label' => 'Trafik & Aktif İndirmeleri Görüntüle',
+                    'description' => 'Canlı indirme oturumlarını ve günlük/haftalık/aylık trafik istatistiklerini görüntüler.',
+                    'is_sensitive' => false,
+                ],
+                'gateways.traffic.manage' => [
+                    'page' => 'traffic',
+                    'action' => 'traffic_manage',
+                    'label' => 'Trafik & İndirmeleri Yönet',
+                    'description' => 'Aktif indirmeleri sonlandırır, kullanıcı indirmelerini iptal eder ve özel hız limiti tanımlar.',
+                    'is_sensitive' => true,
+                ],
+            ],
+        ],
         'settings' => [
             'label' => 'Sistem Ayarları',
             'permissions' => [

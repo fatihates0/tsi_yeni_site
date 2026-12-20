@@ -1,0 +1,717 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AudioTrack;
+use App\Models\GatewayActiveDownload;
+use App\Models\GatewayAlert;
+use App\Models\GatewayServer;
+use App\Models\MediaItem;
+use App\Models\SeasonArchive;
+use App\Models\User;
+use App\Models\VipPlan;
+use App\Services\GatewaySignatureService;
+use App\Services\GatewayTokenService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class GatewayIntegrationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createAdmin(): User
+    {
+        return User::factory()->create([
+            'role' => 'admin',
+            'email_verified_at' => now(),
+        ]);
+    }
+
+    private function createActiveGateway(array $overrides = []): GatewayServer
+    {
+        return GatewayServer::create(array_merge([
+            'uuid' => (string) Str::uuid(),
+            'name' => 'EU-Edge-1',
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'https://gw1.example.com',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'priority' => 10,
+            'api_secret' => 'test-api-secret-0123456789abcdef0123456789abcdef',
+            'signing_secret' => 'test-signing-secret-0123456789abcdef0123456789ab',
+            'ssl_enabled' => true,
+            'last_heartbeat_at' => now(),
+        ], $overrides));
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, string>
+     */
+    private function signedHeaders(GatewayServer $gateway, string $method, string $path, array $payload = []): array
+    {
+        $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+
+        return app(GatewaySignatureService::class)->buildHeaders(
+            (string) $gateway->uuid,
+            (string) $gateway->api_secret,
+            $method,
+            $path,
+            $rawBody,
+        );
+    }
+
+    public function test_admin_can_crud_gateway_and_single_use_registration_succeeds_once(): void
+    {
+        $admin = $this->createAdmin();
+
+        $createRes = $this->actingAs($admin)->postJson('/api/admin/gateways', [
+            'name' => 'Frankfurt-1',
+            'base_url' => 'https://gw-de.internal:8443',
+            'public_url' => 'https://gw-de.example.com',
+            'priority' => 20,
+        ]);
+
+        $createRes->assertStatus(201)
+            ->assertJsonStructure(['message', 'data' => ['id', 'uuid', 'name', 'has_pending_token'], 'registration_token'])
+            ->assertJsonMissing(['api_secret', 'signing_secret', 'registration_token_hash']);
+
+        $token = $createRes->json('registration_token');
+        $gatewayId = $createRes->json('data.id');
+
+        // First registration handshake succeeds and returns secrets once.
+        $regRes = $this->postJson('/api/gateway/v1/register', [
+            'registration_token' => $token,
+            'name' => 'Frankfurt-Edge-1',
+            'base_url' => 'https://gw-de.internal:8443/',
+            'public_url' => 'https://gw-de.example.com/',
+            'version' => '1.0.0',
+            'ssl_enabled' => true,
+        ]);
+
+        $regRes->assertOk()
+            ->assertJsonStructure(['gateway_id', 'api_secret', 'signing_secret', 'name', 'heartbeat_interval_seconds']);
+
+        $gateway = GatewayServer::findOrFail($gatewayId);
+        $this->assertSame(GatewayServer::STATUS_ACTIVE, $gateway->status);
+        $this->assertNull($gateway->registration_token_hash);
+        $this->assertSame($regRes->json('api_secret'), $gateway->api_secret);
+        $this->assertSame($regRes->json('signing_secret'), $gateway->signing_secret);
+
+        // Second attempt with the same token MUST fail (single-use).
+        $this->postJson('/api/gateway/v1/register', [
+            'registration_token' => $token,
+            'base_url' => 'https://gw-de.internal:8443',
+            'public_url' => 'https://gw-de.example.com',
+        ])->assertStatus(401);
+
+        // Update & delete
+        $this->actingAs($admin)->putJson("/api/admin/gateways/{$gatewayId}", [
+            'name' => 'Frankfurt-Edge-1-Renamed',
+            'priority' => 5,
+        ])->assertOk()->assertJsonPath('data.name', 'Frankfurt-Edge-1-Renamed');
+
+        $this->actingAs($admin)->getJson('/api/admin/gateways')
+            ->assertOk()
+            ->assertJsonPath('summary.total', 1)
+            ->assertJsonPath('summary.active', 1);
+
+        $this->actingAs($admin)->deleteJson("/api/admin/gateways/{$gatewayId}")->assertOk();
+        $this->assertDatabaseMissing('gateway_servers', ['id' => $gatewayId]);
+    }
+
+    public function test_hmac_verification_enforces_signature_skew_and_replay_protection(): void
+    {
+        $gateway = $this->createActiveGateway();
+        $payload = [
+            'version' => '1.0.0',
+            'uptime_seconds' => 120,
+            'active_downloads' => 3,
+            'active_connections' => 7,
+            'zip_active' => 1,
+            'analysis_active' => 2,
+            'metrics' => [
+                'cpu_percent' => 96.5,
+                'memory_percent' => 92.3,
+                'disk_percent' => 55.0,
+                'net_tx_bps' => 4500000,
+            ],
+        ];
+        $rawBody = json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $headers = app(GatewaySignatureService::class)->buildHeaders(
+            (string) $gateway->uuid,
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            $rawBody,
+        );
+
+        // Valid signed heartbeat succeeds, merges top-level counts, and triggers CPU + RAM alerts.
+        $this->call(
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawBody,
+        )->assertOk()->assertJsonPath('ok', true);
+
+        $snapshot = $gateway->fresh()->metrics_snapshot;
+        $this->assertSame(3, $snapshot['active_downloads']);
+        $this->assertSame(7, $snapshot['active_connections']);
+        $this->assertSame(1, $snapshot['zip_active']);
+        $this->assertSame(2, $snapshot['analysis_active']);
+
+        $this->assertDatabaseHas('gateway_alerts', [
+            'gateway_server_id' => $gateway->id,
+            'type' => 'cpu_high',
+            'severity' => 'critical',
+        ]);
+        $this->assertDatabaseHas('gateway_alerts', [
+            'gateway_server_id' => $gateway->id,
+            'type' => 'ram_high',
+            'severity' => 'warning',
+        ]);
+
+        // Invalid nonce charset MUST fail with 401.
+        $badNonce = 'invalid!nonce@with#chars';
+        $badSig = app(GatewaySignatureService::class)->sign(
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            (string) now()->timestamp,
+            $badNonce,
+            $rawBody,
+        );
+        $this->call(
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars([
+                'X-Gateway-Id' => $gateway->uuid,
+                'X-Timestamp' => (string) now()->timestamp,
+                'X-Nonce' => $badNonce,
+                'X-Signature' => $badSig,
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ]),
+            $rawBody,
+        )->assertStatus(401);
+
+        // Replaying the exact same nonce MUST fail with 401.
+        $this->call(
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawBody,
+        )->assertStatus(401);
+
+        // Expired timestamp outside ±60s skew MUST fail with 401.
+        $staleTimestamp = (string) (now()->timestamp - 120);
+        $staleNonce = bin2hex(random_bytes(16));
+        $staleSig = app(GatewaySignatureService::class)->sign(
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            $staleTimestamp,
+            $staleNonce,
+            $rawBody,
+        );
+
+        $this->call(
+            'POST',
+            '/api/gateway/v1/heartbeat',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars([
+                'X-Gateway-Id' => $gateway->uuid,
+                'X-Timestamp' => $staleTimestamp,
+                'X-Nonce' => $staleNonce,
+                'X-Signature' => $staleSig,
+                'Content-Type' => 'application/json',
+                'Accept' => 'application/json',
+            ]),
+            $rawBody,
+        )->assertStatus(401);
+    }
+
+    public function test_token_signing_matches_v1_contract_and_verifies_round_trip(): void
+    {
+        $gateway = $this->createActiveGateway();
+        $tokens = app(GatewayTokenService::class);
+
+        $issued = $tokens->issueDownloadUrl($gateway, [
+            'uid' => 42,
+            'kind' => 'track',
+            'path' => 'files/tt1234567/sample.ac3',
+            'name' => 'sample.ac3',
+            'max_bps' => 5000000,
+            'max_conns' => 4,
+            'prio' => 10,
+            'track_id' => 99,
+        ]);
+
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', $issued['url']);
+        $parts = explode('.', $issued['token']);
+        $this->assertCount(3, $parts);
+        $this->assertSame('v1', $parts[0]);
+        $this->assertStringNotContainsString('=', $parts[1]);
+        $this->assertStringNotContainsString('=', $parts[2]);
+
+        $decoded = $tokens->verify($gateway, $issued['token']);
+        $this->assertSame(42, $decoded['uid']);
+        $this->assertSame((string) $gateway->uuid, $decoded['gid']);
+        $this->assertSame('track', $decoded['kind']);
+        $this->assertSame('files/tt1234567/sample.ac3', $decoded['path']);
+        $this->assertSame(5000000, $decoded['max_bps']);
+        $this->assertSame(4, $decoded['max_conns']);
+        $this->assertSame(10, $decoded['prio']);
+        $this->assertSame(99, $decoded['track_id']);
+    }
+
+    public function test_download_track_issues_signed_gateway_url_with_vip_policy(): void
+    {
+        $plan = VipPlan::create([
+            'name' => 'Pro VIP',
+            'slug' => 'pro-vip',
+            'description' => 'Test Pro VIP planı',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+            'all_codecs_allowed' => true,
+            'max_download_speed_kbps' => 2500,
+            'max_concurrent_downloads' => 3,
+            'max_connections_per_download' => 4,
+            'max_zip_size_mb' => 4096,
+            'max_zip_file_count' => 30,
+            'download_priority' => 25,
+        ]);
+
+        $user = User::factory()->create([
+            'role' => 'user',
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addDays(30),
+        ]);
+
+        $gateway = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Test Movie',
+            'slug' => 'test-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt1234567',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'title' => '5.1 AC3 (640 kbps)',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'test.ac3',
+            'file_path' => 'files/tt1234567/test.ac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $res = $this->actingAs($user)->postJson("/api/tracks/{$track->id}/download");
+
+        $res->assertOk()
+            ->assertJsonPath('is_direct', true)
+            ->assertJsonStructure(['cdn_url', 'expires_at']);
+
+        $url = (string) $res->json('cdn_url');
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', $url);
+
+        $token = Str::after($url, '/dl/');
+        $decoded = app(GatewayTokenService::class)->verify($gateway, $token);
+        $this->assertSame(2500000, $decoded['max_bps']);
+        $this->assertSame(4, $decoded['max_conns']);
+        $this->assertSame(25, $decoded['prio']);
+        $this->assertSame($track->id, $decoded['track_id']);
+    }
+
+    public function test_telemetry_traffic_summary_and_admin_controls(): void
+    {
+        $admin = $this->createAdmin();
+        $user = User::factory()->create(['role' => 'user']);
+        $gateway = $this->createActiveGateway();
+
+        Http::fake([
+            'http://127.0.0.1:18080/internal/v1/*' => Http::response(['ok' => true, 'version' => '1.0.0', 'uptime_seconds' => 500], 200),
+        ]);
+
+        $telemetryPayload = [
+            'active_downloads' => [
+                [
+                    'download_id' => 'dl-abc-123',
+                    'uid' => $user->id,
+                    'jti' => 'jti-123',
+                    'kind' => 'track',
+                    'file_name' => 'movie.ac3',
+                    'client_ip' => '203.0.113.10',
+                    'bytes_sent' => 1048576,
+                    'total_bytes' => 5242880,
+                    'current_bps' => 512000,
+                    'max_bps' => 1024000,
+                    'connections' => 2,
+                    'duration_seconds' => 12,
+                ],
+            ],
+            'events' => [
+                [
+                    'id' => 'evt-1',
+                    'jti' => 'jti-1',
+                    'uid' => $user->id,
+                    'kind' => 'track',
+                    'bytes_sent' => 2097152,
+                    'duration_ms' => 2000,
+                    'status' => 'completed',
+                    'finished_at' => now()->toIso8601String(),
+                ],
+                [
+                    'id' => 'evt-2',
+                    'jti' => 'jti-2',
+                    'uid' => $user->id,
+                    'kind' => 'zip_stream',
+                    'bytes_sent' => 1048576,
+                    'duration_ms' => 1000,
+                    'status' => 'error',
+                    'finished_at' => now()->toIso8601String(),
+                ],
+            ],
+        ];
+        $rawBody = json_encode($telemetryPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $headers = app(GatewaySignatureService::class)->buildHeaders(
+            (string) $gateway->uuid,
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/telemetry',
+            $rawBody,
+        );
+
+        $this->call(
+            'POST',
+            '/api/gateway/v1/telemetry',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($headers, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawBody,
+        )->assertOk();
+
+        $this->actingAs($admin)->getJson('/api/admin/traffic/summary')
+            ->assertOk()
+            ->assertJsonPath('daily.bytes_sent', 3145728)
+            ->assertJsonPath('daily.downloads_count', 1)
+            ->assertJsonPath('daily.zip_streams_count', 1)
+            ->assertJsonPath('daily.errors_count', 1)
+            ->assertJsonPath('live.active_downloads', 1);
+
+        $this->actingAs($admin)->getJson('/api/admin/traffic/stats?period=daily')
+            ->assertOk()
+            ->assertJsonPath('data.0.bytes_sent', 3145728)
+            ->assertJsonPath('data.0.downloads_count', 1)
+            ->assertJsonPath('data.0.zip_streams_count', 1)
+            ->assertJsonPath('data.0.errors_count', 1);
+
+        $this->actingAs($admin)->getJson('/api/admin/traffic/downloads')
+            ->assertOk()
+            ->assertJsonPath('data.0.download_id', 'dl-abc-123');
+
+        // Test connection endpoint
+        $this->actingAs($admin)->postJson("/api/admin/gateways/{$gateway->id}/test")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Terminate active download
+        $this->actingAs($admin)->postJson('/api/admin/traffic/downloads/dl-abc-123/terminate')
+            ->assertOk()
+            ->assertJsonPath('sent', true);
+
+        $this->assertSame('terminated', GatewayActiveDownload::where('download_id', 'dl-abc-123')->value('status'));
+
+        // Omitted status filter returns ALL statuses including terminated.
+        $this->actingAs($admin)->getJson('/api/admin/traffic/downloads')
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'terminated');
+
+        // Speed override: >0 sets cap, 0 sets unlimited, null clears override.
+        $this->actingAs($admin)->postJson("/api/admin/traffic/users/{$user->id}/speed-override", [
+            'max_speed_kbps' => 1500,
+        ])->assertOk();
+        $this->assertSame(1500, $user->fresh()->vip_custom_limits['max_download_speed_kbps']);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), "/internal/v1/users/{$user->id}/speed")
+            && $req['max_bps'] === 1500000 && $req['unlimited'] === false && $req['clear'] === false);
+
+        $this->actingAs($admin)->postJson("/api/admin/traffic/users/{$user->id}/speed-override", [
+            'max_speed_kbps' => 0,
+        ])->assertOk();
+        $this->assertArrayHasKey('max_download_speed_kbps', $user->fresh()->vip_custom_limits);
+        $this->assertNull($user->fresh()->vip_custom_limits['max_download_speed_kbps']);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), "/internal/v1/users/{$user->id}/speed")
+            && $req['max_bps'] === 0 && $req['unlimited'] === true && $req['clear'] === false);
+
+        $this->actingAs($admin)->postJson("/api/admin/traffic/users/{$user->id}/speed-override", [
+            'max_speed_kbps' => null,
+        ])->assertOk();
+        $this->assertNull($user->fresh()->vip_custom_limits);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), "/internal/v1/users/{$user->id}/speed")
+            && $req['max_bps'] === 0 && $req['unlimited'] === false && $req['clear'] === true);
+
+        // Rotate keys calls /internal/v1/secrets/rotate (not /internal/v1/config).
+        $this->actingAs($admin)->postJson("/api/admin/gateways/{$gateway->id}/rotate-keys")
+            ->assertOk()
+            ->assertJsonPath('pushed', true);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/secrets/rotate')
+            && ! empty($req['api_secret']) && ! empty($req['signing_secret']));
+
+        // Alerts acknowledge
+        $alert = GatewayAlert::create([
+            'gateway_server_id' => $gateway->id,
+            'type' => 'disk_high',
+            'severity' => 'warning',
+            'title' => 'Disk warning',
+        ]);
+
+        $this->actingAs($admin)->postJson("/api/admin/gateways/alerts/{$alert->id}/acknowledge")
+            ->assertOk();
+
+        $this->assertNotNull($alert->fresh()->acknowledged_at);
+
+        // Upload token issuance
+        $uploadTokenRes = $this->actingAs($admin)->postJson('/api/admin/gateways/upload-token', [
+            'gateway_server_id' => $gateway->id,
+            'path' => 'files/tt1234567/new.ac3',
+            'name' => 'new.ac3',
+            'max_size_bytes' => 104857600,
+        ])->assertOk()
+            ->assertJsonStructure(['url', 'chunk_url', 'complete_url', 'token', 'upload_id']);
+        $this->assertStringContainsString('/up/v1.', (string) $uploadTokenRes->json('url'));
+        $this->assertStringEndsWith('/chunk', (string) $uploadTokenRes->json('chunk_url'));
+        $this->assertStringEndsWith('/complete', (string) $uploadTokenRes->json('complete_url'));
+    }
+
+    public function test_analysis_and_zip_callbacks_update_models(): void
+    {
+        $gateway = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Callback Movie',
+            'slug' => 'callback-movie',
+            'type' => 'series',
+            'status' => 'published',
+            'imdb_id' => 'tt7654321',
+        ]);
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'title' => 'Analiz bekleniyor',
+            'codec' => '-',
+            'channels' => '-',
+            'bitrate' => 'Analiz bekleniyor',
+            'sample_rate' => '-',
+            'file_name' => 'temp.eac3',
+            'file_path' => 'files/tt7654321/temp.eac3',
+            'probe_status' => 'scanning',
+        ]);
+
+        Http::fake([
+            'http://127.0.0.1:18080/internal/v1/files/rename' => Http::response(['ok' => true], 200),
+        ]);
+
+        $analysisPayload = [
+            'track_id' => $track->id,
+            'status' => 'done',
+            'progress' => 100,
+            'stage' => 'Tamamlandı',
+            'metadata' => [
+                'codec' => 'E-AC3 Atmos',
+                'codec_raw' => 'eac3',
+                'channels' => '7.1',
+                'channel_count' => 8,
+                'bitrate_bps' => 1536000,
+                'bitrate_approximate' => false,
+                'sample_rate_hz' => 48000,
+                'duration_seconds' => 3665.2,
+                'file_size_bytes' => 524288000,
+                'full_scan_performed' => true,
+                'is_atmos' => true,
+            ],
+        ];
+        $rawAnalysis = json_encode($analysisPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $analysisHeaders = app(GatewaySignatureService::class)->buildHeaders(
+            (string) $gateway->uuid,
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/callbacks/analysis',
+            $rawAnalysis,
+        );
+
+        $this->call(
+            'POST',
+            '/api/gateway/v1/callbacks/analysis',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($analysisHeaders, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawAnalysis,
+        )->assertOk();
+
+        $track->refresh();
+        $this->assertSame('done', $track->probe_status);
+        $this->assertSame('E-AC3 Atmos', $track->codec);
+        $this->assertSame('7.1', $track->channels);
+        $this->assertSame('1536 kbps', $track->bitrate);
+        $this->assertSame('48 kHz', $track->sample_rate);
+        $this->assertSame('1s 1dk 5sn', $track->duration_text);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/rename')
+            && $req['old_path'] === 'files/tt7654321/temp.eac3'
+            && ! empty($req['new_path']));
+
+        // Transfer initiate + PullResult callback with status=completed
+        $admin = $this->createAdmin();
+        $targetGateway = $this->createActiveGateway([
+            'name' => 'EU-Edge-2',
+            'base_url' => 'http://127.0.0.1:18081',
+            'public_url' => 'https://gw2.example.com',
+        ]);
+        Http::fake([
+            'http://127.0.0.1:18081/internal/v1/transfer/pull' => Http::response(['ok' => true], 202),
+        ]);
+        $this->actingAs($admin)->postJson('/api/admin/gateways/transfer', [
+            'source_gateway_id' => $gateway->id,
+            'target_gateway_id' => $targetGateway->id,
+            'file_path' => $track->file_path,
+            'track_id' => $track->id,
+        ])->assertStatus(202);
+
+        $capturedTransferId = null;
+        Http::assertSent(function ($req) use (&$capturedTransferId, $track): bool {
+            if (! str_ends_with($req->url(), '/internal/v1/transfer/pull')) {
+                return false;
+            }
+            $capturedTransferId = $req['transfer_id'] ?? null;
+
+            return ! empty($capturedTransferId)
+                && ! empty($req['source_url'])
+                && $req['dest_path'] === $track->file_path
+                && ! empty($req['callback_url']);
+        });
+
+        $transferCallbackPayload = [
+            'transfer_id' => $capturedTransferId,
+            'status' => 'completed',
+            'dest_path' => $track->file_path,
+            'file_size_bytes' => 524288000,
+            'sha256' => str_repeat('b', 64),
+        ];
+        $rawTransfer = json_encode($transferCallbackPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $transferHeaders = app(GatewaySignatureService::class)->buildHeaders(
+            (string) $targetGateway->uuid,
+            (string) $targetGateway->api_secret,
+            'POST',
+            '/api/gateway/v1/callbacks/transfer',
+            $rawTransfer,
+        );
+        $this->call(
+            'POST',
+            '/api/gateway/v1/callbacks/transfer',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($transferHeaders, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawTransfer,
+        )->assertOk();
+
+        $this->assertDatabaseHas('gateway_file_replicas', [
+            'gateway_server_id' => $targetGateway->id,
+            'fileable_type' => AudioTrack::class,
+            'fileable_id' => $track->id,
+            'status' => 'ready',
+            'sha256' => str_repeat('b', 64),
+        ]);
+
+        // ZIP callback
+        $archive = SeasonArchive::create([
+            'uuid' => (string) Str::uuid(),
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'imdb_id' => 'tt7654321',
+            'season' => 1,
+            'track_ids' => [$track->id],
+            'archive_name' => 'callback-movie_S01_TR_Pack.zip',
+            'destination_key' => 'compress/tt7654321/callback-movie_S01_TR_Pack.zip',
+            'status' => 'processing',
+            'progress' => 20,
+            'stage' => 'ZIP hazırlanıyor',
+        ]);
+
+        $zipPayload = [
+            'archive_uuid' => $archive->uuid,
+            'status' => 'ready',
+            'progress' => 100,
+            'file_path' => 'compress/tt7654321/callback-movie_S01_TR_Pack.zip',
+            'file_size_bytes' => 524288000,
+            'sha256' => str_repeat('a', 64),
+        ];
+        $rawZip = json_encode($zipPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $zipHeaders = app(GatewaySignatureService::class)->buildHeaders(
+            (string) $gateway->uuid,
+            (string) $gateway->api_secret,
+            'POST',
+            '/api/gateway/v1/callbacks/zip',
+            $rawZip,
+        );
+
+        $this->call(
+            'POST',
+            '/api/gateway/v1/callbacks/zip',
+            [],
+            [],
+            [],
+            $this->transformHeadersToServerVars(array_merge($zipHeaders, ['Content-Type' => 'application/json', 'Accept' => 'application/json'])),
+            $rawZip,
+        )->assertOk();
+
+        $this->assertSame('ready', $archive->fresh()->status);
+        $this->assertSame(100, $archive->fresh()->progress);
+    }
+
+    public function test_admin_can_save_vip_plan_download_policy_fields(): void
+    {
+        $admin = $this->createAdmin();
+
+        $res = $this->actingAs($admin)->postJson('/api/admin/vip-plans', [
+            'name' => 'Ultra Hız',
+            'monthly_price' => 250,
+            'yearly_price' => 2500,
+            'is_active' => true,
+            'all_codecs_allowed' => true,
+            'max_download_speed_kbps' => 10000,
+            'max_concurrent_downloads' => 5,
+            'max_connections_per_download' => 8,
+            'max_zip_size_mb' => 20480,
+            'max_zip_file_count' => 100,
+            'download_priority' => 50,
+        ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.max_download_speed_kbps', 10000)
+            ->assertJsonPath('data.max_concurrent_downloads', 5)
+            ->assertJsonPath('data.max_connections_per_download', 8)
+            ->assertJsonPath('data.max_zip_size_mb', 20480)
+            ->assertJsonPath('data.max_zip_file_count', 100)
+            ->assertJsonPath('data.download_priority', 50);
+    }
+}

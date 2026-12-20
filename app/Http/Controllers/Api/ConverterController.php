@@ -259,7 +259,7 @@ class ConverterController extends Controller
         ]);
     }
 
-    public function download(Request $request, string $uuidOrId, ExternalStorageService $storage)
+    public function download(Request $request, string $uuidOrId, ExternalStorageService $storage, MediaDownloadService $downloads)
     {
         $job = $this->findJob($uuidOrId, withStorage: true);
 
@@ -273,6 +273,13 @@ class ConverterController extends Controller
 
         if ($job->status !== 'completed' || empty($job->output_path)) {
             abort(404, 'Dönüştürülmüş dosya henüz hazır değil.');
+        }
+
+        if ($request->user()) {
+            $gatewayDownload = $downloads->issueConvertGatewayDownload($request->user(), $job, $request->ip());
+            if ($gatewayDownload !== null) {
+                return redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'no-store');
+            }
         }
 
         $server = $job->storageServer;
@@ -313,7 +320,7 @@ class ConverterController extends Controller
 
     private function findJob(string $uuidOrId, bool $withStorage = false): ConversionJob
     {
-        $query = $withStorage ? ConversionJob::with('storageServer') : ConversionJob::query();
+        $query = $withStorage ? ConversionJob::with(['storageServer', 'gatewayServer']) : ConversionJob::query();
 
         if (Str::isUuid($uuidOrId)) {
             return $query->where('uuid', $uuidOrId)->firstOrFail();

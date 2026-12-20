@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AudioTrack;
+use App\Models\ConversionJob;
+use App\Models\GatewayFileReplica;
+use App\Models\GatewayServer;
+use App\Models\SeasonArchive;
+use App\Models\TrackSubtitle;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
+
+class GatewaySelectorService
+{
+    /**
+     * Pick the best healthy Gateway server for a given media model.
+     * Considers the model's primary gateway_server_id and any verified replicas.
+     *
+     * @return array{gateway: GatewayServer, file_path: string}|null
+     */
+    public function selectForModel(Model $model): ?array
+    {
+        $primaryId = $model->getAttribute('gateway_server_id');
+        $primaryPath = (string) ($model->getAttribute('file_path') ?? $model->getAttribute('output_path') ?? '');
+
+        if ($primaryId === null && ! method_exists($model, 'replicas')) {
+            return null;
+        }
+
+        /** @var Collection<int, array{gateway: GatewayServer, file_path: string}> $candidates */
+        $candidates = collect();
+
+        if ($primaryId !== null && $primaryPath !== '') {
+            $primary = $model->relationLoaded('gatewayServer')
+                ? $model->getRelation('gatewayServer')
+                : GatewayServer::find($primaryId);
+
+            if ($primary instanceof GatewayServer && $primary->isHealthyForServing()) {
+                $candidates->push([
+                    'gateway' => $primary,
+                    'file_path' => $primaryPath,
+                ]);
+            }
+        }
+
+        if ($model instanceof AudioTrack || $model instanceof TrackSubtitle || $model instanceof SeasonArchive || $model instanceof ConversionJob) {
+            if ($model instanceof AudioTrack) {
+                $replicas = GatewayFileReplica::with('gatewayServer')
+                    ->where('fileable_type', $model->getMorphClass())
+                    ->where('fileable_id', $model->getKey())
+                    ->where('status', GatewayFileReplica::STATUS_READY)
+                    ->get();
+
+                foreach ($replicas as $replica) {
+                    if ($replica->gatewayServer instanceof GatewayServer && $replica->gatewayServer->isHealthyForServing()) {
+                        $candidates->push([
+                            'gateway' => $replica->gatewayServer,
+                            'file_path' => $replica->file_path,
+                        ]);
+                    }
+                }
+            }
+        }
+
+        if ($candidates->isEmpty()) {
+            return null;
+        }
+
+        return $candidates
+            ->unique(fn (array $item): int => (int) $item['gateway']->id)
+            ->sortBy(function (array $item): array {
+                $gw = $item['gateway'];
+                $metrics = is_array($gw->metrics_snapshot) ? $gw->metrics_snapshot : [];
+                $activeDownloads = (int) ($metrics['active_downloads'] ?? 0);
+
+                return [
+                    (int) $gw->priority,
+                    $activeDownloads,
+                    (int) ($metrics['net_tx_bps'] ?? $metrics['net_out_bps'] ?? 0),
+                    (int) $gw->id,
+                ];
+            })
+            ->first();
+    }
+
+    /**
+     * Pick the best healthy Gateway server globally (e.g., for new uploads).
+     */
+    public function selectBestHealthy(): ?GatewayServer
+    {
+        return GatewayServer::healthy()
+            ->orderBy('priority')
+            ->orderBy('id')
+            ->get()
+            ->sortBy(function (GatewayServer $gw): array {
+                $metrics = is_array($gw->metrics_snapshot) ? $gw->metrics_snapshot : [];
+
+                return [
+                    (int) $gw->priority,
+                    (int) ($metrics['active_downloads'] ?? 0),
+                    (int) ($metrics['net_tx_bps'] ?? $metrics['net_out_bps'] ?? 0),
+                    (int) $gw->id,
+                ];
+            })
+            ->first();
+    }
+}

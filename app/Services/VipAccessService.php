@@ -39,6 +39,12 @@ class VipAccessService
         'max_file_size_mb',
         'min_bitrate_kbps',
         'max_bitrate_kbps',
+        'max_download_speed_kbps',
+        'max_concurrent_downloads',
+        'max_connections_per_download',
+        'max_zip_size_mb',
+        'max_zip_file_count',
+        'download_priority',
         'priority_level',
     ];
 
@@ -1305,6 +1311,46 @@ class VipAccessService
             'details' => $details,
             'ip_address' => $ip,
         ]);
+    }
+
+    /**
+     * Resolve effective Gateway download policy embedded into signed download tokens.
+     *
+     * @return array{
+     *     max_bps: int,
+     *     max_conns: int,
+     *     prio: int,
+     *     max_concurrent_downloads: int|null,
+     *     max_zip_size_mb: int|null,
+     *     max_zip_file_count: int|null
+     * }
+     */
+    public function downloadPolicy(User $user): array
+    {
+        if ($user->role === 'admin') {
+            return [
+                'max_bps' => 0,
+                'max_conns' => 0,
+                'prio' => 100,
+                'max_concurrent_downloads' => null,
+                'max_zip_size_mb' => null,
+                'max_zip_file_count' => null,
+            ];
+        }
+
+        $limits = $this->effectiveLimits($user);
+        $speedKbps = $limits['max_download_speed_kbps'] ?? null;
+        $maxConns = $limits['max_connections_per_download'] ?? null;
+        $prio = $limits['download_priority'] ?? $limits['priority_level'] ?? 0;
+
+        return [
+            'max_bps' => ($speedKbps !== null && $speedKbps > 0) ? (int) $speedKbps * 1000 : 0,
+            'max_conns' => ($maxConns !== null && $maxConns > 0) ? (int) $maxConns : 0,
+            'prio' => max(0, (int) $prio),
+            'max_concurrent_downloads' => $limits['max_concurrent_downloads'] ?? null,
+            'max_zip_size_mb' => $limits['max_zip_size_mb'] ?? null,
+            'max_zip_file_count' => $limits['max_zip_file_count'] ?? null,
+        ];
     }
 
     public function buildUserSummary(User $user): array

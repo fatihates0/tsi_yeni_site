@@ -43,6 +43,12 @@ class VipPlan extends Model
         'max_file_size_mb' => 'integer',
         'min_bitrate_kbps' => 'integer',
         'max_bitrate_kbps' => 'integer',
+        'max_download_speed_kbps' => 'integer',
+        'max_concurrent_downloads' => 'integer',
+        'max_connections_per_download' => 'integer',
+        'max_zip_size_mb' => 'integer',
+        'max_zip_file_count' => 'integer',
+        'download_priority' => 'integer',
         'sort_order' => 'integer',
     ];
 

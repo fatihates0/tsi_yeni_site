@@ -17,6 +17,7 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\FpsProfile;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\StorageServer;
@@ -31,6 +32,7 @@ use App\Services\AudioProbeService;
 use App\Services\AuditLogService;
 use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use App\Services\ImdbScraperService;
 use App\Services\MediaDiskScanner;
 use App\Services\MediaDownloadService;
@@ -389,18 +391,23 @@ class AdminController extends Controller
     {
         abort_unless($request->isMethod('GET'), 405);
 
-        return DB::transaction(function () use ($uuid, $downloads): Response {
-            $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
-                ->with('storageServer')->lockForUpdate()->firstOrFail();
+        $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
+            ->with(['storageServer', 'gatewayServer'])->firstOrFail();
 
-            return $downloads->seasonArchiveResponse($archive);
-        });
+        if ($request->user()) {
+            $gatewayDownload = $downloads->issueSeasonArchiveGatewayDownload($request->user(), $archive, $request->ip());
+            if ($gatewayDownload !== null) {
+                return redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'private, no-store');
+            }
+        }
+
+        return $downloads->seasonArchiveResponse($archive);
     }
 
     public function seasonArchiveCancel(string $uuid, ExternalStorageService $storage): JsonResponse
     {
         $cancelled = DB::transaction(function () use ($uuid, $storage): ?SeasonArchive {
-            $archive = SeasonArchive::with('storageServer')->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+            $archive = SeasonArchive::with(['storageServer', 'gatewayServer'])->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
 
             if (! $archive->isActive()) {
                 return null;
@@ -409,6 +416,14 @@ class AdminController extends Controller
             Cache::put(BuildSeasonArchive::cancelCacheKey($archive->uuid), true, now()->addHours(2));
             $this->deletePendingSeasonArchiveJobs($archive->uuid);
             SeasonArchive::cleanupLocalTempFiles($archive->uuid);
+
+            if ($archive->gatewayServer && $archive->gatewayServer->effectiveBaseUrl() && $archive->gatewayServer->api_secret) {
+                try {
+                    app(GatewayClientService::class)->cancelZipBuild($archive->gatewayServer, (string) $archive->uuid);
+                } catch (\Throwable $error) {
+                    report($error);
+                }
+            }
 
             if ($archive->storageServer) {
                 $remotePath = $archive->file_path ?: ($archive->destination_key
@@ -1558,6 +1573,17 @@ class AdminController extends Controller
         }
 
         Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+
+        if ($track->gateway_server_id) {
+            $gateway = GatewayServer::find($track->gateway_server_id);
+            if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
+                try {
+                    app(GatewayClientService::class)->cancelAnalysis($gateway, (int) $track->id);
+                } catch (\Throwable $error) {
+                    report($error);
+                }
+            }
+        }
 
         $track->update([
             'probe_status' => 'cancelled',
