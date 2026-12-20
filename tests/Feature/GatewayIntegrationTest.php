@@ -910,4 +910,29 @@ class GatewayIntegrationTest extends TestCase
             'pairing_token' => $pairingToken,
         ])->assertStatus(422);
     }
+
+    public function test_track_presign_falls_back_to_active_gateway_even_if_heartbeat_is_stale(): void
+    {
+        $admin = $this->createAdmin();
+        $media = MediaItem::create([
+            'title' => 'Stale Heartbeat Movie',
+            'slug' => 'stale-heartbeat-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt9994444',
+        ]);
+
+        $gw = $this->createActiveGateway([
+            'name' => 'Active-No-Heartbeat',
+            'public_url' => 'https://atmos2.example.com',
+            'base_url' => 'https://atmos2.example.com',
+            'last_heartbeat_at' => now()->subMinutes(10),
+        ]);
+
+        $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/tracks/presign", [
+            'file_name' => 'movie.eac3',
+        ])->assertOk()
+            ->assertJsonPath('mode', 'gateway_direct')
+            ->assertJsonPath('gateway_server_id', $gw->id);
+    }
 }

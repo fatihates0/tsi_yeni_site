@@ -86,23 +86,43 @@ class GatewaySelectorService
 
     /**
      * Pick the best healthy Gateway server globally (e.g., for new uploads).
+     * Prefers heartbeat-online gateways, and falls back to active configured gateways
+     * when inbound heartbeats are delayed or blocked (e.g., WAF).
      */
     public function selectBestHealthy(): ?GatewayServer
     {
-        return GatewayServer::healthy()
+        $sort = static function (GatewayServer $gw): array {
+            $metrics = is_array($gw->metrics_snapshot) ? $gw->metrics_snapshot : [];
+
+            return [
+                (int) $gw->priority,
+                (int) ($metrics['active_downloads'] ?? 0),
+                (int) ($metrics['net_tx_bps'] ?? $metrics['net_out_bps'] ?? 0),
+                (int) $gw->id,
+            ];
+        };
+
+        $online = GatewayServer::healthy()
             ->orderBy('priority')
             ->orderBy('id')
             ->get()
-            ->sortBy(function (GatewayServer $gw): array {
-                $metrics = is_array($gw->metrics_snapshot) ? $gw->metrics_snapshot : [];
+            ->sortBy($sort)
+            ->first();
 
-                return [
-                    (int) $gw->priority,
-                    (int) ($metrics['active_downloads'] ?? 0),
-                    (int) ($metrics['net_tx_bps'] ?? $metrics['net_out_bps'] ?? 0),
-                    (int) $gw->id,
-                ];
-            })
+        if ($online) {
+            return $online;
+        }
+
+        return GatewayServer::query()
+            ->where('status', GatewayServer::STATUS_ACTIVE)
+            ->whereNotNull('base_url')
+            ->whereNotNull('public_url')
+            ->whereNotNull('api_secret')
+            ->whereNotNull('signing_secret')
+            ->orderBy('priority')
+            ->orderBy('id')
+            ->get()
+            ->sortBy($sort)
             ->first();
     }
 }
