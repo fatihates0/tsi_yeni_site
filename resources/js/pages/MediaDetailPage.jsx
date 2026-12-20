@@ -434,7 +434,7 @@ export default function MediaDetailPage() {
                         </a>
                     ) : (
                         <a
-                            href={`/api/media/${media.id}/seasons/${activeSeason}/zip`}
+                            href={`/api/media/${media.id}/seasons/${selectedSeason}/zip`}
                             onClick={(e) => {
                                 e.preventDefault();
                                 if (!checkingArchive && !startingArchive) {

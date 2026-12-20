@@ -1097,6 +1097,17 @@ class GatewayIntegrationTest extends TestCase
             'probe_progress' => 100,
         ]);
 
+        Http::fake([
+            '127.0.0.1:18080/internal/v1/zip/ensure' => Http::sequence()
+                ->push(['error' => 'busy'], 503)
+                ->push(['error' => 'busy'], 503)
+                ->push([
+                    'ok' => true,
+                    'file_path' => 'season-archives/stream-zip-series_S01_TR_Pack_abc123.zip',
+                    'size_bytes' => 1048576,
+                ], 200),
+        ]);
+
         $res = $this->actingAs($admin)->postJson("/api/media/{$media->id}/seasons/1/zip", [
             'track_ids' => [$t1->id, $t2->id],
         ]);
@@ -1127,5 +1138,15 @@ class GatewayIntegrationTest extends TestCase
         $zipGet = $this->actingAs($admin)->get("/api/media/{$media->id}/seasons/1/zip");
         $zipGet->assertRedirect();
         $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $zipGet->headers->get('Location'));
+
+        // When /internal/v1/zip/ensure succeeds, Laravel issues a Range-capable zip_cached token for multi-connection IDM.
+        $cachedRes = $this->actingAs($admin)->postJson("/api/media/{$media->id}/seasons/1/zip", [
+            'track_ids' => [$t1->id, $t2->id],
+        ]);
+        $cachedRes->assertOk()->assertJsonPath('status', 'ready')->assertJsonPath('stream', true);
+        $cachedUrl = (string) $cachedRes->json('download_url');
+        $cachedDecoded = app(GatewayTokenService::class)->verify($gw, Str::after($cachedUrl, '/dl/'));
+        $this->assertSame('zip_cached', $cachedDecoded['kind']);
+        $this->assertSame('season-archives/stream-zip-series_S01_TR_Pack_abc123.zip', $cachedDecoded['path']);
     }
 }

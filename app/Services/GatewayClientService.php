@@ -7,6 +7,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 class GatewayClientService
 {
@@ -178,6 +179,26 @@ class GatewayClientService
     public function cancelZipBuild(GatewayServer $gateway, string $archiveUuid): array
     {
         return $this->post($gateway, "/internal/v1/zip/{$archiveUuid}/cancel");
+    }
+
+    /**
+     * Synchronously ensure a physical Store-mode ZIP exists on the Gateway cache for fast Range/IDM downloads.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array{ok?: bool, file_path: string, size_bytes: int}|null
+     */
+    public function ensureZip(GatewayServer $gateway, array $payload): ?array
+    {
+        try {
+            $res = $this->post($gateway, '/internal/v1/zip/ensure', $payload);
+            if (! empty($res['file_path'])) {
+                return $res;
+            }
+        } catch (Throwable) {
+            // Fall back silently to on-the-fly zip_stream if the gateway is older or busy.
+        }
+
+        return null;
     }
 
     /**

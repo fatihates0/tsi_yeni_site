@@ -186,6 +186,36 @@ class MediaDownloadService
 
         $policy = $this->vip->downloadPolicy($user);
         $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
+        $totalBytes = (int) $tracks->sum('file_size_bytes');
+
+        // Prefer cached physical Store-mode ZIP (<= 4 GB) so IDM/browsers get Accept-Ranges: bytes + multi-connection speed.
+        if ($totalBytes <= 4 * 1024 * 1024 * 1024) {
+            $hash = substr(hash('sha256', implode('|', $tracks->map(fn ($t) => $t->id.':'.$t->file_path)->all())), 0, 12);
+            $destPath = 'season-archives/'.preg_replace('/\.zip$/i', '', $archiveName).'_'.$hash.'.zip';
+            $ensured = app(GatewayClientService::class)->ensureZip($gateway, [
+                'dest_path' => $destPath,
+                'archive_name' => $archiveName,
+                'mode' => 'store',
+                'items' => $items,
+            ]);
+            if ($ensured !== null && ! empty($ensured['file_path'])) {
+                $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
+                    'uid' => (int) $user->id,
+                    'kind' => 'zip_cached',
+                    'path' => (string) $ensured['file_path'],
+                    'name' => $archiveName,
+                    'max_bps' => $policy['max_bps'],
+                    'max_conns' => $policy['max_conns'],
+                    'prio' => $policy['prio'],
+                    'ip' => $this->tokenBoundIp($ip),
+                    'exp' => now()->addSeconds($ttl)->timestamp,
+                ]);
+                $issued['gateway'] = $gateway;
+
+                return $issued;
+            }
+        }
+
         $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
             'uid' => (int) $user->id,
             'kind' => 'zip_stream',
