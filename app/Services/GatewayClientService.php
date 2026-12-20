@@ -148,6 +148,17 @@ class GatewayClientService
     }
 
     /**
+     * @return array{files?: array<int, array<string, mixed>>, truncated?: bool}
+     */
+    public function listFiles(GatewayServer $gateway, string $prefix, int $limit = 5000): array
+    {
+        return $this->post($gateway, '/internal/v1/files/list', [
+            'prefix' => $prefix,
+            'limit' => $limit,
+        ]);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
