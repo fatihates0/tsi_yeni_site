@@ -4,7 +4,7 @@ namespace App\Jobs;
 
 use App\Models\AudioTrack;
 use App\Models\TrackSubtitle;
-use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
@@ -55,7 +55,7 @@ class AuditMediaStorage implements ShouldQueue
         });
     }
 
-    public function handle(ExternalStorageService $storage): void
+    public function handle(GatewayClientService $gateways): void
     {
         $report = Cache::get(self::CACHE_KEY);
         if (($report['run_id'] ?? null) !== $this->runId || $report['status'] !== 'running') {
@@ -63,14 +63,14 @@ class AuditMediaStorage implements ShouldQueue
         }
 
         $query = $this->subtitles
-            ? TrackSubtitle::with(['audioTrack.mediaItem', 'storageServer'])
-            : AudioTrack::with(['mediaItem', 'storageServer'])->where('probe_status', 'done');
+            ? TrackSubtitle::with(['audioTrack.mediaItem', 'gatewayServer'])
+            : AudioTrack::with(['mediaItem', 'gatewayServer'])->where('probe_status', 'done');
         $files = $query->where('id', '>', $this->afterId)->orderBy('id')->limit(self::BATCH_SIZE)->get();
 
         foreach ($files as $file) {
             $track = $this->subtitles ? $file->audioTrack : $file;
             $report['checked']++;
-            $problem = $this->checkFile($file, $storage);
+            $problem = $this->checkFile($file, $gateways);
             if ($problem !== null) {
                 $report[$problem]++;
                 if (count($report['issues']) < 250) {
@@ -78,7 +78,7 @@ class AuditMediaStorage implements ShouldQueue
                         'media_id' => $track?->media_item_id,
                         'title' => $track?->mediaItem?->title,
                         'file_name' => $file->file_name,
-                        'server' => $file->storageServer?->name,
+                        'server' => $file->gatewayServer?->name,
                         'kind' => $this->subtitles ? 'subtitle' : 'audio',
                         'problem' => $problem,
                     ];
@@ -100,19 +100,21 @@ class AuditMediaStorage implements ShouldQueue
         }
     }
 
-    private function checkFile(AudioTrack|TrackSubtitle $file, ExternalStorageService $storage): ?string
+    private function checkFile(AudioTrack|TrackSubtitle $file, GatewayClientService $gateways): ?string
     {
         if (! $file->file_path) {
             return $file->public_url ? 'unverified' : 'missing';
         }
 
         try {
-            $exists = $file->storageServer
-                ? $storage->fileExists($file->storageServer, $file->file_path)
-                : Storage::disk('local')->exists($file->file_path);
+            if ($file->gatewayServer) {
+                $stat = $gateways->statFile($file->gatewayServer, ['path' => $file->file_path]);
 
-            return $exists ? null : 'missing';
-        } catch (RuntimeException) {
+                return ! empty($stat['exists']) ? null : 'missing';
+            }
+
+            return Storage::disk('local')->exists($file->file_path) ? null : 'missing';
+        } catch (RuntimeException|Throwable) {
             return 'unavailable';
         }
     }

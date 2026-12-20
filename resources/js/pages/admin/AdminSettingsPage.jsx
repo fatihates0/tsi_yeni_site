@@ -540,9 +540,8 @@ export default function AdminSettingsPage() {
                             Ayarları Dışa / İçe Aktar (ZIP)
                         </h2>
                         <p className="text-[12px] text-[#959ca3] mt-1 max-w-2xl">
-                            Ses kaynakları (görselleriyle), FPS değerleri (görselleriyle), sürüm/kurgu etiketleri (görselleriyle), depolama sunucuları ve VIP planlarını
+                            Ses kaynakları (görselleriyle), FPS değerleri (görselleriyle), sürüm/kurgu etiketleri (görselleriyle) ve VIP planlarını
                             tek bir <code className="text-[#f5c518]">.zip</code> dosyası olarak yedekleyip başka bir sunucuya aktarabilirsiniz.
-                            Yedek dosyası depolama sunucusu şifrelerini içerdiği için güvenli saklayın.
                         </p>
                     </div>
                     {canUseSystemTools && (
@@ -584,7 +583,7 @@ export default function AdminSettingsPage() {
                 {importResult && (
                     <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-[12px] px-4 py-2.5 text-[12px] text-[#4ade80]">
                         Son içe aktarım: {importResult.audio_sources} ses kaynağı, {importResult.fps_profiles} FPS değeri, {importResult.audio_editions ?? 0} sürüm,{' '}
-                        {importResult.storage_servers} depolama sunucusu, {importResult.vip_plans} VIP plan,{' '}
+                        {importResult.vip_plans} VIP plan,{' '}
                         {importResult.images} görsel geri yüklendi.
                     </div>
                 )}

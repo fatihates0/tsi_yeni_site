@@ -4,12 +4,11 @@ namespace Tests\Feature;
 
 use App\Jobs\BuildSeasonArchive;
 use App\Models\AudioTrack;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
-use App\Models\StorageServer;
 use App\Models\User;
-use App\Services\ExternalStorageService;
-use Closure;
+use App\Services\GatewayClientService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -41,11 +40,12 @@ class AdminSeasonArchiveCancelTest extends TestCase
     {
         $admin = User::factory()->create(['role' => 'admin']);
         $media = $this->createMedia();
-        $server = StorageServer::create([
-            'name' => 'Archive S3',
-            'driver' => 's3',
-            'host' => 'https://objects.example.test',
-            'bucket' => 'media',
+        $gateway = GatewayServer::create([
+            'name' => 'Archive GW',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
         ]);
 
         $queued = SeasonArchive::factory()->create([
@@ -57,11 +57,11 @@ class AdminSeasonArchiveCancelTest extends TestCase
         ]);
         $processing = SeasonArchive::factory()->create([
             'media_item_id' => $media->id,
-            'storage_server_id' => $server->id,
+            'gateway_server_id' => $gateway->id,
             'season' => 2,
             'status' => 'processing',
             'progress' => 78,
-            'stage' => 'Depolama sunucusuna aktarılıyor',
+            'stage' => 'Gateway ZIP oluşturma kuyruğuna gönderildi',
         ]);
         $stuck = SeasonArchive::factory()->create([
             'media_item_id' => $media->id,
@@ -85,7 +85,7 @@ class AdminSeasonArchiveCancelTest extends TestCase
         $items = collect($response->json('data'))->keyBy('uuid');
         $this->assertFalse($items[$queued->uuid]['is_stuck']);
         $this->assertFalse($items[$processing->uuid]['is_stuck']);
-        $this->assertSame('Archive S3', $items[$processing->uuid]['storage_server']['name']);
+        $this->assertSame('Archive GW', $items[$processing->uuid]['gateway_server']['name']);
         $this->assertTrue($items[$stuck->uuid]['is_stuck']);
         $this->assertFalse($items[$ready->uuid]['is_stuck']);
         $this->assertSame("/api/admin/season-archives/{$ready->uuid}/download", $items[$ready->uuid]['download_url']);
@@ -129,7 +129,7 @@ class AdminSeasonArchiveCancelTest extends TestCase
         $this->assertDatabaseCount('jobs', 0);
         $this->assertDatabaseCount('season_archive_user', 0);
 
-        (new BuildSeasonArchive($archive->uuid))->handle(app(ExternalStorageService::class));
+        (new BuildSeasonArchive($archive->uuid))->handle();
         $this->assertSame('cancelled', $archive->fresh()->status);
     }
 
@@ -138,30 +138,29 @@ class AdminSeasonArchiveCancelTest extends TestCase
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
         $media = $this->createMedia();
-        $server = StorageServer::create([
-            'name' => 'Archive S3',
-            'driver' => 's3',
-            'host' => 'https://objects.example.test',
-            'bucket' => 'media',
-            'base_path' => 'archive-root',
+        $gateway = GatewayServer::create([
+            'name' => 'Archive GW',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
         ]);
         $archive = SeasonArchive::factory()->create([
             'media_item_id' => $media->id,
-            'storage_server_id' => $server->id,
+            'gateway_server_id' => $gateway->id,
             'status' => 'processing',
             'progress' => 82,
-            'stage' => 'Depolama sunucusuna aktarılıyor',
+            'stage' => 'Gateway ZIP oluşturma kuyruğuna gönderildi',
             'destination_key' => 'compress/tt1234567/dizi_S01_TR_Pack.zip',
-            'file_path' => 'archive-root/compress/tt1234567/dizi_S01_TR_Pack.zip',
+            'file_path' => 'compress/tt1234567/dizi_S01_TR_Pack.zip',
         ]);
 
         Storage::disk('local')->put("season-archives/{$archive->uuid}.zip.part", 'partial zip');
 
-        $storage = $this->mock(ExternalStorageService::class);
-        $storage->shouldReceive('delete')
+        $gateways = $this->mock(GatewayClientService::class);
+        $gateways->shouldReceive('cancelZipBuild')
             ->once()
-            ->withArgs(fn (StorageServer $target, string $path): bool => $target->is($server)
-                && $path === 'archive-root/compress/tt1234567/dizi_S01_TR_Pack.zip');
+            ->withArgs(fn (GatewayServer $target, string $uuid): bool => $target->is($gateway) && $uuid === $archive->uuid);
 
         $this->actingAs($admin)
             ->postJson("/api/admin/season-archives/{$archive->uuid}/cancel")
@@ -173,7 +172,7 @@ class AdminSeasonArchiveCancelTest extends TestCase
         $this->assertNull($archive->fresh()->file_path);
     }
 
-    public function test_running_build_season_archive_aborts_and_cleans_up_when_cancelled_mid_upload(): void
+    public function test_running_build_season_archive_aborts_when_cancelled_before_execution(): void
     {
         Storage::fake('local');
         Notification::fake();
@@ -190,41 +189,18 @@ class AdminSeasonArchiveCancelTest extends TestCase
         ]);
         Storage::disk('local')->put('audio/ep1.mka', 'audio-bytes');
 
-        $server = StorageServer::create([
-            'name' => 'Archive S3',
-            'driver' => 's3',
-            'host' => 'https://objects.example.test',
-            'bucket' => 'media',
-        ]);
         $archive = SeasonArchive::factory()->create([
             'media_item_id' => $media->id,
-            'storage_server_id' => $server->id,
             'track_ids' => [$track->id],
             'status' => 'queued',
             'destination_key' => 'compress/tt1234567/dizi_S01_TR_Pack.zip',
         ]);
         $archive->requesters()->attach($user->id);
 
-        $storage = $this->mock(ExternalStorageService::class);
-        $storage->shouldReceive('storedPath')
-            ->once()
-            ->andReturn('compress/tt1234567/dizi_S01_TR_Pack.zip');
-        $storage->shouldReceive('upload')
-            ->once()
-            ->andReturnUsing(function (StorageServer $target, string $localPath, string $remoteKey, ?string $mime, ?Closure $onProgress, ?Closure $shouldCancel) use ($archive): array {
-                Cache::put(BuildSeasonArchive::cancelCacheKey($archive->uuid), true, now()->addHours(2));
-                $archive->update(['status' => 'cancelled', 'progress' => 0, 'stage' => 'İptal edildi', 'file_path' => null]);
-                $this->assertNotNull($shouldCancel);
-                $this->assertTrue($shouldCancel());
+        Cache::put(BuildSeasonArchive::cancelCacheKey($archive->uuid), true, now()->addHours(2));
+        $archive->update(['status' => 'cancelled', 'progress' => 0, 'stage' => 'İptal edildi', 'file_path' => null]);
 
-                throw new \RuntimeException('Aborted by callback');
-            });
-        $storage->shouldReceive('delete')
-            ->once()
-            ->withArgs(fn (StorageServer $target, string $path): bool => $target->is($server)
-                && $path === 'compress/tt1234567/dizi_S01_TR_Pack.zip');
-
-        (new BuildSeasonArchive($archive->uuid))->handle($storage);
+        (new BuildSeasonArchive($archive->uuid))->handle();
 
         $this->assertSame('cancelled', $archive->fresh()->status);
         Storage::disk('local')->assertMissing("season-archives/{$archive->uuid}.zip.part");
@@ -289,7 +265,7 @@ class AdminSeasonArchiveCancelTest extends TestCase
 
         $this->assertNull(Cache::get(BuildSeasonArchive::cancelCacheKey($job->uuid)));
 
-        (new BuildSeasonArchive($job->uuid))->handle(app(ExternalStorageService::class));
+        (new BuildSeasonArchive($job->uuid))->handle();
 
         $archive = SeasonArchive::where('uuid', $job->uuid)->firstOrFail();
         $this->assertSame('ready', $archive->status);

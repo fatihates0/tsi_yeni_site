@@ -8,6 +8,7 @@ use App\Models\AudioTrack;
 use App\Models\GatewayActiveDownload;
 use App\Models\GatewayAlert;
 use App\Models\GatewayFileReplica;
+use App\Models\GatewayPendingDeletion;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
@@ -17,7 +18,6 @@ use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\AudioRequestFulfillment;
 use App\Services\CatalogReadiness;
-use App\Services\ExternalStorageService;
 use App\Services\GatewaySelectorService;
 use App\Services\GatewaySignatureService;
 use App\Services\GatewayTokenService;
@@ -794,8 +794,7 @@ class GatewayIntegrationTest extends TestCase
         ]);
 
         $res->assertStatus(201)
-            ->assertJsonPath('data.gateway_server_id', $gateway->id)
-            ->assertJsonPath('data.storage_server_id', null);
+            ->assertJsonPath('data.gateway_server_id', $gateway->id);
 
         $trackId = (int) $res->json('data.id');
         $track = AudioTrack::findOrFail($trackId);
@@ -850,8 +849,7 @@ class GatewayIntegrationTest extends TestCase
         ]);
 
         $res->assertStatus(201)
-            ->assertJsonPath('data.gateway_server_id', $gateway->id)
-            ->assertJsonPath('data.storage_server_id', null);
+            ->assertJsonPath('data.gateway_server_id', $gateway->id);
 
         $track = AudioTrack::findOrFail((int) $res->json('data.id'));
 
@@ -1027,7 +1025,6 @@ class GatewayIntegrationTest extends TestCase
 
         // 3. RenameTrackFilesJob renames on Gateway and updates replica path.
         (new RenameTrackFilesJob($track->id))->handle(
-            app(ExternalStorageService::class),
             app(AudioFileNamer::class),
             app(SiteSettingsService::class),
         );
@@ -1148,5 +1145,97 @@ class GatewayIntegrationTest extends TestCase
         $cachedDecoded = app(GatewayTokenService::class)->verify($gw, Str::after($cachedUrl, '/dl/'));
         $this->assertSame('zip_cached', $cachedDecoded['kind']);
         $this->assertSame('season-archives/stream-zip-series_S01_TR_Pack_abc123.zip', $cachedDecoded['path']);
+    }
+
+    public function test_media_destroy_queues_48h_delayed_gateway_deletion_and_cancels_if_readded(): void
+    {
+        $admin = $this->createAdmin();
+        $gw = $this->createActiveGateway();
+
+        $media1 = MediaItem::create([
+            'title' => 'Delete Me',
+            'slug' => 'delete-me',
+            'type' => 'movie',
+            'imdb_id' => 'tt1112223',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $media1->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 AC3',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'delete-me.ac3',
+            'file_path' => 'files/tt1112223/delete-me.ac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $media2 = MediaItem::create([
+            'title' => 'Readd Me',
+            'slug' => 'readd-me',
+            'type' => 'movie',
+            'imdb_id' => 'tt4445556',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $media2->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 AC3',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'readd-me.ac3',
+            'file_path' => 'files/tt4445556/readd-me.ac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        Http::fake([
+            '127.0.0.1:18080/internal/v1/files/delete' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->actingAs($admin)->deleteJson("/api/admin/media/{$media1->id}")->assertOk();
+        $this->actingAs($admin)->deleteJson("/api/admin/media/{$media2->id}")->assertOk();
+
+        $this->assertDatabaseHas('gateway_pending_deletions', [
+            'file_path' => 'files/tt1112223/delete-me.ac3',
+            'status' => 'pending',
+        ]);
+
+        // Before 48h: running command must not delete anything.
+        $this->artisan('gateway:clean-pending-deletions')->assertSuccessful();
+        Http::assertNothingSent();
+
+        // Re-add media2 (same imdb_id) within 48h.
+        MediaItem::create([
+            'title' => 'Readd Me',
+            'slug' => 'readd-me-v2',
+            'type' => 'movie',
+            'imdb_id' => 'tt4445556',
+            'status' => 'published',
+        ]);
+
+        // Fast-forward delete_after past 48h.
+        GatewayPendingDeletion::query()->update([
+            'delete_after' => now()->subMinute(),
+        ]);
+
+        $this->artisan('gateway:clean-pending-deletions')->assertSuccessful();
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && $req['path'] === 'files/tt1112223/delete-me.ac3');
+        Http::assertNotSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && $req['path'] === 'files/tt4445556/readd-me.ac3');
+
+        $this->assertDatabaseHas('gateway_pending_deletions', [
+            'file_path' => 'files/tt1112223/delete-me.ac3',
+            'status' => 'deleted',
+        ]);
+        $this->assertDatabaseHas('gateway_pending_deletions', [
+            'file_path' => 'files/tt4445556/readd-me.ac3',
+            'status' => 'cancelled',
+        ]);
     }
 }

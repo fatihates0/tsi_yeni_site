@@ -7,10 +7,10 @@ use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
-use App\Models\StorageServer;
 use App\Models\User;
-use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -81,16 +81,22 @@ class CatalogOperationsTest extends TestCase
         Storage::fake('local');
         $admin = User::factory()->create(['role' => 'admin']);
         $media = MediaItem::create(['title' => 'Test', 'slug' => 'test']);
-        $server = StorageServer::create(['name' => 'Arşiv', 'driver' => 's3', 'host' => 'https://example.test', 'bucket' => 'media']);
+        $gateway = GatewayServer::create([
+            'name' => 'Arşiv GW',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+        ]);
         $missing = $this->track($media, ['file_path' => 'missing.ac3']);
-        $this->track($media, ['storage_server_id' => $server->id, 'file_path' => 'remote.ac3']);
-        $this->mock(ExternalStorageService::class)->shouldReceive('fileExists')->once()->withArgs(
-            fn (StorageServer $checked, string $path) => $checked->id === $server->id && $path === 'remote.ac3'
-        )->andThrow(new RuntimeException('Storage unavailable'));
+        $this->track($media, ['gateway_server_id' => $gateway->id, 'file_path' => 'remote.ac3']);
+        $this->mock(GatewayClientService::class)->shouldReceive('statFile')->once()->withArgs(
+            fn (GatewayServer $checked, array $payload) => $checked->id === $gateway->id && ($payload['path'] ?? null) === 'remote.ac3'
+        )->andThrow(new RuntimeException('Gateway unavailable'));
 
         $this->actingAs($admin)->postJson('/api/admin/storage-audit')->assertAccepted()->assertJsonPath('data.status', 'running');
-        Queue::pushed(AuditMediaStorage::class)->first()->handle(app(ExternalStorageService::class));
-        Queue::pushed(AuditMediaStorage::class)->last()->handle(app(ExternalStorageService::class));
+        Queue::pushed(AuditMediaStorage::class)->first()->handle(app(GatewayClientService::class));
+        Queue::pushed(AuditMediaStorage::class)->last()->handle(app(GatewayClientService::class));
 
         $this->getJson('/api/admin/storage-audit')->assertOk()
             ->assertJsonPath('data.status', 'completed')

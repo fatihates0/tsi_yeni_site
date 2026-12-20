@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
-use App\Models\StorageServer;
 use App\Models\TrackSubtitle;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -12,61 +12,63 @@ use RuntimeException;
 class SubtitleStorageService
 {
     public function __construct(
-        private readonly ExternalStorageService $storage,
+        private readonly GatewayClientService $gateways,
         private readonly AudioFileNamer $namer,
     ) {}
 
     /** @return array{file_name: string, file_path: string, public_url: ?string} */
-    public function upload(MediaItem $media, ?StorageServer $server, UploadedFile $file, string $fileName): array
+    public function upload(MediaItem $media, ?GatewayServer $gateway, UploadedFile $file, string $fileName): array
     {
-        [$fileName, $relativePath] = $this->availablePath($media, $server, $fileName);
-        if ($server) {
-            $uploaded = $this->storage->upload($server, $file->getRealPath(), $relativePath, $file->getMimeType());
-        } else {
-            $path = $file->storeAs(dirname($relativePath), $fileName, 'local');
-            if (! $path) {
-                throw new RuntimeException('Altyazı kaydedilemedi.');
-            }
-            $uploaded = ['path' => $path, 'public_url' => null];
+        [$fileName, $relativePath] = $this->availablePath($media, $gateway, $fileName);
+        if ($gateway) {
+            $this->gateways->uploadFile($gateway, $file->getRealPath(), $relativePath, $fileName);
+
+            return ['file_name' => $fileName, 'file_path' => $relativePath, 'public_url' => null];
         }
 
-        return ['file_name' => $fileName, 'file_path' => $uploaded['path'], 'public_url' => $uploaded['public_url']];
+        $path = $file->storeAs(dirname($relativePath), $fileName, 'local');
+        if (! $path) {
+            throw new RuntimeException('Altyazı kaydedilemedi.');
+        }
+
+        return ['file_name' => $fileName, 'file_path' => $path, 'public_url' => null];
     }
 
     public function rename(TrackSubtitle $subtitle, MediaItem $media, string $fileName): void
     {
-        $server = $subtitle->storageServer;
-        [$fileName, $relativePath] = $this->availablePath($media, $server, $fileName, $subtitle);
-        $targetPath = $server ? $this->storage->storedPath($server, $relativePath) : $relativePath;
+        $gateway = $subtitle->gatewayServer;
+        [$fileName, $relativePath] = $this->availablePath($media, $gateway, $fileName, $subtitle);
 
-        if ($subtitle->file_path === $targetPath) {
+        if ($subtitle->file_path === $relativePath) {
             $subtitle->update(['file_name' => $fileName]);
 
             return;
         }
 
-        if (TrackSubtitle::where('storage_server_id', $server?->id)
+        if (TrackSubtitle::where('gateway_server_id', $gateway?->id)
             ->where('file_path', $subtitle->file_path)
             ->whereKeyNot($subtitle->id)
             ->exists()) {
             throw new RuntimeException('Altyazı dosyası başka bir kayıt tarafından da kullanılıyor.');
         }
 
-        if ($server) {
-            $moved = $this->storage->rename($server, $subtitle->file_path, $relativePath);
+        if ($gateway) {
+            $this->gateways->renameFile($gateway, [
+                'from' => $subtitle->file_path,
+                'to' => $relativePath,
+            ]);
         } else {
             if (! Storage::disk('local')->makeDirectory(dirname($relativePath))
                 || ! Storage::disk('local')->move($subtitle->file_path, $relativePath)) {
                 throw new RuntimeException('Altyazı dosyası yeniden adlandırılamadı.');
             }
-            $moved = ['path' => $relativePath, 'public_url' => null];
         }
 
-        $subtitle->update(['file_name' => $fileName, 'file_path' => $moved['path'], 'public_url' => $moved['public_url']]);
+        $subtitle->update(['file_name' => $fileName, 'file_path' => $relativePath, 'public_url' => null]);
     }
 
     /** @return array{string, string} */
-    private function availablePath(MediaItem $media, ?StorageServer $server, string $fileName, ?TrackSubtitle $current = null): array
+    private function availablePath(MediaItem $media, ?GatewayServer $gateway, string $fileName, ?TrackSubtitle $current = null): array
     {
         $directory = $this->namer->filesDir($media).'/subtitles';
         $extension = pathinfo($fileName, PATHINFO_EXTENSION);
@@ -75,17 +77,22 @@ class SubtitleStorageService
         for ($counter = 1; $counter <= 10000; $counter++) {
             $candidate = $stem.($counter > 1 ? '.'.$counter : '').'.'.$extension;
             $relativePath = $directory.'/'.$candidate;
-            $storedPath = $server ? $this->storage->storedPath($server, $relativePath) : $relativePath;
-            if ($current && $current->file_path === $storedPath) {
+            if ($current && $current->file_path === $relativePath) {
                 return [$candidate, $relativePath];
             }
 
-            $registered = TrackSubtitle::where('storage_server_id', $server?->id)
-                ->where('file_path', $storedPath)
+            $registered = TrackSubtitle::where('gateway_server_id', $gateway?->id)
+                ->where('file_path', $relativePath)
                 ->exists();
-            $exists = $registered || ($server
-                ? $this->storage->fileExists($server, $storedPath)
-                : Storage::disk('local')->exists($storedPath));
+
+            if ($registered) {
+                continue;
+            }
+
+            $exists = $gateway
+                ? (bool) (($this->gateways->statFile($gateway, ['path' => $relativePath])['exists'] ?? false))
+                : Storage::disk('local')->exists($relativePath);
+
             if (! $exists) {
                 return [$candidate, $relativePath];
             }

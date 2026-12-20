@@ -1662,9 +1662,9 @@ export default function AdminMediaPage() {
                                                                                     Takılmış
                                                                                 </span>
                                                                             )}
-                                                                            {archive.storage_server?.name && (
+                                                                            {archive.gateway_server?.name && (
                                                                                 <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#959ca3] text-[10px] font-medium">
-                                                                                    {archive.storage_server.name}
+                                                                                    {archive.gateway_server.name}
                                                                                 </span>
                                                                             )}
                                                                         </div>
@@ -2183,9 +2183,9 @@ export default function AdminMediaPage() {
                                                                     {t.edition}
                                                                 </span>
                                                             ) : null}
-                                                            {t.storage_server && (
+                                                            {t.gateway_server && (
                                                                 <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-sans font-semibold shrink-0">
-                                                                    {t.storage_server.name} ({t.storage_server.driver.toUpperCase()})
+                                                                    {t.gateway_server.name}
                                                                 </span>
                                                             )}
                                                             {t.is_renaming && (
@@ -2653,9 +2653,9 @@ export default function AdminMediaPage() {
                                                         <span className={`px-2 py-0.5 rounded-[6px] text-[10px] font-semibold ${statusBadge}`}>
                                                             {statusLabel}
                                                         </span>
-                                                        {archive.storage_server?.name && (
+                                                        {archive.gateway_server?.name && (
                                                             <span className="px-2 py-0.5 rounded-[6px] bg-[#263038] text-[#959ca3] text-[10px] font-medium">
-                                                                {archive.storage_server.name}
+                                                                {archive.gateway_server.name}
                                                             </span>
                                                         )}
                                                     </div>

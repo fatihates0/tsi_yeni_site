@@ -5,7 +5,9 @@ namespace App\Jobs;
 use App\Models\ConversionJob;
 use App\Models\User;
 use App\Services\AudioConversionRules;
-use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
+use App\Services\GatewaySelectorService;
+use App\Services\GatewayTokenService;
 use App\Services\VipAccessService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -30,10 +32,12 @@ class ConvertAudioTrackJob implements ShouldQueue
 
     public function handle(
         AudioConversionRules $rules,
-        ExternalStorageService $storage,
+        GatewaySelectorService $gatewaySelector,
+        GatewayTokenService $gatewayTokens,
+        GatewayClientService $gateways,
     ): void {
         Cache::lock(self::lockKey($this->conversionJobId), $this->timeout + 60)->get(
-            fn () => $this->convert($rules, $storage)
+            fn () => $this->convert($rules, $gatewaySelector, $gatewayTokens, $gateways)
         );
     }
 
@@ -42,11 +46,15 @@ class ConvertAudioTrackJob implements ShouldQueue
         return "conversion_worker:{$id}";
     }
 
-    private function convert(AudioConversionRules $rules, ExternalStorageService $storage): void
-    {
+    private function convert(
+        AudioConversionRules $rules,
+        GatewaySelectorService $gatewaySelector,
+        GatewayTokenService $gatewayTokens,
+        GatewayClientService $gateways,
+    ): void {
         @set_time_limit(0);
 
-        $job = ConversionJob::with(['audioTrack.storageServer'])->find($this->conversionJobId);
+        $job = ConversionJob::with(['audioTrack.gatewayServer'])->find($this->conversionJobId);
         if (! $job || $job->status === 'completed' || $job->status === 'failed' || Cache::get("conversion_cancel:{$this->conversionJobId}")) {
             Cache::forget("conversion_cancel:{$this->conversionJobId}");
 
@@ -67,9 +75,9 @@ class ConvertAudioTrackJob implements ShouldQueue
             return;
         }
 
-        $targetServer = $storage->pickRandomActive();
-        if (! $targetServer) {
-            $this->failJob($job, 'Dönüştürülen dosyanın yükleneceği aktif bir depolama sunucusu tanımlı değil.');
+        $targetGateway = $gatewaySelector->selectForUpload();
+        if (! $targetGateway) {
+            $this->failJob($job, 'Dönüştürülen dosyanın yükleneceği aktif bir Gateway sunucusu tanımlı değil.');
 
             return;
         }
@@ -92,17 +100,23 @@ class ConvertAudioTrackJob implements ShouldQueue
 
         $tmpInput = null;
         $tmpOutput = null;
-        $uploadResult = null;
+        $uploadedPath = null;
 
         try {
-            $sourceServer = $track->storageServer;
-            if ($sourceServer && $sourceServer->driver === 's3') {
-                // Read directly from presigned GET URL so the original object is never modified.
-                $inputTarget = $storage->presignGetUrl($sourceServer, $track->file_path, 3600);
-            } elseif ($sourceServer) {
-                $job->update(['stage' => "Kaynak dosya indiriliyor ({$sourceServer->name})..."]);
-                $tmpInput = $storage->downloadToTemp($sourceServer, $track->file_path);
-                $inputTarget = $tmpInput;
+            $selectedSource = $gatewaySelector->selectForModel($track);
+            if ($selectedSource) {
+                $issued = $gatewayTokens->issueDownloadUrl($selectedSource['gateway'], [
+                    'uid' => (int) ($job->user_id ?? 0),
+                    'kind' => 'track',
+                    'path' => $selectedSource['file_path'],
+                    'name' => $track->file_name ?: basename($selectedSource['file_path']),
+                    'max_bps' => 0,
+                    'max_conns' => 4,
+                    'prio' => 100,
+                    'exp' => now()->addHours(2)->timestamp,
+                    'track_id' => (int) $track->id,
+                ]);
+                $inputTarget = $issued['url'];
             } else {
                 $inputTarget = Storage::disk('local')->path($track->file_path);
                 if (! is_file($inputTarget)) {
@@ -190,7 +204,7 @@ class ConvertAudioTrackJob implements ShouldQueue
             $remoteKey = 'convert/'.$job->output_file;
 
             $job->update([
-                'stage' => "Depolama sunucusuna yükleniyor ({$targetServer->name})...",
+                'stage' => "Gateway sunucusuna yükleniyor ({$targetGateway->name})...",
                 'progress' => 92,
             ]);
 
@@ -198,9 +212,10 @@ class ConvertAudioTrackJob implements ShouldQueue
                 return;
             }
 
-            $uploadResult = $storage->upload($targetServer, $tmpOutput, $remoteKey, 'application/octet-stream');
+            $gateways->uploadFile($targetGateway, $tmpOutput, $remoteKey, $job->output_file);
+            $uploadedPath = $remoteKey;
 
-            $completed = DB::transaction(function () use ($job, $targetServer, $uploadResult, $outputSize) {
+            $completed = DB::transaction(function () use ($job, $targetGateway, $remoteKey, $outputSize) {
                 $user = $job->user_id ? User::whereKey($job->user_id)->lockForUpdate()->first() : null;
                 $locked = ConversionJob::whereKey($job->id)->lockForUpdate()->first();
                 if (! $locked || $locked->status !== 'processing') {
@@ -211,9 +226,9 @@ class ConvertAudioTrackJob implements ShouldQueue
                     app(VipAccessService::class)->incrementUsageAtomic($user, 'convert');
                 }
                 $locked->update([
-                    'storage_server_id' => $targetServer->id,
-                    'output_path' => $uploadResult['path'],
-                    'output_public_url' => $uploadResult['public_url'],
+                    'gateway_server_id' => $targetGateway->id,
+                    'output_path' => $remoteKey,
+                    'output_public_url' => null,
                     'output_size_bytes' => $outputSize,
                     'estimated_size' => $this->formatBytes($outputSize),
                     'status' => 'completed',
@@ -228,11 +243,14 @@ class ConvertAudioTrackJob implements ShouldQueue
             }, 3);
 
             if (! $completed) {
-                $storage->delete($targetServer, $uploadResult['path']);
+                $gateways->deleteFile($targetGateway, ['path' => $remoteKey]);
             }
         } catch (Throwable $e) {
-            if ($uploadResult && ! ConversionJob::whereKey($job->id)->where('status', 'completed')->exists()) {
-                $storage->delete($targetServer, $uploadResult['path']);
+            if ($uploadedPath && ! ConversionJob::whereKey($job->id)->where('status', 'completed')->exists()) {
+                try {
+                    $gateways->deleteFile($targetGateway, ['path' => $uploadedPath]);
+                } catch (Throwable) {
+                }
             }
             $this->failJob($job, $e->getMessage());
             report($e);

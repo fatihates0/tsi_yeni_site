@@ -1,7 +1,6 @@
 <?php
 
 use App\Jobs\AuditMediaStorage;
-use App\Jobs\RunStorageTransfer;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -38,8 +37,6 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->runInBackground();
 }
 
-Schedule::call([RunStorageTransfer::class, 'dispatchDue'])->name('dispatch-storage-transfers')->everyMinute()->onOneServer();
-
 // Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
 Schedule::command('uploads:clean-stale --hours=2')
     ->hourly()
@@ -61,3 +58,9 @@ Schedule::call([AuditMediaStorage::class, 'start'])->name('audit-media-storage')
 Schedule::command('vip:process-lifecycle')
     ->hourly()
     ->withoutOverlapping(10);
+
+// Hourly sweep of Gateway files whose parent MediaItem was deleted > 48h ago and not re-added.
+Schedule::command('gateway:clean-pending-deletions')
+    ->hourly()
+    ->withoutOverlapping(10)
+    ->onOneServer();

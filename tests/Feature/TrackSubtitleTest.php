@@ -3,11 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\AudioTrack;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
-use App\Models\StorageServer;
 use App\Models\TrackSubtitle;
 use App\Models\User;
-use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
@@ -200,15 +200,23 @@ class TrackSubtitleTest extends TestCase
     {
         Storage::fake('local');
         $series = MediaItem::create(['slug' => 'remote-series', 'type' => 'series', 'title' => 'Series', 'imdb_id' => 'tt0903747']);
-        $server = StorageServer::create(['name' => 'Disk', 'driver' => 's3', 'host' => 'https://example.test', 'bucket' => 'media', 'base_path' => 'root', 'is_active' => true]);
-        $oldPath = 'root/files/tt0903747/subtitles/S02E01.Forced.srt';
-        $newPath = 'root/files/tt0903747/subtitles/Series.S02E01.Forced.srt';
-        $storage = $this->partialMock(ExternalStorageService::class);
-        $storage->shouldReceive('fileExists')->twice()->andReturnFalse();
-        $storage->shouldReceive('upload')->once()->withArgs(fn ($target, $temp, $key) => $target->id === $server->id && $key === 'files/tt0903747/subtitles/S02E01.Forced.srt')
-            ->andReturn(['path' => $oldPath, 'public_url' => 'https://example.test/old']);
-        $storage->shouldReceive('rename')->once()->withArgs(fn ($target, $source, $destination) => $target->id === $server->id && $source === $oldPath && $destination === 'files/tt0903747/subtitles/Series.S02E01.Forced.srt')
-            ->andReturn(['path' => $newPath, 'public_url' => 'https://example.test/new']);
+        $gateway = GatewayServer::create([
+            'name' => 'GW Disk',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+            'last_heartbeat_at' => now(),
+        ]);
+        $oldPath = 'files/tt0903747/subtitles/S02E01.Forced.srt';
+        $newPath = 'files/tt0903747/subtitles/Series.S02E01.Forced.srt';
+        $gateways = $this->partialMock(GatewayClientService::class);
+        $gateways->shouldReceive('statFile')->twice()->andReturn(['exists' => false]);
+        $gateways->shouldReceive('uploadFile')->once()->withArgs(fn ($target, $temp, $key) => $target->id === $gateway->id && $key === $oldPath)
+            ->andReturn(['ok' => true]);
+        $gateways->shouldReceive('renameFile')->once()->withArgs(fn ($target, $payload) => $target->id === $gateway->id && $payload['from'] === $oldPath && $payload['to'] === $newPath)
+            ->andReturn(['ok' => true]);
 
         $subtitle = $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->post("/api/admin/media/{$series->id}/subtitles", ['file' => UploadedFile::fake()->create('Series.S02E01.Forced.srt')])
@@ -222,7 +230,7 @@ class TrackSubtitleTest extends TestCase
 
         $this->assertDatabaseHas('track_subtitles', [
             'id' => $subtitle['id'], 'audio_track_id' => $track->id, 'file_name' => 'Series.S02E01.Forced.srt',
-            'file_path' => $newPath, 'public_url' => 'https://example.test/new',
+            'file_path' => $newPath,
         ]);
     }
 
@@ -230,15 +238,23 @@ class TrackSubtitleTest extends TestCase
     {
         Storage::fake('local');
         $series = MediaItem::create(['slug' => 'remote-error', 'type' => 'series', 'title' => 'Series', 'imdb_id' => 'tt0903747']);
-        $server = StorageServer::create(['name' => 'Disk', 'driver' => 's3', 'host' => 'https://example.test', 'bucket' => 'media', 'is_active' => true]);
+        $gateway = GatewayServer::create([
+            'name' => 'GW Disk',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+            'last_heartbeat_at' => now(),
+        ]);
         $subtitle = TrackSubtitle::create([
-            'media_item_id' => $series->id, 'storage_server_id' => $server->id, 'season_number' => 2, 'episode_number' => 1,
+            'media_item_id' => $series->id, 'gateway_server_id' => $gateway->id, 'season_number' => 2, 'episode_number' => 1,
             'file_name' => 'S02E01.srt', 'original_file_name' => 'S02E01.srt', 'file_path' => 'files/tt0903747/subtitles/S02E01.srt',
             'extension' => 'srt', 'is_forced' => false,
         ]);
-        $storage = $this->partialMock(ExternalStorageService::class);
-        $storage->shouldReceive('fileExists')->once()->andReturnFalse();
-        $storage->shouldReceive('rename')->once()->andThrow(new \RuntimeException('Rename failed'));
+        $gateways = $this->partialMock(GatewayClientService::class);
+        $gateways->shouldReceive('statFile')->once()->andReturn(['exists' => false]);
+        $gateways->shouldReceive('renameFile')->once()->andThrow(new \RuntimeException('Rename failed'));
 
         $track = AudioTrack::create([
             'media_item_id' => $series->id,

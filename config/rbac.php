@@ -362,46 +362,6 @@ return [
                 ],
             ],
         ],
-        'storage' => [
-            'label' => 'Depolama & Transferler',
-            'permissions' => [
-                'storage.view' => [
-                    'page' => 'storage',
-                    'action' => 'view',
-                    'label' => 'Depolama Sunucularını Görüntüle',
-                    'description' => 'Depolama sunucularını ve doluluk oranlarını görüntüler.',
-                    'is_sensitive' => false,
-                ],
-                'storage.manage' => [
-                    'page' => 'storage',
-                    'action' => 'manage',
-                    'label' => 'Depolama Sunucularını Yönet',
-                    'description' => 'Depolama sunucusu ekler, düzenler veya siler.',
-                    'is_sensitive' => true,
-                ],
-                'storage.test' => [
-                    'page' => 'storage',
-                    'action' => 'test',
-                    'label' => 'Sunucu Bağlantısını Test Et',
-                    'description' => 'Depolama sunucularına bağlantı ve yazma testi yapar.',
-                    'is_sensitive' => false,
-                ],
-                'storage.transfers.view' => [
-                    'page' => 'storage',
-                    'action' => 'transfers_view',
-                    'label' => 'Transferleri Görüntüle',
-                    'description' => 'Sunucular arası dosya transfer işlemlerini görüntüler.',
-                    'is_sensitive' => false,
-                ],
-                'storage.transfers.manage' => [
-                    'page' => 'storage',
-                    'action' => 'transfers_manage',
-                    'label' => 'Transferleri Yönet',
-                    'description' => 'Yeni dosya transferi başlatır, iptal eder veya temizler.',
-                    'is_sensitive' => true,
-                ],
-            ],
-        ],
         'gateways' => [
             'label' => 'Gateway Sunucuları & Trafik',
             'permissions' => [

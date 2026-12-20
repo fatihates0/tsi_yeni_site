@@ -18,11 +18,6 @@ class TrackSubtitle extends Model
         return $this->belongsTo(AudioTrack::class);
     }
 
-    public function storageServer(): BelongsTo
-    {
-        return $this->belongsTo(StorageServer::class);
-    }
-
     public function gatewayServer(): BelongsTo
     {
         return $this->belongsTo(GatewayServer::class);

@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
 use Database\Factories\SeasonArchiveFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -32,11 +31,6 @@ class SeasonArchive extends Model
     public function mediaItem(): BelongsTo
     {
         return $this->belongsTo(MediaItem::class);
-    }
-
-    public function storageServer(): BelongsTo
-    {
-        return $this->belongsTo(StorageServer::class);
     }
 
     public function gatewayServer(): BelongsTo
@@ -91,7 +85,7 @@ class SeasonArchive extends Model
         return $this->isActive() && $this->updated_at !== null && $this->updated_at->lt(now()->subMinutes(self::STUCK_MINUTES));
     }
 
-    public function deleteStoredFile(ExternalStorageService $storage): void
+    public function deleteStoredFile(): void
     {
         if (! $this->file_path) {
             return;
@@ -110,16 +104,9 @@ class SeasonArchive extends Model
             return;
         }
 
-        if ($server = $this->storageServer) {
-            $storage->delete($server, $this->file_path);
-            $remains = $storage->fileExists($server, $this->file_path);
-        } else {
-            $disk = Storage::disk('local');
-            $disk->delete($this->file_path);
-            $remains = $disk->exists($this->file_path);
-        }
-
-        if ($remains) {
+        $disk = Storage::disk('local');
+        $disk->delete($this->file_path);
+        if ($disk->exists($this->file_path)) {
             throw new RuntimeException('Sezon ZIP dosyası depolamadan silinemedi.');
         }
     }

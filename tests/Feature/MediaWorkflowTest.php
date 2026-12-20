@@ -7,20 +7,18 @@ use App\Jobs\ConvertAudioTrackJob;
 use App\Models\AudioRequest;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
-use App\Models\StorageServer;
 use App\Models\User;
 use App\Models\VipPlan;
-use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use App\Services\VipAccessService;
-use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
-use ZipArchive;
 
 class MediaWorkflowTest extends TestCase
 {
@@ -113,7 +111,6 @@ class MediaWorkflowTest extends TestCase
         $user = $this->createUserWithActivePlan([], $plan);
         $otherUser = $this->createUserWithActivePlan([], $plan);
         $outsider = $this->createUserWithActivePlan([], $plan);
-        $server = StorageServer::create(['name' => 'ZIP', 'driver' => 's3', 'host' => 'https://objects.example.test', 'bucket' => 'media']);
         $track = $this->createTrack();
         Storage::disk('local')->put($track->file_path, 'audio');
 
@@ -134,28 +131,10 @@ class MediaWorkflowTest extends TestCase
         $this->assertSame('zip_hazirla', $job->queue);
         $archive = SeasonArchive::where('uuid', $job->uuid)->firstOrFail();
         $expectedPath = 'compress/tt1234567/test-yapimi_S01_TR_Pack.zip';
-        $storage = $this->partialMock(ExternalStorageService::class);
-        $storage->shouldReceive('upload')->once()->andReturnUsing(function (StorageServer $target, string $temp, string $key, string $mime, Closure $onProgress) use ($server, $expectedPath, $archive) {
-            $this->assertSame($server->id, $target->id);
-            $this->assertSame($expectedPath, $key);
-            $this->assertSame('application/zip', $mime);
-            $zip = new ZipArchive;
-            $this->assertTrue($zip->open($temp));
-            $this->assertSame('audio', $zip->getFromIndex(0));
-            $zip->close();
 
-            $onProgress(0.5);
-            $this->assertSame(87, $archive->fresh()->progress);
-            $this->assertSame('Depolama sunucusuna aktarılıyor', $archive->fresh()->stage);
-
-            return ['path' => $key, 'public_url' => null];
-        });
-        $storage->shouldReceive('fileExists')->once()->withArgs(
-            fn (StorageServer $target, string $key) => $target->id === $server->id && $key === $expectedPath
-        )->andReturnTrue();
-
-        $job->handle($storage);
+        $job->handle();
         Storage::disk('local')->assertMissing("season-archives/{$job->uuid}.zip.part");
+        Storage::disk('local')->assertExists($expectedPath);
 
         $downloadUrl = $this->getJson($statusUrl)->assertJsonPath('status', 'ready')->assertJsonPath('progress', 100)->json('download_url');
         $this->getJson('/api/notifications')
@@ -166,49 +145,33 @@ class MediaWorkflowTest extends TestCase
             ->assertJsonPath('data.0.data.url', $downloadUrl);
         $this->actingAs($outsider)->getJson($downloadUrl)->assertNotFound();
         $this->travel(2)->days();
-        $redirect = $this->actingAs($user)->get($downloadUrl)->assertRedirect();
-        $this->assertStringStartsWith('https://objects.example.test/media/'.$expectedPath.'?', $redirect->headers->get('Location'));
+        $this->actingAs($user)->get($downloadUrl)->assertDownload('test-yapimi_S01_TR_Pack.zip');
         $this->assertSame(now()->toDateTimeString(), $archive->fresh()->last_download_at->toDateTimeString());
         $this->assertSame(now()->addDays(3)->toDateTimeString(), $archive->fresh()->expires_at->toDateTimeString());
         $this->assertDatabaseCount('download_logs', 1);
     }
 
-    public function test_season_archive_uses_the_existing_private_source_server(): void
+    public function test_season_archive_uses_the_existing_gateway_server(): void
     {
         Storage::fake('local');
         Queue::fake();
-        $existing = StorageServer::create(['name' => 'Ses arşivi', 'driver' => 'ftp', 'host' => 'ftp.example.test']);
-        StorageServer::create(['name' => 'Başka sunucu', 'driver' => 's3', 'host' => 'https://objects.example.test', 'bucket' => 'media']);
+        $gateway = GatewayServer::create([
+            'name' => 'Ses GW',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+            'last_heartbeat_at' => now(),
+        ]);
         $track = $this->createTrack();
-        $track->update(['storage_server_id' => $existing->id]);
+        $track->update(['gateway_server_id' => $gateway->id]);
         $user = $this->createUserWithActivePlan();
 
-        $queued = $this->actingAs($user)->postJson("/api/media/{$track->media_item_id}/seasons/1/zip")->assertAccepted();
-        $job = Queue::pushed(BuildSeasonArchive::class)->sole();
-        $archive = SeasonArchive::where('uuid', $job->uuid)->firstOrFail();
-        $this->assertSame($existing->id, $archive->storage_server_id);
-
-        Storage::disk('local')->put('temporary-source.ac3', 'audio');
-        $storage = $this->partialMock(ExternalStorageService::class);
-        $storage->shouldReceive('downloadToTemp')->once()->withArgs(
-            fn (StorageServer $server, string $path) => $server->id === $existing->id && $path === $track->file_path
-        )->andReturn(Storage::disk('local')->path('temporary-source.ac3'));
-        $storage->shouldReceive('upload')->once()->andReturnUsing(function (StorageServer $server, string $temp, string $key) use ($existing) {
-            $this->assertSame($existing->id, $server->id);
-            $this->assertSame('compress/tt1234567/test-yapimi_S01_TR_Pack.zip', $key);
-
-            return ['path' => $key, 'public_url' => null];
-        });
-        $storage->shouldReceive('fileExists')->once()->andReturnTrue();
-        $storage->shouldReceive('streamToOutput')->once()->withArgs(
-            fn (StorageServer $server, string $path) => $server->id === $existing->id && $path === $archive->destination_key
-        )->andReturnUsing(function () {
-            echo 'ZIP bytes';
-        });
-
-        $job->handle($storage);
-        $downloadUrl = $this->getJson($queued->json('status_url'))->assertJsonPath('status', 'ready')->json('download_url');
-        $this->get($downloadUrl)->assertDownload('test-yapimi_S01_TR_Pack.zip')->assertStreamedContent('ZIP bytes');
+        $res = $this->actingAs($user)->postJson("/api/media/{$track->media_item_id}/seasons/1/zip")->assertOk();
+        $res->assertJsonPath('status', 'ready')
+            ->assertJsonPath('stream', true);
+        $this->assertStringStartsWith('http://127.0.0.1:18080/dl/', $res->json('download_url'));
     }
 
     public function test_admin_can_list_download_and_delete_ready_season_archives(): void
@@ -243,20 +206,23 @@ class MediaWorkflowTest extends TestCase
         Storage::fake('local');
         $local = SeasonArchive::factory()->ready()->create(['expires_at' => now()->subMinute()]);
         Storage::disk('local')->put($local->file_path, 'ZIP');
-        $server = StorageServer::create(['name' => 'ZIP', 'driver' => 's3', 'host' => 'https://objects.example.test', 'bucket' => 'media']);
-        $expired = SeasonArchive::factory()->ready()->create(['storage_server_id' => $server->id, 'expires_at' => now()->subMinute()]);
-        $unavailable = SeasonArchive::factory()->ready()->create(['storage_server_id' => $server->id, 'expires_at' => now()->subMinute()]);
-        $recent = SeasonArchive::factory()->ready()->create(['storage_server_id' => $server->id, 'last_download_at' => now()->subDays(2)]);
-        $storage = $this->mock(ExternalStorageService::class);
-        foreach ([$expired, $unavailable] as $archive) {
-            $storage->shouldReceive('delete')->once()->withArgs(fn (StorageServer $target, string $path) => $path === $archive->file_path);
-        }
-        $storage->shouldReceive('fileExists')->once()->withArgs(
-            fn (StorageServer $target, string $path) => $path === $expired->file_path
-        )->andReturnFalse();
-        $storage->shouldReceive('fileExists')->once()->withArgs(
-            fn (StorageServer $target, string $path) => $path === $unavailable->file_path
-        )->andReturnTrue();
+        $gateway = GatewayServer::create([
+            'name' => 'ZIP GW',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+        ]);
+        $expired = SeasonArchive::factory()->ready()->create(['gateway_server_id' => $gateway->id, 'expires_at' => now()->subMinute()]);
+        $unavailable = SeasonArchive::factory()->ready()->create(['gateway_server_id' => $gateway->id, 'expires_at' => now()->subMinute()]);
+        $recent = SeasonArchive::factory()->ready()->create(['gateway_server_id' => $gateway->id, 'last_download_at' => now()->subDays(2)]);
+        $gateways = $this->mock(GatewayClientService::class);
+        $gateways->shouldReceive('deleteFile')->once()->withArgs(
+            fn (GatewayServer $target, array $payload) => ($payload['path'] ?? null) === $expired->file_path
+        )->andReturn(['ok' => true]);
+        $gateways->shouldReceive('deleteFile')->once()->withArgs(
+            fn (GatewayServer $target, array $payload) => ($payload['path'] ?? null) === $unavailable->file_path
+        )->andThrow(new \RuntimeException('Gateway unreachable'));
 
         $this->artisan('season-archives:clean-expired')->assertFailed();
         $this->assertModelMissing($expired);

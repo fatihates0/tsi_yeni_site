@@ -410,9 +410,9 @@ class RbacSystemTest extends TestCase
         $auditService = app(AuditLogService::class);
         $auditService->log(
             actor: $superAdmin,
-            action: 'admin.storage_server.created',
-            module: 'storage',
-            targetType: 'StorageServer',
+            action: 'admin.gateway.created',
+            module: 'gateways',
+            targetType: 'GatewayServer',
             targetId: '42',
             newValues: [
                 'host' => 's3.example.com',
@@ -433,7 +433,7 @@ class RbacSystemTest extends TestCase
             targetId: '99',
         );
 
-        $logEntry = AdminAuditLog::where('action', 'admin.storage_server.created')->firstOrFail();
+        $logEntry = AdminAuditLog::where('action', 'admin.gateway.created')->firstOrFail();
         $this->assertSame('[REDACTED]', $logEntry->new_values['password']);
         $this->assertSame('[REDACTED]', $logEntry->new_values['api_key']);
         $this->assertSame('[REDACTED]', $logEntry->new_values['nested']['client_secret']);
@@ -447,12 +447,12 @@ class RbacSystemTest extends TestCase
 
         // Audit log filtering & redaction
         $res = $this->actingAs($otherAdmin)
-            ->getJson('/api/admin/audit-logs?module=storage&search=42')
+            ->getJson('/api/admin/audit-logs?module=gateways&search=42')
             ->assertOk();
 
         $data = $res->json('logs.data');
         $this->assertCount(1, $data);
-        $this->assertSame('admin.storage_server.created', $data[0]['action']);
+        $this->assertSame('admin.gateway.created', $data[0]['action']);
     }
 
     public function test_user_management_endpoints_cannot_bypass_rbac_or_target_higher_admins(): void

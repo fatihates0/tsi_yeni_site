@@ -14,7 +14,6 @@ use App\Http\Controllers\Api\GatewayCallbackController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
-use App\Http\Controllers\Api\StorageTransferController;
 use App\Http\Controllers\Api\SupportController;
 use Illuminate\Support\Facades\Route;
 
@@ -184,18 +183,6 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb'])->middleware('permission:media.imdb.sync');
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings'])->middleware('permission:media.imdb.sync');
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus'])->middleware('permission:media.imdb.sync');
-
-    Route::get('/storage-transfers', [StorageTransferController::class, 'index'])->middleware('permission:storage.transfers.view');
-    Route::post('/storage-transfers', [StorageTransferController::class, 'store'])->middleware(['throttle:user-writes', 'permission:storage.transfers.manage']);
-    Route::get('/storage-transfers/{transfer}/files', [StorageTransferController::class, 'files'])->whereNumber('transfer')->middleware('permission:storage.transfers.view');
-    Route::post('/storage-transfers/{transfer}/retry', [StorageTransferController::class, 'retry'])->whereNumber('transfer')->middleware(['throttle:user-writes', 'permission:storage.transfers.manage']);
-
-    Route::get('/storage-servers', [AdminController::class, 'storageServersIndex'])->middleware('permission:storage.view');
-    Route::post('/storage-servers', [AdminController::class, 'storageServerStore'])->middleware('permission:storage.manage');
-    Route::put('/storage-servers/{id}', [AdminController::class, 'storageServerUpdate'])->middleware('permission:storage.manage');
-    Route::delete('/storage-servers/{id}', [AdminController::class, 'storageServerDestroy'])->middleware('permission:storage.manage');
-    Route::post('/storage-servers/{id}/test', [AdminController::class, 'storageServerTest'])->middleware('permission:storage.test');
-    Route::post('/storage-servers/{id}/cors', [AdminController::class, 'storageServerConfigureCors'])->middleware('permission:storage.manage');
 
     Route::get('/system/status', [AdminController::class, 'systemStatus'])->middleware('permission:settings.view');
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');

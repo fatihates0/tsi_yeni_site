@@ -4,10 +4,8 @@ namespace App\Jobs;
 
 use App\Models\AudioTrack;
 use App\Models\SeasonArchive;
-use App\Models\StorageServer;
 use App\Models\User;
 use App\Notifications\MediaReadyNotification;
-use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -40,7 +38,7 @@ class BuildSeasonArchive implements ShouldQueue
         return "season_archive_cancel:{$uuid}";
     }
 
-    public function handle(ExternalStorageService $storage): void
+    public function handle(): void
     {
         if (Cache::get(self::cancelCacheKey($this->uuid))) {
             SeasonArchive::cleanupLocalTempFiles($this->uuid);
@@ -57,8 +55,7 @@ class BuildSeasonArchive implements ShouldQueue
             return;
         }
 
-        $archive = SeasonArchive::with(['storageServer', 'gatewayServer'])->where('uuid', $this->uuid)->firstOrFail();
-        $server = $archive->storageServer;
+        $archive = SeasonArchive::with(['gatewayServer'])->where('uuid', $this->uuid)->firstOrFail();
         if (! $archive->destination_key) {
             $this->failed(null);
 
@@ -107,11 +104,8 @@ class BuildSeasonArchive implements ShouldQueue
         $disk->makeDirectory('season-archives');
         $temporaryPath = $disk->path("season-archives/{$this->uuid}.zip.part");
         $zip = new ZipArchive;
-        $temporaryFiles = [];
         $opened = false;
-        $uploadStarted = false;
         $movedLocal = false;
-        $storedPath = null;
         $relativePath = $archive->destination_key;
         $cancelDetected = false;
         $lastCancelCheck = 0.0;
@@ -136,7 +130,7 @@ class BuildSeasonArchive implements ShouldQueue
             return false;
         };
 
-        $tracks = AudioTrack::with('storageServer')->whereIn('id', $archive->track_ids)->get()->keyBy('id');
+        $tracks = AudioTrack::whereIn('id', $archive->track_ids)->get()->keyBy('id');
 
         try {
             $opened = $zip->open($temporaryPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true;
@@ -156,12 +150,7 @@ class BuildSeasonArchive implements ShouldQueue
                     throw new RuntimeException('Sezon paketindeki ses dosyalarından biri artık hazır değil.');
                 }
 
-                if ($track->storageServer) {
-                    $source = $storage->downloadToTemp($track->storageServer, $track->file_path, $shouldCancel);
-                    $temporaryFiles[] = $source;
-                } else {
-                    $source = $disk->path($track->file_path);
-                }
+                $source = $disk->path($track->file_path);
 
                 if ($this->isCancelled()) {
                     $cancelDetected = true;
@@ -204,36 +193,18 @@ class BuildSeasonArchive implements ShouldQueue
                 throw new RuntimeException('Sezon paketi yazılamadı.');
             }
 
-            if ($server) {
-                $storedPath = $storage->storedPath($server, $relativePath);
-                $archive->update(['file_path' => $storedPath]);
-                $uploadStarted = true;
-                $this->progress($archive, 75, 'Depolama sunucusuna aktarılıyor');
-                $result = $storage->upload(
-                    $server,
-                    $temporaryPath,
-                    $relativePath,
-                    'application/zip',
-                    fn (float $fraction) => $this->progress(
-                        $archive, 75 + (int) floor(24 * $fraction), 'Depolama sunucusuna aktarılıyor'
-                    ),
-                    $shouldCancel
-                );
-                $filePath = $result['path'];
-            } else {
-                $this->progress($archive, 75, 'Yerel depolamaya kaydediliyor');
-                if ($this->isCancelled()) {
-                    $cancelDetected = true;
+            $this->progress($archive, 75, 'Yerel depolamaya kaydediliyor');
+            if ($this->isCancelled()) {
+                $cancelDetected = true;
 
-                    return;
-                }
-                $archive->update(['file_path' => $relativePath]);
-                if (! $disk->move("season-archives/{$this->uuid}.zip.part", $relativePath)) {
-                    throw new RuntimeException('ZIP dosyası yerel depolamaya kaydedilemedi.');
-                }
-                $movedLocal = true;
-                $filePath = $relativePath;
+                return;
             }
+            $archive->update(['file_path' => $relativePath]);
+            if (! $disk->move("season-archives/{$this->uuid}.zip.part", $relativePath)) {
+                throw new RuntimeException('ZIP dosyası yerel depolamaya kaydedilemedi.');
+            }
+            $movedLocal = true;
+            $filePath = $relativePath;
 
             $completed = DB::transaction(function () use ($filePath): bool {
                 $locked = SeasonArchive::where('uuid', $this->uuid)->lockForUpdate()->first();
@@ -254,7 +225,7 @@ class BuildSeasonArchive implements ShouldQueue
 
             if (! $completed) {
                 $cancelDetected = true;
-                $this->cleanupDestinationFile($storage, $server, $storedPath, $movedLocal ? $relativePath : null);
+                $this->cleanupDestinationFile($movedLocal ? $relativePath : null);
 
                 return;
             }
@@ -267,18 +238,9 @@ class BuildSeasonArchive implements ShouldQueue
             )));
         } catch (Throwable $error) {
             if ($cancelDetected || $this->isCancelled()) {
-                $this->cleanupDestinationFile(
-                    $storage,
-                    $server,
-                    $uploadStarted ? $storedPath : null,
-                    $movedLocal ? $relativePath : null
-                );
+                $this->cleanupDestinationFile($movedLocal ? $relativePath : null);
 
                 return;
-            }
-
-            if ($uploadStarted && $server && $storedPath) {
-                $storage->delete($server, $storedPath);
             }
 
             throw $error;
@@ -288,9 +250,6 @@ class BuildSeasonArchive implements ShouldQueue
             }
             @unlink($temporaryPath);
             SeasonArchive::cleanupLocalTempFiles($this->uuid);
-            foreach ($temporaryFiles as $temporaryFile) {
-                @unlink($temporaryFile);
-            }
         }
     }
 
@@ -303,12 +262,8 @@ class BuildSeasonArchive implements ShouldQueue
         return ! SeasonArchive::where('uuid', $this->uuid)->whereIn('status', ['queued', 'processing'])->exists();
     }
 
-    private function cleanupDestinationFile(ExternalStorageService $storage, ?StorageServer $server, ?string $remotePath, ?string $localRelativePath): void
+    private function cleanupDestinationFile(?string $localRelativePath): void
     {
-        if ($server && $remotePath) {
-            $storage->delete($server, $remotePath);
-        }
-
         if ($localRelativePath) {
             Storage::disk('local')->delete($localRelativePath);
         }

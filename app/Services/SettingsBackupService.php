@@ -6,7 +6,6 @@ use App\Models\AudioCodec;
 use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\FpsProfile;
-use App\Models\StorageServer;
 use App\Models\VipPlan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,7 +31,7 @@ class SettingsBackupService
             throw new RuntimeException('Geçici yedek dosyası oluşturulamadı.');
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($tmpPath, ZipArchive::OVERWRITE | ZipArchive::CREATE) !== true) {
             @unlink($tmpPath);
             throw new RuntimeException('ZIP arşivi oluşturulamadı.');
@@ -89,24 +88,6 @@ class SettingsBackupService
             ];
         })->values()->all();
 
-        $storageServers = StorageServer::orderBy('id')->get()->map(function (StorageServer $srv) {
-            return [
-                'name' => $srv->name,
-                'driver' => $srv->driver,
-                'host' => $srv->host,
-                'port' => $srv->port,
-                'username' => $srv->username,
-                'password' => $srv->password,
-                'bucket' => $srv->bucket,
-                'region' => $srv->region,
-                'base_path' => $srv->base_path,
-                'public_url' => $srv->public_url,
-                'use_path_style' => (bool) $srv->use_path_style,
-                'verify_ssl' => (bool) $srv->verify_ssl,
-                'is_active' => (bool) $srv->is_active,
-            ];
-        })->values()->all();
-
         $vipPlans = VipPlan::with('audioCodecs:id,name')->orderBy('sort_order')->orderBy('id')->get()->map(function (VipPlan $p) {
             return [
                 'name' => $p->name,
@@ -151,7 +132,6 @@ class SettingsBackupService
             'fps_profiles' => $fpsProfiles,
             'audio_editions' => $audioEditions,
             'audio_codecs' => $audioCodecs,
-            'storage_servers' => $storageServers,
             'vip_plans' => $vipPlans,
         ];
 
@@ -172,7 +152,7 @@ class SettingsBackupService
             throw new RuntimeException('Sunucuda PHP ZipArchive eklentisi yüklü değil.');
         }
 
-        $zip = new ZipArchive();
+        $zip = new ZipArchive;
         if ($zip->open($zipPath) !== true) {
             throw new RuntimeException('ZIP dosyası açılamadı. Dosyanın geçerli bir ayar yedeği olduğundan emin olun.');
         }
@@ -194,7 +174,6 @@ class SettingsBackupService
                 'fps_profiles' => 0,
                 'audio_editions' => 0,
                 'audio_codecs' => 0,
-                'storage_servers' => 0,
                 'vip_plans' => 0,
                 'images' => 0,
             ];
@@ -271,29 +250,6 @@ class SettingsBackupService
                     }
                     AudioCodec::updateOrCreate(['name' => trim((string) $row['name'])], $attrs);
                     $counts['audio_codecs']++;
-                }
-
-                foreach (($data['storage_servers'] ?? []) as $row) {
-                    if (! is_array($row) || empty($row['name']) || empty($row['driver']) || empty($row['host'])) {
-                        continue;
-                    }
-                    StorageServer::updateOrCreate(
-                        ['name' => trim((string) $row['name']), 'driver' => trim((string) $row['driver'])],
-                        [
-                            'host' => trim((string) $row['host']),
-                            'port' => $row['port'] ?? null,
-                            'username' => $row['username'] ?? null,
-                            'password' => $row['password'] ?? null,
-                            'bucket' => $row['bucket'] ?? null,
-                            'region' => $row['region'] ?? null,
-                            'base_path' => $row['base_path'] ?? null,
-                            'public_url' => $row['public_url'] ?? null,
-                            'use_path_style' => (bool) ($row['use_path_style'] ?? false),
-                            'verify_ssl' => (bool) ($row['verify_ssl'] ?? true),
-                            'is_active' => (bool) ($row['is_active'] ?? true),
-                        ]
-                    );
-                    $counts['storage_servers']++;
                 }
 
                 foreach (($data['vip_plans'] ?? []) as $row) {

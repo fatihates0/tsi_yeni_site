@@ -18,11 +18,10 @@ use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\FpsProfile;
 use App\Models\GatewayFileReplica;
+use App\Models\GatewayPendingDeletion;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
-use App\Models\StorageServer;
-use App\Models\StorageTransfer;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
@@ -32,7 +31,6 @@ use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\AuditLogService;
 use App\Services\CatalogReadiness;
-use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
 use App\Services\GatewaySelectorService;
 use App\Services\GatewayTokenService;
@@ -111,7 +109,7 @@ class AdminController extends Controller
     public function mediaIndex(Request $request): JsonResponse
     {
         $query = MediaItem::with([
-            'tracks.storageServer:id,name,driver',
+            'tracks.gatewayServer:id,name,status',
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
@@ -240,7 +238,7 @@ class AdminController extends Controller
             $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
             if ($existing) {
                 $existing->load([
-                    'tracks.storageServer:id,name,driver',
+                    'tracks.gatewayServer:id,name,status',
                     'tracks.audioSourceRef:id,name,image_path,bg_color',
                     'tracks.fpsProfileRef:id,name,image_path',
                     'tracks.audioEditionRef:id,name,image_path',
@@ -363,7 +361,7 @@ class AdminController extends Controller
     {
         MediaItem::findOrFail($mediaId);
 
-        $archives = SeasonArchive::with('storageServer:id,name,driver')
+        $archives = SeasonArchive::with('gatewayServer:id,name,status')
             ->where('media_item_id', $mediaId)
             ->orderBy('season')
             ->orderBy('archive_name')
@@ -378,7 +376,7 @@ class AdminController extends Controller
     {
         $archives = SeasonArchive::with([
             'mediaItem:id,title,poster_url',
-            'storageServer:id,name,driver',
+            'gatewayServer:id,name,status',
         ])
             ->latest()
             ->get()
@@ -395,7 +393,7 @@ class AdminController extends Controller
         abort_unless($request->isMethod('GET'), 405);
 
         $archive = SeasonArchive::where('uuid', $uuid)->where('status', 'ready')->whereNotNull('file_path')
-            ->with(['storageServer', 'gatewayServer'])->firstOrFail();
+            ->with(['gatewayServer'])->firstOrFail();
 
         if ($request->user()) {
             $gatewayDownload = $downloads->issueSeasonArchiveGatewayDownload($request->user(), $archive, $request->ip());
@@ -407,10 +405,10 @@ class AdminController extends Controller
         return $downloads->seasonArchiveResponse($archive);
     }
 
-    public function seasonArchiveCancel(string $uuid, ExternalStorageService $storage): JsonResponse
+    public function seasonArchiveCancel(string $uuid): JsonResponse
     {
-        $cancelled = DB::transaction(function () use ($uuid, $storage): ?SeasonArchive {
-            $archive = SeasonArchive::with(['storageServer', 'gatewayServer'])->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
+        $cancelled = DB::transaction(function () use ($uuid): ?SeasonArchive {
+            $archive = SeasonArchive::with(['gatewayServer'])->where('uuid', $uuid)->lockForUpdate()->firstOrFail();
 
             if (! $archive->isActive()) {
                 return null;
@@ -428,14 +426,7 @@ class AdminController extends Controller
                 }
             }
 
-            if ($archive->storageServer) {
-                $remotePath = $archive->file_path ?: ($archive->destination_key
-                    ? $storage->storedPath($archive->storageServer, $archive->destination_key)
-                    : null);
-                if ($remotePath) {
-                    $storage->delete($archive->storageServer, $remotePath);
-                }
-            } elseif ($archive->file_path) {
+            if ($archive->file_path && ! $archive->gateway_server_id) {
                 Storage::disk('local')->delete($archive->file_path);
             }
 
@@ -448,7 +439,7 @@ class AdminController extends Controller
             ]);
             $archive->requesters()->detach();
 
-            return $archive->fresh(['storageServer:id,name,driver']);
+            return $archive->fresh(['gatewayServer:id,name,status']);
         }, 3);
 
         if (! $cancelled) {
@@ -463,9 +454,9 @@ class AdminController extends Controller
         ]);
     }
 
-    public function seasonArchiveDestroy(string $uuid, ExternalStorageService $storage): JsonResponse
+    public function seasonArchiveDestroy(string $uuid): JsonResponse
     {
-        DB::transaction(function () use ($uuid, $storage): void {
+        DB::transaction(function () use ($uuid): void {
             $archive = SeasonArchive::where('uuid', $uuid)->lockForUpdate()->firstOrFail();
 
             if ($archive->isActive()) {
@@ -476,7 +467,7 @@ class AdminController extends Controller
 
             if ($archive->file_path) {
                 try {
-                    $archive->deleteStoredFile($storage);
+                    $archive->deleteStoredFile();
                 } catch (\RuntimeException $error) {
                     report($error);
                     abort(502, 'Sezon ZIP dosyası depolamadan silinemedi.');
@@ -495,7 +486,7 @@ class AdminController extends Controller
         return [
             'uuid' => $archive->uuid,
             'media_item_id' => $archive->media_item_id,
-            'storage_server' => $archive->storageServer,
+            'gateway_server' => $archive->gatewayServer,
             'season' => $archive->season,
             'archive_name' => $archive->archive_name,
             'status' => $archive->status,
@@ -524,7 +515,7 @@ class AdminController extends Controller
             ->delete();
     }
 
-    public function seasonArchiveBulkDestroy(Request $request, ExternalStorageService $storage): JsonResponse
+    public function seasonArchiveBulkDestroy(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'uuids' => ['required', 'array', 'min:1'],
@@ -533,7 +524,7 @@ class AdminController extends Controller
 
         $deletedUuids = [];
         foreach ($validated['uuids'] as $uuid) {
-            DB::transaction(function () use ($uuid, $storage, &$deletedUuids): void {
+            DB::transaction(function () use ($uuid, &$deletedUuids): void {
                 $archive = SeasonArchive::where('uuid', $uuid)->lockForUpdate()->first();
                 if (! $archive) {
                     return;
@@ -541,7 +532,7 @@ class AdminController extends Controller
 
                 if ($archive->file_path) {
                     try {
-                        $archive->deleteStoredFile($storage);
+                        $archive->deleteStoredFile();
                     } catch (\RuntimeException $error) {
                         report($error);
                         abort(502, "Sezon ZIP dosyası depolamadan silinemedi: {$archive->archive_name}");
@@ -563,8 +554,10 @@ class AdminController extends Controller
 
     public function mediaDestroy(int $id): JsonResponse
     {
-        $media = MediaItem::findOrFail($id);
+        $media = MediaItem::with(['tracks.subtitles'])->findOrFail($id);
         $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
+
+        $this->queuePendingGatewayDeletions($media);
         $media->delete();
 
         $this->auditLog->log(
@@ -576,7 +569,54 @@ class AdminController extends Controller
             oldValues: $oldValues,
         );
 
-        return response()->json(['message' => 'Ses paketi silindi.']);
+        return response()->json(['message' => 'Ses paketi silindi. Gateway dosyaları 48 saat içinde tekrar eklenmezse silinecektir.']);
+    }
+
+    private function queuePendingGatewayDeletions(MediaItem $media): void
+    {
+        $deleteAfter = now()->addHours(48);
+        $seen = [];
+        $push = function (?int $gatewayId, ?string $path) use (&$seen, $media, $deleteAfter): void {
+            if (! $gatewayId || ! $path) {
+                return;
+            }
+            $key = $gatewayId.'|'.$path;
+            if (isset($seen[$key])) {
+                return;
+            }
+            $seen[$key] = true;
+            GatewayPendingDeletion::create([
+                'gateway_server_id' => $gatewayId,
+                'media_item_id' => $media->id,
+                'imdb_id' => $media->imdb_id ?: null,
+                'slug' => $media->slug ?: null,
+                'file_path' => $path,
+                'status' => 'pending',
+                'delete_after' => $deleteAfter,
+            ]);
+        };
+
+        $trackMap = $media->tracks->keyBy('id');
+        foreach ($media->tracks as $track) {
+            $push($track->gateway_server_id, $track->file_path);
+            foreach ($track->subtitles as $subtitle) {
+                $push($subtitle->gateway_server_id, $subtitle->file_path);
+            }
+        }
+
+        if ($trackMap->isNotEmpty()) {
+            $replicas = GatewayFileReplica::where('replicable_type', AudioTrack::class)
+                ->whereIn('replicable_id', $trackMap->keys())
+                ->get();
+            foreach ($replicas as $replica) {
+                $track = $trackMap->get($replica->replicable_id);
+                $push($replica->gateway_server_id, $replica->file_path ?: $track?->file_path);
+            }
+        }
+
+        foreach (SeasonArchive::where('media_item_id', $media->id)->get() as $archive) {
+            $push($archive->gateway_server_id, $archive->file_path);
+        }
     }
 
     public function mediaScanDisk(int $mediaId, MediaDiskScanner $scanner): JsonResponse
@@ -597,7 +637,6 @@ class AdminController extends Controller
     public function trackPresign(
         Request $request,
         int $mediaId,
-        ExternalStorageService $storage,
         SiteSettingsService $siteSettings
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
@@ -645,26 +684,10 @@ class AdminController extends Controller
             ]);
         }
 
-        $server = $storage->pickRandomActive();
-        if (! $server || $server->driver !== 's3' || empty($server->bucket)) {
-            return response()->json([
-                'mode' => 'server',
-                'storage_server_id' => $server?->id,
-                'server_name' => $server?->name,
-            ]);
-        }
-
-        $namer = app(AudioFileNamer::class);
-        $remoteKey = $namer->filesDir($media).'/'.Str::uuid().'.'.$ext;
-        $presigned = $storage->presignPutUrl($server, $remoteKey);
-
         return response()->json([
-            'mode' => 's3_direct',
-            'storage_server_id' => $server->id,
-            'server_name' => $server->name,
-            'upload_url' => $presigned['upload_url'],
-            'path' => $presigned['path'],
-            'public_url' => $presigned['public_url'],
+            'mode' => 'server',
+            'gateway_server_id' => null,
+            'server_name' => null,
         ]);
     }
 
@@ -672,14 +695,12 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage,
         SiteSettingsService $siteSettings
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
 
         $validated = $request->validate([
-            'storage_server_id' => ['nullable', 'required_without:gateway_server_id', 'integer', 'exists:storage_servers,id'],
-            'gateway_server_id' => ['nullable', 'required_without:storage_server_id', 'integer', 'exists:gateway_servers,id'],
+            'gateway_server_id' => ['required', 'integer', 'exists:gateway_servers,id'],
             'path' => ['required', 'string', 'max:500'],
             'file_name' => ['required', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer', 'min:0'],
@@ -704,16 +725,7 @@ class AdminController extends Controller
             'probed_meta.episode_code' => ['nullable', 'string', 'max:20'],
         ]);
 
-        $gateway = null;
-        $server = null;
-        if (! empty($validated['gateway_server_id'])) {
-            $gateway = GatewayServer::findOrFail($validated['gateway_server_id']);
-        } else {
-            $server = StorageServer::findOrFail($validated['storage_server_id']);
-            if ($server->driver !== 's3') {
-                return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
-            }
-        }
+        $gateway = GatewayServer::findOrFail($validated['gateway_server_id']);
 
         $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($validated['file_name']);
         $hints = $probe->parseFileNameHints($validated['file_name']);
@@ -769,9 +781,8 @@ class AdminController extends Controller
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $validated['file_name'],
             'file_path' => $validated['path'],
-            'storage_server_id' => $gateway ? null : $server->id,
-            'gateway_server_id' => $gateway?->id,
-            'public_url' => $gateway ? null : $storage->buildPublicUrl($server, $validated['path']),
+            'gateway_server_id' => $gateway->id,
+            'public_url' => null,
             'probe_status' => $shouldScanFull ? 'pending' : 'done',
             'probe_progress' => $shouldScanFull ? 0 : 100,
             'probe_stage' => $shouldScanFull ? 'Analiz kuyruğunda' : 'Tamamlandı',
@@ -801,7 +812,6 @@ class AdminController extends Controller
         }
 
         $track->load([
-            'storageServer:id,name,driver',
             'gatewayServer:id,name,status',
             'audioSourceRef:id,name,image_path,bg_color',
             'fpsProfileRef:id,name,image_path',
@@ -888,7 +898,6 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage,
         SiteSettingsService $siteSettings
     ): JsonResponse {
         @set_time_limit(0);
@@ -899,7 +908,6 @@ class AdminController extends Controller
             'upload_id' => ['required', 'string', 'regex:/^[a-zA-Z0-9_-]{8,80}$/'],
             'file_name' => ['required', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer', 'min:1'],
-            'storage_server_id' => ['nullable', 'integer', 'exists:storage_servers,id'],
             'gateway_server_id' => ['nullable', 'integer', 'exists:gateway_servers,id'],
             'fps' => ['nullable', 'string', 'max:30'],
             'source_release' => ['nullable', 'string', 'max:80'],
@@ -940,13 +948,8 @@ class AdminController extends Controller
             ? GatewayServer::find($validated['gateway_server_id'])
             : app(GatewaySelectorService::class)->selectBestHealthy();
 
-        if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret && $gateway->signing_secret) {
-            $server = null;
-        } else {
+        if (! ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret && $gateway->signing_secret)) {
             $gateway = null;
-            $server = ! empty($validated['storage_server_id'])
-                ? StorageServer::find($validated['storage_server_id'])
-                : $storage->pickRandomActive();
         }
 
         $media = MediaItem::findOrFail($mediaId);
@@ -967,15 +970,13 @@ class AdminController extends Controller
         $tempKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
         $publicUrl = null;
         $storedPath = $tempKey;
-        $probeStatus = ($gateway || $server || $runFfprobe) ? 'pending' : 'done';
-        $probeProgress = ($gateway || $server || $runFfprobe) ? 0 : 100;
+        $probeStatus = ($gateway || $runFfprobe) ? 'pending' : 'done';
+        $probeProgress = ($gateway || $runFfprobe) ? 0 : 100;
         $probeStage = $gateway
             ? "Gateway aktarımı bekleniyor ({$gateway->name})"
-            : ($server
-                ? ($runFfprobe ? 'Analiz kuyruğunda' : 'Sunucu aktarımı bekleniyor')
-                : ($runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı'));
+            : ($runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı');
 
-        if (! $server && ! $gateway) {
+        if (! $gateway) {
             $localDir = storage_path('app/private/'.$filesDir);
             if (! is_dir($localDir)) {
                 mkdir($localDir, 0755, true);
@@ -1003,7 +1004,6 @@ class AdminController extends Controller
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $originalName,
             'file_path' => $storedPath,
-            'storage_server_id' => $gateway ? null : $server?->id,
             'gateway_server_id' => $gateway?->id,
             'public_url' => $publicUrl,
             'probe_status' => $probeStatus,
@@ -1097,148 +1097,14 @@ class AdminController extends Controller
             ], 201);
         }
 
-        if ($server) {
-            $trackId = $track->id;
-            dispatch(function () use ($trackId, $server, $partPath, $originalName, $ext, $fileSize, $runFfprobe) {
-                @set_time_limit(0);
-                $cancelKey = "track_probe_cancel:{$trackId}";
-                if (Cache::pull($cancelKey)) {
-                    @unlink($partPath);
-
-                    return;
-                }
-                $t = AudioTrack::with('mediaItem')->find($trackId);
-                if (! $t || ! is_file($partPath)) {
-                    return;
-                }
-                $storage = app(ExternalStorageService::class);
-                $probe = app(AudioProbeService::class);
-                $namer = app(AudioFileNamer::class);
-                try {
-                    if ($runFfprobe) {
-                        $t->update([
-                            'probe_status' => 'scanning',
-                            'probe_progress' => 2,
-                            'probe_stage' => 'Başlık okunuyor...',
-                        ]);
-
-                        $header = $probe->probe($partPath, $originalName, $fileSize);
-                        if (Cache::get($cancelKey)) {
-                            throw new \RuntimeException('__PROBE_CANCELLED__');
-                        }
-
-                        $t->update([
-                            'title' => $header['title'],
-                            'codec' => $header['codec'],
-                            'channels' => $header['channels'],
-                            'bitrate' => $header['bitrate'],
-                            'sample_rate' => $header['sample_rate'],
-                            'duration_minutes' => $header['duration_minutes'],
-                            'duration_text' => $header['duration_text'] ?? null,
-                            'file_size_text' => $header['file_size_text'],
-                            'probe_progress' => 10,
-                        ]);
-                        $t->refresh();
-
-                        $isVbrOrMissing = in_array($ext, ['mlp', 'thd', 'truehd', 'dtshd'], true)
-                            || str_contains(strtoupper((string) $t->codec), 'TRUEHD')
-                            || str_contains(strtoupper((string) $t->codec), 'DTS-HD')
-                            || str_starts_with((string) $t->bitrate, '~')
-                            || strtoupper((string) $t->bitrate) === 'VBR'
-                            || $t->duration_minutes === null;
-
-                        if ($isVbrOrMissing) {
-                            $t->update(['probe_stage' => 'Tam paket analizi']);
-                            $exact = $probe->probeFullExact(
-                                $partPath,
-                                $fileSize,
-                                function (int $pct) use ($t, $cancelKey) {
-                                    if (! Cache::get($cancelKey)) {
-                                        // Reserve 80%–100% for the external storage transfer.
-                                        $scaled = (int) round($pct * 0.8);
-                                        $t->update(['probe_progress' => max(10, $scaled)]);
-                                    }
-                                },
-                                fn () => (bool) Cache::get($cancelKey),
-                            );
-                            $t->update([
-                                'bitrate' => $exact['bitrate'],
-                                'duration_minutes' => $exact['duration_minutes'],
-                                'duration_text' => $exact['duration_text'],
-                                'title' => trim("{$t->channels} {$t->codec} ({$exact['bitrate']})"),
-                            ]);
-                            $t->refresh();
-                        }
-                    }
-
-                    if (Cache::pull($cancelKey) || $t->probe_status === 'cancelled') {
-                        throw new \RuntimeException('__PROBE_CANCELLED__');
-                    }
-
-                    // Build canonical filename ONLY from the final analyzed values (skip auto-rename for subtitle files).
-                    $isSubtitle = app(SiteSettingsService::class)->isSubtitleExtension($originalName);
-                    $finalDir = $t->mediaItem ? $namer->filesDir($t->mediaItem) : 'files';
-                    $finalCanonical = ($t->mediaItem && ! $isSubtitle)
-                        ? $namer->makeUniqueFileName(
-                            $finalDir,
-                            $namer->buildForTrack($t, $t->mediaItem, $ext),
-                            $t->id,
-                        )
-                        : basename($originalName);
-                    $finalKey = $finalDir.'/'.$finalCanonical;
-
-                    $t->update([
-                        'probe_status' => 'scanning',
-                        'probe_progress' => 85,
-                        'probe_stage' => "Sunucuya aktarılıyor ({$server->name})",
-                    ]);
-
-                    $uploaded = $storage->upload($server, $partPath, $finalKey);
-                    $t->update([
-                        'file_name' => $finalCanonical,
-                        'file_path' => $uploaded['path'],
-                        'public_url' => $uploaded['public_url'],
-                        'probe_status' => 'done',
-                        'probe_progress' => 100,
-                        'probe_stage' => 'Tamamlandı',
-                    ]);
-
-                    if ($t->mediaItem && empty($t->mediaItem->primary_format)) {
-                        $t->mediaItem->update([
-                            'primary_format' => trim("{$t->channels} {$t->codec}"),
-                            'fps' => $t->fps,
-                            'file_size_text' => $t->file_size_text,
-                        ]);
-                    }
-                } catch (\Throwable $e) {
-                    if ($e->getMessage() === '__PROBE_CANCELLED__' || Cache::pull($cancelKey)) {
-                        $t->update([
-                            'probe_status' => 'cancelled',
-                            'probe_progress' => 0,
-                            'probe_stage' => 'İptal edildi',
-                        ]);
-
-                        return;
-                    }
-                    $t->update([
-                        'probe_status' => 'failed',
-                        'probe_stage' => 'Analiz / aktarım hatası',
-                    ]);
-                    report($e);
-                } finally {
-                    @unlink($partPath);
-                }
-            })->onQueue('analiz');
-        } elseif ($runFfprobe) {
+        if ($runFfprobe) {
             ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
         }
 
-        $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+        $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
 
         return response()->json([
-            'message' => $server
-                ? "Parçalar birleştirildi; tam analiz ve '{$server->name}' aktarımı arka planda başlatıldı."
-                : 'Dosya yüklendi; analiz arka planda başlatıldı.',
+            'message' => 'Dosya yüklendi; analiz arka planda başlatıldı.',
             'data' => $track,
         ], 201);
     }
@@ -1261,7 +1127,6 @@ class AdminController extends Controller
         Request $request,
         int $mediaId,
         AudioProbeService $probe,
-        ExternalStorageService $storage,
         SiteSettingsService $siteSettings
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
@@ -1330,19 +1195,18 @@ class AdminController extends Controller
                 $canonicalName = $originalName;
                 $filesDir = app(AudioFileNamer::class)->filesDir($media);
                 $remoteKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
-                $server = $storage->pickRandomActive();
+                $gateway = app(GatewaySelectorService::class)->selectBestHealthy();
                 $publicUrl = null;
                 $storedPath = $remoteKey;
 
-                if ($server) {
+                if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
                     try {
-                        $uploaded = $storage->upload($server, $tempPath, $remoteKey, $file->getMimeType());
-                        $storedPath = $uploaded['path'];
-                        $publicUrl = $uploaded['public_url'];
-                    } catch (\RuntimeException $e) {
+                        app(GatewayClientService::class)->uploadFile($gateway, $tempPath, $remoteKey, $originalName);
+                    } catch (\Throwable $e) {
                         return response()->json(['message' => $e->getMessage()], 502);
                     }
                 } else {
+                    $gateway = null;
                     $storedPath = $file->storeAs($filesDir, basename($remoteKey), 'local');
                 }
 
@@ -1365,7 +1229,7 @@ class AdminController extends Controller
                     'file_size_text' => $meta['file_size_text'],
                     'file_name' => $canonicalName,
                     'file_path' => $storedPath,
-                    'storage_server_id' => $server?->id,
+                    'gateway_server_id' => $gateway?->id,
                     'public_url' => $publicUrl,
                     'probe_status' => $runFfprobe ? 'pending' : 'done',
                     'probe_progress' => $runFfprobe ? 0 : 100,
@@ -1375,11 +1239,27 @@ class AdminController extends Controller
                     'episode_code' => $episodeCode,
                 ]);
 
+                if ($gateway) {
+                    GatewayFileReplica::updateOrCreate(
+                        [
+                            'gateway_server_id' => $gateway->id,
+                            'fileable_type' => $track->getMorphClass(),
+                            'fileable_id' => $track->id,
+                        ],
+                        [
+                            'file_path' => $storedPath,
+                            'file_size_bytes' => $fileSize,
+                            'status' => GatewayFileReplica::STATUS_READY,
+                            'verified_at' => now(),
+                        ],
+                    );
+                }
+
                 if ($runFfprobe) {
                     ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
                 }
 
-                $track->load(['storageServer:id,name,driver', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+                $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
                 $created[] = $track;
             }
 
@@ -1441,7 +1321,7 @@ class AdminController extends Controller
         AudioFileNamer $namer,
         SiteSettingsService $siteSettings,
     ): JsonResponse {
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($trackId);
 
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
 
@@ -1531,11 +1411,8 @@ class AdminController extends Controller
                     $track->id,
                 );
                 $newRelKey = $filesDir.'/'.$canonical;
-                $expectedPath = $track->storageServer
-                    ? trim(trim((string) $track->storageServer->base_path, '/').'/'.$newRelKey, '/')
-                    : $newRelKey;
 
-                if ($originalFilePath !== $expectedPath) {
+                if ($originalFilePath !== $newRelKey) {
                     Cache::put(AudioTrack::renamingCacheKey($track->id), true, now()->addMinutes(10));
                     RenameTrackFilesJob::dispatch($track->id);
                     $renameQueued = true;
@@ -1550,7 +1427,7 @@ class AdminController extends Controller
         return response()->json([
             'message' => $message,
             'data' => $track->fresh()->load([
-                'storageServer:id,name,driver',
+                'gatewayServer:id,name,status',
                 'audioSourceRef:id,name,image_path,bg_color',
                 'fpsProfileRef:id,name,image_path',
                 'audioEditionRef:id,name,image_path',
@@ -1562,13 +1439,12 @@ class AdminController extends Controller
     public function trackSubtitleStore(
         Request $request,
         int $trackId,
-        ExternalStorageService $storage,
         AudioFileNamer $namer,
         AudioProbeService $probe,
         SiteSettingsService $siteSettings,
         SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($trackId);
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
 
         $uploadedFiles = $request->file('files');
@@ -1587,7 +1463,12 @@ class AdminController extends Controller
         }
 
         $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedSubtitleExt);
-        $server = $track->storageServer?->is_active ? $track->storageServer : $storage->pickRandomActive();
+        $gateway = $track->gatewayServer?->isHealthy()
+            ? $track->gatewayServer
+            : app(GatewaySelectorService::class)->selectBestHealthy();
+        if ($gateway && (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret)) {
+            $gateway = null;
+        }
         $created = [];
 
         foreach ($files as $file) {
@@ -1606,20 +1487,20 @@ class AdminController extends Controller
             $targetName = $namer->buildSubtitleNameForTrack($track, $track->mediaItem, $originalName);
             $isForced = $namer->isForcedSubtitleName($originalName);
             try {
-                $created[] = DB::transaction(function () use ($track, $server, $file, $targetName, $subtitleStorage, $originalName, $ext, $isForced, $probe): TrackSubtitle {
+                $created[] = DB::transaction(function () use ($track, $gateway, $file, $targetName, $subtitleStorage, $originalName, $ext, $isForced, $probe): TrackSubtitle {
                     $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->firstOrFail();
-                    $uploaded = $subtitleStorage->upload($media, $server, $file, $targetName);
+                    $uploaded = $subtitleStorage->upload($media, $gateway, $file, $targetName);
 
                     return TrackSubtitle::create(array_merge($uploaded, [
                         'audio_track_id' => $track->id,
-                        'storage_server_id' => $server?->id,
+                        'gateway_server_id' => $gateway?->id,
                         'original_file_name' => $originalName,
                         'extension' => $ext,
                         'is_forced' => $isForced,
                         'file_size_text' => $probe->formatBytes((int) ($file->getSize() ?: 0)),
                     ]));
                 });
-            } catch (\RuntimeException $e) {
+            } catch (\RuntimeException|\Throwable $e) {
                 return response()->json(['message' => $e->getMessage()], 502);
             }
         }
@@ -1635,7 +1516,6 @@ class AdminController extends Controller
     public function seriesSubtitleStore(
         Request $request,
         int $mediaId,
-        ExternalStorageService $storage,
         AudioFileNamer $namer,
         AudioProbeService $probe,
         SiteSettingsService $siteSettings,
@@ -1660,10 +1540,13 @@ class AdminController extends Controller
 
         $isForced = $namer->isForcedSubtitleName($originalName);
         $fileName = sprintf('S%02dE%02d%s.%s', $season, $episode, $isForced ? '.Forced' : '', $extension);
-        $server = $storage->pickRandomActive();
+        $gateway = app(GatewaySelectorService::class)->selectBestHealthy();
+        if ($gateway && (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret)) {
+            $gateway = null;
+        }
 
         try {
-            $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $server, $fileName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
+            $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $gateway, $fileName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
                 $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
                 $track = $lockedMedia->tracks()
                     ->where('season_number', $season)
@@ -1672,21 +1555,21 @@ class AdminController extends Controller
                     ->get()
                     ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
                 $targetName = $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fileName;
-                $uploaded = $subtitleStorage->upload($lockedMedia, $server, $file, $targetName);
+                $uploaded = $subtitleStorage->upload($lockedMedia, $gateway, $file, $targetName);
 
                 return TrackSubtitle::create(array_merge($uploaded, [
                     'audio_track_id' => $track?->id,
                     'media_item_id' => $media->id,
                     'season_number' => $season,
                     'episode_number' => $episode,
-                    'storage_server_id' => $server?->id,
+                    'gateway_server_id' => $gateway?->id,
                     'original_file_name' => Str::limit($originalName, 255, ''),
                     'extension' => $extension,
                     'is_forced' => $isForced,
                     'file_size_text' => $probe->formatBytes((int) $file->getSize()),
                 ]));
             });
-        } catch (\RuntimeException $e) {
+        } catch (\RuntimeException|\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
 
@@ -1698,14 +1581,18 @@ class AdminController extends Controller
         ], 201);
     }
 
-    public function trackSubtitleDestroy(int $subtitleId, ExternalStorageService $storage): JsonResponse
+    public function trackSubtitleDestroy(int $subtitleId): JsonResponse
     {
-        $subtitle = TrackSubtitle::with(['storageServer', 'audioTrack'])->findOrFail($subtitleId);
+        $subtitle = TrackSubtitle::with(['gatewayServer', 'audioTrack'])->findOrFail($subtitleId);
         abort_if((bool) $subtitle->audioTrack?->isRenaming(), 409, 'Bağlı ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
 
         if ($subtitle->file_path) {
-            if ($subtitle->storageServer) {
-                $storage->delete($subtitle->storageServer, $subtitle->file_path);
+            if ($subtitle->gatewayServer && $subtitle->gatewayServer->effectiveBaseUrl() && $subtitle->gatewayServer->api_secret) {
+                try {
+                    app(GatewayClientService::class)->deleteFile($subtitle->gatewayServer, ['path' => $subtitle->file_path]);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
             } else {
                 Storage::disk('local')->delete($subtitle->file_path);
             }
@@ -1718,7 +1605,7 @@ class AdminController extends Controller
 
     public function trackCancelAnalysis(int $trackId): JsonResponse
     {
-        $track = AudioTrack::with(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef'])->findOrFail($trackId);
+        $track = AudioTrack::with(['gatewayServer:id,name,status', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef'])->findOrFail($trackId);
 
         if (! in_array($track->probe_status, ['pending', 'scanning'], true)) {
             return response()->json([
@@ -1748,18 +1635,18 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => 'Analiz iptal edildi.',
-            'data' => $track->fresh(['storageServer:id,name,driver', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef']),
+            'data' => $track->fresh(['gatewayServer:id,name,status', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef']),
         ]);
     }
 
-    public function trackBulkDestroy(Request $request, ExternalStorageService $storage): JsonResponse
+    public function trackBulkDestroy(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer', 'distinct'],
         ]);
 
-        $tracks = AudioTrack::with(['storageServer', 'gatewayServer', 'subtitles.storageServer'])->whereIn('id', $validated['ids'])->get();
+        $tracks = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->whereIn('id', $validated['ids'])->get();
         $deletedIds = [];
         $failed = [];
 
@@ -1770,7 +1657,7 @@ class AdminController extends Controller
                 continue;
             }
             try {
-                $this->deleteTrackFiles($track, $storage);
+                $this->deleteTrackFiles($track);
                 $deletedIds[] = $track->id;
                 $track->delete();
             } catch (\Throwable $e) {
@@ -1790,22 +1677,26 @@ class AdminController extends Controller
         ]);
     }
 
-    public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
+    public function trackDestroy(int $trackId): JsonResponse
     {
-        $track = AudioTrack::with(['storageServer', 'gatewayServer', 'subtitles.storageServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->findOrFail($trackId);
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
-        $this->deleteTrackFiles($track, $storage);
+        $this->deleteTrackFiles($track);
         $track->delete();
 
         return response()->json(['message' => 'Dosya silindi.']);
     }
 
-    private function deleteTrackFiles(AudioTrack $track, ExternalStorageService $storage): void
+    private function deleteTrackFiles(AudioTrack $track): void
     {
         foreach ($track->subtitles as $subtitle) {
             if ($subtitle->file_path) {
-                if ($subtitle->storageServer) {
-                    $storage->delete($subtitle->storageServer, $subtitle->file_path);
+                if ($subtitle->gatewayServer && $subtitle->gatewayServer->effectiveBaseUrl() && $subtitle->gatewayServer->api_secret) {
+                    try {
+                        app(GatewayClientService::class)->deleteFile($subtitle->gatewayServer, ['path' => $subtitle->file_path]);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
                 } else {
                     Storage::disk('local')->delete($subtitle->file_path);
                 }
@@ -1823,177 +1714,9 @@ class AdminController extends Controller
                 GatewayFileReplica::where('fileable_type', $track->getMorphClass())
                     ->where('fileable_id', $track->id)
                     ->delete();
-            } elseif ($track->storageServer) {
-                $storage->delete($track->storageServer, $track->file_path);
             } else {
                 Storage::disk('local')->delete($track->file_path);
             }
-        }
-    }
-
-    public function storageServersIndex(): JsonResponse
-    {
-        return response()->json([
-            'data' => StorageServer::withCount('audioTracks')->latest()->get(),
-        ]);
-    }
-
-    public function storageServerStore(Request $request, ExternalStorageService $storage): JsonResponse
-    {
-        $validated = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'driver' => ['required', 'in:ftp,ftps,webdav,s3'],
-            'host' => ['required', 'string', 'max:500'],
-            'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
-            'username' => ['nullable', 'string', 'max:255'],
-            'password' => ['nullable', 'string', 'max:500'],
-            'bucket' => ['nullable', 'string', 'max:120'],
-            'region' => ['nullable', 'string', 'max:60'],
-            'base_path' => ['nullable', 'string', 'max:255'],
-            'public_url' => ['nullable', 'string', 'max:500'],
-            'use_path_style' => ['boolean'],
-            'verify_ssl' => ['boolean'],
-            'is_active' => ['boolean'],
-        ]);
-
-        if ($validated['driver'] === 's3' && empty($validated['bucket'])) {
-            return response()->json(['message' => 'S3 / RustFS için bucket adı zorunludur.'], 422);
-        }
-
-        $server = StorageServer::create($validated);
-
-        $this->auditLog->log(
-            actor: $request->user(),
-            action: 'admin.storage_server.created',
-            module: 'storage',
-            targetType: StorageServer::class,
-            targetId: $server->id,
-            newValues: $validated,
-            request: $request,
-        );
-
-        $cors = null;
-        $message = 'Depolama sunucusu eklendi.';
-        if ($server->driver === 's3') {
-            try {
-                $cors = $storage->configureS3Cors($server);
-                $message = 'Depolama sunucusu eklendi ve CORS yapılandırması otomatik uygulandı.';
-            } catch (\Throwable $e) {
-                $cors = ['ok' => false, 'message' => $e->getMessage()];
-                $message = "Sunucu eklendi ancak otomatik CORS uygulanamadı: {$e->getMessage()}";
-            }
-        }
-
-        return response()->json([
-            'message' => $message,
-            'cors' => $cors,
-            'data' => $server->loadCount('audioTracks'),
-        ], 201);
-    }
-
-    public function storageServerUpdate(Request $request, int $id): JsonResponse
-    {
-        $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'max:120'],
-            'driver' => ['sometimes', 'in:ftp,ftps,webdav,s3'],
-            'host' => ['sometimes', 'string', 'max:500'],
-            'port' => ['nullable', 'integer', 'min:1', 'max:65535'],
-            'username' => ['nullable', 'string', 'max:255'],
-            'password' => ['nullable', 'string', 'max:500'],
-            'bucket' => ['nullable', 'string', 'max:120'],
-            'region' => ['nullable', 'string', 'max:60'],
-            'base_path' => ['nullable', 'string', 'max:255'],
-            'public_url' => ['nullable', 'string', 'max:500'],
-            'use_path_style' => ['boolean'],
-            'verify_ssl' => ['boolean'],
-            'is_active' => ['boolean'],
-        ]);
-
-        if (array_key_exists('password', $validated) && ($validated['password'] === null || $validated['password'] === '')) {
-            unset($validated['password']);
-        }
-
-        $server = DB::transaction(function () use ($id, $validated): StorageServer {
-            $server = StorageServer::whereKey($id)->lockForUpdate()->firstOrFail();
-            abort_if(StorageTransfer::usingServers([$id])->whereIn('status', StorageTransfer::ACTIVE_STATUSES)->exists(),
-                409, 'Aktif depolama transferi sırasında sunucu ayarları değiştirilemez.');
-
-            $driver = $validated['driver'] ?? $server->driver;
-            $bucket = array_key_exists('bucket', $validated) ? $validated['bucket'] : $server->bucket;
-            abort_if($driver === 's3' && empty($bucket), 422, 'S3 / RustFS için bucket adı zorunludur.');
-            $server->update($validated);
-
-            return $server;
-        }, 3);
-
-        $this->auditLog->log(
-            actor: $request->user(),
-            action: 'admin.storage_server.updated',
-            module: 'storage',
-            targetType: StorageServer::class,
-            targetId: $server->id,
-            newValues: $validated,
-            request: $request,
-        );
-
-        return response()->json([
-            'message' => 'Depolama sunucusu güncellendi.',
-            'data' => $server->fresh()->loadCount('audioTracks'),
-        ]);
-    }
-
-    public function storageServerDestroy(int $id): JsonResponse
-    {
-        DB::transaction(function () use ($id) {
-            $server = StorageServer::whereKey($id)->lockForUpdate()->firstOrFail();
-            abort_if(StorageTransfer::usingServers([$id])->whereIn('status', StorageTransfer::ACTIVE_STATUSES)->exists(),
-                409, 'Aktif depolama transferinde kullanılan sunucu silinemez.');
-            abort_if(AudioTrack::where('storage_server_id', $id)->exists()
-                || TrackSubtitle::where('storage_server_id', $id)->exists()
-                || ConversionJob::where('storage_server_id', $id)->exists()
-                || SeasonArchive::where('storage_server_id', $id)->exists(),
-                422, 'Bu sunucuya bağlı dosya kayıtları var. Önce depolama transferini tamamlayın.');
-            $server->delete();
-        });
-
-        $this->auditLog->log(
-            actor: request()->user(),
-            action: 'admin.storage_server.deleted',
-            module: 'storage',
-            targetType: StorageServer::class,
-            targetId: $id,
-        );
-
-        return response()->json(['message' => 'Depolama sunucusu silindi.']);
-    }
-
-    public function storageServerTest(int $id, ExternalStorageService $storage): JsonResponse
-    {
-        $server = StorageServer::findOrFail($id);
-
-        try {
-            $result = $storage->testConnection($server);
-
-            return response()->json($result);
-        } catch (\RuntimeException $e) {
-            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
-        }
-    }
-
-    public function storageServerConfigureCors(int $id, ExternalStorageService $storage): JsonResponse
-    {
-        $server = StorageServer::findOrFail($id);
-
-        if ($server->driver !== 's3') {
-            return response()->json(['ok' => false, 'message' => 'CORS yapılandırması yalnızca S3 / RustFS sunucuları için geçerlidir.'], 422);
-        }
-
-        try {
-            $result = $storage->configureS3Cors($server);
-
-            return response()->json($result);
-        } catch (\RuntimeException $e) {
-            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
         }
     }
 
@@ -2415,9 +2138,11 @@ class AdminController extends Controller
 
     public function jobRetry(int $id, MediaDownloadService $downloads, VipAccessService $vip): JsonResponse
     {
-        $job = ConversionJob::with('audioTrack.storageServer')->findOrFail($id);
+        $job = ConversionJob::with('audioTrack.gatewayServer')->findOrFail($id);
         abort_unless($job->status === 'failed' && $job->audioTrack?->file_path, 422, 'Yalnızca kaynak dosyası bulunan hatalı işler tekrar denenebilir.');
-        $downloads->assertFileExists($job->audioTrack->storageServer, $job->audioTrack->file_path);
+        if (! $job->audioTrack->gatewayServer) {
+            $downloads->assertFileExists($job->audioTrack->file_path);
+        }
 
         $lock = Cache::lock(ConvertAudioTrackJob::lockKey($job->id), 20);
         abort_unless($lock->get(), 409, 'Önceki işlem henüz sonlanmadı. Biraz sonra tekrar deneyin.');
@@ -2467,10 +2192,12 @@ class AdminController extends Controller
 
     public function retryTrackAnalysis(int $trackId, MediaDownloadService $downloads): JsonResponse
     {
-        $track = AudioTrack::with('storageServer')->findOrFail($trackId);
+        $track = AudioTrack::with('gatewayServer')->findOrFail($trackId);
         abort_unless(in_array($track->probe_status, ['failed', 'cancelled'], true) && $track->file_path,
             422, 'Bu analiz için kaynak dosya gerekli. Dosya aktarılmadıysa yeniden yükleyin.');
-        $downloads->assertFileExists($track->storageServer, $track->file_path);
+        if (! $track->gatewayServer) {
+            $downloads->assertFileExists($track->file_path);
+        }
 
         $queued = AudioTrack::whereKey($trackId)->where('probe_status', $track->probe_status)->update([
             'probe_status' => 'pending',
@@ -2527,16 +2254,24 @@ class AdminController extends Controller
         ]);
     }
 
-    public function jobDestroy(int $id, ExternalStorageService $storage): JsonResponse
+    public function jobDestroy(int $id): JsonResponse
     {
-        $job = ConversionJob::with('storageServer')->findOrFail($id);
+        $job = ConversionJob::with('gatewayServer')->findOrFail($id);
 
         if (in_array($job->status, ['queued', 'processing'], true)) {
             Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
         }
 
-        if ($job->storageServer && ! empty($job->output_path)) {
-            $storage->delete($job->storageServer, $job->output_path);
+        if (! empty($job->output_path)) {
+            if ($job->gatewayServer && $job->gatewayServer->effectiveBaseUrl() && $job->gatewayServer->api_secret) {
+                try {
+                    app(GatewayClientService::class)->deleteFile($job->gatewayServer, ['path' => $job->output_path]);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            } else {
+                Storage::disk('local')->delete($job->output_path);
+            }
         }
 
         $job->delete();
@@ -2683,10 +2418,9 @@ class AdminController extends Controller
 
             return response()->json([
                 'message' => sprintf(
-                    'Ayarlar içe aktarıldı: %d ses kaynağı, %d FPS, %d depolama sunucusu, %d VIP plan, %d görsel.',
+                    'Ayarlar içe aktarıldı: %d ses kaynağı, %d FPS, %d VIP plan, %d görsel.',
                     $counts['audio_sources'],
                     $counts['fps_profiles'],
-                    $counts['storage_servers'],
                     $counts['vip_plans'],
                     $counts['images']
                 ),

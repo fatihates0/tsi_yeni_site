@@ -35,7 +35,7 @@ class AudioTrack extends Model
             if ($track->file_path && $track->season_number && $track->episode_number
                 && ($track->wasRecentlyCreated || $track->wasChanged(['season_number', 'episode_number', 'file_path']))
                 && $track->mediaItem?->type === 'series'
-                && ! app(SiteSettingsService::class)->isSubtitleExtension($track->file_name)) {
+                && ! app(SiteSettingsService::class)->isSubtitleExtension((string) ($track->file_name ?? ''))) {
                 DB::transaction(function () use ($track): void {
                     $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->first();
                     $subtitles = $media?->pendingSubtitles()
@@ -108,11 +108,6 @@ class AudioTrack extends Model
     public function mediaItem(): BelongsTo
     {
         return $this->belongsTo(MediaItem::class);
-    }
-
-    public function storageServer(): BelongsTo
-    {
-        return $this->belongsTo(StorageServer::class);
     }
 
     public function gatewayServer(): BelongsTo

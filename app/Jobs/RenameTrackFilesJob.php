@@ -5,7 +5,6 @@ namespace App\Jobs;
 use App\Models\AudioTrack;
 use App\Models\GatewayFileReplica;
 use App\Services\AudioFileNamer;
-use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
 use App\Services\SiteSettingsService;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -30,12 +29,11 @@ class RenameTrackFilesJob implements ShouldQueue
     }
 
     public function handle(
-        ExternalStorageService $storage,
         AudioFileNamer $namer,
         SiteSettingsService $siteSettings,
     ): void {
         try {
-            $track = AudioTrack::with(['mediaItem', 'storageServer', 'gatewayServer', 'audioSourceRef'])->find($this->trackId);
+            $track = AudioTrack::with(['mediaItem', 'gatewayServer', 'audioSourceRef'])->find($this->trackId);
             if (! $track || ! $track->mediaItem || empty($track->file_path)) {
                 return;
             }
@@ -53,11 +51,8 @@ class RenameTrackFilesJob implements ShouldQueue
                 $track->id,
             );
             $newRelKey = $filesDir.'/'.$canonical;
-            $expectedPath = $track->storageServer
-                ? trim(trim((string) $track->storageServer->base_path, '/').'/'.$newRelKey, '/')
-                : $newRelKey;
 
-            if ($originalFilePath === $expectedPath) {
+            if ($originalFilePath === $newRelKey) {
                 return;
             }
 
@@ -75,13 +70,6 @@ class RenameTrackFilesJob implements ShouldQueue
                     ->where('fileable_id', $track->id)
                     ->where('file_path', $originalFilePath)
                     ->update(['file_path' => $newRelKey]);
-            } elseif ($track->storageServer) {
-                $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
-                $track->update([
-                    'file_name' => $canonical,
-                    'file_path' => $moved['path'],
-                    'public_url' => $moved['public_url'],
-                ]);
             } elseif (Storage::disk('local')->exists($originalFilePath)) {
                 Storage::disk('local')->move($originalFilePath, $newRelKey);
                 $track->update([

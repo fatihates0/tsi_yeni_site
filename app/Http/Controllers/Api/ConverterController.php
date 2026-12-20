@@ -9,7 +9,6 @@ use App\Models\ConversionJob;
 use App\Models\User;
 use App\Services\AudioConversionRules;
 use App\Services\AudioFileNamer;
-use App\Services\ExternalStorageService;
 use App\Services\MediaDownloadService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -109,7 +108,7 @@ class ConverterController extends Controller
 
         return response()->json([
             'uuid' => $uuid,
-            'track' => $track->makeHidden(['public_url', 'file_path', 'storage_server_id']),
+            'track' => $track->makeHidden(['public_url', 'file_path', 'gateway_server_id']),
             'rules' => $trackRules,
             'vip_summary' => $user ? $vip->buildUserSummary($user) : null,
         ]);
@@ -133,7 +132,7 @@ class ConverterController extends Controller
             return $session;
         }
 
-        $track = AudioTrack::with(['mediaItem', 'storageServer'])->findOrFail($session['audio_track_id']);
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($session['audio_track_id']);
         $downloads->authorize($request->user(), $track, $request->ip(), false);
         abort_unless($track->file_path, 404, 'Dönüştürme için kaynak ses dosyası bulunamadı.');
         $check = $rules->validateSelection(
@@ -259,7 +258,7 @@ class ConverterController extends Controller
         ]);
     }
 
-    public function download(Request $request, string $uuidOrId, ExternalStorageService $storage, MediaDownloadService $downloads)
+    public function download(Request $request, string $uuidOrId, MediaDownloadService $downloads)
     {
         $job = $this->findJob($uuidOrId, withStorage: true);
 
@@ -282,30 +281,7 @@ class ConverterController extends Controller
             }
         }
 
-        $server = $job->storageServer;
-        if (! $server) {
-            abort(404, 'Dosyanın bulunduğu depolama sunucusu artık mevcut değil.');
-        }
-
-        if ($server->driver === 's3') {
-            $url = ! empty($server->public_url)
-                ? ($job->output_public_url ?: $storage->buildPublicUrl($server, $job->output_path))
-                : $storage->presignGetUrl($server, $job->output_path, 14400, $job->output_file);
-
-            if ($url) {
-                return redirect()->away($url);
-            }
-        }
-
-        $fileName = str_replace('"', '', $job->output_file ?: basename($job->output_path));
-
-        return response()->streamDownload(function () use ($storage, $server, $job) {
-            @set_time_limit(0);
-            $storage->streamToOutput($server, $job->output_path);
-        }, $fileName, [
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'no-store',
-        ]);
+        abort(404, 'Dosyanın bulunduğu Gateway sunucusu şu anda erişilebilir değil.');
     }
 
     private function resolveQueueName(Request $request): string
@@ -320,7 +296,7 @@ class ConverterController extends Controller
 
     private function findJob(string $uuidOrId, bool $withStorage = false): ConversionJob
     {
-        $query = $withStorage ? ConversionJob::with(['storageServer', 'gatewayServer']) : ConversionJob::query();
+        $query = $withStorage ? ConversionJob::with(['gatewayServer']) : ConversionJob::query();
 
         if (Str::isUuid($uuidOrId)) {
             return $query->where('uuid', $uuidOrId)->firstOrFail();

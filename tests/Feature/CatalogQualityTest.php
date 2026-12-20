@@ -7,7 +7,6 @@ use App\Models\AudioTrack;
 use App\Models\MediaItem;
 use App\Models\SupportRequest;
 use App\Models\User;
-use App\Services\ExternalStorageService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -40,11 +39,11 @@ class CatalogQualityTest extends TestCase
             ->assertJsonPath('seasons.0.archive_track_ids', [$first->id, $second->id]);
 
         $url = "/api/media/{$series->id}/seasons/1/zip";
-        $this->actingAs(User::factory()->create())->postJson($url, ['track_ids' => [$first->id]])->assertConflict();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->postJson($url, ['track_ids' => [$first->id]])->assertConflict();
         $queued = $this->postJson($url, ['track_ids' => [$first->id, $second->id]])->assertAccepted();
         $this->postJson($url, ['track_ids' => [$first->id, $second->id]])->assertAccepted();
         $job = Queue::pushed(BuildSeasonArchive::class)->sole();
-        $job->handle(app(ExternalStorageService::class));
+        $job->handle();
         Storage::disk('local')->assertExists('compress/tt1234567/test-dizisi_S01_TR_Pack.zip');
         $status = $this->getJson($queued->json('status_url'))->assertJsonPath('status', 'ready');
         $this->get($status->json('download_url'))->assertDownload('test-dizisi_S01_TR_Pack.zip');

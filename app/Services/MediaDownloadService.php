@@ -6,7 +6,6 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\GatewayServer;
 use App\Models\SeasonArchive;
-use App\Models\StorageServer;
 use App\Models\TrackSubtitle;
 use App\Models\User;
 use Closure;
@@ -14,14 +13,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
 
 class MediaDownloadService
 {
     public function __construct(
         private readonly VipAccessService $vip,
-        private readonly ExternalStorageService $storage,
         private readonly GatewaySelectorService $gatewaySelector,
         private readonly GatewayTokenService $gatewayTokens,
     ) {}
@@ -266,7 +263,7 @@ class MediaDownloadService
         return $issued;
     }
 
-    public function assertFileExists(?StorageServer $server, ?string $path, ?string $externalUrl = null): void
+    public function assertFileExists(?string $path, ?string $externalUrl = null): void
     {
         if (! $path) {
             abort_unless($externalUrl, 404, 'Dosya depolamada bulunamadı.');
@@ -274,37 +271,18 @@ class MediaDownloadService
             return;
         }
 
-        try {
-            $exists = $server
-                ? $this->storage->fileExists($server, $path)
-                : Storage::disk('local')->exists($path);
-        } catch (RuntimeException $error) {
-            report($error);
-            abort(502, 'Depolama sunucusundaki dosya şu anda doğrulanamıyor.');
-        }
-
-        abort_unless($exists, 404, 'Dosya depolamada bulunamadı.');
+        abort_unless(Storage::disk('local')->exists($path), 404, 'Dosya depolamada bulunamadı.');
     }
 
     public function seasonArchiveResponse(SeasonArchive $archive): Response
     {
-        $server = $archive->storageServer;
-        $this->assertFileExists($server, $archive->file_path);
-        $url = $server ? $this->storage->directArchiveUrl($server, $archive->file_path, $archive->archive_name) : null;
-        $headers = ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store'];
+        $this->assertFileExists($archive->file_path);
 
-        if ($url) {
-            return redirect()->away($url)->header('Cache-Control', 'private, no-store');
-        }
-
-        if ($server) {
-            return response()->streamDownload(function () use ($server, $archive) {
-                @set_time_limit(0);
-                $this->storage->streamToOutput($server, $archive->file_path);
-            }, $archive->archive_name, $headers);
-        }
-
-        return response()->download(Storage::disk('local')->path($archive->file_path), $archive->archive_name, $headers);
+        return response()->download(
+            Storage::disk('local')->path($archive->file_path),
+            $archive->archive_name,
+            ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store']
+        );
     }
 
     /** @param iterable<AudioTrack> $tracks */

@@ -5,7 +5,6 @@ namespace App\Jobs;
 use App\Models\AudioTrack;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
-use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
 use App\Services\SiteSettingsService;
 use App\Services\TrackTaxonomyMatcher;
@@ -49,7 +48,6 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(
         AudioProbeService $probe,
-        ExternalStorageService $storage,
         TrackTaxonomyMatcher $matcher,
         SiteSettingsService $siteSettings,
     ): void {
@@ -79,7 +77,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $track = AudioTrack::with(['storageServer', 'gatewayServer', 'mediaItem'])->find($this->audioTrackId);
+        $track = AudioTrack::with(['gatewayServer', 'mediaItem'])->find($this->audioTrackId);
         if (! $track || empty($track->file_path)) {
             $this->failed(null);
 
@@ -127,20 +125,8 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         $tmpFile = null;
 
         try {
-            $server = $track->storageServer;
-            if ($server && $server->driver === 's3') {
-                $target = $storage->presignGetUrl($server, $track->file_path, 3600);
-                $knownSize = $this->fileSizeBytes;
-            } elseif ($server) {
-                $track->update(['probe_stage' => "Dosya indiriliyor ({$server->name})"]);
-                $tmpFile = $storage->downloadToTemp($server, $track->file_path);
-                $target = $tmpFile;
-                $knownSize = @filesize($tmpFile) ?: $this->fileSizeBytes;
-                $track->update(['probe_stage' => 'Başlık okunuyor...']);
-            } else {
-                $target = Storage::disk('local')->path($track->file_path);
-                $knownSize = @filesize($target) ?: $this->fileSizeBytes;
-            }
+            $target = Storage::disk('local')->path($track->file_path);
+            $knownSize = @filesize($target) ?: $this->fileSizeBytes;
 
             if (Cache::get($cancelKey)) {
                 return;
@@ -252,14 +238,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 $newRelKey = $filesDir.'/'.$canonical;
 
                 try {
-                    if ($server) {
-                        $renamed = $storage->rename($server, $track->file_path, $newRelKey);
-                        $track->update([
-                            'file_name' => $canonical,
-                            'file_path' => $renamed['path'],
-                            'public_url' => $renamed['public_url'],
-                        ]);
-                    } elseif (Storage::disk('local')->exists($track->file_path) && $track->file_path !== $newRelKey) {
+                    if (Storage::disk('local')->exists($track->file_path) && $track->file_path !== $newRelKey) {
                         Storage::disk('local')->move($track->file_path, $newRelKey);
                         $track->update([
                             'file_name' => $canonical,

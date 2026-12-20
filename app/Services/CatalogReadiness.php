@@ -77,7 +77,7 @@ class CatalogReadiness
     private function hasStoredAudio(AudioTrack $track): bool
     {
         return $track->probe_status === 'done' && $track->file_path
-            && ($track->gateway_server_id || $track->storage_server_id || Storage::disk('local')->exists($track->file_path));
+            && ($track->gateway_server_id || Storage::disk('local')->exists($track->file_path));
     }
 
     private function hasExternalAudio(AudioTrack $track): bool

@@ -3,7 +3,6 @@
 namespace App\Console\Commands;
 
 use App\Models\SeasonArchive;
-use App\Services\ExternalStorageService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -14,23 +13,23 @@ class CleanExpiredSeasonArchivesCommand extends Command
 
     protected $description = 'Delete expired season ZIP files from storage';
 
-    public function handle(ExternalStorageService $storage): int
+    public function handle(): int
     {
         $cutoff = now();
         $deleted = 0;
         $failures = 0;
 
         SeasonArchive::where('expires_at', '<=', $cutoff)->select('id')->eachById(
-            function (SeasonArchive $candidate) use ($storage, $cutoff, &$deleted, &$failures) {
+            function (SeasonArchive $candidate) use ($cutoff, &$deleted, &$failures) {
                 try {
-                    $deleted += (int) DB::transaction(function () use ($candidate, $storage, $cutoff): bool {
+                    $deleted += (int) DB::transaction(function () use ($candidate, $cutoff): bool {
                         $archive = SeasonArchive::whereKey($candidate->id)->where('expires_at', '<=', $cutoff)
                             ->lockForUpdate()->first();
                         if (! $archive) {
                             return false;
                         }
 
-                        $archive->deleteStoredFile($storage);
+                        $archive->deleteStoredFile();
 
                         return (bool) $archive->delete();
                     });
