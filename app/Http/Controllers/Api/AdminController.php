@@ -1759,7 +1759,7 @@ class AdminController extends Controller
             'ids.*' => ['integer', 'distinct'],
         ]);
 
-        $tracks = AudioTrack::with(['storageServer', 'subtitles.storageServer'])->whereIn('id', $validated['ids'])->get();
+        $tracks = AudioTrack::with(['storageServer', 'gatewayServer', 'subtitles.storageServer'])->whereIn('id', $validated['ids'])->get();
         $deletedIds = [];
         $failed = [];
 
@@ -1770,22 +1770,7 @@ class AdminController extends Controller
                 continue;
             }
             try {
-                foreach ($track->subtitles as $subtitle) {
-                    if ($subtitle->file_path) {
-                        if ($subtitle->storageServer) {
-                            $storage->delete($subtitle->storageServer, $subtitle->file_path);
-                        } else {
-                            Storage::disk('local')->delete($subtitle->file_path);
-                        }
-                    }
-                }
-                if ($track->file_path) {
-                    if ($track->storageServer) {
-                        $storage->delete($track->storageServer, $track->file_path);
-                    } else {
-                        Storage::disk('local')->delete($track->file_path);
-                    }
-                }
+                $this->deleteTrackFiles($track, $storage);
                 $deletedIds[] = $track->id;
                 $track->delete();
             } catch (\Throwable $e) {
@@ -1809,6 +1794,14 @@ class AdminController extends Controller
     {
         $track = AudioTrack::with(['storageServer', 'gatewayServer', 'subtitles.storageServer'])->findOrFail($trackId);
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
+        $this->deleteTrackFiles($track, $storage);
+        $track->delete();
+
+        return response()->json(['message' => 'Dosya silindi.']);
+    }
+
+    private function deleteTrackFiles(AudioTrack $track, ExternalStorageService $storage): void
+    {
         foreach ($track->subtitles as $subtitle) {
             if ($subtitle->file_path) {
                 if ($subtitle->storageServer) {
@@ -1836,9 +1829,6 @@ class AdminController extends Controller
                 Storage::disk('local')->delete($track->file_path);
             }
         }
-        $track->delete();
-
-        return response()->json(['message' => 'Dosya silindi.']);
     }
 
     public function storageServersIndex(): JsonResponse
