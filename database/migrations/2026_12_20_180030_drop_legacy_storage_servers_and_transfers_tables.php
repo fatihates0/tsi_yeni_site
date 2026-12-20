@@ -19,8 +19,14 @@ return new class extends Migration
             }
         }
 
-        Schema::dropIfExists('storage_transfers');
-        Schema::dropIfExists('storage_servers');
+        Schema::disableForeignKeyConstraints();
+        try {
+            Schema::dropIfExists('storage_transfer_files');
+            Schema::dropIfExists('storage_transfers');
+            Schema::dropIfExists('storage_servers');
+        } finally {
+            Schema::enableForeignKeyConstraints();
+        }
     }
 
     /**
