@@ -510,10 +510,48 @@ class MediaController extends Controller
         }
 
         $archiveName = sprintf('%s_S%02d_TR_Pack.zip', $media->slug, $season);
+
+        // Prefer instant on-the-fly ZIP streaming when all season tracks are served by an active Go Gateway.
+        $streamDownload = $downloads->issueSeasonZipStreamGatewayDownload($user, $tracks, $archiveName, $request->ip());
+        if ($streamDownload !== null) {
+            DB::transaction(function () use ($request, $user, $media, $season, $tracks, $vip): void {
+                $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+                if ($denial = $vip->checkCanCreateSeasonArchive($account, $request->ip())) {
+                    abort(429, $denial);
+                }
+                if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
+                    abort(429, $denial);
+                }
+                if ($account->role !== 'admin') {
+                    $vip->incrementUsageAtomic($account, 'zip');
+                    $vip->incrementUsageAtomic($account, 'zip_download');
+                }
+                $media->increment('download_count');
+                DownloadLog::create([
+                    'user_id' => $account->id,
+                    'media_item_id' => $media->id,
+                    'title' => "{$media->title} (Sezon {$season} ZIP)",
+                    'format_label' => "ZIP • {$tracks->count()} Ses",
+                    'progress' => 100,
+                    'poster_url' => $media->poster_url,
+                ]);
+            }, 3);
+
+            return response()->json([
+                'status' => 'ready',
+                'progress' => 100,
+                'stage' => 'Anlık ZIP akışı hazır',
+                'archive_name' => $archiveName,
+                'download_url' => $streamDownload['url'],
+                'stream' => true,
+            ]);
+        }
+
         $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
         $sourceServerIds = $tracks->pluck('storage_server_id')->filter()->countBy()->sortDesc()->keys()->all();
+        $gatewayServerId = $tracks->pluck('gateway_server_id')->filter()->countBy()->sortDesc()->keys()->first();
 
-        [$archive, $enqueue] = DB::transaction(function () use ($request, $user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds, $vip): array {
+        [$archive, $enqueue] = DB::transaction(function () use ($request, $user, $media, $imdbId, $season, $trackIds, $storage, $archiveName, $destination, $sourceServerIds, $gatewayServerId, $vip): array {
             $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $archive = SeasonArchive::where('destination_key', $destination)->lockForUpdate()->first();
             $active = $archive && in_array($archive->status, ['queued', 'processing'], true);
@@ -537,13 +575,16 @@ class MediaController extends Controller
                 abort(429, $denial);
             }
 
-            $server = $archive?->file_path ? $archive->storageServer : $storage->pickArchiveServer($sourceServerIds);
+            $server = $gatewayServerId
+                ? null
+                : ($archive?->file_path ? $archive->storageServer : $storage->pickArchiveServer($sourceServerIds));
 
             $expired = $archive?->expires_at?->isPast() || in_array($archive?->status, ['failed', 'cancelled'], true);
             $archive ??= new SeasonArchive(['uuid' => (string) Str::uuid(), 'destination_key' => $destination]);
             $archive->fill([
                 'media_item_id' => $media->id,
                 'storage_server_id' => $server?->id,
+                'gateway_server_id' => $gatewayServerId,
                 'imdb_id' => $imdbId,
                 'season' => $season,
                 'track_ids' => $trackIds,

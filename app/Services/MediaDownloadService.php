@@ -11,6 +11,7 @@ use App\Models\TrackSubtitle;
 use App\Models\User;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
@@ -137,6 +138,68 @@ class MediaDownloadService
         ]);
 
         $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
+    }
+
+    /**
+     * Issue an on-the-fly ZIP streaming Gateway URL when all tracks are available on one Gateway.
+     *
+     * @param  Collection<int, AudioTrack>  $tracks
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueSeasonZipStreamGatewayDownload(
+        User $user,
+        Collection $tracks,
+        string $archiveName,
+        ?string $ip = null,
+    ): ?array {
+        if ($tracks->isEmpty()) {
+            return null;
+        }
+
+        /** @var GatewayServer|null $gateway */
+        $gateway = null;
+        $items = [];
+
+        foreach ($tracks as $track) {
+            $selected = $this->resolveGateway($track);
+            if (! $selected) {
+                return null;
+            }
+            if ($gateway === null) {
+                $gateway = $selected['gateway'];
+            } elseif ((int) $gateway->id !== (int) $selected['gateway']->id) {
+                return null;
+            }
+
+            $fileName = basename(str_replace('\\', '/', (string) $track->file_name));
+            $items[] = [
+                'path' => (string) $selected['file_path'],
+                'name' => "{$track->id}-{$fileName}",
+            ];
+        }
+
+        if (! $gateway) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
+        $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
+            'uid' => (int) $user->id,
+            'kind' => 'zip_stream',
+            'name' => $archiveName,
+            'zip_items' => $items,
+            'zip_mode' => 'store',
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+        ]);
+
+        $issued['gateway'] = $gateway;
 
         return $issued;
     }

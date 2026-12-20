@@ -144,6 +144,10 @@ export default function MediaDetailPage() {
                 ...previous,
                 [seasonKey]: archive,
             }));
+            if (archive?.stream && archive?.download_url) {
+                window.location.assign(archive.download_url);
+                setTimeout(refreshRecentDownloads, 800);
+            }
             if (archive.status === 'failed') notify('Sezon paketi hazırlanamadı. Tekrar deneyebilirsiniz.', 'error');
         } catch (error) {
             if (error.status === 404) {
@@ -224,6 +228,10 @@ export default function MediaDetailPage() {
                 ...previous,
                 [seasonKey]: archive,
             }));
+            if (archive?.stream && archive?.download_url) {
+                window.location.assign(archive.download_url);
+                setTimeout(refreshRecentDownloads, 800);
+            }
         } catch (error) {
             setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'failed' } }));
             notify(error.message, 'error');
@@ -433,7 +441,7 @@ export default function MediaDetailPage() {
                         >
                             {checkingArchive || startingArchive
                                 ? 'Sezon paketi hazırlanıyor…'
-                                : 'Sezon ZIP paketi hazırla'}
+                                : 'Sezon ZIP İndir'}
                         </button>
                     ))}
                     {user && (checkingArchive || startingArchive) && (

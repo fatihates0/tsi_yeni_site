@@ -1053,4 +1053,66 @@ class GatewayIntegrationTest extends TestCase
         $this->assertSame(2, $hints['episode_number']);
         $this->assertSame('S01E02', $hints['episode_code']);
     }
+
+    public function test_season_zip_endpoint_returns_instant_gateway_zip_stream_url(): void
+    {
+        $admin = $this->createAdmin();
+        $gw = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Stream Zip Series',
+            'slug' => 'stream-zip-series',
+            'type' => 'series',
+            'status' => 'published',
+            'imdb_id' => 'tt9997777',
+        ]);
+
+        $t1 = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 AC3 (640 kbps)',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'ep1.ac3',
+            'file_path' => 'files/tt9997777/ep1.ac3',
+            'season_number' => 1,
+            'episode_number' => 1,
+            'episode_code' => 'S01E01',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+        $t2 = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 AC3 (640 kbps)',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'ep2.ac3',
+            'file_path' => 'files/tt9997777/ep2.ac3',
+            'season_number' => 1,
+            'episode_number' => 2,
+            'episode_code' => 'S01E02',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $res = $this->actingAs($admin)->postJson("/api/media/{$media->id}/seasons/1/zip", [
+            'track_ids' => [$t1->id, $t2->id],
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('status', 'ready')
+            ->assertJsonPath('stream', true)
+            ->assertJsonPath('archive_name', 'stream-zip-series_S01_TR_Pack.zip');
+
+        $url = (string) $res->json('download_url');
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', $url);
+
+        $decoded = app(GatewayTokenService::class)->verify($gw, Str::after($url, '/dl/'));
+        $this->assertSame('zip_stream', $decoded['kind']);
+        $this->assertSame('store', $decoded['zip_mode']);
+        $this->assertCount(2, $decoded['zip_items']);
+        $this->assertSame('files/tt9997777/ep1.ac3', $decoded['zip_items'][0]['path']);
+    }
 }
