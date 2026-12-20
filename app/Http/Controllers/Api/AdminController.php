@@ -2232,7 +2232,7 @@ class AdminController extends Controller
 
     public function jobStop(int $id): JsonResponse
     {
-        $job = ConversionJob::findOrFail($id);
+        $job = ConversionJob::with('gatewayServer')->findOrFail($id);
 
         if (! in_array($job->status, ['queued', 'processing'], true)) {
             return response()->json(['message' => 'Yalnızca kuyruktaki veya işlenen görevler durdurulabilir.'], 422);
@@ -2240,6 +2240,13 @@ class AdminController extends Controller
 
         // Signal running worker/FFmpeg process to abort cooperatively and skip upload.
         Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+        if ($job->gatewayServer && $job->gatewayServer->effectiveBaseUrl() && $job->gatewayServer->api_secret) {
+            try {
+                app(GatewayClientService::class)->cancelConvert($job->gatewayServer, $job->id);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
 
         $stopped = ConversionJob::whereKey($job->id)->whereIn('status', ['queued', 'processing'])->update([
             'status' => 'failed',
@@ -2260,6 +2267,13 @@ class AdminController extends Controller
 
         if (in_array($job->status, ['queued', 'processing'], true)) {
             Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+            if ($job->gatewayServer && $job->gatewayServer->effectiveBaseUrl() && $job->gatewayServer->api_secret) {
+                try {
+                    app(GatewayClientService::class)->cancelConvert($job->gatewayServer, $job->id);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
         }
 
         if (! empty($job->output_path)) {

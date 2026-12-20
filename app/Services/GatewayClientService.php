@@ -179,6 +179,23 @@ class GatewayClientService
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
+    public function submitConvert(GatewayServer $gateway, array $payload): array
+    {
+        return $this->post($gateway, '/internal/v1/convert/submit', $payload);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function cancelConvert(GatewayServer $gateway, int $jobId): array
+    {
+        return $this->post($gateway, "/internal/v1/convert/{$jobId}/cancel");
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
     public function submitZipBuild(GatewayServer $gateway, array $payload): array
     {
         return $this->post($gateway, '/internal/v1/zip/build', $payload);

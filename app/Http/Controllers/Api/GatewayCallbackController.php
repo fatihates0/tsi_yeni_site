@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AudioTrack;
+use App\Models\ConversionJob;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\SeasonArchive;
@@ -14,6 +15,7 @@ use App\Services\AudioProbeService;
 use App\Services\GatewayClientService;
 use App\Services\GatewayTelemetryService;
 use App\Services\TrackTaxonomyMatcher;
+use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -477,6 +479,108 @@ class GatewayCallbackController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /**
+     * Conversion progress & completion callback from Go Gateway.
+     */
+    public function convertCallback(Request $request): JsonResponse
+    {
+        /** @var GatewayServer $gateway */
+        $gateway = $request->attributes->get('gateway_server');
+
+        $validated = $request->validate([
+            'job_id' => ['required', 'integer', 'min:1'],
+            'job_uuid' => ['nullable', 'string'],
+            'status' => ['required', 'string', 'in:processing,completed,failed,cancelled'],
+            'progress' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'stage' => ['nullable', 'string', 'max:160'],
+            'output_path' => ['nullable', 'string', 'max:1000'],
+            'output_size_bytes' => ['nullable', 'integer', 'min:0'],
+            'sha256' => ['nullable', 'string', 'size:64'],
+            'ffmpeg_command' => ['nullable', 'string', 'max:2000'],
+            'error' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $job = ConversionJob::find((int) $validated['job_id']);
+        if (! $job) {
+            return response()->json(['ok' => true, 'ignored' => 'job_not_found']);
+        }
+
+        if (in_array($job->status, ['completed', 'failed'], true)) {
+            return response()->json(['ok' => true, 'ignored' => 'terminal_status']);
+        }
+
+        $status = $validated['status'];
+        if ($status === 'processing') {
+            $job->update([
+                'status' => 'processing',
+                'progress' => max((int) $job->progress, (int) ($validated['progress'] ?? 0)),
+                'stage' => $validated['stage'] ?? $job->stage,
+            ]);
+
+            return response()->json(['ok' => true]);
+        }
+
+        if ($status === 'completed') {
+            $outputPath = (string) ($validated['output_path'] ?? ('convert/'.$job->output_file));
+            $outputSize = (int) ($validated['output_size_bytes'] ?? 0);
+
+            DB::transaction(function () use ($job, $gateway, $outputPath, $outputSize, $validated): void {
+                $user = $job->user_id ? User::whereKey($job->user_id)->lockForUpdate()->first() : null;
+                $locked = ConversionJob::whereKey($job->id)->lockForUpdate()->first();
+                if (! $locked || in_array($locked->status, ['completed', 'failed'], true)) {
+                    return;
+                }
+
+                if ($user && $user->role !== 'admin' && ! $locked->usage_counted) {
+                    app(VipAccessService::class)->incrementUsageAtomic($user, 'convert');
+                }
+
+                $locked->update([
+                    'gateway_server_id' => $gateway->id,
+                    'output_path' => $outputPath,
+                    'output_public_url' => null,
+                    'output_size_bytes' => $outputSize,
+                    'estimated_size' => $this->formatBytes($outputSize),
+                    'ffmpeg_command' => (string) ($validated['ffmpeg_command'] ?? $locked->ffmpeg_command),
+                    'status' => 'completed',
+                    'stage' => 'Tamamlandı',
+                    'progress' => 100,
+                    'completed_at' => now(),
+                    'expires_at' => now()->addDays(7),
+                    'usage_counted' => true,
+                ]);
+
+                GatewayFileReplica::updateOrCreate(
+                    [
+                        'gateway_server_id' => $gateway->id,
+                        'fileable_type' => $locked->getMorphClass(),
+                        'fileable_id' => $locked->id,
+                    ],
+                    [
+                        'file_path' => $outputPath,
+                        'file_size_bytes' => $outputSize,
+                        'sha256' => $validated['sha256'] ?? null,
+                        'status' => GatewayFileReplica::STATUS_READY,
+                        'verified_at' => now(),
+                    ],
+                );
+            }, 3);
+
+            Cache::forget("conversion_cancel:{$job->id}");
+
+            return response()->json(['ok' => true]);
+        }
+
+        $job->update([
+            'status' => 'failed',
+            'stage' => $status === 'cancelled' ? 'Durduruldu' : 'Hata oluştu',
+            'error_message' => mb_substr((string) ($validated['error'] ?: ($status === 'cancelled' ? 'İşlem durduruldu.' : 'Dönüştürme başarısız oldu.')), 0, 1000),
+        ]);
+        Cache::forget("conversion_cancel:{$job->id}");
+
+        return response()->json(['ok' => true]);
+    }
+
     private function formatDuration(float $seconds): string
     {
         $total = (int) round($seconds);
@@ -492,5 +596,20 @@ class GatewayCallbackController extends Controller
         }
 
         return "{$secs}sn";
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        if ($bytes >= 1073741824) {
+            return number_format($bytes / 1073741824, 2).' GB';
+        }
+        if ($bytes >= 1048576) {
+            return number_format($bytes / 1048576, 1).' MB';
+        }
+        if ($bytes >= 1024) {
+            return round($bytes / 1024).' KB';
+        }
+
+        return $bytes.' B';
     }
 }

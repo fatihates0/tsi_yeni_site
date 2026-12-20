@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ConvertAudioTrackJob;
 use App\Jobs\RenameTrackFilesJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
+use App\Models\ConversionJob;
 use App\Models\GatewayActiveDownload;
 use App\Models\GatewayAlert;
 use App\Models\GatewayFileReplica;
@@ -14,10 +16,12 @@ use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\User;
 use App\Models\VipPlan;
+use App\Services\AudioConversionRules;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\AudioRequestFulfillment;
 use App\Services\CatalogReadiness;
+use App\Services\GatewayClientService;
 use App\Services\GatewaySelectorService;
 use App\Services\GatewaySignatureService;
 use App\Services\GatewayTokenService;
@@ -1237,5 +1241,174 @@ class GatewayIntegrationTest extends TestCase
             'file_path' => 'files/tt4445556/readd-me.ac3',
             'status' => 'cancelled',
         ]);
+    }
+
+    public function test_convert_job_dispatches_to_gateway_and_completes_via_callback(): void
+    {
+        $admin = $this->createAdmin();
+        $gw = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Convert Test Movie',
+            'slug' => 'convert-test-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt8889991',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'title' => 'E-AC3 5.1',
+            'codec' => 'E-AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'fps' => '23.976 FPS',
+            'sample_rate' => '48 kHz',
+            'file_name' => 'source.eac3',
+            'file_path' => 'files/tt8889991/source.eac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $job = ConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $admin->id,
+            'audio_track_id' => $track->id,
+            'source_title' => 'Convert Test Movie',
+            'source_file' => 'source.eac3',
+            'target_codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '448 kbps',
+            'sample_rate' => '48 kHz',
+            'source_fps' => '23.976 FPS',
+            'fps_sync' => '23.976 FPS',
+            'delay_ms' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '—',
+            'status' => 'queued',
+            'queue_name' => 'admin_convert',
+            'stage' => 'Kuyrukta bekleniyor...',
+            'output_file' => 'converted_out.ac3',
+        ]);
+
+        Http::fake([
+            '127.0.0.1:18080/internal/v1/convert/submit' => Http::response(['ok' => true, 'job_id' => $job->id], 202),
+        ]);
+
+        (new ConvertAudioTrackJob($job->id))->handle(
+            app(AudioConversionRules::class),
+            app(GatewaySelectorService::class),
+            app(GatewayTokenService::class),
+            app(GatewayClientService::class),
+        );
+
+        Http::assertSent(fn ($req) => $req->url() === 'http://127.0.0.1:18080/internal/v1/convert/submit'
+            && $req['job_id'] === $job->id
+            && $req['priority'] === 200
+            && $req['source_path'] === 'files/tt8889991/source.eac3'
+            && $req['output_path'] === 'convert/converted_out.ac3'
+            && $req['ffmpeg_codec'] === 'ac3');
+
+        $job->refresh();
+        $this->assertSame('processing', $job->status);
+        $this->assertSame($gw->id, $job->gateway_server_id);
+
+        $progressPayload = [
+            'job_id' => $job->id,
+            'status' => 'processing',
+            'progress' => 52,
+            'stage' => 'Dönüştürülüyor...',
+        ];
+        $progressBody = json_encode($progressPayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $progressHeaders = [];
+        foreach ($this->signedHeaders($gw, 'POST', '/api/gateway/v1/callbacks/convert', $progressPayload) as $k => $v) {
+            $progressHeaders['HTTP_'.strtoupper(str_replace('-', '_', $k))] = $v;
+        }
+        $this->call(
+            'POST',
+            '/api/gateway/v1/callbacks/convert',
+            [],
+            [],
+            [],
+            array_merge(['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], $progressHeaders),
+            $progressBody,
+        )->assertOk();
+
+        $this->assertSame(52, $job->fresh()->progress);
+
+        $donePayload = [
+            'job_id' => $job->id,
+            'status' => 'completed',
+            'progress' => 100,
+            'stage' => 'Tamamlandı',
+            'output_path' => 'convert/converted_out.ac3',
+            'output_size_bytes' => 5242880,
+            'sha256' => str_repeat('b', 64),
+            'ffmpeg_command' => 'ffmpeg -i source.eac3 converted_out.ac3',
+        ];
+        $doneBody = json_encode($donePayload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $doneHeaders = [];
+        foreach ($this->signedHeaders($gw, 'POST', '/api/gateway/v1/callbacks/convert', $donePayload) as $k => $v) {
+            $doneHeaders['HTTP_'.strtoupper(str_replace('-', '_', $k))] = $v;
+        }
+        $this->call(
+            'POST',
+            '/api/gateway/v1/callbacks/convert',
+            [],
+            [],
+            [],
+            array_merge(['CONTENT_TYPE' => 'application/json', 'HTTP_ACCEPT' => 'application/json'], $doneHeaders),
+            $doneBody,
+        )->assertOk();
+
+        $job->refresh();
+        $this->assertSame('completed', $job->status);
+        $this->assertSame(100, $job->progress);
+        $this->assertSame('convert/converted_out.ac3', $job->output_path);
+        $this->assertSame(5242880, $job->output_size_bytes);
+        $this->assertDatabaseHas('gateway_file_replicas', [
+            'gateway_server_id' => $gw->id,
+            'fileable_type' => $job->getMorphClass(),
+            'fileable_id' => $job->id,
+            'file_path' => 'convert/converted_out.ac3',
+        ]);
+    }
+
+    public function test_convert_job_stop_calls_gateway_cancel(): void
+    {
+        $admin = $this->createAdmin();
+        $gw = $this->createActiveGateway();
+
+        $job = ConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $admin->id,
+            'gateway_server_id' => $gw->id,
+            'source_title' => 'Stop Test',
+            'source_file' => 'src.eac3',
+            'target_codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '448 kbps',
+            'sample_rate' => '48 kHz',
+            'source_fps' => '23.976 FPS',
+            'fps_sync' => '23.976 FPS',
+            'delay_ms' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '—',
+            'status' => 'processing',
+            'queue_name' => 'convert',
+            'stage' => 'Gateway kuyruğunda...',
+            'output_file' => 'stop.ac3',
+        ]);
+
+        Http::fake([
+            "127.0.0.1:18080/internal/v1/convert/{$job->id}/cancel" => Http::response(['ok' => true, 'job_id' => $job->id], 200),
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/jobs/{$job->id}/stop")
+            ->assertOk();
+
+        Http::assertSent(fn ($req) => $req->url() === "http://127.0.0.1:18080/internal/v1/convert/{$job->id}/cancel");
+        $this->assertSame('failed', $job->fresh()->status);
     }
 }

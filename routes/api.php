@@ -97,6 +97,7 @@ Route::prefix('gateway/v1')->group(function () {
         Route::post('/heartbeat', [GatewayCallbackController::class, 'heartbeat']);
         Route::post('/telemetry', [GatewayCallbackController::class, 'telemetry']);
         Route::post('/callbacks/analysis', [GatewayCallbackController::class, 'analysisCallback']);
+        Route::post('/callbacks/convert', [GatewayCallbackController::class, 'convertCallback']);
         Route::post('/callbacks/zip', [GatewayCallbackController::class, 'zipCallback']);
         Route::post('/callbacks/upload', [GatewayCallbackController::class, 'uploadCallback']);
         Route::post('/callbacks/transfer', [GatewayCallbackController::class, 'transferCallback']);
