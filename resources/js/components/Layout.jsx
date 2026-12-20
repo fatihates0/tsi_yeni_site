@@ -55,8 +55,11 @@ export default function Layout({ children }) {
     const [searchResults, setSearchResults] = useState([]);
     const [searchLoading, setSearchLoading] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
+    const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
     const [supportUnread, setSupportUnread] = useState(0);
     const searchBoxRef = useRef(null);
+    const searchInputRef = useRef(null);
+    const mobileSearchBtnRef = useRef(null);
     const notifBoxRef = useRef(null);
 
     useEffect(() => {
@@ -157,8 +160,13 @@ export default function Layout({ children }) {
 
     useEffect(() => {
         const onClickOutside = (e) => {
-            if (searchBoxRef.current && !searchBoxRef.current.contains(e.target)) {
+            if (
+                searchBoxRef.current &&
+                !searchBoxRef.current.contains(e.target) &&
+                !mobileSearchBtnRef.current?.contains(e.target)
+            ) {
                 setSearchOpen(false);
+                setMobileSearchOpen(false);
             }
             if (notifOpen && notifBoxRef.current && !notifBoxRef.current.contains(e.target)) {
                 closeNotifDropdown();
@@ -167,6 +175,7 @@ export default function Layout({ children }) {
         const onKeyDown = (e) => {
             if (e.key === 'Escape') {
                 setSearchOpen(false);
+                setMobileSearchOpen(false);
                 if (notifOpen) closeNotifDropdown();
             }
         };
@@ -359,6 +368,10 @@ export default function Layout({ children }) {
                         <Menu className="size-5 text-[#f9f8ff]" />
                     </button>
 
+                    <Link to="/" className="lg:hidden shrink-0 flex items-center justify-center" aria-label="Ana Sayfa">
+                        <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[26px] w-[30px]" />
+                    </Link>
+
                     {/* Category Dropdown */}
                     <div className="relative shrink-0">
                         <button
@@ -403,16 +416,34 @@ export default function Layout({ children }) {
                     {/* Search Input */}
                     <div
                         ref={searchBoxRef}
-                        className="relative order-last md:order-none w-full md:w-auto md:flex-1 min-w-0"
+                        onBlur={(e) => {
+                            if (
+                                !e.currentTarget.contains(e.relatedTarget) &&
+                                !mobileSearchBtnRef.current?.contains(e.relatedTarget)
+                            ) {
+                                setSearchOpen(false);
+                                setMobileSearchOpen(false);
+                            }
+                        }}
+                        className={`relative order-last md:order-none w-full md:w-auto md:flex-1 min-w-0 ${mobileSearchOpen ? 'block' : 'hidden md:block'}`}
                     >
                         <div className="bg-[#1f2830] flex gap-[12px] items-center min-w-0 px-3.5 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
                             <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
                             <input
+                                ref={searchInputRef}
                                 type="text"
                                 value={searchQuery}
                                 onChange={handleSearchChange}
                                 onFocus={() => {
                                     if (searchQuery.trim()) setSearchOpen(true);
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && searchResults.length > 0) {
+                                        const first = searchResults[0];
+                                        setSearchOpen(false);
+                                        setMobileSearchOpen(false);
+                                        navigate(`/${first.type === 'series' ? 'series' : 'movie'}/${first.slug}`);
+                                    }
                                 }}
                                 placeholder="Başlık veya IMDb ID ara..."
                                 className="flex-1 min-w-0 bg-transparent text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none"
@@ -429,7 +460,6 @@ export default function Layout({ children }) {
                                     Temizle
                                 </button>
                             )}
-                            <img src="/assets/figma/306d980645f97d0a.svg" alt="" className="size-[18px] shrink-0 opacity-80" />
                         </div>
 
                         {searchOpen && searchQuery.trim() && (
@@ -444,7 +474,10 @@ export default function Layout({ children }) {
                                             <Link
                                                 key={item.id}
                                                 to={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
-                                                onClick={() => setSearchOpen(false)}
+                                                onClick={() => {
+                                                    setSearchOpen(false);
+                                                    setMobileSearchOpen(false);
+                                                }}
                                                 className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#1f2830] transition-colors"
                                             >
                                                 <img
@@ -475,8 +508,27 @@ export default function Layout({ children }) {
                         )}
                     </div>
 
+                    <button
+                        ref={mobileSearchBtnRef}
+                        type="button"
+                        onClick={() => {
+                            if (mobileSearchOpen) {
+                                setMobileSearchOpen(false);
+                                setSearchOpen(false);
+                            } else {
+                                setMobileSearchOpen(true);
+                                setTimeout(() => searchInputRef.current?.focus(), 0);
+                            }
+                        }}
+                        aria-label="Ara"
+                        aria-expanded={mobileSearchOpen}
+                        className="md:hidden ml-auto bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] cursor-pointer shrink-0"
+                    >
+                        <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
+                    </button>
+
                     {user && (
-                        <div ref={notifBoxRef} className="static sm:relative shrink-0 ml-auto md:ml-0">
+                        <div ref={notifBoxRef} className="static sm:relative shrink-0">
                             <button
                                 onClick={() => {
                                     if (notifOpen) {
