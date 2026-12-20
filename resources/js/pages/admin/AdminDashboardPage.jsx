@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
+import { usePermission } from '../../hooks/usePermission';
 
 export default function AdminDashboardPage() {
+    const { hasPermission } = usePermission();
     const [data, setData] = useState(null);
 
     useEffect(() => {
@@ -45,9 +47,11 @@ export default function AdminDashboardPage() {
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                         <h3 className="font-semibold text-[16px] text-[#f9f8ff]">En Çok İndirilen İçerikler</h3>
-                        <Link to="/admin/media" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
-                            Tümünü Yönet →
-                        </Link>
+                        {hasPermission('media.view') && (
+                            <Link to="/admin/media" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
+                                Tümünü Yönet →
+                            </Link>
+                        )}
                     </div>
                     <div className="flex flex-col gap-2">
                         {(data?.top_media || []).map((item) => (
@@ -80,9 +84,11 @@ export default function AdminDashboardPage() {
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col gap-3">
                     <div className="flex items-center justify-between">
                         <h3 className="font-semibold text-[16px] text-[#f9f8ff]">Son Destek & Ses Talepleri</h3>
-                        <Link to="/admin/support" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
-                            Taleplere Git →
-                        </Link>
+                        {hasPermission('support.view') && (
+                            <Link to="/admin/support" className="text-[12px] font-semibold text-[#f5c518] hover:underline">
+                                Taleplere Git →
+                            </Link>
+                        )}
                     </div>
                     <div className="flex flex-col gap-2">
                         {(data?.recent_requests || []).map((req) => (

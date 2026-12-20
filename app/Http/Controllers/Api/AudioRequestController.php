@@ -8,6 +8,7 @@ use App\Models\AudioRequest;
 use App\Models\MediaItem;
 use App\Models\User;
 use App\Services\AudioRequestFulfillment;
+use App\Services\AuditLogService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -422,6 +423,15 @@ class AudioRequestController extends Controller
         $fresh = $record->fresh('user:id,name,email');
         $isReady = $fresh->status === 'completed';
 
+        app(AuditLogService::class)->log(
+            actor: request()->user(),
+            action: 'admin.audio_request.fulfilled',
+            module: 'audio_requests',
+            targetType: AudioRequest::class,
+            targetId: $record->id,
+            newValues: ['media_id' => $media->id, 'status' => $fresh->status],
+        );
+
         return response()->json([
             'message' => $isReady ? 'Talep Eklendi olarak güncellendi.' : 'Talep Hazırlanıyor durumuna alındı. Ses dosyası hazır olduğunda tamamlanacak.',
             'media_id' => $media->id,
@@ -448,6 +458,17 @@ class AudioRequestController extends Controller
         $fresh = $record->fresh('user:id,name,email');
         $countsMap = $this->requesterCountsMap([strtolower(trim((string) $record->imdb_id))]);
         $fresh->setAttribute('requester_count', $countsMap[strtolower(trim((string) $record->imdb_id)).':'.$record->request_kind] ?? 1);
+
+        app(AuditLogService::class)->log(
+            actor: $request->user(),
+            action: 'admin.audio_request.updated',
+            module: 'audio_requests',
+            targetType: AudioRequest::class,
+            targetId: $record->id,
+            oldValues: ['status' => $record->status],
+            newValues: ['status' => $validated['status']],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'İstek durumu güncellendi.',
@@ -482,6 +503,14 @@ class AudioRequestController extends Controller
             }
         }
 
+        app(AuditLogService::class)->log(
+            actor: $request->user(),
+            action: 'admin.audio_request.bulk_status',
+            module: 'audio_requests',
+            newValues: ['ids' => $validated['ids'], 'status' => $validated['status']],
+            request: $request,
+        );
+
         return response()->json([
             'message' => "{$records->count()} isteğin aşaması güncellendi.",
         ]);
@@ -499,9 +528,19 @@ class AudioRequestController extends Controller
     public function adminDestroy(int $id): JsonResponse
     {
         $record = AudioRequest::findOrFail($id);
+        $oldValues = ['imdb_id' => $record->imdb_id, 'title' => $record->title, 'request_kind' => $record->request_kind];
         AudioRequest::whereRaw('LOWER(imdb_id) = ?', [strtolower(trim((string) $record->imdb_id))])
             ->where('request_kind', $record->request_kind)
             ->delete();
+
+        app(AuditLogService::class)->log(
+            actor: request()->user(),
+            action: 'admin.audio_request.deleted',
+            module: 'audio_requests',
+            targetType: AudioRequest::class,
+            targetId: $id,
+            oldValues: $oldValues,
+        );
 
         return response()->json(['message' => 'Ses isteği silindi.']);
     }

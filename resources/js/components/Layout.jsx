@@ -21,6 +21,7 @@ import {
     PlusCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
 
@@ -45,6 +46,7 @@ const SECONDARY_NAV = [
 
 export default function Layout({ children }) {
     const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
+    const { isAdmin } = usePermission();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
@@ -284,7 +286,7 @@ export default function Layout({ children }) {
                         </Link>
                     );
                 })}
-                {user?.role === 'admin' && (
+                {isAdmin && (
                     <Link
                         to="/admin"
                         onClick={() => setMobileOpen(false)}
@@ -652,7 +654,7 @@ export default function Layout({ children }) {
                                     >
                                         VIP Üyelik Yönetimi
                                     </Link>
-                                    {user.role === 'admin' && (
+                                    {isAdmin && (
                                         <Link
                                             to="/admin"
                                             onClick={() => setProfileMenuOpen(false)}

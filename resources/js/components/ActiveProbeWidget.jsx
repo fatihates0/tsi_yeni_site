@@ -2,11 +2,15 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Loader2, ChevronDown, ChevronUp, Activity, Upload, Maximize2, X, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { usePermission } from '../hooks/usePermission';
 import { useTrackUpload } from '../context/TrackUploadContext';
 import { api } from '../lib/api';
 
 export default function ActiveProbeWidget() {
     const { user, notify } = useApp();
+    const { isAdmin, hasPermission, hasAnyPermission } = usePermission();
+    const canPollProbes = isAdmin && hasAnyPermission(['media.tracks.manage', 'media.view']);
+    const canPollRating = isAdmin && hasPermission('media.imdb.sync');
     const {
         uploading,
         minimized,
@@ -26,7 +30,7 @@ export default function ActiveProbeWidget() {
     const prevRatingStatusRef = useRef(null);
 
     useEffect(() => {
-        if (!user || user.role !== 'admin') {
+        if (!canPollProbes) {
             setProbes([]);
             prevIdsRef.current = new Set();
             return;
@@ -69,10 +73,10 @@ export default function ActiveProbeWidget() {
             window.removeEventListener('tsi:probes-updated', handleTrigger);
             if (timer) clearTimeout(timer);
         };
-    }, [user, notify]);
+    }, [canPollProbes, notify]);
 
     useEffect(() => {
-        if (!user || user.role !== 'admin') {
+        if (!canPollRating) {
             setRatingJob(null);
             prevRatingStatusRef.current = null;
             return;
@@ -120,11 +124,11 @@ export default function ActiveProbeWidget() {
             window.removeEventListener('tsi:rating-refresh-updated', handleRatingTrigger);
             if (timer) clearTimeout(timer);
         };
-    }, [user, notify]);
+    }, [canPollRating, notify]);
 
-    const showUpload = Boolean(user?.role === 'admin' && uploading && minimized);
-    const showProbes = Boolean(user?.role === 'admin' && probes.length > 0);
-    const showRatingJob = Boolean(user?.role === 'admin' && ratingJob);
+    const showUpload = Boolean(isAdmin && hasPermission('media.tracks.manage') && uploading && minimized);
+    const showProbes = Boolean(canPollProbes && probes.length > 0);
+    const showRatingJob = Boolean(canPollRating && ratingJob);
 
     if (!showUpload && !showProbes && !showRatingJob) {
         return null;

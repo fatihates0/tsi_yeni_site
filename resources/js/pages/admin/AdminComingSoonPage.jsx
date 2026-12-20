@@ -3,6 +3,7 @@ import { CalendarClock, Plus, Pencil, Trash2, X, Upload, DownloadCloud, Loader2,
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const STAGE_OPTIONS = [
     'Sıraya Alındı',
@@ -33,6 +34,8 @@ const EMPTY_FORM = {
 
 export default function AdminComingSoonPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
+    const canManage = hasPermission('coming_soon.manage');
     const [items, setItems] = useState([]);
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(false);
@@ -48,7 +51,7 @@ export default function AdminComingSoonPage() {
     const [dragHandleId, setDragHandleId] = useState(null);
     const [customStage, setCustomStage] = useState(false);
 
-    const canReorder = !search.trim();
+    const canReorder = !search.trim() && canManage;
 
     const handleDrop = async (targetId) => {
         if (!canReorder || dragId === null || dragId === targetId) {
@@ -280,13 +283,15 @@ export default function AdminComingSoonPage() {
                             : 'Sürükle-bırak sıralama için aramayı temizleyin'}
                     </span>
                 </div>
-                <button
-                    type="button"
-                    onClick={openCreate}
-                    className="inline-flex items-center gap-2 bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer whitespace-nowrap"
-                >
-                    <Plus className="size-4" /> Yakında İçeriği Ekle
-                </button>
+                {canManage && (
+                    <button
+                        type="button"
+                        onClick={openCreate}
+                        className="inline-flex items-center gap-2 bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer whitespace-nowrap"
+                    >
+                        <Plus className="size-4" /> Yakında İçeriği Ekle
+                    </button>
+                )}
             </div>
 
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
@@ -396,32 +401,36 @@ export default function AdminComingSoonPage() {
                                         </span>
                                     </td>
                                     <td className="py-3 px-4 text-right">
-                                        <div className="inline-flex items-center justify-end gap-1.5">
-                                            <button
-                                                type="button"
-                                                onClick={() => handlePublish(item)}
-                                                title="Yayına Al"
-                                                className="inline-flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-semibold text-[11px] px-2.5 py-1.5 rounded-[8px] cursor-pointer"
-                                            >
-                                                <CheckCircle className="size-3.5" /> Yayına Al
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => openEdit(item)}
-                                                className="p-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] cursor-pointer"
-                                                title="Düzenle"
-                                            >
-                                                <Pencil className="size-3.5" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(item)}
-                                                className="p-1.5 rounded-[8px] bg-red-500/15 hover:bg-red-500/25 text-red-400 cursor-pointer"
-                                                title="Sil"
-                                            >
-                                                <Trash2 className="size-3.5" />
-                                            </button>
-                                        </div>
+                                        {canManage ? (
+                                            <div className="inline-flex items-center justify-end gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePublish(item)}
+                                                    title="Yayına Al"
+                                                    className="inline-flex items-center gap-1 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 font-semibold text-[11px] px-2.5 py-1.5 rounded-[8px] cursor-pointer"
+                                                >
+                                                    <CheckCircle className="size-3.5" /> Yayına Al
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEdit(item)}
+                                                    className="p-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] cursor-pointer"
+                                                    title="Düzenle"
+                                                >
+                                                    <Pencil className="size-3.5" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(item)}
+                                                    className="p-1.5 rounded-[8px] bg-red-500/15 hover:bg-red-500/25 text-red-400 cursor-pointer"
+                                                    title="Sil"
+                                                >
+                                                    <Trash2 className="size-3.5" />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <span className="text-[11px] text-[#6b747d]">—</span>
+                                        )}
                                     </td>
                                 </tr>
                             ))

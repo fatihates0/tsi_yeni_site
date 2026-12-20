@@ -3,6 +3,7 @@ import { Crown, Plus, Pencil, Trash2, Power, BarChart3, History, ShieldAlert, X,
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const CHANNEL_OPTIONS = ['2.0', '5.1', '7.1'];
 
@@ -146,6 +147,10 @@ const ACTION_LABELS = {
 
 export default function AdminVipPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
+    const canManagePlans = hasPermission('vip.plans.manage');
+    const canManageInstallments = hasPermission('vip.installments.manage');
+    const canViewLogs = hasPermission('vip.logs.view');
     const [tab, setTab] = useState('plans'); // plans | overview | history | logs | installments
     const [plans, setPlans] = useState([]);
     const [codecs, setCodecs] = useState([]);
@@ -680,8 +685,10 @@ export default function AdminVipPage() {
                         { id: 'plans', label: `Paketler (${plans.length})`, icon: Crown },
                         { id: 'installments', label: `Taksitli Üyelikler (${installmentsSummary?.total_active_users ?? installmentsData.length})`, icon: CalendarDays },
                         { id: 'overview', label: 'Raporlar & Özet', icon: BarChart3 },
-                        { id: 'history', label: `İşlem Geçmişi (${history.length})`, icon: History },
-                        { id: 'logs', label: `Engellenen İşlemler (${logs.length})`, icon: ShieldAlert },
+                        ...(canViewLogs ? [
+                            { id: 'history', label: `İşlem Geçmişi (${history.length})`, icon: History },
+                            { id: 'logs', label: `Engellenen İşlemler (${logs.length})`, icon: ShieldAlert },
+                        ] : []),
                     ].map((t) => {
                         const Icon = t.icon;
                         return (
@@ -701,7 +708,7 @@ export default function AdminVipPage() {
                     })}
                 </div>
 
-                {tab === 'plans' && (
+                {tab === 'plans' && canManagePlans && (
                     <button
                         onClick={openCreate}
                         className="flex items-center gap-2 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer hover:brightness-105"
@@ -817,33 +824,35 @@ export default function AdminVipPage() {
                                 )}
                             </div>
 
-                            <div className="flex items-center gap-2 pt-2 border-t border-[#2a343c]/60">
-                                <button
-                                    onClick={() => openEdit(p)}
-                                    className="flex-1 flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold py-2 rounded-[10px] cursor-pointer"
-                                >
-                                    <Pencil className="size-3.5" /> Düzenle
-                                </button>
-                                {(p.slug !== 'standart-uye' || !p.is_active) && (
+                            {canManagePlans && (
+                                <div className="flex items-center gap-2 pt-2 border-t border-[#2a343c]/60">
                                     <button
-                                        onClick={() => toggleActive(p)}
-                                        className="flex items-center justify-center bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] p-2 rounded-[10px] cursor-pointer"
-                                        title={p.is_active ? 'Pasife Al' : 'Aktif Et'}
+                                        onClick={() => openEdit(p)}
+                                        className="flex-1 flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold py-2 rounded-[10px] cursor-pointer"
                                     >
-                                        <Power className="size-4" />
+                                        <Pencil className="size-3.5" /> Düzenle
                                     </button>
-                                )}
-                                {p.slug !== 'standart-uye' && (
-                                    <button
-                                        type="button"
-                                        onClick={() => openDeleteDialog(p)}
-                                        className="inline-flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 text-red-400 px-3 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer"
-                                        title="Sil"
-                                    >
-                                        <Trash2 className="size-3.5" /> Sil
-                                    </button>
-                                )}
-                            </div>
+                                    {(p.slug !== 'standart-uye' || !p.is_active) && (
+                                        <button
+                                            onClick={() => toggleActive(p)}
+                                            className="flex items-center justify-center bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] p-2 rounded-[10px] cursor-pointer"
+                                            title={p.is_active ? 'Pasife Al' : 'Aktif Et'}
+                                        >
+                                            <Power className="size-4" />
+                                        </button>
+                                    )}
+                                    {p.slug !== 'standart-uye' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => openDeleteDialog(p)}
+                                            className="inline-flex items-center justify-center gap-1.5 bg-[#1f2830] hover:bg-red-500/20 text-red-400 px-3 py-2 rounded-[10px] text-[12px] font-semibold cursor-pointer"
+                                            title="Sil"
+                                        >
+                                            <Trash2 className="size-3.5" /> Sil
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     ))}
                 </div>
@@ -1110,14 +1119,16 @@ export default function AdminVipPage() {
                                                 )}
                                             </td>
                                             <td className="py-3 px-4 text-right whitespace-nowrap">
-                                                <button
-                                                    type="button"
-                                                    disabled={payingUserId === row.user?.id}
-                                                    onClick={() => handleQuickPayInstallment(row.user.id)}
-                                                    className="px-3 py-1.5 rounded-[9px] bg-[#f5c518] text-[#0e1518] font-bold text-[12px] hover:brightness-105 cursor-pointer disabled:opacity-50"
-                                                >
-                                                    {payingUserId === row.user?.id ? 'İşleniyor...' : 'Sonraki Taksiti İşle (+1 Ay)'}
-                                                </button>
+                                                {canManageInstallments && (
+                                                    <button
+                                                        type="button"
+                                                        disabled={payingUserId === row.user?.id}
+                                                        onClick={() => handleQuickPayInstallment(row.user.id)}
+                                                        className="px-3 py-1.5 rounded-[9px] bg-[#f5c518] text-[#0e1518] font-bold text-[12px] hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        {payingUserId === row.user?.id ? 'İşleniyor...' : 'Sonraki Taksiti İşle (+1 Ay)'}
+                                                    </button>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}

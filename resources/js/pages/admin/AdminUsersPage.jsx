@@ -3,6 +3,7 @@ import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, C
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const STATUS_BADGE = {
     active: { label: 'Aktif', cls: 'bg-emerald-500/15 text-emerald-400' },
@@ -121,6 +122,10 @@ const EMPTY_LIMIT_OVERRIDES = Object.fromEntries(
 
 export default function AdminUsersPage() {
     const { user: currentUser, notify } = useApp();
+    const { hasPermission, hasAnyPermission } = usePermission();
+    const canManageVip = hasAnyPermission(['vip.users.assign', 'vip.users.overrides', 'vip.installments.manage']);
+    const canBanUsers = hasPermission('users.ban');
+    const canDeleteUsers = hasPermission('users.delete');
     const [users, setUsers] = useState([]);
     const [plans, setPlans] = useState([]);
     const [search, setSearch] = useState('');
@@ -625,15 +630,17 @@ export default function AdminUsersPage() {
                                     </td>
                                     <td className="py-3 px-4 text-right">
                                         <div className="inline-flex items-center justify-end gap-2">
-                                            <button
-                                                onClick={() => openVipModal(u)}
-                                                className="inline-flex items-center gap-1.5 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer hover:brightness-105"
-                                            >
-                                                <Crown className="size-3.5" /> VIP Yönet
-                                            </button>
+                                            {canManageVip && (
+                                                <button
+                                                    onClick={() => openVipModal(u)}
+                                                    className="inline-flex items-center gap-1.5 bg-[#f5c518] text-[#0e1518] font-bold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer hover:brightness-105"
+                                                >
+                                                    <Crown className="size-3.5" /> VIP Yönet
+                                                </button>
+                                            )}
                                             {currentUser?.id !== u.id && (
                                                 <>
-                                                    {isUserBanned(u) ? (
+                                                    {canBanUsers && (isUserBanned(u) ? (
                                                         <button
                                                             type="button"
                                                             onClick={() => handleUnban(u)}
@@ -649,16 +656,18 @@ export default function AdminUsersPage() {
                                                         >
                                                             <Ban className="size-3.5" /> Banla
                                                         </button>
+                                                    ))}
+                                                    {canDeleteUsers && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDelete(u)}
+                                                            title="Üyeyi Sil"
+                                                            aria-label={`${u.name} kullanıcısını sil`}
+                                                            className="inline-flex items-center justify-center bg-red-500/15 text-red-400 hover:bg-red-500/25 p-1.5 rounded-[10px] cursor-pointer"
+                                                        >
+                                                            <Trash2 className="size-3.5" />
+                                                        </button>
                                                     )}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDelete(u)}
-                                                        title="Üyeyi Sil"
-                                                        aria-label={`${u.name} kullanıcısını sil`}
-                                                        className="inline-flex items-center justify-center bg-red-500/15 text-red-400 hover:bg-red-500/25 p-1.5 rounded-[10px] cursor-pointer"
-                                                    >
-                                                        <Trash2 className="size-3.5" />
-                                                    </button>
                                                 </>
                                             )}
                                         </div>

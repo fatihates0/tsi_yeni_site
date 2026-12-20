@@ -8,15 +8,22 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Cache;
 
 #[Fillable([
     'name',
     'email',
     'password',
     'role',
+    'is_super_admin',
+    'admin_status',
+    'hierarchy_level',
+    'admin_notes',
+    'last_admin_login_at',
     'vip_plan',
     'vip_plan_id',
     'vip_starts_at',
@@ -56,6 +63,9 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'is_super_admin' => 'boolean',
+            'hierarchy_level' => 'integer',
+            'last_admin_login_at' => 'datetime',
             'vip_starts_at' => 'datetime',
             'vip_expires_at' => 'datetime',
             'vip_is_installment' => 'boolean',
@@ -69,6 +79,157 @@ class User extends Authenticatable implements MustVerifyEmail
             'banned_until' => 'datetime',
             'auto_extract' => 'boolean',
         ];
+    }
+
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'role_user')
+            ->withPivot(['assigned_by'])
+            ->withTimestamps();
+    }
+
+    public function directPermissions(): HasMany
+    {
+        return $this->hasMany(UserPermission::class);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin' && ($this->admin_status ?? 'active') === 'active';
+    }
+
+    public function isSuperAdmin(): bool
+    {
+        return $this->isAdmin() && (bool) $this->is_super_admin;
+    }
+
+    public function effectiveHierarchyLevel(): int
+    {
+        if ($this->role !== 'admin') {
+            return 0;
+        }
+
+        if ($this->is_super_admin) {
+            return 100;
+        }
+
+        $roleMax = (int) ($this->roles()->max('hierarchy_level') ?? 0);
+        $level = max((int) ($this->hierarchy_level ?? 0), $roleMax);
+
+        return min(99, max(0, $level));
+    }
+
+    /**
+     * Resolve all effective permission keys for this user.
+     *
+     * @return list<string>
+     */
+    public function resolvedPermissions(): array
+    {
+        if (! $this->isAdmin()) {
+            return [];
+        }
+
+        if ($this->isSuperAdmin()) {
+            $dbKeys = Permission::query()->pluck('key')->all();
+
+            if ($dbKeys !== []) {
+                return array_values($dbKeys);
+            }
+
+            $configKeys = [];
+            foreach (config('rbac.modules', []) as $module) {
+                foreach (array_keys($module['permissions'] ?? []) as $key) {
+                    $configKeys[] = $key;
+                }
+            }
+
+            return $configKeys;
+        }
+
+        return Cache::remember(
+            $this->permissionCacheKey(),
+            300,
+            function (): array {
+                $rolePermissions = $this->roles()
+                    ->with('permissions:id,key')
+                    ->get()
+                    ->flatMap(fn (Role $role) => $role->permissions->pluck('key'))
+                    ->all();
+
+                $allowed = array_fill_keys($rolePermissions, true);
+
+                $overrides = $this->directPermissions()
+                    ->with('permission:id,key')
+                    ->get();
+
+                foreach ($overrides as $override) {
+                    $key = $override->permission?->key;
+                    if (! $key) {
+                        continue;
+                    }
+
+                    if ($override->effect === 'allow') {
+                        $allowed[$key] = true;
+                    } elseif ($override->effect === 'deny') {
+                        unset($allowed[$key]);
+                    }
+                }
+
+                return array_values(array_keys($allowed));
+            }
+        );
+    }
+
+    public function hasPermission(string $key): bool
+    {
+        if (! $this->isAdmin()) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return in_array($key, $this->resolvedPermissions(), true);
+    }
+
+    /**
+     * @param  array<int, string>  $keys
+     */
+    public function hasAnyPermission(array $keys): bool
+    {
+        if (! $this->isAdmin()) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($keys === []) {
+            return false;
+        }
+
+        $resolved = $this->resolvedPermissions();
+
+        foreach ($keys as $key) {
+            if (in_array($key, $resolved, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function clearPermissionCache(): void
+    {
+        Cache::forget($this->permissionCacheKey());
+    }
+
+    private function permissionCacheKey(): string
+    {
+        return "rbac:user:{$this->id}:permissions";
     }
 
     public function vipPlanRef(): BelongsTo

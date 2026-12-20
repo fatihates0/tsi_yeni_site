@@ -18,6 +18,7 @@ import { api } from '../../lib/api';
 import TrackIssueContext from '../../components/TrackIssueContext';
 import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 import AttachmentPreviewModal from '../../components/AttachmentPreviewModal';
 import {
     ATTACHMENT_ACCEPT,
@@ -31,6 +32,7 @@ import {
 
 export default function AdminRequestsPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
     const { uuid: routeUuid } = useParams();
     const navigate = useNavigate();
     const [requests, setRequests] = useState([]);
@@ -227,8 +229,9 @@ export default function AdminRequestsPage() {
                         <div className="flex items-center gap-2 flex-wrap">
                             <select
                                 value={activeRequest.status}
+                                disabled={!hasPermission('support.edit')}
                                 onChange={(e) => updateStatus(activeRequest.uuid, e.target.value)}
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f5c518] outline-none cursor-pointer"
+                                className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f5c518] outline-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {SUPPORT_STATUSES.map((s) => (
                                     <option key={s.value} value={s.value}>
@@ -236,15 +239,17 @@ export default function AdminRequestsPage() {
                                     </option>
                                 ))}
                             </select>
-                            <button
-                                type="button"
-                                onClick={(e) => handleDelete(e, activeRequest.uuid, activeRequest.request_no)}
-                                disabled={deletingUuid === activeRequest.uuid}
-                                className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#f87171] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                            >
-                                <Trash2 className="size-3.5" />
-                                Talebi Sil
-                            </button>
+                            {hasPermission('support.delete') && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => handleDelete(e, activeRequest.uuid, activeRequest.request_no)}
+                                    disabled={deletingUuid === activeRequest.uuid}
+                                    className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#f87171] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                                >
+                                    <Trash2 className="size-3.5" />
+                                    Talebi Sil
+                                </button>
+                            )}
                         </div>
                     </div>
 
@@ -351,7 +356,8 @@ export default function AdminRequestsPage() {
                             <div ref={messagesEndRef} />
                         </div>
 
-                        <form onSubmit={handleReply} className="p-4 border-t border-[#2a343c] bg-[#12191e] flex flex-col gap-2">
+                        {hasPermission('support.reply') && (
+                            <form onSubmit={handleReply} className="p-4 border-t border-[#2a343c] bg-[#12191e] flex flex-col gap-2">
                             <label className="flex items-center gap-2 text-[12px] text-[#959ca3] cursor-pointer w-fit">
                                 <input
                                     type="checkbox"
@@ -430,6 +436,7 @@ export default function AdminRequestsPage() {
                                 </button>
                             </div>
                         </form>
+                        )}
                     </div>
                 </div>
 
@@ -541,15 +548,17 @@ export default function AdminRequestsPage() {
                                         <span className="hidden sm:inline text-[12px] text-[#959ca3]">
                                             {formatSupportDate(req.last_reply_at || req.created_at)}
                                         </span>
-                                        <button
-                                            type="button"
-                                            title="Talebi Sil"
-                                            onClick={(e) => handleDelete(e, req.uuid, req.request_no)}
-                                            disabled={deletingUuid === req.uuid}
-                                            className="p-2 rounded-[10px] text-[#959ca3] hover:text-[#f87171] hover:bg-[#ef4444]/10 cursor-pointer transition-colors disabled:opacity-40"
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </button>
+                                        {hasPermission('support.delete') && (
+                                            <button
+                                                type="button"
+                                                title="Talebi Sil"
+                                                onClick={(e) => handleDelete(e, req.uuid, req.request_no)}
+                                                disabled={deletingUuid === req.uuid}
+                                                className="p-2 rounded-[10px] text-[#959ca3] hover:text-[#f87171] hover:bg-[#ef4444]/10 cursor-pointer transition-colors disabled:opacity-40"
+                                            >
+                                                <Trash2 className="size-4" />
+                                            </button>
+                                        )}
                                         <ChevronRight className="size-4 text-[#959ca3]" />
                                     </div>
                                 </div>

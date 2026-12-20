@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\RunStorageTransfer;
 use App\Models\StorageServer;
 use App\Models\StorageTransfer;
+use App\Services\AuditLogService;
 use App\Services\ExternalStorageService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -85,7 +86,30 @@ class StorageTransferController extends Controller
             ]);
         }, 3);
 
+        app(AuditLogService::class)->log(
+            actor: request()->user(),
+            action: 'admin.storage_transfer.retried',
+            module: 'storage',
+            targetType: StorageTransfer::class,
+            targetId: $transfer->id,
+        );
+
         RunStorageTransfer::dispatch($transfer->id);
+
+        app(AuditLogService::class)->log(
+            actor: $request->user(),
+            action: 'admin.storage_transfer.created',
+            module: 'storage',
+            targetType: StorageTransfer::class,
+            targetId: $transfer->id,
+            newValues: [
+                'source_server_id' => $transfer->source_server_id,
+                'target_server_id' => $transfer->target_server_id,
+                'source_name' => $transfer->source_name,
+                'target_name' => $transfer->target_name,
+            ],
+            request: $request,
+        );
 
         return response()->json(['message' => $transfer->message, 'data' => $transfer], 202);
     }
@@ -112,6 +136,14 @@ class StorageTransferController extends Controller
                 'message' => 'Transfer yeniden kuyruğa alındı.',
             ]);
         }, 3);
+
+        app(AuditLogService::class)->log(
+            actor: request()->user(),
+            action: 'admin.storage_transfer.retried',
+            module: 'storage',
+            targetType: StorageTransfer::class,
+            targetId: $transfer->id,
+        );
 
         RunStorageTransfer::dispatch($transfer->id);
 

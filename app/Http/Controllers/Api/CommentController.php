@@ -104,7 +104,7 @@ class CommentController extends Controller
             return response()->json(['message' => 'Oturum açmanız gerekiyor.'], 401);
         }
 
-        if ($user->role !== 'admin') {
+        if (! $user->isAdmin() || ! $user->hasPermission('comments.pin')) {
             return response()->json(['message' => 'Bu işlem için yetkiniz yok.'], 403);
         }
 
@@ -130,7 +130,7 @@ class CommentController extends Controller
 
         $comment = Comment::findOrFail($commentId);
 
-        if ($comment->user_id !== $user->id && $user->role !== 'admin') {
+        if ($comment->user_id !== $user->id && (! $user->isAdmin() || ! $user->hasPermission('comments.delete'))) {
             return response()->json(['message' => 'Bu yorumu silme yetkiniz yok.'], 403);
         }
 

@@ -3,6 +3,7 @@ import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const DEFAULT_AUDIO_EXTENSION_GROUPS = [
     {
@@ -29,6 +30,9 @@ const SOURCE_LABELS = {
 
 export default function AdminSettingsPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
+    const canEditSettings = hasPermission('settings.edit');
+    const canUseSystemTools = hasPermission('settings.system_tools');
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(true);
     const [installing, setInstalling] = useState(false);
@@ -314,8 +318,8 @@ export default function AdminSettingsPage() {
                                 key={opt.id}
                                 type="button"
                                 onClick={() => handleCarouselChange(opt.id)}
-                                disabled={savingCarousel}
-                                className={`text-left p-4 rounded-[14px] border cursor-pointer transition-all disabled:opacity-60 ${
+                                disabled={savingCarousel || !canEditSettings}
+                                className={`text-left p-4 rounded-[14px] border transition-all disabled:opacity-60 ${canEditSettings ? 'cursor-pointer' : 'cursor-not-allowed'} ${
                                     active
                                         ? 'bg-[#f5c518]/10 border-[#f5c518] text-[#f9f8ff]'
                                         : 'bg-[#1f2830] border-[#2a343c] text-[#d5dbe0] hover:border-[#3c4a55]'
@@ -354,16 +358,19 @@ export default function AdminSettingsPage() {
                             min={1}
                             max={100}
                             value={homeItemsLimit}
+                            disabled={!canEditSettings}
                             onChange={(e) => setHomeItemsLimit(e.target.value)}
-                            className="w-24 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[12px] px-3 py-2 text-[14px] text-[#f9f8ff] outline-none"
+                            className="w-24 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[12px] px-3 py-2 text-[14px] text-[#f9f8ff] outline-none disabled:opacity-60"
                         />
-                        <button
-                            type="submit"
-                            disabled={savingHomeLimit}
-                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
-                        >
-                            {savingHomeLimit ? 'Kaydediliyor...' : 'Kaydet'}
-                        </button>
+                        {canEditSettings && (
+                            <button
+                                type="submit"
+                                disabled={savingHomeLimit}
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                            >
+                                {savingHomeLimit ? 'Kaydediliyor...' : 'Kaydet'}
+                            </button>
+                        )}
                     </div>
                 </form>
             </div>
@@ -380,26 +387,28 @@ export default function AdminSettingsPage() {
                             Yüklenebilecek dosya uzantılarını yönetin. Yalnızca <strong className="text-[#f9f8ff]">Ses Uzantıları</strong> grubundaki dosyalarda <code className="text-[#f5c518]">ffprobe</code> analizi yapılır; diğer tüm gruplarda analiz yapılmaz.
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <button
-                            type="button"
-                            onClick={handleAddGroup}
-                            disabled={savingExtensions}
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                        >
-                            <Plus className="size-3.5 text-[#f5c518]" />
-                            Yeni Grup Ekle
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setExtensionGroups(DEFAULT_AUDIO_EXTENSION_GROUPS)}
-                            disabled={savingExtensions}
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                        >
-                            <RotateCcw className="size-3.5" />
-                            Varsayılanlara Sıfırla
-                        </button>
-                    </div>
+                    {canEditSettings && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleAddGroup}
+                                disabled={savingExtensions}
+                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                                <Plus className="size-3.5 text-[#f5c518]" />
+                                Yeni Grup Ekle
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setExtensionGroups(DEFAULT_AUDIO_EXTENSION_GROUPS)}
+                                disabled={savingExtensions}
+                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                                <RotateCcw className="size-3.5" />
+                                Varsayılanlara Sıfırla
+                            </button>
+                        </div>
+                    )}
                 </div>
 
                 <div className="flex flex-col gap-3">
@@ -508,16 +517,18 @@ export default function AdminSettingsPage() {
                     })}
                 </div>
 
-                <div className="border-t border-[#2a343c] pt-4 flex items-center justify-end">
-                    <button
-                        type="button"
-                        onClick={handleSaveExtensionGroups}
-                        disabled={savingExtensions}
-                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
-                    >
-                        {savingExtensions ? 'Kaydediliyor...' : 'Grupları ve Uzantıları Kaydet'}
-                    </button>
-                </div>
+                {canEditSettings && (
+                    <div className="border-t border-[#2a343c] pt-4 flex items-center justify-end">
+                        <button
+                            type="button"
+                            onClick={handleSaveExtensionGroups}
+                            disabled={savingExtensions}
+                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                        >
+                            {savingExtensions ? 'Kaydediliyor...' : 'Grupları ve Uzantıları Kaydet'}
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Export / Import Settings Card */}
@@ -534,39 +545,41 @@ export default function AdminSettingsPage() {
                             Yedek dosyası depolama sunucusu şifrelerini içerdiği için güvenli saklayın.
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <a
-                            href="/api/admin/system/export"
-                            download
-                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2"
-                        >
-                            <Download className="size-4" />
-                            Dışa Aktar (.zip)
-                        </a>
-                        <label
-                            className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer ${
-                                importing ? 'opacity-60 pointer-events-none' : ''
-                            }`}
-                        >
-                            {importing ? (
-                                <>
-                                    <Loader2 className="size-4 animate-spin text-[#f5c518]" />
-                                    İçe Aktarılıyor...
-                                </>
-                            ) : (
-                                <>
-                                    <Upload className="size-4 text-[#f5c518]" />
-                                    İçe Aktar (.zip)
-                                </>
-                            )}
-                            <input
-                                type="file"
-                                accept=".zip,application/zip"
-                                onChange={handleImport}
-                                className="hidden"
-                            />
-                        </label>
-                    </div>
+                    {canUseSystemTools && (
+                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                            <a
+                                href="/api/admin/system/export"
+                                download
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2"
+                            >
+                                <Download className="size-4" />
+                                Dışa Aktar (.zip)
+                            </a>
+                            <label
+                                className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer ${
+                                    importing ? 'opacity-60 pointer-events-none' : ''
+                                }`}
+                            >
+                                {importing ? (
+                                    <>
+                                        <Loader2 className="size-4 animate-spin text-[#f5c518]" />
+                                        İçe Aktarılıyor...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Upload className="size-4 text-[#f5c518]" />
+                                        İçe Aktar (.zip)
+                                    </>
+                                )}
+                                <input
+                                    type="file"
+                                    accept=".zip,application/zip"
+                                    onChange={handleImport}
+                                    className="hidden"
+                                />
+                            </label>
+                        </div>
+                    )}
                 </div>
                 {importResult && (
                     <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-[12px] px-4 py-2.5 text-[12px] text-[#4ade80]">
@@ -590,23 +603,25 @@ export default function AdminSettingsPage() {
                                     ({status.os} • {status.arch})
                                 </p>
                             </div>
-                            <button
-                                onClick={handleInstall}
-                                disabled={installing || !status.can_auto_install}
-                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer shrink-0"
-                            >
-                                {installing ? (
-                                    <>
-                                        <Loader2 className="size-4 animate-spin" />
-                                        İndiriliyor ve Kuruluyor...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Download className="size-4" />
-                                        {status.ffprobe.installed ? 'ffprobe / ffmpeg Güncelle' : 'ffprobe & ffmpeg Otomatik Kur'}
-                                    </>
-                                )}
-                            </button>
+                            {canUseSystemTools && (
+                                <button
+                                    onClick={handleInstall}
+                                    disabled={installing || !status.can_auto_install}
+                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer shrink-0"
+                                >
+                                    {installing ? (
+                                        <>
+                                            <Loader2 className="size-4 animate-spin" />
+                                            İndiriliyor ve Kuruluyor...
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Download className="size-4" />
+                                            {status.ffprobe.installed ? 'ffprobe / ffmpeg Güncelle' : 'ffprobe & ffmpeg Otomatik Kur'}
+                                        </>
+                                    )}
+                                </button>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

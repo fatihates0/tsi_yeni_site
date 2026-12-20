@@ -43,11 +43,15 @@ class AuthController extends Controller
             return response()->json(['message' => $message, 'banned' => true], 403);
         }
 
+        if ($user && $user->role === 'admin') {
+            $user->forceFill(['last_admin_login_at' => now()])->saveQuietly();
+        }
+
         $request->session()->regenerate();
 
         return response()->json([
             'message' => 'Giriş başarılı.',
-            'user' => $user,
+            'user' => $this->serializeAuthUser($user),
             'csrf_token' => csrf_token(),
         ]);
     }
@@ -112,7 +116,7 @@ class AuthController extends Controller
 
         return response()->json([
             'message' => 'Hesabınız başarıyla oluşturuldu!',
-            'user' => $user,
+            'user' => $this->serializeAuthUser($user),
             'csrf_token' => csrf_token(),
         ], 201);
     }
@@ -131,7 +135,7 @@ class AuthController extends Controller
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['user' => $request->user()]);
+        return response()->json(['user' => $this->serializeAuthUser($request->user())]);
     }
 
     public function checkUsername(Request $request): JsonResponse
@@ -261,10 +265,43 @@ class AuthController extends Controller
         }
 
         if ($request->expectsJson()) {
-            return response()->json(['message' => 'E-posta adresiniz doğrulandı.', 'user' => $user]);
+            return response()->json([
+                'message' => 'E-posta adresiniz doğrulandı.',
+                'user' => $this->serializeAuthUser($user),
+            ]);
         }
 
         return redirect('/settings?verified=1');
+    }
+
+    /**
+     * Serialize the authenticated user with RBAC metadata and resolved permissions.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function serializeAuthUser(?User $user): ?array
+    {
+        if (! $user) {
+            return null;
+        }
+
+        $user->loadMissing('roles:id,name,slug,hierarchy_level,color');
+
+        $data = $user->toArray();
+        $data['is_admin'] = $user->isAdmin();
+        $data['is_super_admin'] = $user->isSuperAdmin();
+        $data['admin_status'] = $user->admin_status ?? 'active';
+        $data['hierarchy_level'] = $user->effectiveHierarchyLevel();
+        $data['roles'] = $user->roles->map(fn ($role): array => [
+            'id' => $role->id,
+            'name' => $role->name,
+            'slug' => $role->slug,
+            'hierarchy_level' => $role->hierarchy_level,
+            'color' => $role->color,
+        ])->values()->all();
+        $data['permissions'] = $user->resolvedPermissions();
+
+        return $data;
     }
 
     private function containsBannedWord(string $username): bool

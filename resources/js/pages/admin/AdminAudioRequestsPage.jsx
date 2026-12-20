@@ -5,9 +5,11 @@ import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 export default function AdminAudioRequestsPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
     const navigate = useNavigate();
     const [items, setItems] = useState([]);
     const [counts, setCounts] = useState({ all: 0, pending: 0, reviewing: 0, in_progress: 0, completed: 0, rejected: 0 });
@@ -168,51 +170,53 @@ export default function AdminAudioRequestsPage() {
                 </div>
             ) : (
                 <>
-                    <div className="flex items-center justify-between gap-3 flex-wrap px-1">
-                        <label className="flex items-center gap-2 text-[12px] font-medium text-[#959ca3] cursor-pointer select-none">
-                            <input
-                                type="checkbox"
-                                checked={allSelected}
-                                onChange={toggleSelectAll}
-                                className="accent-[#f5c518] size-4 cursor-pointer"
-                            />
-                            Tümünü Seç ({items.length})
-                        </label>
+                    {hasPermission('audio_requests.approve') && (
+                        <div className="flex items-center justify-between gap-3 flex-wrap px-1">
+                            <label className="flex items-center gap-2 text-[12px] font-medium text-[#959ca3] cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={allSelected}
+                                    onChange={toggleSelectAll}
+                                    className="accent-[#f5c518] size-4 cursor-pointer"
+                                />
+                                Tümünü Seç ({items.length})
+                            </label>
 
-                        {selectedIds.length > 0 && (
-                            <div className="flex items-center gap-2 flex-wrap bg-[#1a2329] border border-[#f5c518]/40 rounded-[12px] px-3 py-1.5">
-                                <span className="text-[12px] font-semibold text-[#f5c518]">
-                                    {selectedIds.length} istek seçildi
-                                </span>
-                                <select
-                                    value={bulkStatus}
-                                    onChange={(e) => setBulkStatus(e.target.value)}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[8px] px-2.5 py-1 text-[12px] font-semibold text-[#f9f8ff] outline-none cursor-pointer"
-                                >
-                                    <option value="pending">Yeni</option>
-                                    <option value="reviewing">İnceleniyor</option>
-                                    <option value="in_progress">Hazırlanıyor</option>
-                                    <option value="completed">Eklendi</option>
-                                    <option value="rejected">Reddedildi</option>
-                                </select>
-                                <button
-                                    type="button"
-                                    onClick={handleBulkStatus}
-                                    disabled={bulkBusy}
-                                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3 py-1 rounded-[8px] cursor-pointer disabled:opacity-50"
-                                >
-                                    {bulkBusy ? 'Uygulanıyor...' : 'Uygula'}
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setSelectedIds([])}
-                                    className="text-[11px] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer px-1"
-                                >
-                                    Temizle
-                                </button>
-                            </div>
-                        )}
-                    </div>
+                            {selectedIds.length > 0 && (
+                                <div className="flex items-center gap-2 flex-wrap bg-[#1a2329] border border-[#f5c518]/40 rounded-[12px] px-3 py-1.5">
+                                    <span className="text-[12px] font-semibold text-[#f5c518]">
+                                        {selectedIds.length} istek seçildi
+                                    </span>
+                                    <select
+                                        value={bulkStatus}
+                                        onChange={(e) => setBulkStatus(e.target.value)}
+                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[8px] px-2.5 py-1 text-[12px] font-semibold text-[#f9f8ff] outline-none cursor-pointer"
+                                    >
+                                        <option value="pending">Yeni</option>
+                                        <option value="reviewing">İnceleniyor</option>
+                                        <option value="in_progress">Hazırlanıyor</option>
+                                        <option value="completed">Eklendi</option>
+                                        <option value="rejected">Reddedildi</option>
+                                    </select>
+                                    <button
+                                        type="button"
+                                        onClick={handleBulkStatus}
+                                        disabled={bulkBusy}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3 py-1 rounded-[8px] cursor-pointer disabled:opacity-50"
+                                    >
+                                        {bulkBusy ? 'Uygulanıyor...' : 'Uygula'}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setSelectedIds([])}
+                                        className="text-[11px] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer px-1"
+                                    >
+                                        Temizle
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     <div className="flex flex-col gap-2.5">
                         {items.map((item) => (
@@ -223,12 +227,14 @@ export default function AdminAudioRequestsPage() {
                                 }`}
                             >
                                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                                    <input
-                                        type="checkbox"
-                                        checked={selectedIds.includes(item.id)}
-                                        onChange={() => toggleSelect(item.id)}
-                                        className="accent-[#f5c518] size-4 shrink-0 cursor-pointer"
-                                    />
+                                    {hasPermission('audio_requests.approve') && (
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedIds.includes(item.id)}
+                                            onChange={() => toggleSelect(item.id)}
+                                            className="accent-[#f5c518] size-4 shrink-0 cursor-pointer"
+                                        />
+                                    )}
                                     {item.poster_url ? (
                                         <img
                                             src={item.poster_url}
@@ -274,25 +280,28 @@ export default function AdminAudioRequestsPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                                    <button
-                                        type="button"
-                                        onClick={() => handleFulfill(item)}
-                                        disabled={fulfillingId === item.id || item.status === 'completed' || item.status === 'rejected'}
-                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                                    >
-                                        {fulfillingId === item.id ? (
-                                            <Loader2 className="size-3.5 animate-spin" />
-                                        ) : item.resolved_media_id ? (
-                                            <Layers className="size-3.5" />
-                                        ) : (
-                                            <Plus className="size-3.5" />
-                                        )}
-                                        {item.resolved_media_id ? 'Ses Ekle' : 'İçerik Oluştur'}
-                                    </button>
+                                    {hasPermission('audio_requests.approve') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleFulfill(item)}
+                                            disabled={fulfillingId === item.id || item.status === 'completed' || item.status === 'rejected'}
+                                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                        >
+                                            {fulfillingId === item.id ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : item.resolved_media_id ? (
+                                                <Layers className="size-3.5" />
+                                            ) : (
+                                                <Plus className="size-3.5" />
+                                            )}
+                                            {item.resolved_media_id ? 'Ses Ekle' : 'İçerik Oluştur'}
+                                        </button>
+                                    )}
                                     <select
                                         value={item.status}
+                                        disabled={!hasPermission('audio_requests.edit')}
                                         onChange={(e) => updateStatus(item.id, e.target.value)}
-                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f5c518] outline-none cursor-pointer"
+                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f5c518] outline-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                                     >
                                         <option value="pending">Yeni</option>
                                         <option value="reviewing">İnceleniyor</option>
@@ -300,13 +309,15 @@ export default function AdminAudioRequestsPage() {
                                         <option value="completed">Eklendi</option>
                                         <option value="rejected">Reddedildi</option>
                                     </select>
-                                    <button
-                                        type="button"
-                                        onClick={() => handleDelete(item.id)}
-                                        className="p-2 rounded-[10px] text-[#959ca3] hover:text-[#f87171] hover:bg-[#ef4444]/10 cursor-pointer"
-                                    >
-                                        <Trash2 className="size-4" />
-                                    </button>
+                                    {hasPermission('audio_requests.delete') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDelete(item.id)}
+                                            className="p-2 rounded-[10px] text-[#959ca3] hover:text-[#f87171] hover:bg-[#ef4444]/10 cursor-pointer"
+                                        >
+                                            <Trash2 className="size-4" />
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         ))}

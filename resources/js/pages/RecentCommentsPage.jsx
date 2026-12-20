@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageSquare, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { renderCommentBody } from '../lib/commentFormat';
 
@@ -22,6 +23,7 @@ function formatCommentDate(iso) {
 
 export default function RecentCommentsPage() {
     const { user, notify } = useApp();
+    const { hasPermission } = usePermission();
     const [comments, setComments] = useState([]);
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
     const [page, setPage] = useState(1);
@@ -90,7 +92,7 @@ export default function RecentCommentsPage() {
                         const author = comment.user;
                         const media = comment.media_item;
                         const mediaUrl = media ? `/${media.type === 'series' ? 'series' : 'movie'}/${media.slug}` : null;
-                        const canDelete = user && (user.id === comment.user_id || user.role === 'admin');
+                        const canDelete = user && (user.id === comment.user_id || hasPermission('comments.delete'));
                         const initial = (author?.name || '?').charAt(0).toUpperCase();
 
                         return (

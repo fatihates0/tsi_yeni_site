@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { Link } from 'react-router-dom';
 import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const DRIVER_META = {
     ftp: { label: 'FTP', defaultPort: 21, hostPlaceholder: 'ftp.ornek.com', userLabel: 'Kullanıcı Adı', passLabel: 'Şifre' },
@@ -35,6 +36,11 @@ const AUDIT_STATUS = { running: 'Taranıyor', completed: 'Tamamlandı', failed: 
 
 export default function AdminStoragePage() {
     const { notify } = useApp();
+    const { hasPermission, hasAnyPermission } = usePermission();
+    const canManageStorage = hasPermission('storage.manage');
+    const canTestStorage = hasPermission('storage.test');
+    const canTransfer = hasAnyPermission(['storage.transfers.view', 'storage.transfers.manage']);
+    const canAuditStorage = hasPermission('jobs.storage_audit');
     const [servers, setServers] = useState([]);
     const [audit, setAudit] = useState(null);
     const [auditStarting, setAuditStarting] = useState(false);
@@ -191,34 +197,42 @@ export default function AdminStoragePage() {
                     )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <button
-                        type="button"
-                        onClick={() => setTransferOpen(true)}
-                        className="flex items-center gap-2 rounded-[14px] bg-[#263038] px-4 py-2.5 text-[13px] font-semibold text-[#f9f8ff] hover:bg-[#35424c] cursor-pointer"
-                    >
-                        <ArrowRightLeft className="size-4" />
-                        Depolama Transferi
-                    </button>
-                    <button
-                        type="button"
-                        onClick={openCreate}
-                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                    >
-                        <Plus className="size-4" />
-                        Yeni Sunucu Ekle
-                    </button>
+                    {canTransfer && (
+                        <button
+                            type="button"
+                            onClick={() => setTransferOpen(true)}
+                            className="flex items-center gap-2 rounded-[14px] bg-[#263038] px-4 py-2.5 text-[13px] font-semibold text-[#f9f8ff] hover:bg-[#35424c] cursor-pointer"
+                        >
+                            <ArrowRightLeft className="size-4" />
+                            Depolama Transferi
+                        </button>
+                    )}
+                    {canManageStorage && (
+                        <button
+                            type="button"
+                            onClick={openCreate}
+                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                        >
+                            <Plus className="size-4" />
+                            Yeni Sunucu Ekle
+                        </button>
+                    )}
                 </div>
             </div>
 
-            <StorageTransfers servers={servers} refreshServers={loadServers} open={transferOpen} onClose={() => setTransferOpen(false)} />
+            {canTransfer && (
+                <StorageTransfers servers={servers} refreshServers={loadServers} open={transferOpen} onClose={() => setTransferOpen(false)} />
+            )}
 
             <section className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5">
                 <div className="flex flex-wrap justify-between items-center gap-3">
                     <h2 className="font-semibold text-[#f9f8ff]">Dosya doğrulama raporu</h2>
-                    <button type="button" onClick={startAudit} disabled={auditStarting || audit?.status === 'running'}
-                        className="bg-[#263038] text-[#f9f8ff] rounded-[10px] px-3 py-2 text-[13px] disabled:opacity-50 cursor-pointer">
-                        Depolamayı tara
-                    </button>
+                    {canAuditStorage && (
+                        <button type="button" onClick={startAudit} disabled={auditStarting || audit?.status === 'running'}
+                            className="bg-[#263038] text-[#f9f8ff] rounded-[10px] px-3 py-2 text-[13px] disabled:opacity-50 cursor-pointer">
+                            Depolamayı tara
+                        </button>
+                    )}
                 </div>
                 {!audit && <p className="mt-2 text-[13px] text-[#959ca3]">Henüz tarama sonucu yok.</p>}
                 {audit && (
@@ -289,8 +303,10 @@ export default function AdminStoragePage() {
                                     </td>
                                     <td className="py-3 px-4">
                                         <button
-                                            onClick={() => handleToggleActive(s)}
-                                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer ${
+                                            type="button"
+                                            disabled={!canManageStorage}
+                                            onClick={() => canManageStorage && handleToggleActive(s)}
+                                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold ${canManageStorage ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'} ${
                                                 s.is_active
                                                     ? 'bg-[#22c55e]/15 text-[#4ade80]'
                                                     : 'bg-[#263038] text-[#959ca3]'
@@ -301,7 +317,7 @@ export default function AdminStoragePage() {
                                     </td>
                                     <td className="py-3 px-4">
                                         <div className="flex items-center justify-end gap-2">
-                                            {s.driver === 's3' && (
+                                            {s.driver === 's3' && canManageStorage && (
                                                 <button
                                                     onClick={() => handleConfigureCors(s)}
                                                     disabled={corsLoadingId === s.id}
@@ -316,33 +332,39 @@ export default function AdminStoragePage() {
                                                     CORS
                                                 </button>
                                             )}
-                                            <button
-                                                onClick={() => handleTest(s)}
-                                                disabled={testingId === s.id}
-                                                title="Bağlantıyı Test Et"
-                                                className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-60 px-3 py-2 rounded-[10px] text-[#f5c518] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
-                                            >
-                                                {testingId === s.id ? (
-                                                    <Loader2 className="size-3.5 animate-spin" />
-                                                ) : (
-                                                    <PlugZap className="size-3.5" />
-                                                )}
-                                                Test
-                                            </button>
-                                            <button
-                                                onClick={() => openEdit(s)}
-                                                title="Düzenle"
-                                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
-                                            >
-                                                <Pencil className="size-4" />
-                                            </button>
-                                            <button
-                                                onClick={() => handleDelete(s)}
-                                                title="Sil"
-                                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </button>
+                                            {canTestStorage && (
+                                                <button
+                                                    onClick={() => handleTest(s)}
+                                                    disabled={testingId === s.id}
+                                                    title="Bağlantıyı Test Et"
+                                                    className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-60 px-3 py-2 rounded-[10px] text-[#f5c518] text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer"
+                                                >
+                                                    {testingId === s.id ? (
+                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                    ) : (
+                                                        <PlugZap className="size-3.5" />
+                                                    )}
+                                                    Test
+                                                </button>
+                                            )}
+                                            {canManageStorage && (
+                                                <>
+                                                    <button
+                                                        onClick={() => openEdit(s)}
+                                                        title="Düzenle"
+                                                        className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                                                    >
+                                                        <Pencil className="size-4" />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleDelete(s)}
+                                                        title="Sil"
+                                                        className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </button>
+                                                </>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>

@@ -7,11 +7,13 @@ import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const PER_PAGE = 10;
 
 export default function AdminJobsPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
     const [jobs, setJobs] = useState([]);
     const [probes, setProbes] = useState([]);
     const { uploading, targetMedia, statusText, stats } = useTrackUpload();
@@ -125,7 +127,7 @@ export default function AdminJobsPage() {
                                 {probe.probe_status === 'pending' && ' • Bekliyor: ' + waitTime(probe.probe_stage?.includes('tekrar') ? probe.updated_at : probe.created_at)}
                             </p>
                         </div>
-                        {['failed', 'cancelled'].includes(probe.probe_status) && (
+                        {['failed', 'cancelled'].includes(probe.probe_status) && hasPermission('jobs.retry') && (
                             <button type="button" disabled={busyId === 'probe-' + probe.id} onClick={() => handleRetry(probe.id, true)}
                                 className="bg-[#263038] text-[#f9f8ff] rounded-[10px] px-3 py-1.5 text-[12px] cursor-pointer disabled:opacity-50">
                                 Analizi tekrar dene
@@ -181,13 +183,13 @@ export default function AdminJobsPage() {
                                     <span className={`px-3 py-1 rounded-[10px] text-[12px] font-bold ${badge.cls}`}>
                                         {badge.text}
                                     </span>
-                                    {job.status === 'failed' && (
+                                    {job.status === 'failed' && hasPermission('jobs.retry') && (
                                         <button type="button" disabled={isBusy} onClick={() => handleRetry(job.id)}
                                             className="inline-flex items-center gap-1.5 bg-[#263038] text-[#f9f8ff] px-3 py-1 rounded-[10px] text-[12px] cursor-pointer disabled:opacity-50">
                                             <RotateCcw className="size-3" /> Tekrar dene
                                         </button>
                                     )}
-                                    {isActive && (
+                                    {isActive && hasPermission('jobs.stop') && (
                                         <button
                                             type="button"
                                             disabled={isBusy}
@@ -198,15 +200,17 @@ export default function AdminJobsPage() {
                                             <span>Durdur</span>
                                         </button>
                                     )}
-                                    <button
-                                        type="button"
-                                        disabled={isBusy}
-                                        onClick={() => handleDelete(job)}
-                                        className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[10px] text-[12px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
-                                    >
-                                        {isBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                                        <span>Sil</span>
-                                    </button>
+                                    {hasPermission('jobs.delete') && (
+                                        <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => handleDelete(job)}
+                                            className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[10px] text-[12px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                                        >
+                                            {isBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                            <span>Sil</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                             {job.error_message && (

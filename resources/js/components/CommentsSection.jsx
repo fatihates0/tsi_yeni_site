@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CornerDownRight, MessageSquare, Pin, Send, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { AdminRichEditor, renderCommentBody, stripFormatTags } from '../lib/commentFormat';
 
@@ -104,10 +105,10 @@ function CommentCard({
     deletingId,
     onDelete,
 }) {
+    const { hasPermission } = usePermission();
     const author = comment.user;
-    const isAdmin = user?.role === 'admin';
-    const canDelete = user && (user.id === comment.user_id || isAdmin);
-    const canPin = isRoot && isAdmin;
+    const canDelete = user && (user.id === comment.user_id || hasPermission('comments.delete'));
+    const canPin = isRoot && hasPermission('comments.pin');
     const isPinned = Boolean(comment.is_pinned);
     const initial = (author?.name || '?').charAt(0).toUpperCase();
     const isReplying = replyingToId === comment.id;

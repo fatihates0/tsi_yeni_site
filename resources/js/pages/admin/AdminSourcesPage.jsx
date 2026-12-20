@@ -3,6 +3,7 @@ import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gau
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 
 const EMPTY_FORM = {
     name: '',
@@ -18,6 +19,7 @@ const EMPTY_FORM = {
 
 export default function AdminSourcesPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
     const [tab, setTab] = useState('audio_sources'); // 'audio_sources' | 'fps_profiles' | 'audio_editions' | 'audio_codecs'
     const [sources, setSources] = useState([]);
     const [fpsList, setFpsList] = useState([]);
@@ -189,14 +191,16 @@ export default function AdminSourcesPage() {
                     </button>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={openCreate}
-                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                >
-                    <Plus className="size-4" />
-                    {isSources ? 'Yeni Ses Kaynağı' : isFps ? 'Yeni FPS Değeri' : isCodecs ? 'Yeni Codec' : 'Yeni Sürüm'}
-                </button>
+                {hasPermission('sources.create') && (
+                    <button
+                        type="button"
+                        onClick={openCreate}
+                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                    >
+                        <Plus className="size-4" />
+                        {isSources ? 'Yeni Ses Kaynağı' : isFps ? 'Yeni FPS Değeri' : isCodecs ? 'Yeni Codec' : 'Yeni Sürüm'}
+                    </button>
+                )}
             </div>
 
             {/* Table */}
@@ -275,22 +279,26 @@ export default function AdminSourcesPage() {
                                     <td className="py-3 px-4 text-[#959ca3]">{item.sort_order}</td>
                                     <td className="py-3 px-4">
                                         <div className="flex items-center justify-end gap-2">
-                                            <button
-                                                type="button"
-                                                onClick={() => openEdit(item)}
-                                                title="Düzenle"
-                                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
-                                            >
-                                                <Pencil className="size-4" />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(item)}
-                                                title="Sil"
-                                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </button>
+                                            {hasPermission('sources.edit') && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openEdit(item)}
+                                                    title="Düzenle"
+                                                    className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                                                >
+                                                    <Pencil className="size-4" />
+                                                </button>
+                                            )}
+                                            {hasPermission('sources.delete') && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(item)}
+                                                    title="Sil"
+                                                    className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                                                >
+                                                    <Trash2 className="size-4" />
+                                                </button>
+                                            )}
                                         </div>
                                     </td>
                                 </tr>

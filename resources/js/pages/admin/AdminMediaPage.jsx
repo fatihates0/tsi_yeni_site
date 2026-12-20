@@ -5,6 +5,7 @@ import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 import { useMediaCache } from '../../context/MediaCacheContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
 
@@ -97,6 +98,17 @@ function trackQualityScore(track) {
 
 export default function AdminMediaPage() {
     const { notify } = useApp();
+    const { hasPermission } = usePermission();
+    const canCreateMedia = hasPermission('media.create');
+    const canEditMedia = hasPermission('media.edit');
+    const canDeleteMedia = hasPermission('media.delete');
+    const canBumpMedia = hasPermission('media.bump');
+    const canScanDisk = hasPermission('media.scan_disk');
+    const canManageTracks = hasPermission('media.tracks.manage');
+    const canManageSubtitles = hasPermission('media.subtitles.manage');
+    const canViewArchives = hasPermission('media.archives.view');
+    const canManageArchives = hasPermission('media.archives.manage');
+    const canSyncImdb = hasPermission('media.imdb.sync');
     const {
         uploading: uploadingTracks,
         minimized: uploadMinimized,
@@ -962,30 +974,36 @@ export default function AdminMediaPage() {
                     className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                        type="button"
-                        onClick={openSeasonZipsModal}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                    >
-                        <Archive className="size-4 text-[#f5c518]" />
-                        Sezon ZIP'leri
-                    </button>
-                    <button
-                        type="button"
-                        onClick={handleRefreshRatings}
-                        disabled={refreshingRatings}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] disabled:opacity-60 text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                    >
-                        <RefreshCw className={`size-4 text-[#f5c518] ${refreshingRatings ? 'animate-spin' : ''}`} />
-                        {refreshingRatings ? 'Puanlar Güncelleniyor...' : 'IMDb Puanlarını Güncelle'}
-                    </button>
-                    <button
-                        onClick={openCreate}
-                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
-                    >
-                        <Plus className="size-4" />
-                        Yeni İçerik Ekle
-                    </button>
+                    {canViewArchives && (
+                        <button
+                            type="button"
+                            onClick={openSeasonZipsModal}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                        >
+                            <Archive className="size-4 text-[#f5c518]" />
+                            Sezon ZIP'leri
+                        </button>
+                    )}
+                    {canSyncImdb && (
+                        <button
+                            type="button"
+                            onClick={handleRefreshRatings}
+                            disabled={refreshingRatings}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] disabled:opacity-60 text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                        >
+                            <RefreshCw className={`size-4 text-[#f5c518] ${refreshingRatings ? 'animate-spin' : ''}`} />
+                            {refreshingRatings ? 'Puanlar Güncelleniyor...' : 'IMDb Puanlarını Güncelle'}
+                        </button>
+                    )}
+                    {canCreateMedia && (
+                        <button
+                            onClick={openCreate}
+                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
+                        >
+                            <Plus className="size-4" />
+                            Yeni İçerik Ekle
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -1057,20 +1075,24 @@ export default function AdminMediaPage() {
                                         >
                                             <Layers className="size-4" />
                                         </button>
-                                        <button
-                                            onClick={() => openEdit(item)}
-                                            title="Düzenle"
-                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
-                                        >
-                                            <Pencil className="size-4" />
-                                        </button>
-                                        <button
-                                            onClick={() => handleDelete(item.id)}
-                                            title="Sil"
-                                            className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </button>
+                                        {canEditMedia && (
+                                            <button
+                                                onClick={() => openEdit(item)}
+                                                title="Düzenle"
+                                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                                            >
+                                                <Pencil className="size-4" />
+                                            </button>
+                                        )}
+                                        {canDeleteMedia && (
+                                            <button
+                                                onClick={() => handleDelete(item.id)}
+                                                title="Sil"
+                                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                                            >
+                                                <Trash2 className="size-4" />
+                                            </button>
+                                        )}
                                     </div>
                                 </td>
                             </tr>
@@ -1534,24 +1556,28 @@ export default function AdminMediaPage() {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                        type="button"
-                                        onClick={handleBumpMedia}
-                                        disabled={bumpingMedia}
-                                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] hover:text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait transition-colors"
-                                    >
-                                        {bumpingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpToLine className="size-3.5" />}
-                                        {bumpingMedia ? 'Taşınıyor...' : 'Listenin üstüne taşı'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={handleScanDisk}
-                                        disabled={scanningDisk}
-                                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait"
-                                    >
-                                        {scanningDisk ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
-                                        {scanningDisk ? 'Taranıyor...' : 'Disk Tara'}
-                                    </button>
+                                    {canBumpMedia && (
+                                        <button
+                                            type="button"
+                                            onClick={handleBumpMedia}
+                                            disabled={bumpingMedia}
+                                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] hover:text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait transition-colors"
+                                        >
+                                            {bumpingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <ArrowUpToLine className="size-3.5" />}
+                                            {bumpingMedia ? 'Taşınıyor...' : 'Listenin üstüne taşı'}
+                                        </button>
+                                    )}
+                                    {canScanDisk && (
+                                        <button
+                                            type="button"
+                                            onClick={handleScanDisk}
+                                            disabled={scanningDisk}
+                                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f5c518] text-[11px] font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+                                        >
+                                            {scanningDisk ? <Loader2 className="size-3.5 animate-spin" /> : <HardDrive className="size-3.5" />}
+                                            {scanningDisk ? 'Taranıyor...' : 'Disk Tara'}
+                                        </button>
+                                    )}
                                     {uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id && (
                                         <button
                                             type="button"
@@ -1698,15 +1724,17 @@ export default function AdminMediaPage() {
                                                     >
                                                         <DownloadCloud className="size-3.5" /> İndir
                                                     </a>
-                                                    <button
-                                                        type="button"
-                                                        aria-label={`${archive.archive_name} dosyasını sil`}
-                                                        disabled={deletingArchiveUuid !== null}
-                                                        onClick={() => handleDeleteSeasonArchive(tracksModalItem.id, archive)}
-                                                        className="flex shrink-0 cursor-pointer items-center gap-1 text-[#f87171] hover:underline disabled:opacity-60"
-                                                    >
-                                                        <Trash2 className="size-3.5" /> {deletingArchiveUuid === archive.uuid ? 'Siliniyor' : 'Sil'}
-                                                    </button>
+                                                    {canManageArchives && (
+                                                        <button
+                                                            type="button"
+                                                            aria-label={`${archive.archive_name} dosyasını sil`}
+                                                            disabled={deletingArchiveUuid !== null}
+                                                            onClick={() => handleDeleteSeasonArchive(tracksModalItem.id, archive)}
+                                                            className="flex shrink-0 cursor-pointer items-center gap-1 text-[#f87171] hover:underline disabled:opacity-60"
+                                                        >
+                                                            <Trash2 className="size-3.5" /> {deletingArchiveUuid === archive.uuid ? 'Siliniyor' : 'Sil'}
+                                                        </button>
+                                                    )}
                                                 </div>
                                             ))}
                                         </div>
@@ -1718,15 +1746,17 @@ export default function AdminMediaPage() {
                                                 <div key={subtitle.id} className="flex items-center gap-2 py-1 text-[#d1d5db]">
                                                     <span className="shrink-0">S{String(subtitle.season_number).padStart(2, '0')}E{String(subtitle.episode_number).padStart(2, '0')}</span>
                                                     <span className="min-w-0 flex-1 truncate" title={subtitle.original_file_name}>{subtitle.original_file_name}</span>
-                                                    <button
-                                                        type="button"
-                                                        aria-label={`${subtitle.original_file_name} altyazısını sil`}
-                                                        disabled={deletingSubtitleId === subtitle.id}
-                                                        onClick={() => handleDeleteSubtitle(null, subtitle.id)}
-                                                        className="cursor-pointer text-[#f87171] disabled:opacity-60"
-                                                    >
-                                                        <Trash2 className="size-3.5" />
-                                                    </button>
+                                                    {canManageSubtitles && (
+                                                        <button
+                                                            type="button"
+                                                            aria-label={`${subtitle.original_file_name} altyazısını sil`}
+                                                            disabled={deletingSubtitleId === subtitle.id}
+                                                            onClick={() => handleDeleteSubtitle(null, subtitle.id)}
+                                                            className="cursor-pointer text-[#f87171] disabled:opacity-60"
+                                                        >
+                                                            <Trash2 className="size-3.5" />
+                                                        </button>
+                                                    )}
                                                 </div>
                                             ))}
                                         </div>
@@ -1753,20 +1783,22 @@ export default function AdminMediaPage() {
                                                         </button>
                                                     )}
                                                 </div>
-                                                <label className="flex items-center gap-2 text-[12px] text-[#d1d5db] cursor-pointer select-none bg-[#1f2830]/70 border border-[#2a343c] px-3 py-2 rounded-[10px] shrink-0">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={
-                                                            selectedTrackIds.length > 0 &&
-                                                            selectedTrackIds.length === allTracks.length
-                                                        }
-                                                        onChange={toggleAllTracksSelection}
-                                                        disabled={bulkDeletingTracks}
-                                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
-                                                    />
-                                                    <span>Tümünü Seç ({allTracks.length})</span>
-                                                </label>
-                                                {selectedTrackIds.length > 0 && (
+                                                {canManageTracks && (
+                                                    <label className="flex items-center gap-2 text-[12px] text-[#d1d5db] cursor-pointer select-none bg-[#1f2830]/70 border border-[#2a343c] px-3 py-2 rounded-[10px] shrink-0">
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={
+                                                                selectedTrackIds.length > 0 &&
+                                                                selectedTrackIds.length === allTracks.length
+                                                            }
+                                                            onChange={toggleAllTracksSelection}
+                                                            disabled={bulkDeletingTracks}
+                                                            className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                                        />
+                                                        <span>Tümünü Seç ({allTracks.length})</span>
+                                                    </label>
+                                                )}
+                                                {canManageTracks && selectedTrackIds.length > 0 && (
                                                     <button
                                                         type="button"
                                                         onClick={handleBulkDeleteTracks}
@@ -2202,26 +2234,28 @@ export default function AdminMediaPage() {
                                                                                 Forced
                                                                             </span>
                                                                         )}
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleDeleteSubtitle(t.id, sub.id)}
-                                                                            disabled={deletingSubtitleId === sub.id || Boolean(t.is_renaming)}
-                                                                            title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Altyazıyı Sil'}
-                                                                            className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-                                                                        >
-                                                                            {deletingSubtitleId === sub.id ? (
-                                                                                <Loader2 className="size-3 animate-spin" />
-                                                                            ) : (
-                                                                                <X className="size-3" />
-                                                                            )}
-                                                                        </button>
+                                                                        {canManageSubtitles && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleDeleteSubtitle(t.id, sub.id)}
+                                                                                disabled={deletingSubtitleId === sub.id || Boolean(t.is_renaming)}
+                                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Altyazıyı Sil'}
+                                                                                className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
+                                                                            >
+                                                                                {deletingSubtitleId === sub.id ? (
+                                                                                    <Loader2 className="size-3 animate-spin" />
+                                                                                ) : (
+                                                                                    <X className="size-3" />
+                                                                                )}
+                                                                            </button>
+                                                                        )}
                                                                     </span>
                                                                 ))}
                                                             </div>
                                                         )}
                                                     </div>
                                                     <div className="flex items-center gap-1.5 shrink-0">
-                                                        {t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
+                                                        {canManageSubtitles && t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
                                                             <label
                                                                 title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Bu ses dosyasına altyazı yükle'}
                                                                 className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id || t.is_renaming ? 'opacity-40 pointer-events-none' : ''}`}
@@ -2245,7 +2279,7 @@ export default function AdminMediaPage() {
                                                                 />
                                                             </label>
                                                         )}
-                                                        {t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
+                                                        {canManageTracks && (t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleCancelAnalysis(t.id)}
@@ -2271,19 +2305,21 @@ export default function AdminMediaPage() {
                                                             >
                                                                 <Pencil className="size-3.5" />
                                                             </button>
+                                                        ))}
+                                                        {canManageTracks && (
+                                                            <button
+                                                                onClick={() => handleDeleteTrack(t.id)}
+                                                                disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sil'}
+                                                            >
+                                                                {deletingTrackId === t.id ? (
+                                                                    <Loader2 className="size-3.5 animate-spin" />
+                                                                ) : (
+                                                                    <Trash2 className="size-3.5" />
+                                                                )}
+                                                            </button>
                                                         )}
-                                                        <button
-                                                            onClick={() => handleDeleteTrack(t.id)}
-                                                            disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                            className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                            title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sil'}
-                                                        >
-                                                            {deletingTrackId === t.id ? (
-                                                                <Loader2 className="size-3.5 animate-spin" />
-                                                            ) : (
-                                                                <Trash2 className="size-3.5" />
-                                                            )}
-                                                        </button>
                                                     </div>
                                                 </div>
                                             )
@@ -2541,7 +2577,7 @@ export default function AdminMediaPage() {
                                     />
                                     Tümünü Seç ({seasonZips.length})
                                 </label>
-                                {selectedArchiveUuids.length > 0 && (
+                                {canManageArchives && selectedArchiveUuids.length > 0 && (
                                     <button
                                         type="button"
                                         onClick={handleBulkDeleteArchives}
@@ -2641,15 +2677,17 @@ export default function AdminMediaPage() {
                                                         İndir
                                                     </a>
                                                 )}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleDeleteSingleArchive(archive.uuid)}
-                                                    disabled={isDeleting || bulkDeletingArchives}
-                                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 text-[#f87171] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
-                                                >
-                                                    {isDeleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                                                    Sil
-                                                </button>
+                                                {canManageArchives && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteSingleArchive(archive.uuid)}
+                                                        disabled={isDeleting || bulkDeletingArchives}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[9px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 text-[#f87171] text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                                                    >
+                                                        {isDeleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                                        Sil
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     );

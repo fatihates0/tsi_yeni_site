@@ -20,6 +20,10 @@ class EnsureUserIsAdmin
             return response()->json(['message' => 'Bu işlem için yönetici (admin) yetkisi gereklidir.'], 403);
         }
 
+        if (($user->admin_status ?? 'active') !== 'active') {
+            return response()->json(['message' => 'Yönetici hesabınız askıya alınmıştır.'], 403);
+        }
+
         return $next($request);
     }
 }

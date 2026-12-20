@@ -28,11 +28,13 @@ use App\Models\User;
 use App\Models\VipPlan;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
+use App\Services\AuditLogService;
 use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
 use App\Services\ImdbScraperService;
 use App\Services\MediaDiskScanner;
 use App\Services\MediaDownloadService;
+use App\Services\RbacService;
 use App\Services\SettingsBackupService;
 use App\Services\SiteSettingsService;
 use App\Services\SubtitleStorageService;
@@ -53,6 +55,11 @@ use Symfony\Component\HttpFoundation\Response;
 class AdminController extends Controller
 {
     private const VBR_FULL_SCAN_EXT = ['mlp', 'thd', 'truehd', 'dtshd'];
+
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+        private readonly RbacService $rbac,
+    ) {}
 
     private function needsFullScan(array $meta, string $fileName): bool
     {
@@ -538,7 +545,18 @@ class AdminController extends Controller
 
     public function mediaDestroy(int $id): JsonResponse
     {
-        MediaItem::findOrFail($id)->delete();
+        $media = MediaItem::findOrFail($id);
+        $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
+        $media->delete();
+
+        $this->auditLog->log(
+            actor: request()->user(),
+            action: 'admin.media.deleted',
+            module: 'media',
+            targetType: MediaItem::class,
+            targetId: $id,
+            oldValues: $oldValues,
+        );
 
         return response()->json(['message' => 'Ses paketi silindi.']);
     }
@@ -1662,6 +1680,16 @@ class AdminController extends Controller
 
         $server = StorageServer::create($validated);
 
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.storage_server.created',
+            module: 'storage',
+            targetType: StorageServer::class,
+            targetId: $server->id,
+            newValues: $validated,
+            request: $request,
+        );
+
         $cors = null;
         $message = 'Depolama sunucusu eklendi.';
         if ($server->driver === 's3') {
@@ -1716,6 +1744,16 @@ class AdminController extends Controller
             return $server;
         }, 3);
 
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.storage_server.updated',
+            module: 'storage',
+            targetType: StorageServer::class,
+            targetId: $server->id,
+            newValues: $validated,
+            request: $request,
+        );
+
         return response()->json([
             'message' => 'Depolama sunucusu güncellendi.',
             'data' => $server->fresh()->loadCount('audioTracks'),
@@ -1735,6 +1773,14 @@ class AdminController extends Controller
                 422, 'Bu sunucuya bağlı dosya kayıtları var. Önce depolama transferini tamamlayın.');
             $server->delete();
         });
+
+        $this->auditLog->log(
+            actor: request()->user(),
+            action: 'admin.storage_server.deleted',
+            module: 'storage',
+            targetType: StorageServer::class,
+            targetId: $id,
+        );
 
         return response()->json(['message' => 'Depolama sunucusu silindi.']);
     }
@@ -1797,8 +1843,22 @@ class AdminController extends Controller
     {
         $user = User::findOrFail($id);
 
+        if ($request->has('role') && $request->input('role') !== $user->role) {
+            return response()->json([
+                'message' => 'Rol değişiklikleri yalnızca RBAC yönetim ekranından yapılabilir.',
+            ], 403);
+        }
+
+        if ($user->role === 'admin' && $request->user()?->id !== $user->id) {
+            $this->rbac->assertCanManageUser($request->user(), $user);
+        }
+
+        $oldValues = [
+            'role' => $user->role,
+            'vip_plan' => $user->vip_plan,
+        ];
+
         $validated = $request->validate([
-            'role' => ['sometimes', 'in:user,admin'],
             'vip_plan' => ['sometimes', 'string', 'max:60'],
         ]);
 
@@ -1823,15 +1883,39 @@ class AdminController extends Controller
             $user->update($validated);
         }
 
-        return response()->json(['message' => 'Kullanıcı güncellendi.', 'data' => $user->fresh()]);
+        $fresh = $user->fresh();
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.updated',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+            oldValues: $oldValues,
+            newValues: [
+                'role' => $fresh->role,
+                'vip_plan' => $fresh->vip_plan,
+            ],
+            request: $request,
+        );
+
+        return response()->json(['message' => 'Kullanıcı güncellendi.', 'data' => $fresh]);
     }
 
     public function userBan(Request $request, int $id): JsonResponse
     {
         $user = User::findOrFail($id);
+        $oldValues = [
+            'role' => $user->role,
+            'vip_plan' => $user->vip_plan,
+        ];
 
         if ($request->user()?->id === $user->id) {
             return response()->json(['message' => 'Kendi hesabınızı banlayamazsınız.'], 422);
+        }
+
+        if ($user->role === 'admin') {
+            $this->rbac->assertCanManageUser($request->user(), $user);
+            $this->rbac->assertNotLastSuperAdmin($user);
         }
 
         $validated = $request->validate([
@@ -1849,6 +1933,19 @@ class AdminController extends Controller
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
 
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.banned',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: [
+                'ban_reason' => $user->ban_reason,
+                'banned_until' => $user->banned_until?->toIso8601String(),
+            ],
+            request: $request,
+        );
+
         return response()->json([
             'message' => "{$user->name} banlandı.",
             'data' => $user->fresh()->load('vipPlanRef:id,name,badge,is_active'),
@@ -1859,11 +1956,27 @@ class AdminController extends Controller
     {
         $user = User::findOrFail($id);
 
+        if ($user->role === 'admin') {
+            $this->rbac->assertCanManageUser(request()->user(), $user);
+        }
+        $oldValues = [
+            'role' => $user->role,
+            'vip_plan' => $user->vip_plan,
+        ];
+
         $user->update([
             'banned_at' => null,
             'ban_reason' => null,
             'banned_until' => null,
         ]);
+
+        $this->auditLog->log(
+            actor: request()->user(),
+            action: 'admin.user.unbanned',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+        );
 
         return response()->json([
             'message' => "{$user->name} banı kaldırıldı.",
@@ -1874,9 +1987,18 @@ class AdminController extends Controller
     public function userDestroy(Request $request, int $id): JsonResponse
     {
         $user = User::findOrFail($id);
+        $oldValues = [
+            'role' => $user->role,
+            'vip_plan' => $user->vip_plan,
+        ];
 
         if ($request->user()?->id === $user->id) {
             return response()->json(['message' => 'Kendi hesabınızı silemezsiniz.'], 422);
+        }
+
+        if ($user->role === 'admin') {
+            $this->rbac->assertCanManageUser($request->user(), $user);
+            $this->rbac->assertNotLastSuperAdmin($user);
         }
 
         if (Schema::hasTable('sessions')) {
@@ -1884,7 +2006,18 @@ class AdminController extends Controller
         }
 
         $name = $user->name;
+        $oldValues = ['name' => $user->name, 'email' => $user->email, 'role' => $user->role];
         $user->delete();
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.deleted',
+            module: 'users',
+            targetType: User::class,
+            targetId: $id,
+            oldValues: $oldValues,
+            request: $request,
+        );
 
         return response()->json(['message' => "{$name} kullanıcısı silindi."]);
     }
@@ -2358,6 +2491,14 @@ class AdminController extends Controller
         try {
             $counts = $backup->importFromZip($request->file('file')->getRealPath());
 
+            $this->auditLog->log(
+                actor: $request->user(),
+                action: 'admin.system.import',
+                module: 'settings',
+                newValues: $counts,
+                request: $request,
+            );
+
             return response()->json([
                 'message' => sprintf(
                     'Ayarlar içe aktarıldı: %d ses kaynağı, %d FPS, %d depolama sunucusu, %d VIP plan, %d görsel.',
@@ -2598,6 +2739,14 @@ class AdminController extends Controller
         }
 
         $next = $siteSettings->update($validated);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.settings.updated',
+            module: 'settings',
+            newValues: $validated,
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'Site ayarları güncellendi.',

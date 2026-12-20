@@ -11,6 +11,7 @@ use App\Models\VipAccessLog;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
+use App\Services\AuditLogService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,10 @@ use RuntimeException;
 
 class AdminVipController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+    ) {}
+
     public function plansIndex(): JsonResponse
     {
         $plans = VipPlan::with('audioCodecs:id,name,image_path')
@@ -58,6 +63,16 @@ class AdminVipController extends Controller
             return $plan;
         });
 
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.vip_plan.created',
+            module: 'vip',
+            targetType: VipPlan::class,
+            targetId: $plan->id,
+            newValues: ['name' => $plan->name, 'slug' => $plan->slug],
+            request: $request,
+        );
+
         return response()->json([
             'message' => 'VIP paketi oluşturuldu.',
             'data' => $plan->load('audioCodecs:id,name,image_path')->loadCount('users'),
@@ -85,6 +100,16 @@ class AdminVipController extends Controller
             $plan->load('audioCodecs');
             $plan->update(['features' => $plan->buildDynamicFeatures()]);
         });
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.vip_plan.updated',
+            module: 'vip',
+            targetType: VipPlan::class,
+            targetId: $plan->id,
+            newValues: ['name' => $validated['name'] ?? $plan->name, 'slug' => $validated['slug']],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'VIP paketi güncellendi.',
@@ -154,6 +179,17 @@ class AdminVipController extends Controller
 
             return $totalUsers;
         });
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.vip_plan.deleted',
+            module: 'vip',
+            targetType: VipPlan::class,
+            targetId: $plan->id,
+            oldValues: ['name' => $plan->name, 'slug' => $plan->slug],
+            metadata: ['detached_users_count' => $detachedUsersCount, 'reassigned_plan_id' => $reassignPlan?->id],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'VIP paketi silindi.',
@@ -242,6 +278,21 @@ class AdminVipController extends Controller
 
         $updated = $vip->assignPlan($user, $plan, $validated, $request->user());
 
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: $plan ? 'admin.user.vip_assigned' : 'admin.user.vip_revoked',
+            module: 'vip',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: [
+                'vip_plan_id' => $plan?->id,
+                'vip_plan_name' => $plan?->name,
+                'billing_cycle' => $validated['billing_cycle'] ?? null,
+                'duration_days' => $validated['duration_days'] ?? null,
+            ],
+            request: $request,
+        );
+
         return response()->json([
             'message' => $plan ? "{$user->name} kullanıcısına {$plan->name} paketi atandı." : "{$user->name} kullanıcısının VIP üyeliği sonlandırıldı.",
             'data' => $updated,
@@ -258,6 +309,16 @@ class AdminVipController extends Controller
         ]);
 
         $updated = $vip->extendVip($user, (int) $validated['days'], $request->user(), $validated['note'] ?? null);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.vip_extended',
+            module: 'vip',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: ['days' => (int) $validated['days'], 'note' => $validated['note'] ?? null],
+            request: $request,
+        );
 
         return response()->json([
             'message' => $validated['days'] >= 0
@@ -403,6 +464,16 @@ class AdminVipController extends Controller
         }
 
         $user->update($validated);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.vip_overrides_updated',
+            module: 'vip',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: $validated,
+            request: $request,
+        );
 
         VipSubscriptionHistory::create([
             'user_id' => $user->id,

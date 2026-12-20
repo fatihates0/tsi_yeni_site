@@ -15,51 +15,63 @@ import {
     Menu,
     X,
     PlusCircle,
+    ShieldCheck,
+    KeyRound,
+    ScrollText,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { usePermission } from '../../hooks/usePermission';
 import { api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
 
 const ADMIN_NAV = [
-    { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true },
-    { to: '/admin/media', label: 'İçerikler', icon: Film },
-    { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock },
-    { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags },
-    { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu },
-    { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare },
-    { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle },
-    { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown },
-    { to: '/admin/users', label: 'Üyeler', icon: Users },
-    { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive },
-    { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings },
+    { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true, permission: 'dashboard.view' },
+    { to: '/admin/media', label: 'İçerikler', icon: Film, permission: 'media.view' },
+    { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock, permission: 'coming_soon.view' },
+    { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags, permission: 'sources.view' },
+    { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu, permission: 'jobs.view' },
+    { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
+    { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
+    { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
+    { to: '/admin/users', label: 'Üyeler', icon: Users, permission: 'users.view' },
+    { to: '/admin/storage', label: 'Depolama Sunucuları', icon: HardDrive, permission: 'storage.view' },
+    { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings, permission: 'settings.view' },
+    { to: '/admin/admins', label: 'Yöneticiler', icon: ShieldCheck, permission: 'rbac.admins.view' },
+    { to: '/admin/roles', label: 'Roller & Yetkiler', icon: KeyRound, permission: 'rbac.roles.view' },
+    { to: '/admin/audit-logs', label: 'Denetim Kayıtları', icon: ScrollText, permission: 'audit_logs.view' },
 ];
 
 export default function AdminLayout({ children, title, subtitle }) {
     const { user, authLoading } = useApp();
+    const { isSuperAdmin, roles, hasPermission, hasAnyPermission } = usePermission();
     const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
     const [supportUnread, setSupportUnread] = useState(0);
     const [newAudioRequests, setNewAudioRequests] = useState(0);
 
+    const isActiveAdmin = Boolean(user && user.role === 'admin' && user.admin_status !== 'suspended');
+    const canPollSupport = isActiveAdmin && hasPermission('support.view');
+    const canPollAudioRequests = isActiveAdmin && hasPermission('audio_requests.view');
+
     const refreshAdminBadges = useCallback(async () => {
-        if (!user || user.role !== 'admin') return;
+        if (!isActiveAdmin || (!canPollSupport && !canPollAudioRequests)) return;
         try {
             const [supportRes, audioRes] = await Promise.all([
-                api.get('/support/unread-count'),
-                api.get('/admin/audio-requests/new-count'),
+                canPollSupport ? api.get('/support/unread-count') : Promise.resolve(null),
+                canPollAudioRequests ? api.get('/admin/audio-requests/new-count') : Promise.resolve(null),
             ]);
-            setSupportUnread(Number(supportRes.count || 0));
-            setNewAudioRequests(Number(audioRes.count || 0));
+            if (supportRes) setSupportUnread(Number(supportRes.count || 0));
+            if (audioRes) setNewAudioRequests(Number(audioRes.count || 0));
         } catch {
             // ignore transient polling errors
         }
-    }, [user]);
+    }, [isActiveAdmin, canPollSupport, canPollAudioRequests]);
 
     useEffect(() => {
         refreshAdminBadges();
     }, [refreshAdminBadges, location.pathname]);
 
-    usePolling(refreshAdminBadges, 15000, Boolean(user && user.role === 'admin'));
+    usePolling(refreshAdminBadges, 15000, Boolean(canPollSupport || canPollAudioRequests));
 
     if (authLoading) {
         return (
@@ -69,18 +81,23 @@ export default function AdminLayout({ children, title, subtitle }) {
         );
     }
 
-    if (!user || user.role !== 'admin') {
+    if (!user || user.role !== 'admin' || user.admin_status === 'suspended') {
+        const isSuspended = user?.role === 'admin' && user?.admin_status === 'suspended';
         return (
             <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex items-center justify-center p-6">
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-8 max-w-md w-full text-center flex flex-col gap-4">
                     <span className="bg-[#f5c518]/15 text-[#f5c518] font-bold text-[12px] px-3 py-1 rounded-[10px] self-center">
-                        YETKİSİZ ERİŞİM (403)
+                        {isSuspended ? 'HESAP ASKIYA ALINDI (403)' : 'YETKİSİZ ERİŞİM (403)'}
                     </span>
-                    <h2 className="font-bold text-[22px]">Yönetici Yetkisi Gerekli</h2>
+                    <h2 className="font-bold text-[22px]">
+                        {isSuspended ? 'Yönetici Erişimi Askıya Alındı' : 'Yönetici Yetkisi Gerekli'}
+                    </h2>
                     <p className="text-[13px] text-[#959ca3]">
-                        {user
-                            ? `Mevcut hesabınız (${user.name}) standart 'user' rolündedir. Yönetim paneline erişmek için 'admin' rolüne sahip bir hesapla giriş yapın.`
-                            : 'Yönetim paneline erişmek için yönetici hesabıyla giriş yapmalısınız.'}
+                        {isSuspended
+                            ? `Yönetici hesabınız (${user.name}) şu anda askıya alınmış durumdadır. Detaylar için Süper Yönetici ile iletişime geçin.`
+                            : user
+                              ? `Mevcut hesabınız (${user.name}) standart 'user' rolündedir. Yönetim paneline erişmek için 'admin' rolüne sahip bir hesapla giriş yapın.`
+                              : 'Yönetim paneline erişmek için yönetici hesabıyla giriş yapmalısınız.'}
                     </p>
                     <div className="flex gap-3 justify-center pt-2">
                         <Link
@@ -101,15 +118,17 @@ export default function AdminLayout({ children, title, subtitle }) {
         );
     }
 
+    const visibleNav = ADMIN_NAV.filter((item) => !item.permission || hasAnyPermission(item.permission));
+
     const sidebarContent = (
-        <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 border-r border-[#2a343c]/60">
+        <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 border-r border-[#2a343c]/60 overflow-y-auto">
             <Link to="/admin" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
                 <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
                 <div className="flex flex-col items-start whitespace-nowrap">
                     <div className="flex items-center gap-2">
                         <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
                         <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
-                            ADMIN
+                            {isSuperAdmin ? 'SUPER ADMIN' : 'ADMIN'}
                         </span>
                     </div>
                     <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">Yönetim Konsolu</span>
@@ -117,7 +136,7 @@ export default function AdminLayout({ children, title, subtitle }) {
             </Link>
 
             <nav className="flex flex-col gap-[6px] w-full flex-1">
-                {ADMIN_NAV.map((item) => {
+                {visibleNav.map((item) => {
                     const Icon = item.icon;
                     return (
                         <NavLink
@@ -205,7 +224,23 @@ export default function AdminLayout({ children, title, subtitle }) {
                         />
                         <div className="hidden sm:flex flex-col items-start">
                             <span className="font-semibold text-[#f9f8ff] text-[12px]">{user?.name || 'Yuki R.'}</span>
-                            <span className="font-medium text-[#f5c518] text-[10px]">Yönetici</span>
+                            {isSuperAdmin ? (
+                                <span className="font-semibold text-[#f5c518] text-[10px]">Süper Yönetici</span>
+                            ) : roles?.length > 0 ? (
+                                <div className="flex items-center gap-1 flex-wrap">
+                                    {roles.slice(0, 2).map((role) => (
+                                        <span
+                                            key={role.id ?? role.slug ?? role.name}
+                                            className="font-medium text-[10px]"
+                                            style={{ color: role.color || '#f5c518' }}
+                                        >
+                                            {role.name}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <span className="font-medium text-[#959ca3] text-[10px]">Yönetici</span>
+                            )}
                         </div>
                     </div>
                 </header>

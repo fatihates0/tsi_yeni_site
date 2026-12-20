@@ -34,6 +34,10 @@ import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminStoragePage from './pages/admin/AdminStoragePage';
 import AdminSettingsPage from './pages/admin/AdminSettingsPage';
+import AdminAdminsPage from './pages/admin/AdminAdminsPage';
+import AdminRolesPage from './pages/admin/AdminRolesPage';
+import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
+import ProtectedAdminRoute from './components/ProtectedAdminRoute';
 import ActiveProbeWidget from './components/ActiveProbeWidget';
 
 function App() {
@@ -50,18 +54,21 @@ function App() {
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
 
                     {/* Admin Routes */}
-                    <Route path="/admin" element={<AdminDashboardPage />} />
-                    <Route path="/admin/media" element={<AdminMediaPage />} />
-                    <Route path="/admin/coming-soon" element={<AdminComingSoonPage />} />
-                    <Route path="/admin/sources" element={<AdminSourcesPage />} />
-                    <Route path="/admin/jobs" element={<AdminJobsPage />} />
-                    <Route path="/admin/support" element={<AdminRequestsPage />} />
-                    <Route path="/admin/support/:uuid" element={<AdminRequestsPage />} />
-                    <Route path="/admin/audio-requests" element={<AdminAudioRequestsPage />} />
-                    <Route path="/admin/users" element={<AdminUsersPage />} />
-                    <Route path="/admin/vip" element={<AdminVipPage />} />
-                    <Route path="/admin/storage" element={<AdminStoragePage />} />
-                    <Route path="/admin/settings" element={<AdminSettingsPage />} />
+                    <Route path="/admin" element={<ProtectedAdminRoute permission="dashboard.view"><AdminDashboardPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/media" element={<ProtectedAdminRoute permission="media.view"><AdminMediaPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/coming-soon" element={<ProtectedAdminRoute permission="coming_soon.view"><AdminComingSoonPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/sources" element={<ProtectedAdminRoute permission="sources.view"><AdminSourcesPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/jobs" element={<ProtectedAdminRoute permission="jobs.view"><AdminJobsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/support" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/support/:uuid" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/audio-requests" element={<ProtectedAdminRoute permission="audio_requests.view"><AdminAudioRequestsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/users" element={<ProtectedAdminRoute permission="users.view"><AdminUsersPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/vip" element={<ProtectedAdminRoute permission="vip.view"><AdminVipPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/storage" element={<ProtectedAdminRoute permission="storage.view"><AdminStoragePage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/settings" element={<ProtectedAdminRoute permission="settings.view"><AdminSettingsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/admins" element={<ProtectedAdminRoute permission="rbac.admins.view"><AdminAdminsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/roles" element={<ProtectedAdminRoute permission="rbac.roles.view"><AdminRolesPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/audit-logs" element={<ProtectedAdminRoute permission="audit_logs.view"><AdminAuditLogsPage /></ProtectedAdminRoute>} />
 
                     {/* Public & User SPA Routes */}
                     <Route

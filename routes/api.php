@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\Admin\AdminRbacController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminVipController;
 use App\Http\Controllers\Api\AudioRequestController;
@@ -85,122 +87,142 @@ Route::get('/auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmai
 Route::post('/auth/logout', [AuthController::class, 'logout']);
 Route::get('/auth/me', [AuthController::class, 'me']);
 
-// Admin Panel API Endpoints (Admin Only)
+// Admin Panel API Endpoints (Admin Only + Fine-Grained RBAC)
 Route::prefix('admin')->middleware('admin')->group(function () {
-    Route::get('/dashboard', [AdminController::class, 'dashboard']);
-    Route::get('/media', [AdminController::class, 'mediaIndex']);
-    Route::post('/media/readiness', [AdminController::class, 'mediaReadiness']);
-    Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster']);
-    Route::post('/media/reorder', [AdminController::class, 'mediaReorder']);
-    Route::post('/media', [AdminController::class, 'mediaStore']);
-    Route::put('/media/{id}', [AdminController::class, 'mediaUpdate']);
-    Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump']);
-    Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy']);
-    Route::get('/media/{mediaId}/season-archives', [AdminController::class, 'mediaSeasonArchives'])->whereNumber('mediaId');
-    Route::get('/season-archives', [AdminController::class, 'seasonArchivesIndex']);
-    Route::post('/season-archives/bulk-delete', [AdminController::class, 'seasonArchiveBulkDestroy']);
-    Route::get('/season-archives/{uuid}/download', [AdminController::class, 'seasonArchiveDownload'])->whereUuid('uuid');
-    Route::post('/season-archives/{uuid}/cancel', [AdminController::class, 'seasonArchiveCancel'])->whereUuid('uuid');
-    Route::delete('/season-archives/{uuid}', [AdminController::class, 'seasonArchiveDestroy'])->whereUuid('uuid');
-    Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign']);
-    Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete']);
-    Route::post('/media/{mediaId}/tracks/chunk', [AdminController::class, 'trackChunkUpload']);
-    Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish']);
-    Route::delete('/media/{mediaId}/tracks/chunk/{uploadId}', [AdminController::class, 'trackChunkCancel']);
-    Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore']);
-    Route::post('/media/{mediaId}/scan-disk', [AdminController::class, 'mediaScanDisk'])->middleware('throttle:user-writes');
-    Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy']);
-    Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate']);
-    Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore']);
-    Route::post('/media/{mediaId}/subtitles', [AdminController::class, 'seriesSubtitleStore']);
-    Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy']);
-    Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis']);
-    Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy']);
-    Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes']);
+    Route::get('/dashboard', [AdminController::class, 'dashboard'])->middleware('permission:dashboard.view');
+    Route::get('/media', [AdminController::class, 'mediaIndex'])->middleware('permission:media.view');
+    Route::post('/media/readiness', [AdminController::class, 'mediaReadiness'])->middleware('permission:media.view');
+    Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster'])->middleware('permission:media.create|media.edit');
+    Route::post('/media/reorder', [AdminController::class, 'mediaReorder'])->middleware('permission:media.edit');
+    Route::post('/media', [AdminController::class, 'mediaStore'])->middleware('permission:media.create');
+    Route::put('/media/{id}', [AdminController::class, 'mediaUpdate'])->middleware('permission:media.edit');
+    Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump'])->middleware('permission:media.bump');
+    Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy'])->middleware('permission:media.delete');
+    Route::get('/media/{mediaId}/season-archives', [AdminController::class, 'mediaSeasonArchives'])->whereNumber('mediaId')->middleware('permission:media.archives.view');
+    Route::get('/season-archives', [AdminController::class, 'seasonArchivesIndex'])->middleware('permission:media.archives.view');
+    Route::post('/season-archives/bulk-delete', [AdminController::class, 'seasonArchiveBulkDestroy'])->middleware('permission:media.archives.manage');
+    Route::get('/season-archives/{uuid}/download', [AdminController::class, 'seasonArchiveDownload'])->whereUuid('uuid')->middleware('permission:media.archives.view');
+    Route::post('/season-archives/{uuid}/cancel', [AdminController::class, 'seasonArchiveCancel'])->whereUuid('uuid')->middleware('permission:media.archives.manage');
+    Route::delete('/season-archives/{uuid}', [AdminController::class, 'seasonArchiveDestroy'])->whereUuid('uuid')->middleware('permission:media.archives.manage');
+    Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign'])->middleware('permission:media.tracks.manage');
+    Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete'])->middleware('permission:media.tracks.manage');
+    Route::post('/media/{mediaId}/tracks/chunk', [AdminController::class, 'trackChunkUpload'])->middleware('permission:media.tracks.manage');
+    Route::post('/media/{mediaId}/tracks/chunk/finish', [AdminController::class, 'trackChunkFinish'])->middleware('permission:media.tracks.manage');
+    Route::delete('/media/{mediaId}/tracks/chunk/{uploadId}', [AdminController::class, 'trackChunkCancel'])->middleware('permission:media.tracks.manage');
+    Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore'])->middleware('permission:media.tracks.manage');
+    Route::post('/media/{mediaId}/scan-disk', [AdminController::class, 'mediaScanDisk'])->middleware(['throttle:user-writes', 'permission:media.scan_disk']);
+    Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy'])->middleware('permission:media.tracks.manage');
+    Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate'])->middleware('permission:media.tracks.manage');
+    Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore'])->middleware('permission:media.subtitles.manage');
+    Route::post('/media/{mediaId}/subtitles', [AdminController::class, 'seriesSubtitleStore'])->middleware('permission:media.subtitles.manage');
+    Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy'])->middleware('permission:media.subtitles.manage');
+    Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis'])->middleware('permission:media.tracks.manage');
+    Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy'])->middleware('permission:media.tracks.manage');
+    Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes'])->middleware('permission:media.view|jobs.view');
 
-    Route::get('/users', [AdminController::class, 'usersIndex']);
-    Route::put('/users/{id}', [AdminController::class, 'userUpdate']);
-    Route::post('/users/{id}/ban', [AdminController::class, 'userBan']);
-    Route::post('/users/{id}/unban', [AdminController::class, 'userUnban']);
-    Route::delete('/users/{id}', [AdminController::class, 'userDestroy']);
-    Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail']);
-    Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip']);
-    Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip']);
-    Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides']);
-    Route::post('/users/{id}/vip/installment/pay', [AdminVipController::class, 'payUserInstallment']);
-    Route::put('/users/{id}/vip/installment', [AdminVipController::class, 'updateUserInstallment']);
-    Route::put('/users/{id}/vip/installments/{installmentId}', [AdminVipController::class, 'updateUserInstallmentRow']);
+    Route::get('/users', [AdminController::class, 'usersIndex'])->middleware('permission:users.view|rbac.admins.create');
+    Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
+    Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');
+    Route::post('/users/{id}/unban', [AdminController::class, 'userUnban'])->middleware('permission:users.ban');
+    Route::delete('/users/{id}', [AdminController::class, 'userDestroy'])->middleware('permission:users.delete');
+    Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail'])->middleware('permission:vip.view|users.view');
+    Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip'])->middleware('permission:vip.users.assign');
+    Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip'])->middleware('permission:vip.users.assign');
+    Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides'])->middleware('permission:vip.users.overrides');
+    Route::post('/users/{id}/vip/installment/pay', [AdminVipController::class, 'payUserInstallment'])->middleware('permission:vip.installments.manage');
+    Route::put('/users/{id}/vip/installment', [AdminVipController::class, 'updateUserInstallment'])->middleware('permission:vip.installments.manage');
+    Route::put('/users/{id}/vip/installments/{installmentId}', [AdminVipController::class, 'updateUserInstallmentRow'])->middleware('permission:vip.installments.manage');
 
-    Route::get('/vip-plans', [AdminVipController::class, 'plansIndex']);
-    Route::post('/vip-plans', [AdminVipController::class, 'planStore']);
-    Route::put('/vip-plans/{id}', [AdminVipController::class, 'planUpdate']);
-    Route::post('/vip-plans/{id}/toggle', [AdminVipController::class, 'planToggleActive']);
-    Route::delete('/vip-plans/{id}', [AdminVipController::class, 'planDestroy']);
-    Route::get('/vip/codecs', [AdminVipController::class, 'codecsList']);
-    Route::get('/vip/overview', [AdminVipController::class, 'overview']);
-    Route::get('/vip/history', [AdminVipController::class, 'historyIndex']);
-    Route::get('/vip/access-logs', [AdminVipController::class, 'accessLogsIndex']);
-    Route::get('/vip/installments', [AdminVipController::class, 'installmentsIndex']);
+    Route::get('/vip-plans', [AdminVipController::class, 'plansIndex'])->middleware('permission:vip.view');
+    Route::post('/vip-plans', [AdminVipController::class, 'planStore'])->middleware('permission:vip.plans.manage');
+    Route::put('/vip-plans/{id}', [AdminVipController::class, 'planUpdate'])->middleware('permission:vip.plans.manage');
+    Route::post('/vip-plans/{id}/toggle', [AdminVipController::class, 'planToggleActive'])->middleware('permission:vip.plans.manage');
+    Route::delete('/vip-plans/{id}', [AdminVipController::class, 'planDestroy'])->middleware('permission:vip.plans.manage');
+    Route::get('/vip/codecs', [AdminVipController::class, 'codecsList'])->middleware('permission:vip.view');
+    Route::get('/vip/overview', [AdminVipController::class, 'overview'])->middleware('permission:vip.view');
+    Route::get('/vip/history', [AdminVipController::class, 'historyIndex'])->middleware('permission:vip.logs.view');
+    Route::get('/vip/access-logs', [AdminVipController::class, 'accessLogsIndex'])->middleware('permission:vip.logs.view');
+    Route::get('/vip/installments', [AdminVipController::class, 'installmentsIndex'])->middleware('permission:vip.view|vip.installments.manage');
 
-    Route::get('/requests', [AdminController::class, 'requestsIndex']);
-    Route::get('/requests/{uuid}', [AdminController::class, 'requestShow']);
-    Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate']);
-    Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply']);
-    Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy']);
+    Route::get('/requests', [AdminController::class, 'requestsIndex'])->middleware('permission:support.view');
+    Route::get('/requests/{uuid}', [AdminController::class, 'requestShow'])->middleware('permission:support.view');
+    Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate'])->middleware('permission:support.edit');
+    Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply'])->middleware('permission:support.reply');
+    Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy'])->middleware('permission:support.delete');
 
-    Route::get('/audio-requests', [AudioRequestController::class, 'adminIndex']);
-    Route::get('/audio-requests/new-count', [AudioRequestController::class, 'adminNewCount']);
-    Route::post('/audio-requests/bulk-status', [AudioRequestController::class, 'adminBulkStatus']);
-    Route::put('/audio-requests/{id}', [AudioRequestController::class, 'adminUpdate']);
-    Route::post('/audio-requests/{id}/fulfill', [AudioRequestController::class, 'adminFulfill']);
-    Route::delete('/audio-requests/{id}', [AudioRequestController::class, 'adminDestroy']);
+    Route::get('/audio-requests', [AudioRequestController::class, 'adminIndex'])->middleware('permission:audio_requests.view');
+    Route::get('/audio-requests/new-count', [AudioRequestController::class, 'adminNewCount'])->middleware('permission:audio_requests.view');
+    Route::post('/audio-requests/bulk-status', [AudioRequestController::class, 'adminBulkStatus'])->middleware('permission:audio_requests.approve');
+    Route::put('/audio-requests/{id}', [AudioRequestController::class, 'adminUpdate'])->middleware('permission:audio_requests.edit');
+    Route::post('/audio-requests/{id}/fulfill', [AudioRequestController::class, 'adminFulfill'])->middleware('permission:audio_requests.approve');
+    Route::delete('/audio-requests/{id}', [AudioRequestController::class, 'adminDestroy'])->middleware('permission:audio_requests.delete');
 
-    Route::get('/jobs', [AdminController::class, 'jobsIndex']);
-    Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware('throttle:user-writes');
-    Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware('throttle:user-writes');
-    Route::get('/storage-audit', [AdminController::class, 'storageAudit']);
-    Route::post('/storage-audit', [AdminController::class, 'startStorageAudit'])->middleware('throttle:user-writes');
-    Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop']);
-    Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy']);
-    Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb']);
-    Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings']);
-    Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus']);
+    Route::get('/jobs', [AdminController::class, 'jobsIndex'])->middleware('permission:jobs.view');
+    Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware(['throttle:user-writes', 'permission:jobs.retry']);
+    Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry']);
+    Route::get('/storage-audit', [AdminController::class, 'storageAudit'])->middleware('permission:jobs.storage_audit');
+    Route::post('/storage-audit', [AdminController::class, 'startStorageAudit'])->middleware(['throttle:user-writes', 'permission:jobs.storage_audit']);
+    Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop'])->middleware('permission:jobs.stop');
+    Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy'])->middleware('permission:jobs.delete');
+    Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb'])->middleware('permission:media.imdb.sync');
+    Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings'])->middleware('permission:media.imdb.sync');
+    Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus'])->middleware('permission:media.imdb.sync');
 
-    Route::get('/storage-transfers', [StorageTransferController::class, 'index']);
-    Route::post('/storage-transfers', [StorageTransferController::class, 'store'])->middleware('throttle:user-writes');
-    Route::get('/storage-transfers/{transfer}/files', [StorageTransferController::class, 'files'])->whereNumber('transfer');
-    Route::post('/storage-transfers/{transfer}/retry', [StorageTransferController::class, 'retry'])->whereNumber('transfer')->middleware('throttle:user-writes');
+    Route::get('/storage-transfers', [StorageTransferController::class, 'index'])->middleware('permission:storage.transfers.view');
+    Route::post('/storage-transfers', [StorageTransferController::class, 'store'])->middleware(['throttle:user-writes', 'permission:storage.transfers.manage']);
+    Route::get('/storage-transfers/{transfer}/files', [StorageTransferController::class, 'files'])->whereNumber('transfer')->middleware('permission:storage.transfers.view');
+    Route::post('/storage-transfers/{transfer}/retry', [StorageTransferController::class, 'retry'])->whereNumber('transfer')->middleware(['throttle:user-writes', 'permission:storage.transfers.manage']);
 
-    Route::get('/storage-servers', [AdminController::class, 'storageServersIndex']);
-    Route::post('/storage-servers', [AdminController::class, 'storageServerStore']);
-    Route::put('/storage-servers/{id}', [AdminController::class, 'storageServerUpdate']);
-    Route::delete('/storage-servers/{id}', [AdminController::class, 'storageServerDestroy']);
-    Route::post('/storage-servers/{id}/test', [AdminController::class, 'storageServerTest']);
-    Route::post('/storage-servers/{id}/cors', [AdminController::class, 'storageServerConfigureCors']);
+    Route::get('/storage-servers', [AdminController::class, 'storageServersIndex'])->middleware('permission:storage.view');
+    Route::post('/storage-servers', [AdminController::class, 'storageServerStore'])->middleware('permission:storage.manage');
+    Route::put('/storage-servers/{id}', [AdminController::class, 'storageServerUpdate'])->middleware('permission:storage.manage');
+    Route::delete('/storage-servers/{id}', [AdminController::class, 'storageServerDestroy'])->middleware('permission:storage.manage');
+    Route::post('/storage-servers/{id}/test', [AdminController::class, 'storageServerTest'])->middleware('permission:storage.test');
+    Route::post('/storage-servers/{id}/cors', [AdminController::class, 'storageServerConfigureCors'])->middleware('permission:storage.manage');
 
-    Route::get('/system/status', [AdminController::class, 'systemStatus']);
-    Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe']);
-    Route::get('/system/export', [AdminController::class, 'systemExport']);
-    Route::post('/system/import', [AdminController::class, 'systemImport']);
-    Route::put('/system/site-settings', [AdminController::class, 'updateSiteSettings']);
+    Route::get('/system/status', [AdminController::class, 'systemStatus'])->middleware('permission:settings.view');
+    Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');
+    Route::get('/system/export', [AdminController::class, 'systemExport'])->middleware('permission:settings.system_tools');
+    Route::post('/system/import', [AdminController::class, 'systemImport'])->middleware('permission:settings.system_tools');
+    Route::put('/system/site-settings', [AdminController::class, 'updateSiteSettings'])->middleware('permission:settings.edit');
 
-    Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex']);
-    Route::post('/audio-sources', [AdminController::class, 'audioSourceStore']);
-    Route::put('/audio-sources/{id}', [AdminController::class, 'audioSourceUpdate']);
-    Route::delete('/audio-sources/{id}', [AdminController::class, 'audioSourceDestroy']);
+    Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex'])->middleware('permission:sources.view');
+    Route::post('/audio-sources', [AdminController::class, 'audioSourceStore'])->middleware('permission:sources.create');
+    Route::put('/audio-sources/{id}', [AdminController::class, 'audioSourceUpdate'])->middleware('permission:sources.edit');
+    Route::delete('/audio-sources/{id}', [AdminController::class, 'audioSourceDestroy'])->middleware('permission:sources.delete');
 
-    Route::get('/fps-profiles', [AdminController::class, 'fpsProfilesIndex']);
-    Route::post('/fps-profiles', [AdminController::class, 'fpsProfileStore']);
-    Route::put('/fps-profiles/{id}', [AdminController::class, 'fpsProfileUpdate']);
-    Route::delete('/fps-profiles/{id}', [AdminController::class, 'fpsProfileDestroy']);
+    Route::get('/fps-profiles', [AdminController::class, 'fpsProfilesIndex'])->middleware('permission:sources.view');
+    Route::post('/fps-profiles', [AdminController::class, 'fpsProfileStore'])->middleware('permission:sources.create');
+    Route::put('/fps-profiles/{id}', [AdminController::class, 'fpsProfileUpdate'])->middleware('permission:sources.edit');
+    Route::delete('/fps-profiles/{id}', [AdminController::class, 'fpsProfileDestroy'])->middleware('permission:sources.delete');
 
-    Route::get('/audio-editions', [AdminController::class, 'audioEditionsIndex']);
-    Route::post('/audio-editions', [AdminController::class, 'audioEditionStore']);
-    Route::put('/audio-editions/{id}', [AdminController::class, 'audioEditionUpdate']);
-    Route::delete('/audio-editions/{id}', [AdminController::class, 'audioEditionDestroy']);
+    Route::get('/audio-editions', [AdminController::class, 'audioEditionsIndex'])->middleware('permission:sources.view');
+    Route::post('/audio-editions', [AdminController::class, 'audioEditionStore'])->middleware('permission:sources.create');
+    Route::put('/audio-editions/{id}', [AdminController::class, 'audioEditionUpdate'])->middleware('permission:sources.edit');
+    Route::delete('/audio-editions/{id}', [AdminController::class, 'audioEditionDestroy'])->middleware('permission:sources.delete');
 
-    Route::get('/audio-codecs', [AdminController::class, 'audioCodecsIndex']);
-    Route::post('/audio-codecs', [AdminController::class, 'audioCodecStore']);
-    Route::put('/audio-codecs/{id}', [AdminController::class, 'audioCodecUpdate']);
-    Route::delete('/audio-codecs/{id}', [AdminController::class, 'audioCodecDestroy']);
+    Route::get('/audio-codecs', [AdminController::class, 'audioCodecsIndex'])->middleware('permission:sources.view');
+    Route::post('/audio-codecs', [AdminController::class, 'audioCodecStore'])->middleware('permission:sources.create');
+    Route::put('/audio-codecs/{id}', [AdminController::class, 'audioCodecUpdate'])->middleware('permission:sources.edit');
+    Route::delete('/audio-codecs/{id}', [AdminController::class, 'audioCodecDestroy'])->middleware('permission:sources.delete');
+
+    // RBAC Management
+    Route::get('/rbac/catalog', [AdminRbacController::class, 'catalog'])->middleware('permission:rbac.roles.view|rbac.admins.view');
+    Route::get('/rbac/roles', [AdminRbacController::class, 'roles'])->middleware('permission:rbac.roles.view|rbac.admins.view|rbac.admins.create|rbac.admins.edit');
+    Route::post('/rbac/roles', [AdminRbacController::class, 'storeRole'])->middleware('permission:rbac.roles.create');
+    Route::put('/rbac/roles/{id}', [AdminRbacController::class, 'updateRole'])->whereNumber('id')->middleware('permission:rbac.roles.edit');
+    Route::delete('/rbac/roles/{id}', [AdminRbacController::class, 'destroyRole'])->whereNumber('id')->middleware('permission:rbac.roles.delete');
+
+    Route::get('/rbac/admins', [AdminRbacController::class, 'admins'])->middleware('permission:rbac.admins.view');
+    Route::get('/rbac/users-lookup', [AdminRbacController::class, 'usersLookup'])->middleware('permission:rbac.admins.create');
+    Route::post('/rbac/admins', [AdminRbacController::class, 'storeAdmin'])->middleware('permission:rbac.admins.create');
+    Route::put('/rbac/admins/{id}', [AdminRbacController::class, 'updateAdmin'])->whereNumber('id')->middleware('permission:rbac.admins.edit');
+    Route::post('/rbac/admins/{id}/toggle-status', [AdminRbacController::class, 'toggleAdminStatus'])->whereNumber('id')->middleware('permission:rbac.admins.suspend');
+    Route::delete('/rbac/admins/{id}', [AdminRbacController::class, 'destroyAdmin'])->whereNumber('id')->middleware('permission:rbac.admins.delete');
+    Route::get('/rbac/admins/{id}/permissions', [AdminRbacController::class, 'adminPermissions'])->whereNumber('id')->middleware('permission:rbac.admins.view|rbac.admins.edit');
+    Route::put('/rbac/admins/{id}/permissions', [AdminRbacController::class, 'updateAdminPermissions'])->whereNumber('id')->middleware('permission:rbac.admins.edit');
+
+    // Audit Logs
+    Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])->middleware('permission:audit_logs.view');
+    Route::get('/audit-logs/filters', [AdminAuditLogController::class, 'filters'])->middleware('permission:audit_logs.view');
 });

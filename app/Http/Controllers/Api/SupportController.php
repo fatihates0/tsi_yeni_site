@@ -79,6 +79,10 @@ class SupportController extends Controller
         }
 
         if ($user->role === 'admin') {
+            if (! $user->isAdmin() || ! $user->hasPermission('support.view')) {
+                return response()->json(['count' => 0]);
+            }
+
             $rows = SupportRequest::where('status', '!=', 'rejected')
                 ->get(['id', 'admin_last_read_at']);
             $total = 0;
@@ -202,7 +206,8 @@ class SupportController extends Controller
             ->where('uuid', $uuid)
             ->firstOrFail();
 
-        if ($user->role !== 'admin' && (int) $record->user_id !== (int) $user->id) {
+        $canViewAsAdmin = $user->isAdmin() && $user->hasPermission('support.view');
+        if (! $canViewAsAdmin && (int) $record->user_id !== (int) $user->id) {
             return response()->json(['message' => 'Bu talebi görüntüleme yetkiniz yok.'], 403);
         }
 
@@ -226,7 +231,7 @@ class SupportController extends Controller
         }
 
         $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
-        $isAdmin = $user->role === 'admin';
+        $isAdmin = $user->isAdmin() && $user->hasPermission('support.reply');
 
         if (! $isAdmin && (int) $record->user_id !== (int) $user->id) {
             return response()->json(['message' => 'Bu talebe cevap yazma yetkiniz yok.'], 403);
@@ -297,7 +302,8 @@ class SupportController extends Controller
         }
 
         $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
-        if ($user->role !== 'admin' && (int) $record->user_id !== (int) $user->id) {
+        $canCloseAsAdmin = $user->isAdmin() && $user->hasPermission('support.edit');
+        if (! $canCloseAsAdmin && (int) $record->user_id !== (int) $user->id) {
             return response()->json(['message' => 'Bu talebi kapatma yetkiniz yok.'], 403);
         }
 
@@ -322,11 +328,13 @@ class SupportController extends Controller
         $message = SupportMessage::with('supportRequest')->findOrFail($messageId);
         $parent = $message->supportRequest;
 
-        if (! $parent || ($user->role !== 'admin' && (int) $parent->user_id !== (int) $user->id)) {
+        $canViewAsAdmin = $user->isAdmin() && $user->hasPermission('support.view');
+
+        if (! $parent || (! $canViewAsAdmin && (int) $parent->user_id !== (int) $user->id)) {
             return response()->json(['message' => 'Bu dosyayı indirme yetkiniz yok.'], 403);
         }
 
-        if ($message->is_internal && $user->role !== 'admin') {
+        if ($message->is_internal && ! $canViewAsAdmin) {
             return response()->json(['message' => 'Bu dosyayı indirme yetkiniz yok.'], 403);
         }
 
