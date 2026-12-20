@@ -19,6 +19,7 @@ use App\Services\VipAccessService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -479,15 +480,16 @@ class MediaController extends Controller
         return response()->download(Storage::disk('local')->path($subtitle->file_path), $subtitle->file_name);
     }
 
-    public function downloadSeasonZip(
+    /**
+     * @return array{0: User, 1: MediaItem, 2: string, 3: Collection<int, AudioTrack>, 4: string}
+     */
+    private function resolveSeasonZipContext(
         Request $request,
         int $mediaId,
         int $season,
         MediaDownloadService $downloads,
         CatalogReadiness $readiness,
-        ExternalStorageService $storage,
-        VipAccessService $vip,
-    ): JsonResponse {
+    ): array {
         $user = $request->user();
         abort_unless($user, 401, 'Sezon paketi indirmek için giriş yapın.');
         $media = MediaItem::where('status', 'published')->findOrFail($mediaId);
@@ -495,7 +497,6 @@ class MediaController extends Controller
         abort_unless(preg_match('/^tt\d{6,10}$/D', $imdbId), 422, 'ZIP hazırlamak için geçerli bir IMDb kimliği gerekli.');
 
         $tracks = $readiness->archiveTracks($media, $season);
-        $trackIds = $tracks->modelKeys();
         $preview = $request->validate(['track_ids' => ['sometimes', 'array'], 'track_ids.*' => ['integer']]);
         if (isset($preview['track_ids'])) {
             $expected = collect($preview['track_ids'])->map(fn ($id) => (int) $id)->sort()->values()->all();
@@ -511,31 +512,98 @@ class MediaController extends Controller
 
         $archiveName = sprintf('%s_S%02d_TR_Pack.zip', $media->slug, $season);
 
+        return [$user, $media, $imdbId, $tracks, $archiveName];
+    }
+
+    private function recordSeasonZipStreamDownload(
+        User $user,
+        MediaItem $media,
+        int $season,
+        Collection $tracks,
+        ?string $ip,
+        VipAccessService $vip,
+    ): void {
+        DB::transaction(function () use ($user, $media, $season, $tracks, $ip, $vip): void {
+            $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($denial = $vip->checkCanCreateSeasonArchive($account, $ip)) {
+                abort(429, $denial);
+            }
+            if ($denial = $vip->checkCanDownloadSeasonArchive($account, $ip)) {
+                abort(429, $denial);
+            }
+            if ($account->role !== 'admin') {
+                $vip->incrementUsageAtomic($account, 'zip');
+                $vip->incrementUsageAtomic($account, 'zip_download');
+            }
+            $media->increment('download_count');
+            DownloadLog::create([
+                'user_id' => $account->id,
+                'media_item_id' => $media->id,
+                'title' => "{$media->title} (Sezon {$season} ZIP)",
+                'format_label' => "ZIP • {$tracks->count()} Ses",
+                'progress' => 100,
+                'poster_url' => $media->poster_url,
+            ]);
+        }, 3);
+    }
+
+    public function streamSeasonZip(
+        Request $request,
+        int $mediaId,
+        int $season,
+        MediaDownloadService $downloads,
+        CatalogReadiness $readiness,
+        VipAccessService $vip,
+    ): mixed {
+        [$user, $media, $imdbId, $tracks, $archiveName] = $this->resolveSeasonZipContext(
+            $request,
+            $mediaId,
+            $season,
+            $downloads,
+            $readiness
+        );
+
+        $streamDownload = $downloads->issueSeasonZipStreamGatewayDownload($user, $tracks, $archiveName, $request->ip());
+        if ($streamDownload !== null) {
+            if ($request->isMethod('GET')) {
+                $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
+            }
+
+            return redirect()->away($streamDownload['url'])->header('Cache-Control', 'private, no-store');
+        }
+
+        $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
+        $archive = SeasonArchive::where('destination_key', $destination)->first();
+        if ($archive && $archive->status === 'ready' && $archive->expires_at?->isFuture() && $archive->track_ids === $tracks->modelKeys()) {
+            return redirect()->to(route('season-archives.download', ['uuid' => $archive->uuid], false))
+                ->header('Cache-Control', 'private, no-store');
+        }
+
+        abort(409, 'Bu sezon paketi için önce hazırlama başlatılmalıdır.');
+    }
+
+    public function downloadSeasonZip(
+        Request $request,
+        int $mediaId,
+        int $season,
+        MediaDownloadService $downloads,
+        CatalogReadiness $readiness,
+        ExternalStorageService $storage,
+        VipAccessService $vip,
+    ): JsonResponse {
+        [$user, $media, $imdbId, $tracks, $archiveName] = $this->resolveSeasonZipContext(
+            $request,
+            $mediaId,
+            $season,
+            $downloads,
+            $readiness
+        );
+        $trackIds = $tracks->modelKeys();
+
         // Prefer instant on-the-fly ZIP streaming when all season tracks are served by an active Go Gateway.
         $streamDownload = $downloads->issueSeasonZipStreamGatewayDownload($user, $tracks, $archiveName, $request->ip());
         if ($streamDownload !== null) {
-            DB::transaction(function () use ($request, $user, $media, $season, $tracks, $vip): void {
-                $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-                if ($denial = $vip->checkCanCreateSeasonArchive($account, $request->ip())) {
-                    abort(429, $denial);
-                }
-                if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
-                    abort(429, $denial);
-                }
-                if ($account->role !== 'admin') {
-                    $vip->incrementUsageAtomic($account, 'zip');
-                    $vip->incrementUsageAtomic($account, 'zip_download');
-                }
-                $media->increment('download_count');
-                DownloadLog::create([
-                    'user_id' => $account->id,
-                    'media_item_id' => $media->id,
-                    'title' => "{$media->title} (Sezon {$season} ZIP)",
-                    'format_label' => "ZIP • {$tracks->count()} Ses",
-                    'progress' => 100,
-                    'poster_url' => $media->poster_url,
-                ]);
-            }, 3);
+            $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
 
             return response()->json([
                 'status' => 'ready',

@@ -433,16 +433,21 @@ export default function MediaDetailPage() {
                             Sezon ZIP dosyasını indir
                         </a>
                     ) : (
-                        <button
-                            type="button"
-                            onClick={handleSeasonArchive}
-                            disabled={checkingArchive || startingArchive}
-                            className="bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap cursor-pointer disabled:opacity-60"
+                        <a
+                            href={`/api/media/${media.id}/seasons/${activeSeason}/zip`}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                if (!checkingArchive && !startingArchive) {
+                                    handleSeasonArchive();
+                                }
+                            }}
+                            aria-disabled={checkingArchive || startingArchive}
+                            className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${checkingArchive || startingArchive ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
                         >
                             {checkingArchive || startingArchive
                                 ? 'Sezon paketi hazırlanıyor…'
                                 : 'Sezon ZIP İndir'}
-                        </button>
+                        </a>
                     ))}
                     {user && (checkingArchive || startingArchive) && (
                         <div className="flex w-full flex-col gap-1.5">
@@ -640,13 +645,20 @@ export default function MediaDetailPage() {
                                                 >
                                                     Format Dönüştür
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleTrackDownload(track)}
-                                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all"
+                                                <a
+                                                    href={user ? `/api/tracks/${track.id}/stream` : '/login'}
+                                                    download={user ? track.file_name || undefined : undefined}
+                                                    onClick={(e) => {
+                                                        if (!user) {
+                                                            return;
+                                                        }
+                                                        e.preventDefault();
+                                                        handleTrackDownload(track);
+                                                    }}
+                                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all inline-flex items-center justify-center"
                                                 >
                                                     İndir
-                                                </button>
+                                                </a>
                                             </div>
                                         </div>
                                     )}

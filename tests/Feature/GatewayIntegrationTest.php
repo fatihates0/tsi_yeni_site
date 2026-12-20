@@ -1114,5 +1114,18 @@ class GatewayIntegrationTest extends TestCase
         $this->assertSame('store', $decoded['zip_mode']);
         $this->assertCount(2, $decoded['zip_items']);
         $this->assertSame('files/tt9997777/ep1.ac3', $decoded['zip_items'][0]['path']);
+
+        // Direct GET & HEAD (used by IDM right-click "Download with IDM") should redirect cleanly.
+        $trackHead = $this->actingAs($admin)->head("/api/tracks/{$t1->id}/stream");
+        $trackHead->assertRedirect();
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $trackHead->headers->get('Location'));
+
+        $trackGet = $this->actingAs($admin)->get("/api/tracks/{$t1->id}/stream");
+        $trackGet->assertRedirect();
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $trackGet->headers->get('Location'));
+
+        $zipGet = $this->actingAs($admin)->get("/api/media/{$media->id}/seasons/1/zip");
+        $zipGet->assertRedirect();
+        $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $zipGet->headers->get('Location'));
     }
 }

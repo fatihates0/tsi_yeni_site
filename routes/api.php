@@ -28,6 +28,7 @@ Route::get('/downloads/recent', [MediaController::class, 'recentDownloads']);
 Route::post('/tracks/{trackId}/download', [MediaController::class, 'downloadTrack']);
 Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack'])->name('tracks.stream');
 Route::get('/subtitles/{subtitleId}/stream', [MediaController::class, 'streamSubtitle']);
+Route::get('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'streamSeasonZip'])->whereNumber(['mediaId', 'season'])->name('media.seasons.zip.stream');
 Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip'])->whereNumber(['mediaId', 'season'])->middleware('throttle:user-writes');
 Route::get('/season-archives/{uuid}', [MediaController::class, 'showSeasonArchive'])->whereUuid('uuid')->name('season-archives.show');
 Route::get('/season-archives/{uuid}/download', [MediaController::class, 'downloadSeasonArchive'])->whereUuid('uuid')->name('season-archives.download');
