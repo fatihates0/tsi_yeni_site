@@ -205,59 +205,6 @@ export default function ConverterPage() {
         return `${Math.max(1, hours)} saat kaldı`;
     };
 
-    const formatResetDate = (iso) => {
-        if (!iso) return null;
-        const d = new Date(new Date(iso).getTime() + 1000);
-        return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
-    };
-
-    const dailyConvert = vipSummary?.usage?.convert?.daily || null;
-    const weeklyConvert = vipSummary?.usage?.convert?.weekly || null;
-    const monthlyConvert = vipSummary?.usage?.convert?.monthly || null;
-    const concurrentConvert = vipSummary?.usage?.convert?.concurrent || null;
-    const resetDateLabel = formatResetDate(monthlyConvert?.resets_at);
-
-    const quotaBadges = useMemo(() => {
-        if (!vipSummary) return [];
-        if (isAdmin) {
-            return [{ key: 'admin', text: 'Sınırsız Dönüştürme (Yönetici)', exhausted: false }];
-        }
-        const items = [];
-        if (dailyConvert && dailyConvert.effective_limit !== null && dailyConvert.effective_limit !== undefined) {
-            items.push({
-                key: 'daily',
-                text: `Günlük: ${dailyConvert.remaining} / ${dailyConvert.effective_limit}`,
-                exhausted: dailyConvert.remaining === 0,
-            });
-        }
-        if (weeklyConvert && weeklyConvert.effective_limit !== null && weeklyConvert.effective_limit !== undefined) {
-            items.push({
-                key: 'weekly',
-                text: `Haftalık: ${weeklyConvert.remaining} / ${weeklyConvert.effective_limit}`,
-                exhausted: weeklyConvert.remaining === 0,
-            });
-        }
-        if (monthlyConvert && monthlyConvert.effective_limit !== null && monthlyConvert.effective_limit !== undefined) {
-            items.push({
-                key: 'monthly',
-                text: `Aylık: ${monthlyConvert.remaining} / ${monthlyConvert.effective_limit}${resetDateLabel ? ` • Yenileme: ${resetDateLabel}` : ''}`,
-                exhausted: monthlyConvert.remaining === 0,
-            });
-        }
-        if (concurrentConvert && concurrentConvert.limit !== null && concurrentConvert.limit !== undefined) {
-            items.push({
-                key: 'concurrent',
-                text: `Eşzamanlı: ${concurrentConvert.active ?? 0} / ${concurrentConvert.limit}`,
-                exhausted: concurrentConvert.remaining === 0,
-            });
-        }
-        if (items.length === 0) {
-            items.push({ key: 'unlimited', text: 'Sınırsız Dönüştürme', exhausted: false });
-        }
-        return items;
-    }, [vipSummary, isAdmin, dailyConvert, weeklyConvert, monthlyConvert, concurrentConvert, resetDateLabel]);
-
-    const isQuotaExhausted = !isAdmin && quotaBadges.some((b) => b.exhausted);
     const hasDisallowedSelection =
         !currentCodecConfig ||
         !isCodecAllowed(currentCodecConfig) ||
@@ -267,24 +214,13 @@ export default function ConverterPage() {
     return (
         <div className="flex flex-col gap-[20px] w-full">
             <div className="flex flex-wrap gap-[14px] items-center justify-between">
-                <div className="flex flex-wrap gap-[10px] items-center">
-                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px]">Ses Format Dönüştürücü</h1>
-                    {quotaBadges.map((b) => (
-                        <div
-                            key={b.key}
-                            className={`bg-[#1f2830] px-[12px] py-[5px] rounded-[12px] border ${
-                                b.exhausted ? 'border-[#ef4444]/40' : 'border-[#2a343c]'
-                            }`}
-                        >
-                            <span
-                                className={`font-semibold text-[12px] ${
-                                    b.exhausted ? 'text-[#f87171]' : 'text-[#f5c518]'
-                                }`}
-                            >
-                                {b.text}
-                            </span>
-                        </div>
-                    ))}
+                <div>
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
+                        Ses Format Dönüştürücü
+                    </h1>
+                    <p className="text-[13px] text-[#959ca3] mt-0.5">
+                        Ses dosyalarını istediğiniz formatta convert edin.
+                    </p>
                 </div>
                 {activeQueueCount > 0 && (
                     <div className="bg-[#1f2830] border border-[#f5c518]/30 px-[12px] py-[6px] rounded-[12px] flex items-center gap-2 text-[12px] text-[#f5c518] font-semibold">
@@ -340,61 +276,61 @@ export default function ConverterPage() {
                                 />
                             )}
                             <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
-                            <span className="font-medium text-[#959ca3] text-[11px]">
-                                SEÇİLİ KAYNAK SES DOSYASI (ORİJİNAL DOSYA DEĞİŞTİRİLMEZ)
-                            </span>
-                            <div className="flex flex-wrap items-center gap-2">
-                                {sourceTrack.episode_code && (
-                                    <span className="bg-[#f5c518]/20 border border-[#f5c518]/40 text-[#f5c518] font-bold text-[12px] px-2.5 py-0.5 rounded-[8px] shrink-0">
-                                        {sourceTrack.episode_code}
-                                    </span>
-                                )}
-                                {sourceTrack.audio_source_ref?.image_url && (
-                                    sourceTrack.audio_source_ref.bg_color ? (
-                                        <span
-                                            style={{ backgroundColor: sourceTrack.audio_source_ref.bg_color }}
-                                            className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
-                                        >
+                                <span className="font-medium text-[#959ca3] text-[11px]">
+                                    SEÇİLİ KAYNAK SES DOSYASI (ORİJİNAL DOSYA DEĞİŞTİRİLMEZ)
+                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {sourceTrack.episode_code && (
+                                        <span className="bg-[#f5c518]/20 border border-[#f5c518]/40 text-[#f5c518] font-bold text-[12px] px-2.5 py-0.5 rounded-[8px] shrink-0">
+                                            {sourceTrack.episode_code}
+                                        </span>
+                                    )}
+                                    {sourceTrack.audio_source_ref?.image_url && (
+                                        sourceTrack.audio_source_ref.bg_color ? (
+                                            <span
+                                                style={{ backgroundColor: sourceTrack.audio_source_ref.bg_color }}
+                                                className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                            >
+                                                <img
+                                                    src={sourceTrack.audio_source_ref.image_url}
+                                                    alt={sourceTrack.audio_source || ''}
+                                                    className="h-3.5 w-auto max-w-[56px] object-contain"
+                                                />
+                                            </span>
+                                        ) : (
                                             <img
                                                 src={sourceTrack.audio_source_ref.image_url}
                                                 alt={sourceTrack.audio_source || ''}
-                                                className="h-3.5 w-auto max-w-[56px] object-contain"
+                                                className="h-4 w-auto max-w-[56px] object-contain shrink-0"
                                             />
-                                        </span>
-                                    ) : (
-                                        <img
-                                            src={sourceTrack.audio_source_ref.image_url}
-                                            alt={sourceTrack.audio_source || ''}
-                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                        />
-                                    )
+                                        )
+                                    )}
+                                    <p className="font-semibold text-[#f9f8ff] text-[16px] leading-snug">
+                                        {sourceTrack.media_item?.title
+                                            ? `${sourceTrack.media_item.title}${sourceTrack.media_item?.release_year && sourceTrack.media_item?.type !== 'series' ? ` (${sourceTrack.media_item.release_year})` : ''} — `
+                                            : ''}
+                                        {!sourceTrack.audio_source_ref?.image_url && sourceTrack.audio_source
+                                            ? `${sourceTrack.audio_source} - `
+                                            : ''}
+                                        {sourceTrack.codec
+                                            ? `${sourceTrack.codec}${sourceTrack.bitrate ? ` (${sourceTrack.bitrate})` : ''}`
+                                            : sourceTrack.title}
+                                    </p>
+                                </div>
+                                {(sourceTrack.file_path || sourceTrack.file_name) && (
+                                    <p className="text-[12px] text-[#d1d5db] font-mono break-all">
+                                        {(sourceTrack.file_path || sourceTrack.file_name).split('/').pop()}
+                                    </p>
                                 )}
-                                <p className="font-semibold text-[#f9f8ff] text-[16px] leading-snug">
-                                    {sourceTrack.media_item?.title
-                                        ? `${sourceTrack.media_item.title}${sourceTrack.media_item?.release_year && sourceTrack.media_item?.type !== 'series' ? ` (${sourceTrack.media_item.release_year})` : ''} — `
+                                <p className="text-[#f5c518] text-[12px]">
+                                    {sourceTrack.season_number && sourceTrack.episode_number
+                                        ? `Sezon ${sourceTrack.season_number}, Bölüm ${sourceTrack.episode_number} • `
                                         : ''}
-                                    {!sourceTrack.audio_source_ref?.image_url && sourceTrack.audio_source
-                                        ? `${sourceTrack.audio_source} - `
-                                        : ''}
-                                    {sourceTrack.codec
-                                        ? `${sourceTrack.codec}${sourceTrack.bitrate ? ` (${sourceTrack.bitrate})` : ''}`
-                                        : sourceTrack.title}
+                                    {sourceTrack.channels} • {sourceTrack.bitrate} • {sourceTrack.sample_rate || '48 kHz'} •{' '}
+                                    {sourceTrack.fps}
+                                    {sourceTrack.duration_text ? ` • ${sourceTrack.duration_text}` : ''} •{' '}
+                                    {sourceTrack.file_size_text}
                                 </p>
-                            </div>
-                            {(sourceTrack.file_path || sourceTrack.file_name) && (
-                                <p className="text-[12px] text-[#d1d5db] font-mono break-all">
-                                    {(sourceTrack.file_path || sourceTrack.file_name).split('/').pop()}
-                                </p>
-                            )}
-                            <p className="text-[#f5c518] text-[12px]">
-                                {sourceTrack.season_number && sourceTrack.episode_number
-                                    ? `Sezon ${sourceTrack.season_number}, Bölüm ${sourceTrack.episode_number} • `
-                                    : ''}
-                                {sourceTrack.channels} • {sourceTrack.bitrate} • {sourceTrack.sample_rate || '48 kHz'} •{' '}
-                                {sourceTrack.fps}
-                                {sourceTrack.duration_text ? ` • ${sourceTrack.duration_text}` : ''} •{' '}
-                                {sourceTrack.file_size_text}
-                            </p>
                             </div>
                         </div>
                         {sourceTrack.media_item?.slug && (
@@ -423,13 +359,12 @@ export default function ConverterPage() {
                                                 disabled={!allowed}
                                                 title={!allowed ? 'Mevcut VIP paketinizde bu format desteklenmiyor' : undefined}
                                                 onClick={() => handleSelectCodec(c)}
-                                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
-                                                    !allowed
-                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
-                                                        : currentCodecConfig?.codec === c.codec
-                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
-                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
-                                                }`}
+                                                className={`px-[20px] py-[8px] rounded-[20px] text-[13px] transition-colors ${!allowed
+                                                    ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                    : currentCodecConfig?.codec === c.codec
+                                                        ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                        : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
+                                                    }`}
                                             >
                                                 {c.label}{!allowed ? ' (VIP)' : ''}
                                             </button>
@@ -453,13 +388,12 @@ export default function ConverterPage() {
                                                 disabled={!allowed}
                                                 title={!allowed ? 'Mevcut VIP paketinizde bu kanal desteklenmiyor' : undefined}
                                                 onClick={() => setChannels(ch.value)}
-                                                className={`px-[18px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
-                                                    !allowed
-                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
-                                                        : channels === ch.value
-                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
-                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
-                                                }`}
+                                                className={`px-[18px] py-[8px] rounded-[20px] text-[13px] transition-colors ${!allowed
+                                                    ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                    : channels === ch.value
+                                                        ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                        : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
+                                                    }`}
                                             >
                                                 {ch.label}{!allowed ? ' (VIP)' : ''}
                                             </button>
@@ -480,13 +414,12 @@ export default function ConverterPage() {
                                                 disabled={!allowed}
                                                 title={!allowed ? 'Mevcut VIP paketinizin bitrate sınırı dışında' : undefined}
                                                 onClick={() => setBitrate(br)}
-                                                className={`px-[16px] py-[8px] rounded-[20px] text-[13px] transition-colors ${
-                                                    !allowed
-                                                        ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
-                                                        : bitrate === br
-                                                            ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
-                                                            : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
-                                                }`}
+                                                className={`px-[16px] py-[8px] rounded-[20px] text-[13px] transition-colors ${!allowed
+                                                    ? 'bg-[#182026] text-[#6c757d] border border-[#2a343c] opacity-50 cursor-not-allowed'
+                                                    : bitrate === br
+                                                        ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold cursor-pointer'
+                                                        : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038] cursor-pointer'
+                                                    }`}
                                             >
                                                 {br} kbps
                                             </button>
@@ -504,8 +437,8 @@ export default function ConverterPage() {
                                             type="button"
                                             onClick={() => setSampleRateHz(sr.hz)}
                                             className={`px-[16px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${sampleRateHz === sr.hz
-                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                                ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
+                                                : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                                 }`}
                                         >
                                             {sr.label}
@@ -527,8 +460,8 @@ export default function ConverterPage() {
                                             type="button"
                                             onClick={() => setFpsSync(opt.value)}
                                             className={`px-[18px] py-[8px] rounded-[20px] text-[13px] cursor-pointer transition-colors ${fpsSync === opt.value
-                                                    ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
-                                                    : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
+                                                ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
+                                                : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
                                                 }`}
                                         >
                                             {opt.label}
@@ -579,11 +512,11 @@ export default function ConverterPage() {
                                 </div>
                                 <button
                                     type="button"
-                                    disabled={submitting || hasDisallowedSelection || isQuotaExhausted}
+                                    disabled={submitting || hasDisallowedSelection}
                                     onClick={handleConvert}
                                     className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 disabled:cursor-not-allowed px-[24px] py-[12px] rounded-[14px] font-bold text-[#0e1518] text-[14px] whitespace-nowrap cursor-pointer shrink-0 transition-all"
                                 >
-                                    {submitting ? 'Kuyruğa Ekleniyor...' : isQuotaExhausted ? 'Kota Doldu' : 'Dönüştürmeyi Başlat'}
+                                    {submitting ? 'Kuyruğa Ekleniyor...' : 'Dönüştürmeyi Başlat'}
                                 </button>
                             </div>
                         </div>

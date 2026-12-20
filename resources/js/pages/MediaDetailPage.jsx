@@ -302,7 +302,7 @@ export default function MediaDetailPage() {
                         )}
                     </div>
 
-                    <h1 className="font-bold text-[#f9f8ff] text-[24px] md:text-[28px] leading-tight">
+                    <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] leading-tight">
                         {media.title}
                     </h1>
                     {media.original_title && media.original_title !== media.title && (

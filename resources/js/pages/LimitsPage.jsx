@@ -83,20 +83,18 @@ function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
 
     return (
         <div
-            className={`bg-[#161e24] border rounded-[18px] p-5 flex flex-col gap-3.5 transition-colors ${
-                isDisabled ? 'border-[#2a343c]/60 opacity-80' : 'border-[#2a343c]'
-            }`}
+            className={`bg-[#161e24] border rounded-[18px] p-5 flex flex-col gap-3.5 transition-colors ${isDisabled ? 'border-[#2a343c]/60 opacity-80' : 'border-[#2a343c]'
+                }`}
         >
             <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                     <div
-                        className={`size-10 rounded-[12px] flex items-center justify-center shrink-0 ${
-                            isDisabled
-                                ? 'bg-red-500/10 text-red-400'
-                                : isUnlimited
+                        className={`size-10 rounded-[12px] flex items-center justify-center shrink-0 ${isDisabled
+                            ? 'bg-red-500/10 text-red-400'
+                            : isUnlimited
                                 ? 'bg-emerald-500/15 text-emerald-400'
                                 : 'bg-[#f5c518]/15 text-[#f5c518]'
-                        }`}
+                            }`}
                     >
                         <Icon className="size-5" />
                     </div>
@@ -118,13 +116,12 @@ function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
                     </span>
                 ) : (
                     <span
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
-                            isExhausted
-                                ? 'bg-red-500/15 text-red-400'
-                                : isLow
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${isExhausted
+                            ? 'bg-red-500/15 text-red-400'
+                            : isLow
                                 ? 'bg-amber-500/15 text-amber-400'
                                 : 'bg-[#f5c518]/15 text-[#f5c518]'
-                        }`}
+                            }`}
                     >
                         Kalan: {remaining}
                     </span>
@@ -143,9 +140,8 @@ function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
                 <div className="flex flex-col gap-2">
                     <div className="w-full h-[7px] bg-[#0e1518] border border-[#2a343c]/50 rounded-full overflow-hidden">
                         <div
-                            className={`h-full rounded-full transition-all ${
-                                isExhausted ? 'bg-red-500' : isLow ? 'bg-amber-400' : 'bg-[#f5c518]'
-                            }`}
+                            className={`h-full rounded-full transition-all ${isExhausted ? 'bg-red-500' : isLow ? 'bg-amber-400' : 'bg-[#f5c518]'
+                                }`}
                             style={{ width: `${pct}%` }}
                         />
                     </div>
@@ -202,7 +198,7 @@ export default function LimitsPage() {
             .then((res) => {
                 if (active) setSummary(res.vip_summary || null);
             })
-            .catch(() => {})
+            .catch(() => { })
             .finally(() => {
                 if (active) setLoading(false);
             });
@@ -243,15 +239,15 @@ export default function LimitsPage() {
         queueName === 'admin_convert'
             ? 'Admin Öncelikli'
             : queueName === 'vip_convert'
-              ? 'VIP Öncelikli'
-              : 'Standart';
+                ? 'VIP Öncelikli'
+                : 'Standart';
 
     const codecAccessLabel =
         isAdmin || limits.all_codecs_allowed
             ? 'Tüm Formatlar'
             : Array.isArray(summary?.allowed_codec_ids) && summary.allowed_codec_ids.length > 0
-              ? `${summary.allowed_codec_ids.length} Seçili Format`
-              : 'Temel Formatlar';
+                ? `${summary.allowed_codec_ids.length} Seçili Format`
+                : 'Temel Formatlar';
 
     const channelsLabel =
         Array.isArray(limits.allowed_channels) && limits.allowed_channels.length > 0
@@ -261,10 +257,10 @@ export default function LimitsPage() {
     const durationSub = isAdmin
         ? 'Tam Yetkili (Sınırsız)'
         : summary?.is_lifetime
-          ? 'Süresiz (Lifetime)'
-          : summary?.expires_at
-            ? `Kalan: ${summary.days_remaining} gün`
-            : 'Süresiz / Standart';
+            ? 'Süresiz (Lifetime)'
+            : summary?.expires_at
+                ? `Kalan: ${summary.days_remaining} gün`
+                : 'Süresiz / Standart';
 
     const downloadQuota = buildActiveQuota(
         usage.download,
@@ -313,36 +309,21 @@ export default function LimitsPage() {
     const concurrentExtra =
         !isAdmin && hasLimit(usage.convert?.concurrent, true)
             ? {
-                  active: Number(usage.convert.concurrent.active ?? 0),
-                  limit: Number(usage.convert.concurrent.limit ?? 0),
-              }
+                active: Number(usage.convert.concurrent.active ?? 0),
+                limit: Number(usage.convert.concurrent.limit ?? 0),
+            }
             : null;
 
     return (
         <div className="flex flex-col gap-[20px] w-full">
             {/* Hero Header */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] px-[24px] sm:px-[28px] py-[22px] flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-col gap-2">
-                    <div className="bg-[#f5c518] px-[10px] py-[3px] rounded-[8px] w-fit">
-                        <span className="font-bold text-[#0e1518] text-[10px] uppercase tracking-wider">KOTA &amp; YETKİLER</span>
-                    </div>
-                    <h1 className="font-bold text-[#f9f8ff] text-[22px] sm:text-[26px] flex items-center gap-2.5">
-                        Limitlerim
-                    </h1>
-                    <p className="text-[13px] text-[#959ca3]">
-                        Üyelik paketinize tanımlı güncel kullanım hakları ve sıfırlanma zamanları.
-                    </p>
-                </div>
-
-                {!loading && summary && !isAdmin && (
-                    <Link
-                        to="/vip"
-                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] flex items-center gap-2 transition-all shrink-0"
-                    >
-                        <Sparkles className="size-4" />
-                        Paketleri İncele / Yükselt
-                    </Link>
-                )}
+            <div>
+                <h1 className="font-bold text-[#f9f8ff] text-[20px] sm:text-[26px] flex items-center gap-2.5">
+                    Limitlerim
+                </h1>
+                <p className="text-[13px] text-[#959ca3] mt-0.5">
+                    Üyelik paketinize tanımlı güncel kullanım hakları ve sıfırlanma zamanları.
+                </p>
             </div>
 
             {/* 4-Tile Account Summary */}

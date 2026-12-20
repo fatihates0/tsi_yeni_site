@@ -335,7 +335,7 @@ export default function SupportCenterPage() {
                                     {st.label}
                                 </span>
                             </div>
-                            <h1 className="font-bold text-[19px] text-[#f9f8ff] mt-2 break-words">
+                            <h1 className="font-bold text-[20px] sm:text-[26px] text-[#f9f8ff] mt-2 break-words">
                                 {activeRequest.title}
                             </h1>
                         </div>
