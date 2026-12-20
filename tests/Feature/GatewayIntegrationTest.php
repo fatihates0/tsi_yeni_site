@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
 use App\Models\GatewayActiveDownload;
 use App\Models\GatewayAlert;
+use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
@@ -14,6 +16,7 @@ use App\Services\GatewaySignatureService;
 use App\Services\GatewayTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -713,5 +716,149 @@ class GatewayIntegrationTest extends TestCase
             ->assertJsonPath('data.max_zip_size_mb', 20480)
             ->assertJsonPath('data.max_zip_file_count', 100)
             ->assertJsonPath('data.download_priority', 50);
+    }
+
+    public function test_track_presign_selects_gateway_direct_for_https_and_server_for_http_gateway(): void
+    {
+        $admin = $this->createAdmin();
+        $media = MediaItem::create([
+            'title' => 'Upload Test Movie',
+            'slug' => 'upload-test-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt9991111',
+        ]);
+
+        // HTTPS Gateway -> gateway_direct with signed upload URL.
+        $httpsGw = $this->createActiveGateway([
+            'name' => 'HTTPS-GW',
+            'public_url' => 'https://gw-upload.example.com',
+            'base_url' => 'https://gw-upload.example.com',
+            'ssl_enabled' => true,
+        ]);
+
+        $resDirect = $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/tracks/presign", [
+            'file_name' => 'sample.ac3',
+        ]);
+        $resDirect->assertOk()
+            ->assertJsonPath('mode', 'gateway_direct')
+            ->assertJsonPath('gateway_server_id', $httpsGw->id)
+            ->assertJsonPath('server_name', 'HTTPS-GW');
+        $this->assertStringStartsWith('https://gw-upload.example.com/up/v1.', (string) $resDirect->json('upload_url'));
+
+        // HTTP-only Gateway under HTTPS app -> server relay mode with gateway_server_id.
+        $httpsGw->delete();
+        config(['app.url' => 'https://yeni.example.com']);
+        $httpGw = $this->createActiveGateway([
+            'name' => 'HTTP-GW',
+            'public_url' => 'http://5.222.104.218:8080',
+            'base_url' => 'http://5.222.104.218:8080',
+            'ssl_enabled' => false,
+        ]);
+
+        $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/tracks/presign", [
+            'file_name' => 'sample.ac3',
+        ])->assertOk()
+            ->assertJsonPath('mode', 'server')
+            ->assertJsonPath('gateway_server_id', $httpGw->id)
+            ->assertJsonPath('server_name', 'HTTP-GW')
+            ->assertJsonMissing(['upload_url']);
+    }
+
+    public function test_track_complete_with_gateway_creates_replica_and_dispatches_analysis(): void
+    {
+        Queue::fake();
+        $admin = $this->createAdmin();
+        $gateway = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Complete Test Movie',
+            'slug' => 'complete-test-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt9992222',
+        ]);
+
+        $res = $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/tracks/complete", [
+            'gateway_server_id' => $gateway->id,
+            'path' => 'files/tt9992222/uploaded.ac3',
+            'file_name' => 'uploaded.ac3',
+            'file_size_bytes' => 1048576,
+        ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.gateway_server_id', $gateway->id)
+            ->assertJsonPath('data.storage_server_id', null);
+
+        $trackId = (int) $res->json('data.id');
+        $track = AudioTrack::findOrFail($trackId);
+
+        $this->assertDatabaseHas('gateway_file_replicas', [
+            'gateway_server_id' => $gateway->id,
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
+            'file_path' => 'files/tt9992222/uploaded.ac3',
+            'status' => GatewayFileReplica::STATUS_READY,
+        ]);
+
+        Queue::assertPushed(ScanAudioTrackMetadataJob::class, function ($job) use ($trackId) {
+            return $job->audioTrackId === $trackId;
+        });
+    }
+
+    public function test_track_chunk_finish_streams_to_gateway_and_submits_analysis(): void
+    {
+        Http::fake([
+            'http://127.0.0.1:18080/up/*' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:18080/internal/v1/analysis/submit' => Http::response(['ok' => true], 202),
+        ]);
+
+        $admin = $this->createAdmin();
+        $gateway = $this->createActiveGateway([
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'ssl_enabled' => false,
+        ]);
+        $media = MediaItem::create([
+            'title' => 'Chunk Test Movie',
+            'slug' => 'chunk-test-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt9993333',
+        ]);
+
+        $uploadId = 'test_chunk_'.Str::random(10);
+        $chunkDir = storage_path('app/private/chunks');
+        if (! is_dir($chunkDir)) {
+            mkdir($chunkDir, 0755, true);
+        }
+        $partPath = "{$chunkDir}/{$uploadId}.part";
+        file_put_contents($partPath, str_repeat('A', 2048));
+
+        $res = $this->actingAs($admin)->postJson("/api/admin/media/{$media->id}/tracks/chunk/finish", [
+            'upload_id' => $uploadId,
+            'file_name' => 'chunked_track.ac3',
+            'file_size_bytes' => 2048,
+            'gateway_server_id' => $gateway->id,
+        ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.gateway_server_id', $gateway->id)
+            ->assertJsonPath('data.storage_server_id', null);
+
+        $track = AudioTrack::findOrFail((int) $res->json('data.id'));
+
+        $this->assertFileDoesNotExist($partPath);
+        $this->assertSame('scanning', $track->probe_status);
+        $this->assertSame('Gateway analiz kuyruğuna gönderildi', $track->probe_stage);
+
+        $this->assertDatabaseHas('gateway_file_replicas', [
+            'gateway_server_id' => $gateway->id,
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
+            'status' => GatewayFileReplica::STATUS_READY,
+        ]);
+
+        Http::assertSent(fn ($request) => $request->method() === 'PUT' && str_starts_with($request->url(), 'http://127.0.0.1:18080/up/v1.'));
+        Http::assertSent(fn ($request) => $request->method() === 'POST' && $request->url() === 'http://127.0.0.1:18080/internal/v1/analysis/submit');
     }
 }

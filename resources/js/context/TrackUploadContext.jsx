@@ -79,19 +79,27 @@ export function TrackUploadProvider({ children }) {
                     file_name: file.name,
                 });
 
-                if (presign.mode === 's3_direct') {
+                if (presign.mode === 's3_direct' || presign.mode === 'gateway_direct') {
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setStatusText(`${prefix}${file.name}`);
                     await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
 
-                    setStatusText('Dosya s3 tarafından derleniyor');
+                    setStatusText(
+                        presign.mode === 'gateway_direct'
+                            ? 'Gateway sunucusunda analiz başlatılıyor'
+                            : 'Dosya s3 tarafından derleniyor'
+                    );
                     const completePayload = {
-                        storage_server_id: presign.storage_server_id,
                         path: presign.path,
                         file_name: file.name,
                         file_size_bytes: file.size,
                     };
+                    if (presign.mode === 'gateway_direct') {
+                        completePayload.gateway_server_id = presign.gateway_server_id;
+                    } else {
+                        completePayload.storage_server_id = presign.storage_server_id;
+                    }
                     if (options.fps?.trim()) completePayload.fps = options.fps.trim();
                     if (options.source_release?.trim()) completePayload.source_release = options.source_release.trim();
                     if (options.season_number) completePayload.season_number = Number(options.season_number);
@@ -163,6 +171,7 @@ export function TrackUploadProvider({ children }) {
                         file_size_bytes: file.size,
                     };
                     if (presign.storage_server_id) finishPayload.storage_server_id = presign.storage_server_id;
+                    if (presign.gateway_server_id) finishPayload.gateway_server_id = presign.gateway_server_id;
                     if (options.fps?.trim()) finishPayload.fps = options.fps.trim();
                     if (options.source_release?.trim()) finishPayload.source_release = options.source_release.trim();
                     if (options.season_number) finishPayload.season_number = Number(options.season_number);

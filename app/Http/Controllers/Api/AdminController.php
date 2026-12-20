@@ -17,6 +17,7 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\FpsProfile;
+use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
@@ -33,6 +34,8 @@ use App\Services\AuditLogService;
 use App\Services\CatalogReadiness;
 use App\Services\ExternalStorageService;
 use App\Services\GatewayClientService;
+use App\Services\GatewaySelectorService;
+use App\Services\GatewayTokenService;
 use App\Services\ImdbScraperService;
 use App\Services\MediaDiskScanner;
 use App\Services\MediaDownloadService;
@@ -613,6 +616,35 @@ class AdminController extends Controller
             ], 422);
         }
 
+        $gateway = app(GatewaySelectorService::class)->selectBestHealthy();
+        if ($gateway && $gateway->effectiveBaseUrl() && $gateway->signing_secret) {
+            $remoteKey = app(AudioFileNamer::class)->filesDir($media).'/'.Str::uuid().'.'.$ext;
+            $publicUrl = $gateway->effectivePublicUrl();
+            $appIsHttps = $request->isSecure() || str_starts_with((string) config('app.url'), 'https://');
+            $canDirect = $publicUrl && (! $appIsHttps || str_starts_with($publicUrl, 'https://'));
+
+            if ($canDirect) {
+                $issued = app(GatewayTokenService::class)->issueUploadToken($gateway, [
+                    'path' => $remoteKey,
+                    'name' => $validated['file_name'],
+                ]);
+
+                return response()->json([
+                    'mode' => 'gateway_direct',
+                    'gateway_server_id' => $gateway->id,
+                    'server_name' => $gateway->name,
+                    'upload_url' => $issued['url'],
+                    'path' => $remoteKey,
+                ]);
+            }
+
+            return response()->json([
+                'mode' => 'server',
+                'gateway_server_id' => $gateway->id,
+                'server_name' => $gateway->name,
+            ]);
+        }
+
         $server = $storage->pickRandomActive();
         if (! $server || $server->driver !== 's3' || empty($server->bucket)) {
             return response()->json([
@@ -646,7 +678,8 @@ class AdminController extends Controller
         $media = MediaItem::findOrFail($mediaId);
 
         $validated = $request->validate([
-            'storage_server_id' => ['required', 'integer', 'exists:storage_servers,id'],
+            'storage_server_id' => ['nullable', 'required_without:gateway_server_id', 'integer', 'exists:storage_servers,id'],
+            'gateway_server_id' => ['nullable', 'required_without:storage_server_id', 'integer', 'exists:gateway_servers,id'],
             'path' => ['required', 'string', 'max:500'],
             'file_name' => ['required', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer', 'min:0'],
@@ -671,9 +704,15 @@ class AdminController extends Controller
             'probed_meta.episode_code' => ['nullable', 'string', 'max:20'],
         ]);
 
-        $server = StorageServer::findOrFail($validated['storage_server_id']);
-        if ($server->driver !== 's3') {
-            return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
+        $gateway = null;
+        $server = null;
+        if (! empty($validated['gateway_server_id'])) {
+            $gateway = GatewayServer::findOrFail($validated['gateway_server_id']);
+        } else {
+            $server = StorageServer::findOrFail($validated['storage_server_id']);
+            if ($server->driver !== 's3') {
+                return response()->json(['message' => 'Doğrudan yükleme tamamlama yalnızca S3 / RustFS için geçerlidir.'], 422);
+            }
         }
 
         $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($validated['file_name']);
@@ -730,8 +769,9 @@ class AdminController extends Controller
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $validated['file_name'],
             'file_path' => $validated['path'],
-            'storage_server_id' => $server->id,
-            'public_url' => $storage->buildPublicUrl($server, $validated['path']),
+            'storage_server_id' => $gateway ? null : $server->id,
+            'gateway_server_id' => $gateway?->id,
+            'public_url' => $gateway ? null : $storage->buildPublicUrl($server, $validated['path']),
             'probe_status' => $shouldScanFull ? 'pending' : 'done',
             'probe_progress' => $shouldScanFull ? 0 : 100,
             'probe_stage' => $shouldScanFull ? 'Analiz kuyruğunda' : 'Tamamlandı',
@@ -740,12 +780,29 @@ class AdminController extends Controller
             'episode_code' => $episodeCode,
         ]);
 
+        if ($gateway) {
+            GatewayFileReplica::updateOrCreate(
+                [
+                    'gateway_server_id' => $gateway->id,
+                    'fileable_type' => $track->getMorphClass(),
+                    'fileable_id' => $track->id,
+                ],
+                [
+                    'file_path' => $validated['path'],
+                    'file_size_bytes' => (int) ($validated['file_size_bytes'] ?? 0),
+                    'status' => GatewayFileReplica::STATUS_READY,
+                    'verified_at' => now(),
+                ],
+            );
+        }
+
         if ($shouldScanFull) {
             ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
         }
 
         $track->load([
             'storageServer:id,name,driver',
+            'gatewayServer:id,name,status',
             'audioSourceRef:id,name,image_path,bg_color',
             'fpsProfileRef:id,name,image_path',
             'audioEditionRef:id,name,image_path',
@@ -760,10 +817,12 @@ class AdminController extends Controller
             $media->save();
         }
 
+        $targetServerName = $gateway ? $gateway->name : $server->name;
+
         return response()->json([
             'message' => $shouldScanFull
-                ? "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz kuyruğuna alındı."
-                : "Doğrudan '{$server->name}' sunucusuna yüklendi ve analiz edildi.",
+                ? "Doğrudan '{$targetServerName}' sunucusuna yüklendi ve analiz kuyruğuna alındı."
+                : "Doğrudan '{$targetServerName}' sunucusuna yüklendi ve analiz edildi.",
             'data' => $track,
         ], 201);
     }
@@ -841,6 +900,7 @@ class AdminController extends Controller
             'file_name' => ['required', 'string', 'max:255'],
             'file_size_bytes' => ['nullable', 'integer', 'min:1'],
             'storage_server_id' => ['nullable', 'integer', 'exists:storage_servers,id'],
+            'gateway_server_id' => ['nullable', 'integer', 'exists:gateway_servers,id'],
             'fps' => ['nullable', 'string', 'max:30'],
             'source_release' => ['nullable', 'string', 'max:80'],
             'rip_group' => ['nullable', 'string', 'max:80'],
@@ -876,9 +936,18 @@ class AdminController extends Controller
             'episode_code' => $hints['episode_code'],
         ];
 
-        $server = ! empty($validated['storage_server_id'])
-            ? StorageServer::find($validated['storage_server_id'])
-            : $storage->pickRandomActive();
+        $gateway = ! empty($validated['gateway_server_id'])
+            ? GatewayServer::find($validated['gateway_server_id'])
+            : app(GatewaySelectorService::class)->selectBestHealthy();
+
+        if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret && $gateway->signing_secret) {
+            $server = null;
+        } else {
+            $gateway = null;
+            $server = ! empty($validated['storage_server_id'])
+                ? StorageServer::find($validated['storage_server_id'])
+                : $storage->pickRandomActive();
+        }
 
         $media = MediaItem::findOrFail($mediaId);
         $season = $validated['season_number'] ?? $meta['season_number'];
@@ -898,13 +967,15 @@ class AdminController extends Controller
         $tempKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
         $publicUrl = null;
         $storedPath = $tempKey;
-        $probeStatus = ($server || $runFfprobe) ? 'pending' : 'done';
-        $probeProgress = ($server || $runFfprobe) ? 0 : 100;
-        $probeStage = $server
-            ? ($runFfprobe ? 'Analiz kuyruğunda' : 'Sunucu aktarımı bekleniyor')
-            : ($runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı');
+        $probeStatus = ($gateway || $server || $runFfprobe) ? 'pending' : 'done';
+        $probeProgress = ($gateway || $server || $runFfprobe) ? 0 : 100;
+        $probeStage = $gateway
+            ? "Gateway aktarımı bekleniyor ({$gateway->name})"
+            : ($server
+                ? ($runFfprobe ? 'Analiz kuyruğunda' : 'Sunucu aktarımı bekleniyor')
+                : ($runFfprobe ? 'Analiz kuyruğunda' : 'Tamamlandı'));
 
-        if (! $server) {
+        if (! $server && ! $gateway) {
             $localDir = storage_path('app/private/'.$filesDir);
             if (! is_dir($localDir)) {
                 mkdir($localDir, 0755, true);
@@ -932,7 +1003,8 @@ class AdminController extends Controller
             'file_size_text' => $meta['file_size_text'],
             'file_name' => $originalName,
             'file_path' => $storedPath,
-            'storage_server_id' => $server?->id,
+            'storage_server_id' => $gateway ? null : $server?->id,
+            'gateway_server_id' => $gateway?->id,
             'public_url' => $publicUrl,
             'probe_status' => $probeStatus,
             'probe_progress' => $probeProgress,
@@ -941,6 +1013,89 @@ class AdminController extends Controller
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
         ]);
+
+        if ($gateway) {
+            $trackId = $track->id;
+            $gatewayId = $gateway->id;
+            dispatch(function () use ($trackId, $gatewayId, $partPath, $tempKey, $originalName, $fileSize, $runFfprobe) {
+                @set_time_limit(0);
+                $cancelKey = "track_probe_cancel:{$trackId}";
+                if (Cache::pull($cancelKey)) {
+                    @unlink($partPath);
+
+                    return;
+                }
+                $t = AudioTrack::find($trackId);
+                $gw = GatewayServer::find($gatewayId);
+                if (! $t || ! $gw || ! is_file($partPath)) {
+                    @unlink($partPath);
+
+                    return;
+                }
+
+                try {
+                    $t->update([
+                        'probe_status' => 'scanning',
+                        'probe_progress' => 5,
+                        'probe_stage' => "Gateway'e aktarılıyor ({$gw->name})",
+                    ]);
+
+                    $client = app(GatewayClientService::class);
+                    $client->uploadFile($gw, $partPath, $tempKey, $originalName, $t->id);
+
+                    GatewayFileReplica::updateOrCreate(
+                        [
+                            'gateway_server_id' => $gw->id,
+                            'fileable_type' => $t->getMorphClass(),
+                            'fileable_id' => $t->id,
+                        ],
+                        [
+                            'file_path' => $tempKey,
+                            'file_size_bytes' => $fileSize,
+                            'status' => GatewayFileReplica::STATUS_READY,
+                            'verified_at' => now(),
+                        ],
+                    );
+
+                    if ($runFfprobe) {
+                        Cache::forget("track_probe_preserve_path:{$t->id}");
+                        $client->submitAnalysis($gw, [
+                            'track_id' => (int) $t->id,
+                            'path' => $tempKey,
+                            'file_name' => $originalName,
+                            'file_size_bytes' => $fileSize,
+                            'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
+                        ]);
+
+                        $t->update([
+                            'probe_progress' => 10,
+                            'probe_stage' => 'Gateway analiz kuyruğuna gönderildi',
+                        ]);
+                    } else {
+                        $t->update([
+                            'probe_status' => 'done',
+                            'probe_progress' => 100,
+                            'probe_stage' => 'Tamamlandı',
+                        ]);
+                    }
+                } catch (\Throwable $e) {
+                    $t->update([
+                        'probe_status' => 'failed',
+                        'probe_stage' => 'Gateway hatası: '.mb_substr($e->getMessage(), 0, 90),
+                    ]);
+                    report($e);
+                } finally {
+                    @unlink($partPath);
+                }
+            })->onQueue('analiz');
+
+            $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
+
+            return response()->json([
+                'message' => "Parçalar birleştirildi; '{$gateway->name}' Gateway sunucusuna aktarım ve analiz başlatıldı.",
+                'data' => $track,
+            ], 201);
+        }
 
         if ($server) {
             $trackId = $track->id;

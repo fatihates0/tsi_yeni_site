@@ -263,10 +263,16 @@ class GatewayCallbackController extends Controller
                         'old_path' => $track->file_path,
                         'new_path' => $newRelKey,
                     ]);
+                    $oldPath = $track->file_path;
                     $track->update([
                         'file_name' => $canonical,
                         'file_path' => $newRelKey,
                     ]);
+                    GatewayFileReplica::where('gateway_server_id', $gateway->id)
+                        ->where('fileable_type', $track->getMorphClass())
+                        ->where('fileable_id', $track->id)
+                        ->where('file_path', $oldPath)
+                        ->update(['file_path' => $newRelKey]);
                 } catch (Throwable $error) {
                     report($error);
                 }

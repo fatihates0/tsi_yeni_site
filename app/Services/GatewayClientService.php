@@ -190,6 +190,67 @@ class GatewayClientService
     }
 
     /**
+     * Stream a local file directly to a Gateway node via a signed upload token.
+     *
+     * @return array<string, mixed>
+     */
+    public function uploadFile(
+        GatewayServer $gateway,
+        string $localFilePath,
+        string $remotePath,
+        string $fileName,
+        ?int $trackId = null,
+    ): array {
+        $baseUrl = $gateway->effectiveBaseUrl();
+        if (! $baseUrl) {
+            throw new RuntimeException("Gateway [{$gateway->name}] has no base URL configured.");
+        }
+
+        if (! is_file($localFilePath)) {
+            throw new RuntimeException("Yüklenecek yerel dosya bulunamadı: {$localFilePath}");
+        }
+
+        $issued = app(GatewayTokenService::class)->issueUploadToken($gateway, array_filter([
+            'path' => $remotePath,
+            'name' => $fileName,
+            'track_id' => $trackId,
+        ], static fn (mixed $v): bool => $v !== null));
+
+        $stream = fopen($localFilePath, 'rb');
+        if ($stream === false) {
+            throw new RuntimeException("Yerel dosya okunmak üzere açılamadı: {$localFilePath}");
+        }
+
+        try {
+            $request = Http::acceptJson()
+                ->connectTimeout(15)
+                ->timeout(0);
+
+            if (! $gateway->ssl_enabled) {
+                $request->withoutVerifying();
+            }
+
+            $response = $request
+                ->withBody($stream, 'application/octet-stream')
+                ->put("{$baseUrl}/up/{$issued['token']}");
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }
+
+        if (! $response->successful()) {
+            throw new RuntimeException(
+                "Gateway [{$gateway->name}] upload failed (HTTP {$response->status()}): ".mb_substr($response->body(), 0, 200)
+            );
+        }
+
+        $decoded = $response->json();
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $query
      * @return array<string, mixed>
