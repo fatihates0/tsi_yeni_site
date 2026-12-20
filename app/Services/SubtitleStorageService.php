@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\TrackSubtitle;
@@ -54,9 +55,14 @@ class SubtitleStorageService
 
         if ($gateway) {
             $this->gateways->renameFile($gateway, [
-                'from' => $subtitle->file_path,
-                'to' => $relativePath,
+                'old_path' => $subtitle->file_path,
+                'new_path' => $relativePath,
             ]);
+            GatewayFileReplica::where('gateway_server_id', $gateway->id)
+                ->where('fileable_type', $subtitle->getMorphClass())
+                ->where('fileable_id', $subtitle->id)
+                ->where('file_path', $subtitle->file_path)
+                ->update(['file_path' => $relativePath]);
         } else {
             if (! Storage::disk('local')->makeDirectory(dirname($relativePath))
                 || ! Storage::disk('local')->move($subtitle->file_path, $relativePath)) {

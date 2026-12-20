@@ -215,7 +215,7 @@ class TrackSubtitleTest extends TestCase
         $gateways->shouldReceive('statFile')->twice()->andReturn(['exists' => false]);
         $gateways->shouldReceive('uploadFile')->once()->withArgs(fn ($target, $temp, $key) => $target->id === $gateway->id && $key === $oldPath)
             ->andReturn(['ok' => true]);
-        $gateways->shouldReceive('renameFile')->once()->withArgs(fn ($target, $payload) => $target->id === $gateway->id && $payload['from'] === $oldPath && $payload['to'] === $newPath)
+        $gateways->shouldReceive('renameFile')->once()->withArgs(fn ($target, $payload) => $target->id === $gateway->id && ($payload['old_path'] ?? null) === $oldPath && ($payload['new_path'] ?? null) === $newPath)
             ->andReturn(['ok' => true]);
 
         $subtitle = $this->actingAs(User::factory()->create(['role' => 'admin']))
