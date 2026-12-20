@@ -464,7 +464,7 @@ export default function AdminGatewaysPage() {
             ssl_enabled: gw.ssl_enabled !== false,
         }, null, 2);
         const curl = `curl -sS -X POST "${mainAppUrl}/api/gateway/v1/register" \\\n  -H "Content-Type: application/json" \\\n  -d '${body}'`;
-        const cli = `tsi-gateway register \\\n  --main-app-url="${mainAppUrl}" \\\n  --token="${wizard.token}" \\\n  --name="${gw.name || 'tsi-gw-1'}" \\\n  --base-url="${gw.base_url || 'http://GATEWAY_IP:8080'}" \\\n  --public-url="${gw.public_url || gw.base_url || 'https://gw1.example.com'}"`;
+        const cli = `tsi-gateway register \\\n  --config="/etc/tsi-gateway/config.yaml" \\\n  --main-app-url="${mainAppUrl}" \\\n  --token="${wizard.token}" \\\n  --name="${gw.name || 'tsi-gw-1'}" \\\n  --base-url="${gw.base_url || 'http://GATEWAY_IP:8080'}" \\\n  --public-url="${gw.public_url || gw.base_url || 'https://gw1.example.com'}" \\\n  && systemctl restart tsi-gateway`;
         return { curl, cli };
     }, [wizard, mainAppUrl]);
 

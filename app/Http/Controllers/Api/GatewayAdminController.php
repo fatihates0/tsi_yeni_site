@@ -326,11 +326,12 @@ class GatewayAdminController extends Controller
         } catch (Throwable $error) {
             $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
 
+            // Return HTTP 200 so Plesk/Cloudflare does not replace the JSON error body with an HTML 502 page.
             return response()->json([
                 'ok' => false,
                 'latency_ms' => $latencyMs,
                 'message' => $error->getMessage(),
-            ], 502);
+            ]);
         }
     }
 

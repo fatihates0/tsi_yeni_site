@@ -568,9 +568,16 @@
             <input id="cfgGatewayName" type="text" class="mono" value="gw-node-01">
           </div>
         </div>
-        <div class="field">
-          <label for="cfgRegToken">Tek Kullanımlık Kayıt Anahtarı <span class="hint">(Admin panelden alınan; boşsa sonra kaydedilir)</span></label>
-          <input id="cfgRegToken" type="text" class="mono" placeholder="İsteğe bağlı">
+        <label class="toggle-row">
+          <div>
+            <strong>Kurulumda Ana Uygulamaya (Laravel) otomatik kaydet</strong>
+            <span>Kapalı bırakırsanız Cloudflare/WAF engeline takılmaz; Gateway'i sonra admin panelinden manuel ekleyebilirsiniz.</span>
+          </div>
+          <input id="cfgAutoRegister" type="checkbox">
+        </label>
+        <div id="regTokenBox" class="field hidden">
+          <label for="cfgRegToken">Tek Kullanımlık Kayıt Anahtarı <span class="hint">(Admin panelden alınan)</span></label>
+          <input id="cfgRegToken" type="text" class="mono" placeholder="ADMIN_PANEL_KAYIT_TOKEN">
         </div>
 
         <hr style="border:0;border-top:1px solid var(--border-soft);margin:4px 0;">
@@ -785,7 +792,8 @@
       ssl_key: $("cfgSslKey").value.trim(),
       main_app_url: $("cfgMainAppUrl").value.trim(),
       gateway_name: $("cfgGatewayName").value.trim() || "gw-node-01",
-      reg_token: $("cfgRegToken").value.trim(),
+      auto_register: $("cfgAutoRegister").checked,
+      reg_token: $("cfgAutoRegister").checked ? $("cfgRegToken").value.trim() : "",
       pool_name: poolSlug,
       pool_max_gb: poolMaxGB,
       pool_mounts: poolMounts,
@@ -842,13 +850,13 @@
       span.textContent = `\n✗ HATA: ${ev.message}\n`;
     } else if (ev.stream === "stderr") {
       span.className = "log-err";
-      span.textContent = ev.message + "\n";
+      span.textContent = (ev.message || "") + "\n";
     } else if (ev.stream === "info") {
       span.className = "log-info";
-      span.textContent = "› " + ev.message + "\n";
+      span.textContent = "› " + (ev.message || "") + "\n";
     } else {
       span.className = "log-out";
-      span.textContent = ev.message + "\n";
+      span.textContent = (ev.message || "") + "\n";
     }
     termEl.appendChild(span);
     termEl.scrollTop = termEl.scrollHeight;
@@ -1169,6 +1177,10 @@
     syncPoolDirsToInputs();
     if (probeData) renderDisks(probeData.disks);
     else renderPoolBox();
+  });
+
+  $("cfgAutoRegister").addEventListener("change", () => {
+    $("regTokenBox").classList.toggle("hidden", !$("cfgAutoRegister").checked);
   });
 
   $("btnConnect").addEventListener("click", runProbe);
