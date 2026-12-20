@@ -1682,22 +1682,16 @@
       "systemctl enable tsi-gateway",
       fwStep,
       "",
-      'echo "==> Ana uygulamaya kayıt yapılıyor"',
-      'if [[ -x /usr/local/bin/tsi-gateway && -n ' + shQuote(state.regToken) + ' ]]; then',
-      "  sudo -u tsigateway /usr/local/bin/tsi-gateway register \\",
-      "    --config /etc/tsi-gateway/config.yaml \\",
-      "    --main-app-url " + shQuote(state.mainAppUrl) + " \\",
-      "    --token " + shQuote(state.regToken) + " \\",
-      "    --name " + shQuote(state.gatewayName) + " \\",
-      "    --public-url " + shQuote(d.publicUrl) + " \\",
-      "    --base-url " + shQuote(d.publicUrl) + " \\",
-      "    --ssl=" + (state.sslMode !== "none" ? "true" : "false") + ' || echo "[UYARI] Kayıt başarısız; daha sonra tekrar deneyin."',
-      "fi",
+      'echo "==> Gateway eşleştirme tokenı oluşturuluyor"',
+      'PAIRING_TOKEN="$(sudo -u tsigateway /usr/local/bin/tsi-gateway token --config /etc/tsi-gateway/config.yaml || true)"',
       "",
       "systemctl restart tsi-gateway",
       "sleep 2",
       'echo "==> Sağlık kontrolü: ' + d.scheme + '://127.0.0.1:' + d.port + '/healthz"',
-      'curl -fsSk "' + d.scheme + '://127.0.0.1:' + d.port + '/healthz" && echo "" && echo "[TAMAM] TSI Gateway hazır!"'
+      'curl -fsSk "' + d.scheme + '://127.0.0.1:' + d.port + '/healthz" && echo "" && echo "[TAMAM] TSI Gateway hazır!"',
+      'echo ""',
+      'echo "=== LARAVEL EŞLEŞTİRME TOKENI (Admin Paneline Yapıştırın) ==="',
+      'echo "$PAIRING_TOKEN"'
     ].join("\n");
   }
 

@@ -568,16 +568,8 @@
             <input id="cfgGatewayName" type="text" class="mono" value="gw-node-01">
           </div>
         </div>
-        <label class="toggle-row">
-          <div>
-            <strong>Kurulumda Ana Uygulamaya (Laravel) otomatik kaydet</strong>
-            <span>Kapalı bırakırsanız Cloudflare/WAF engeline takılmaz; Gateway'i sonra admin panelinden manuel ekleyebilirsiniz.</span>
-          </div>
-          <input id="cfgAutoRegister" type="checkbox">
-        </label>
-        <div id="regTokenBox" class="field hidden">
-          <label for="cfgRegToken">Tek Kullanımlık Kayıt Anahtarı <span class="hint">(Admin panelden alınan)</span></label>
-          <input id="cfgRegToken" type="text" class="mono" placeholder="ADMIN_PANEL_KAYIT_TOKEN">
+        <div class="alert alert-info">
+          <strong>Eşleştirme Akışı:</strong> Kurulum sırasında Laravel'e bağlanılmaz (Cloudflare/WAF engeline takılmaz). Kurulum bitince sunucu size tek bir <code>tsi_gw1....</code> tokenı verir; bunu Laravel Admin Paneli &rarr; Gateway Sunucuları &rarr; Yeni Ekle alanına yapıştırmanız yeterlidir.
         </div>
 
         <hr style="border:0;border-top:1px solid var(--border-soft);margin:4px 0;">
@@ -646,6 +638,13 @@
             <span id="installPct">0%</span>
           </div>
           <div class="progress-track"><div class="progress-fill" id="installBar"></div></div>
+        </div>
+        <div id="pairingResultBox" class="alert alert-info hidden" style="flex-direction:column;gap:8px;align-items:stretch;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong style="color:var(--green);">✓ Gateway Eşleştirme Tokenı Hazır (Laravel Paneline Yapıştırın)</strong>
+            <button type="button" class="btn btn-primary btn-sm" id="btnCopyPairingToken">Tokenı Kopyala</button>
+          </div>
+          <textarea id="pairingTokenOut" readonly rows="3" class="mono" style="width:100%;font-size:11.5px;word-break:break-all;background:var(--input);border:1px solid var(--border);border-radius:8px;padding:8px;color:var(--gold);"></textarea>
         </div>
         <div class="terminal" id="installTerm"><span class="log-info">Kurulum çıktıları burada görünecektir...</span></div>
         <div class="field">
@@ -792,8 +791,8 @@
       ssl_key: $("cfgSslKey").value.trim(),
       main_app_url: $("cfgMainAppUrl").value.trim(),
       gateway_name: $("cfgGatewayName").value.trim() || "gw-node-01",
-      auto_register: $("cfgAutoRegister").checked,
-      reg_token: $("cfgAutoRegister").checked ? $("cfgRegToken").value.trim() : "",
+      auto_register: false,
+      reg_token: "",
       pool_name: poolSlug,
       pool_max_gb: poolMaxGB,
       pool_mounts: poolMounts,
@@ -1179,10 +1178,6 @@
     else renderPoolBox();
   });
 
-  $("cfgAutoRegister").addEventListener("change", () => {
-    $("regTokenBox").classList.toggle("hidden", !$("cfgAutoRegister").checked);
-  });
-
   $("btnConnect").addEventListener("click", runProbe);
   $("btnReprobe").addEventListener("click", runProbe);
   $("btnToSummary").addEventListener("click", () => {
@@ -1195,6 +1190,8 @@
     $("installBar").style.width = "0%";
     $("installPct").textContent = "0%";
     $("installStepText").textContent = "Başlatılıyor...";
+    $("pairingResultBox").classList.add("hidden");
+    $("pairingTokenOut").value = "";
     streamAction({ action: "install", ssh: getSSH(), config: getConfig() }, $("installTerm"), (ev) => {
       if (ev.type === "step" && ev.total) {
         const pct = Math.round(((ev.step - 1) / ev.total) * 100);
@@ -1205,10 +1202,21 @@
         $("installBar").style.width = "100%";
         $("installPct").textContent = "100%";
         $("installStepText").textContent = "Tamamlandı!";
+        if (ev.pairing_token) {
+          $("pairingTokenOut").value = ev.pairing_token;
+          $("pairingResultBox").classList.remove("hidden");
+        }
         document.querySelector('[data-step="4"]').classList.add("done");
         toast("Kurulum tamamlandı!");
       }
     });
+  });
+
+  $("btnCopyPairingToken").addEventListener("click", async () => {
+    const val = $("pairingTokenOut").value.trim();
+    if (!val) return;
+    await navigator.clipboard.writeText(val);
+    toast("Eşleştirme tokenı kopyalandı!");
   });
 
   document.querySelectorAll("[data-manage]").forEach((btn) => btn.addEventListener("click", () => {

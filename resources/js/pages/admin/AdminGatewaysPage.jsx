@@ -44,6 +44,7 @@ const SEVERITY_META = {
 };
 
 const EMPTY_FORM = {
+    pairing_token: '',
     name: '',
     base_url: '',
     public_url: '',
@@ -51,7 +52,7 @@ const EMPTY_FORM = {
     ssl_enabled: true,
     mtls_enabled: false,
     trusted_proxies: '',
-    status: 'passive',
+    status: 'active',
     max_bandwidth_mbps: '',
     max_concurrent_downloads: '',
     max_zip_concurrency: '',
@@ -60,6 +61,20 @@ const EMPTY_FORM = {
     alert_ram_percent: 85,
     alert_disk_percent: 90,
 };
+
+function decodePairingTokenClient(raw) {
+    const t = (raw || '').trim();
+    if (!t.startsWith('tsi_gw1.')) return null;
+    try {
+        const b64 = t.slice('tsi_gw1.'.length).replace(/-/g, '+').replace(/_/g, '/');
+        const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+        const json = decodeURIComponent(escape(atob(b64 + pad)));
+        const data = JSON.parse(json);
+        return data && data.gid ? data : null;
+    } catch {
+        return null;
+    }
+}
 
 function formatBytes(bytes) {
     const n = Number(bytes) || 0;
@@ -309,8 +324,20 @@ export default function AdminGatewaysPage() {
                 notify(res.message || 'Gateway sunucusu güncellendi.');
                 setFormOpen(false);
             } else {
+                if (form.pairing_token?.trim()) {
+                    payload.pairing_token = form.pairing_token.trim();
+                }
                 const res = await api.post('/admin/gateways', payload);
-                notify(res.message || 'Gateway sunucusu oluşturuldu.');
+                if (res.connection_test) {
+                    notify(
+                        res.connection_test.ok
+                            ? `${res.message} (${res.connection_test.latency_ms} ms)`
+                            : `${res.message}: ${res.connection_test.message}`,
+                        res.connection_test.ok ? 'success' : 'error',
+                    );
+                } else {
+                    notify(res.message || 'Gateway sunucusu oluşturuldu.');
+                }
                 setFormOpen(false);
                 if (res.registration_token) {
                     setWizard({
@@ -875,6 +902,40 @@ export default function AdminGatewaysPage() {
                                 <X className="size-5" />
                             </button>
                         </div>
+
+                        {!editingId && (
+                            <label className="flex flex-col gap-1.5 bg-[#0e1518] border border-[#f5c518]/30 rounded-[14px] p-3 text-[13px]">
+                                <span className="text-[11px] font-semibold text-[#f5c518]">
+                                    Gateway Eşleştirme Tokenı (tsi_gw1....) — Önerilen
+                                </span>
+                                <textarea
+                                    rows={3}
+                                    value={form.pairing_token || ''}
+                                    onChange={(e) => {
+                                        const val = e.target.value;
+                                        const decoded = decodePairingTokenClient(val);
+                                        if (decoded) {
+                                            setForm((prev) => ({
+                                                ...prev,
+                                                pairing_token: val,
+                                                name: decoded.name || prev.name,
+                                                base_url: decoded.base_url || prev.base_url,
+                                                public_url: decoded.public_url || prev.public_url,
+                                                ssl_enabled: decoded.ssl !== undefined ? Boolean(decoded.ssl) : prev.ssl_enabled,
+                                                status: 'active',
+                                            }));
+                                        } else {
+                                            setForm((prev) => ({ ...prev, pairing_token: val }));
+                                        }
+                                    }}
+                                    placeholder="Sunucu kurulumundan veya `tsi-gateway token` komutundan aldığınız tsi_gw1.... tokenını yapıştırın"
+                                    className={`${inputCls} font-mono text-[11px]`}
+                                />
+                                <span className="text-[11px] text-[#959ca3]">
+                                    Token yapıştırıldığında ad, URL ve gizli anahtarlar otomatik doldurulur ve bağlantı anında doğrulanır.
+                                </span>
+                            </label>
+                        )}
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                             <label className="flex flex-col gap-1">

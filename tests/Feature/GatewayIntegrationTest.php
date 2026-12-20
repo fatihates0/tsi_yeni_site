@@ -861,4 +861,53 @@ class GatewayIntegrationTest extends TestCase
         Http::assertSent(fn ($request) => $request->method() === 'PUT' && str_starts_with($request->url(), 'http://127.0.0.1:18080/up/v1.'));
         Http::assertSent(fn ($request) => $request->method() === 'POST' && $request->url() === 'http://127.0.0.1:18080/internal/v1/analysis/submit');
     }
+
+    public function test_admin_can_import_gateway_via_pairing_token_and_verify_status(): void
+    {
+        Http::fake([
+            'https://gw-pair.example.com/internal/v1/status' => Http::response([
+                'version' => '1.0.0',
+                'uptime_seconds' => 42,
+                'active_downloads' => 0,
+                'active_connections' => 0,
+                'metrics' => ['cpu_percent' => 12.5, 'memory_percent' => 28.0, 'disk_percent' => 15.0],
+            ], 200),
+        ]);
+
+        $admin = $this->createAdmin();
+        $uuid = (string) Str::uuid();
+        $payload = [
+            'v' => 1,
+            'gid' => $uuid,
+            'name' => 'Paired-Node-1',
+            'base_url' => 'https://gw-pair.example.com',
+            'public_url' => 'https://gw-pair.example.com',
+            'api_secret' => bin2hex(random_bytes(32)),
+            'signing_secret' => bin2hex(random_bytes(32)),
+            'ssl' => true,
+        ];
+        $b64 = rtrim(strtr(base64_encode(json_encode($payload, JSON_THROW_ON_ERROR)), '+/', '-_'), '=');
+        $pairingToken = 'tsi_gw1.'.$b64;
+
+        $res = $this->actingAs($admin)->postJson('/api/admin/gateways', [
+            'pairing_token' => $pairingToken,
+            'priority' => 5,
+        ]);
+
+        $res->assertStatus(201)
+            ->assertJsonPath('data.uuid', $uuid)
+            ->assertJsonPath('data.name', 'Paired-Node-1')
+            ->assertJsonPath('data.status', GatewayServer::STATUS_ACTIVE)
+            ->assertJsonPath('connection_test.ok', true);
+
+        $gw = GatewayServer::where('uuid', $uuid)->firstOrFail();
+        $this->assertSame($payload['api_secret'], $gw->api_secret);
+        $this->assertSame($payload['signing_secret'], $gw->signing_secret);
+        $this->assertNotNull($gw->last_heartbeat_at);
+
+        // Duplicate pairing_token with same UUID is rejected cleanly.
+        $this->actingAs($admin)->postJson('/api/admin/gateways', [
+            'pairing_token' => $pairingToken,
+        ])->assertStatus(422);
+    }
 }

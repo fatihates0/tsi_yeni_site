@@ -58,7 +58,8 @@ class GatewayAdminController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
+            'pairing_token' => ['nullable', 'string', 'max:4096'],
+            'name' => ['required_without:pairing_token', 'nullable', 'string', 'max:120'],
             'base_url' => ['nullable', 'url', 'max:500'],
             'public_url' => ['nullable', 'url', 'max:500'],
             'status' => ['nullable', Rule::in(GatewayServer::STATUSES)],
@@ -70,6 +71,82 @@ class GatewayAdminController extends Controller
             'trusted_proxies' => ['nullable', 'array'],
             'alert_thresholds' => ['nullable', 'array'],
         ]);
+
+        if (! empty($validated['pairing_token'])) {
+            $parsed = $this->decodePairingToken((string) $validated['pairing_token']);
+            if ($parsed === null) {
+                return response()->json([
+                    'message' => 'Geçersiz veya bozuk Gateway eşleştirme tokenı (tsi_gw1.... bekleniyor).',
+                ], 422);
+            }
+
+            if (GatewayServer::where('uuid', $parsed['gid'])->exists()) {
+                return response()->json([
+                    'message' => 'Bu Gateway ID zaten sistemde kayıtlı.',
+                ], 422);
+            }
+
+            $gateway = GatewayServer::create([
+                'uuid' => $parsed['gid'],
+                'name' => trim((string) ($validated['name'] ?? '')) ?: ($parsed['name'] ?: 'Gateway-'.substr($parsed['gid'], 0, 8)),
+                'base_url' => rtrim((string) ($validated['base_url'] ?? $parsed['base_url']), '/'),
+                'public_url' => rtrim((string) ($validated['public_url'] ?? $parsed['public_url']), '/'),
+                'api_secret' => $parsed['api_secret'],
+                'signing_secret' => $parsed['signing_secret'],
+                'status' => $validated['status'] ?? GatewayServer::STATUS_ACTIVE,
+                'priority' => $validated['priority'] ?? 100,
+                'ssl_enabled' => array_key_exists('ssl_enabled', $validated) ? (bool) $validated['ssl_enabled'] : $parsed['ssl'],
+                'mtls_enabled' => (bool) ($validated['mtls_enabled'] ?? false),
+                'storage_config' => $validated['storage_config'] ?? null,
+                'limits_config' => $validated['limits_config'] ?? null,
+                'trusted_proxies' => $validated['trusted_proxies'] ?? null,
+                'alert_thresholds' => $validated['alert_thresholds'] ?? config('gateway.default_alert_thresholds'),
+            ]);
+
+            $this->auditLog->log(
+                actor: $request->user(),
+                action: 'admin.gateway.paired',
+                module: 'gateways',
+                targetType: GatewayServer::class,
+                targetId: $gateway->id,
+                newValues: ['name' => $gateway->name, 'uuid' => $gateway->uuid, 'status' => $gateway->status],
+                request: $request,
+            );
+
+            $connectionTest = ['ok' => false, 'message' => 'Doğrulanamadı'];
+            $startedAt = microtime(true);
+            try {
+                $statusData = app(GatewayClientService::class)->status($gateway);
+                $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
+                $gateway->update([
+                    'version' => $statusData['version'] ?? $gateway->version,
+                    'metrics_snapshot' => array_merge($gateway->metrics_snapshot ?? [], $statusData['metrics'] ?? [], [
+                        'uptime_seconds' => $statusData['uptime_seconds'] ?? null,
+                        'active_downloads' => $statusData['active_downloads'] ?? 0,
+                        'active_connections' => $statusData['active_connections'] ?? 0,
+                    ]),
+                    'last_heartbeat_at' => now(),
+                ]);
+                $connectionTest = [
+                    'ok' => true,
+                    'latency_ms' => $latencyMs,
+                    'message' => "Bağlantı doğrulandı ({$latencyMs} ms)",
+                ];
+            } catch (Throwable $e) {
+                $connectionTest = [
+                    'ok' => false,
+                    'message' => $e->getMessage(),
+                ];
+            }
+
+            return response()->json([
+                'message' => $connectionTest['ok']
+                    ? 'Gateway sunucusu eşleştirildi ve bağlantısı doğrulandı.'
+                    : 'Gateway sunucusu kaydedildi ancak bağlantı testi başarısız oldu.',
+                'data' => $gateway->fresh(),
+                'connection_test' => $connectionTest,
+            ], 201);
+        }
 
         $plainToken = 'tsi_reg_'.bin2hex(random_bytes(24));
         $ttlMinutes = (int) config('gateway.registration_token_ttl_minutes', 60);
@@ -107,6 +184,55 @@ class GatewayAdminController extends Controller
             'registration_token' => $plainToken,
             'registration_token_expires_at' => $gateway->registration_token_expires_at?->toIso8601String(),
         ], 201);
+    }
+
+    /**
+     * Decode a Gateway-generated pairing token (`tsi_gw1.<b64url>`).
+     *
+     * @return array{gid: string, name: string, base_url: string, public_url: string, api_secret: string, signing_secret: string, ssl: bool}|null
+     */
+    private function decodePairingToken(string $rawToken): ?array
+    {
+        $trimmed = trim($rawToken);
+        if (! str_starts_with($trimmed, 'tsi_gw1.')) {
+            return null;
+        }
+
+        $b64 = substr($trimmed, strlen('tsi_gw1.'));
+        $remainder = strlen($b64) % 4;
+        if ($remainder > 0) {
+            $b64 .= str_repeat('=', 4 - $remainder);
+        }
+
+        $json = base64_decode(strtr($b64, '-_', '+/'), true);
+        if ($json === false) {
+            return null;
+        }
+
+        $data = json_decode($json, true);
+        if (! is_array($data)) {
+            return null;
+        }
+
+        $gid = trim((string) ($data['gid'] ?? ''));
+        $apiSecret = trim((string) ($data['api_secret'] ?? ''));
+        $signingSecret = trim((string) ($data['signing_secret'] ?? ''));
+        $baseUrl = trim((string) ($data['base_url'] ?? $data['public_url'] ?? ''));
+        $publicUrl = trim((string) ($data['public_url'] ?? $baseUrl));
+
+        if (! Str::isUuid($gid) || strlen($apiSecret) < 32 || strlen($signingSecret) < 32 || $baseUrl === '' || $publicUrl === '') {
+            return null;
+        }
+
+        return [
+            'gid' => $gid,
+            'name' => trim((string) ($data['name'] ?? '')),
+            'base_url' => rtrim($baseUrl, '/'),
+            'public_url' => rtrim($publicUrl, '/'),
+            'api_secret' => $apiSecret,
+            'signing_secret' => $signingSecret,
+            'ssl' => (bool) ($data['ssl'] ?? str_starts_with(strtolower($publicUrl), 'https://')),
+        ];
     }
 
     public function update(Request $request, int $id): JsonResponse
