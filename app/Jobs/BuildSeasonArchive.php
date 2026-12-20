@@ -63,8 +63,25 @@ class BuildSeasonArchive implements ShouldQueue
         }
 
         if ($archive->gatewayServer && $archive->gatewayServer->effectiveBaseUrl() && $archive->gatewayServer->api_secret) {
-            $tracks = AudioTrack::whereIn('id', $archive->track_ids)->get()->keyBy('id');
+            $tracks = AudioTrack::with('subtitles')->whereIn('id', $archive->track_ids)->get()->keyBy('id');
             $items = [];
+            $usedNames = [];
+            $uniqueEntry = static function (string $entry) use (&$usedNames): string {
+                $lower = strtolower($entry);
+                if (! isset($usedNames[$lower])) {
+                    $usedNames[$lower] = 1;
+
+                    return $entry;
+                }
+                $usedNames[$lower]++;
+                $ext = pathinfo($entry, PATHINFO_EXTENSION);
+                $dir = pathinfo($entry, PATHINFO_DIRNAME);
+                $stem = pathinfo($entry, PATHINFO_FILENAME);
+                $prefix = ($dir !== '' && $dir !== '.') ? $dir.'/' : '';
+
+                return $prefix.$stem.' ('.$usedNames[$lower].')'.($ext !== '' ? '.'.$ext : '');
+            };
+
             foreach ($archive->track_ids as $trackId) {
                 $track = $tracks->get($trackId);
                 if (! $track || $track->probe_status !== 'done' || ! $track->file_path) {
@@ -75,8 +92,22 @@ class BuildSeasonArchive implements ShouldQueue
                 $fileName = basename(str_replace('\\', '/', (string) $track->file_name));
                 $items[] = [
                     'path' => (string) $track->file_path,
-                    'name' => "{$track->id}-{$fileName}",
+                    'name' => $uniqueEntry($fileName),
                 ];
+
+                foreach ($track->subtitles as $subtitle) {
+                    if (! $subtitle->file_path) {
+                        continue;
+                    }
+                    if ($subtitle->gateway_server_id && (int) $subtitle->gateway_server_id !== (int) $archive->gatewayServer->id) {
+                        continue;
+                    }
+                    $subName = basename(str_replace('\\', '/', (string) ($subtitle->file_name ?: $subtitle->file_path)));
+                    $items[] = [
+                        'path' => (string) $subtitle->file_path,
+                        'name' => $uniqueEntry("subtitles/{$subName}"),
+                    ];
+                }
             }
 
             try {

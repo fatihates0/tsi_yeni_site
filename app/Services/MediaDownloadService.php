@@ -155,9 +155,29 @@ class MediaDownloadService
             return null;
         }
 
+        $tracks->loadMissing('subtitles.gatewayServer');
+
         /** @var GatewayServer|null $gateway */
         $gateway = null;
         $items = [];
+        $hashParts = [];
+        $usedNames = [];
+
+        $uniqueEntry = static function (string $entry) use (&$usedNames): string {
+            $lower = strtolower($entry);
+            if (! isset($usedNames[$lower])) {
+                $usedNames[$lower] = 1;
+
+                return $entry;
+            }
+            $usedNames[$lower]++;
+            $ext = pathinfo($entry, PATHINFO_EXTENSION);
+            $dir = pathinfo($entry, PATHINFO_DIRNAME);
+            $stem = pathinfo($entry, PATHINFO_FILENAME);
+            $prefix = ($dir !== '' && $dir !== '.') ? $dir.'/' : '';
+
+            return $prefix.$stem.' ('.$usedNames[$lower].')'.($ext !== '' ? '.'.$ext : '');
+        };
 
         foreach ($tracks as $track) {
             $selected = $this->resolveGateway($track);
@@ -173,8 +193,22 @@ class MediaDownloadService
             $fileName = basename(str_replace('\\', '/', (string) $track->file_name));
             $items[] = [
                 'path' => (string) $selected['file_path'],
-                'name' => "{$track->id}-{$fileName}",
+                'name' => $uniqueEntry($fileName),
             ];
+            $hashParts[] = $track->id.':'.$selected['file_path'];
+
+            foreach ($track->subtitles as $subtitle) {
+                $subSelected = $this->resolveGateway($subtitle);
+                if (! $subSelected || (int) $subSelected['gateway']->id !== (int) $gateway->id) {
+                    continue;
+                }
+                $subName = basename(str_replace('\\', '/', (string) ($subtitle->file_name ?: $subSelected['file_path'])));
+                $items[] = [
+                    'path' => (string) $subSelected['file_path'],
+                    'name' => $uniqueEntry("subtitles/{$subName}"),
+                ];
+                $hashParts[] = 'sub:'.$subtitle->id.':'.$subSelected['file_path'];
+            }
         }
 
         if (! $gateway) {
@@ -187,7 +221,7 @@ class MediaDownloadService
 
         // Prefer cached physical Store-mode ZIP (<= 4 GB) so IDM/browsers get Accept-Ranges: bytes + multi-connection speed.
         if ($totalBytes <= 4 * 1024 * 1024 * 1024) {
-            $hash = substr(hash('sha256', implode('|', $tracks->map(fn ($t) => $t->id.':'.$t->file_path)->all())), 0, 12);
+            $hash = substr(hash('sha256', implode('|', $hashParts)), 0, 12);
             $destPath = 'season-archives/'.preg_replace('/\.zip$/i', '', $archiveName).'_'.$hash.'.zip';
             $ensured = app(GatewayClientService::class)->ensureZip($gateway, [
                 'dest_path' => $destPath,
