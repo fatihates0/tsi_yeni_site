@@ -373,7 +373,7 @@ export default function Layout({ children }) {
                     </Link>
 
                     {/* Category Dropdown */}
-                    <div className="relative shrink-0">
+                    <div className="relative shrink-0 ml-auto md:ml-0">
                         <button
                             onClick={() => setCatMenuOpen((v) => !v)}
                             className="bg-[#1f2830] flex gap-2 md:gap-[16px] items-center px-3 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
@@ -522,7 +522,7 @@ export default function Layout({ children }) {
                         }}
                         aria-label="Ara"
                         aria-expanded={mobileSearchOpen}
-                        className="md:hidden ml-auto bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] cursor-pointer shrink-0"
+                        className="md:hidden bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] cursor-pointer shrink-0"
                     >
                         <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
                     </button>
