@@ -1463,7 +1463,7 @@ class AdminController extends Controller
         }
 
         $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedSubtitleExt);
-        $gateway = $track->gatewayServer?->isHealthy()
+        $gateway = $track->gatewayServer?->status === GatewayServer::STATUS_ACTIVE
             ? $track->gatewayServer
             : app(GatewaySelectorService::class)->selectBestHealthy();
         if ($gateway && (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret)) {
