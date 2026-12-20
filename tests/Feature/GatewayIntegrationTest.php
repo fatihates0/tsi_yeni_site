@@ -12,6 +12,7 @@ use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\User;
 use App\Models\VipPlan;
+use App\Services\CatalogReadiness;
 use App\Services\GatewaySignatureService;
 use App\Services\GatewayTokenService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -934,5 +935,37 @@ class GatewayIntegrationTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('mode', 'gateway_direct')
             ->assertJsonPath('gateway_server_id', $gw->id);
+    }
+
+    public function test_series_seasons_include_gateway_tracks_in_archive_track_ids(): void
+    {
+        $gw = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Gateway Series',
+            'slug' => 'gateway-series',
+            'type' => 'series',
+            'status' => 'published',
+            'imdb_id' => 'tt9995555',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 E-AC3 (640 kbps)',
+            'codec' => 'E-AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 's01e01.eac3',
+            'file_path' => 'files/tt9995555/s01e01.eac3',
+            'season_number' => 1,
+            'episode_number' => 1,
+            'episode_code' => 'S01E01',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $seasons = app(CatalogReadiness::class)->archiveSeasons($media->fresh('tracks'));
+        $this->assertCount(1, $seasons);
+        $this->assertSame([$track->id], $seasons[0]['archive_track_ids']);
     }
 }
