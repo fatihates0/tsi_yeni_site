@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\RenameTrackFilesJob;
 use App\Jobs\ScanAudioTrackMetadataJob;
 use App\Models\AudioTrack;
 use App\Models\GatewayActiveDownload;
@@ -12,9 +13,15 @@ use App\Models\MediaItem;
 use App\Models\SeasonArchive;
 use App\Models\User;
 use App\Models\VipPlan;
+use App\Services\AudioFileNamer;
+use App\Services\AudioProbeService;
+use App\Services\AudioRequestFulfillment;
 use App\Services\CatalogReadiness;
+use App\Services\ExternalStorageService;
+use App\Services\GatewaySelectorService;
 use App\Services\GatewaySignatureService;
 use App\Services\GatewayTokenService;
+use App\Services\SiteSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -967,5 +974,83 @@ class GatewayIntegrationTest extends TestCase
         $seasons = app(CatalogReadiness::class)->archiveSeasons($media->fresh('tracks'));
         $this->assertCount(1, $seasons);
         $this->assertSame([$track->id], $seasons[0]['archive_track_ids']);
+    }
+
+    public function test_gateway_track_delete_rename_fulfillment_and_stale_download_fallback(): void
+    {
+        Http::fake([
+            'http://127.0.0.1:18080/internal/v1/files/rename' => Http::response(['ok' => true], 200),
+            'http://127.0.0.1:18080/internal/v1/files/delete' => Http::response(['ok' => true], 200),
+        ]);
+
+        $admin = $this->createAdmin();
+        $gw = $this->createActiveGateway([
+            'last_heartbeat_at' => now()->subMinutes(10),
+        ]);
+        $media = MediaItem::create([
+            'title' => 'Gateway Lifecycle Movie',
+            'slug' => 'gateway-lifecycle-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt9996666',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'title' => '5.1 AC3 (640 kbps)',
+            'codec' => 'AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'fps' => '23.976 FPS',
+            'file_name' => 'old_name.ac3',
+            'file_path' => 'files/tt9996666/old_name.ac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        GatewayFileReplica::create([
+            'gateway_server_id' => $gw->id,
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
+            'file_path' => $track->file_path,
+            'status' => GatewayFileReplica::STATUS_READY,
+        ]);
+
+        // 1. Stale heartbeat fallback still selects active Gateway for downloads.
+        $selected = app(GatewaySelectorService::class)->selectForModel($track);
+        $this->assertNotNull($selected);
+        $this->assertSame($gw->id, $selected['gateway']->id);
+
+        // 2. AudioRequestFulfillment recognizes Gateway tracks.
+        $this->assertTrue(app(AudioRequestFulfillment::class)->hasReadyTrack($media, 'any'));
+
+        // 3. RenameTrackFilesJob renames on Gateway and updates replica path.
+        (new RenameTrackFilesJob($track->id))->handle(
+            app(ExternalStorageService::class),
+            app(AudioFileNamer::class),
+            app(SiteSettingsService::class),
+        );
+        $track->refresh();
+        $this->assertNotSame('files/tt9996666/old_name.ac3', $track->file_path);
+        $this->assertDatabaseHas('gateway_file_replicas', [
+            'gateway_server_id' => $gw->id,
+            'fileable_id' => $track->id,
+            'file_path' => $track->file_path,
+        ]);
+
+        // 4. trackDestroy deletes from Gateway and cleans up replica.
+        $this->actingAs($admin)->deleteJson("/api/admin/tracks/{$track->id}")->assertOk();
+        $this->assertDatabaseMissing('audio_tracks', ['id' => $track->id]);
+        $this->assertDatabaseMissing('gateway_file_replicas', ['fileable_id' => $track->id]);
+
+        Http::assertSent(fn ($req) => $req->url() === 'http://127.0.0.1:18080/internal/v1/files/rename');
+        Http::assertSent(fn ($req) => $req->url() === 'http://127.0.0.1:18080/internal/v1/files/delete');
+
+        // 5. AudioProbeService recognizes 1x02 episode naming as S01E02.
+        $hints = app(AudioProbeService::class)->parseFileNameHints('Breaking.Bad.1x02.BluRay.ac3');
+        $this->assertSame(1, $hints['season_number']);
+        $this->assertSame(2, $hints['episode_number']);
+        $this->assertSame('S01E02', $hints['episode_code']);
     }
 }

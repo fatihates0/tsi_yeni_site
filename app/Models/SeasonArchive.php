@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use Database\Factories\SeasonArchiveFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -93,6 +94,19 @@ class SeasonArchive extends Model
     public function deleteStoredFile(ExternalStorageService $storage): void
     {
         if (! $this->file_path) {
+            return;
+        }
+
+        $gateway = $this->gatewayServer;
+        if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
+            app(GatewayClientService::class)->deleteFile($gateway, [
+                'path' => $this->file_path,
+            ]);
+            GatewayFileReplica::where('gateway_server_id', $gateway->id)
+                ->where('fileable_type', $this->getMorphClass())
+                ->where('fileable_id', $this->id)
+                ->delete();
+
             return;
         }
 

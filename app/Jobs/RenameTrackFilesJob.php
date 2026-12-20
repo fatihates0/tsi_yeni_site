@@ -3,8 +3,10 @@
 namespace App\Jobs;
 
 use App\Models\AudioTrack;
+use App\Models\GatewayFileReplica;
 use App\Services\AudioFileNamer;
 use App\Services\ExternalStorageService;
+use App\Services\GatewayClientService;
 use App\Services\SiteSettingsService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -33,7 +35,7 @@ class RenameTrackFilesJob implements ShouldQueue
         SiteSettingsService $siteSettings,
     ): void {
         try {
-            $track = AudioTrack::with(['mediaItem', 'storageServer', 'audioSourceRef'])->find($this->trackId);
+            $track = AudioTrack::with(['mediaItem', 'storageServer', 'gatewayServer', 'audioSourceRef'])->find($this->trackId);
             if (! $track || ! $track->mediaItem || empty($track->file_path)) {
                 return;
             }
@@ -59,7 +61,21 @@ class RenameTrackFilesJob implements ShouldQueue
                 return;
             }
 
-            if ($track->storageServer) {
+            if ($track->gatewayServer && $track->gatewayServer->effectiveBaseUrl() && $track->gatewayServer->api_secret) {
+                app(GatewayClientService::class)->renameFile($track->gatewayServer, [
+                    'old_path' => $originalFilePath,
+                    'new_path' => $newRelKey,
+                ]);
+                $track->update([
+                    'file_name' => $canonical,
+                    'file_path' => $newRelKey,
+                ]);
+                GatewayFileReplica::where('gateway_server_id', $track->gatewayServer->id)
+                    ->where('fileable_type', $track->getMorphClass())
+                    ->where('fileable_id', $track->id)
+                    ->where('file_path', $originalFilePath)
+                    ->update(['file_path' => $newRelKey]);
+            } elseif ($track->storageServer) {
                 $moved = $storage->rename($track->storageServer, $originalFilePath, $newRelKey);
                 $track->update([
                     'file_name' => $canonical,

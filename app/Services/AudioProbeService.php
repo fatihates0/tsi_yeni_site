@@ -7,12 +7,12 @@ use Symfony\Component\Process\Process;
 
 class AudioProbeService
 {
-    public function __construct(private readonly PurePhpAudioParser $pureParser = new PurePhpAudioParser()) {}
+    public function __construct(private readonly PurePhpAudioParser $pureParser = new PurePhpAudioParser) {}
 
     public function resolveFfprobe(): ?string
     {
         $binName = PHP_OS_FAMILY === 'Windows' ? 'ffprobe.exe' : 'ffprobe';
-        $localBin = storage_path('app/bin/' . $binName);
+        $localBin = storage_path('app/bin/'.$binName);
         if (is_file($localBin) && (PHP_OS_FAMILY === 'Windows' || is_executable($localBin))) {
             return $localBin;
         }
@@ -74,16 +74,16 @@ class AudioProbeService
             ? $knownFileSizeBytes
             : (int) $parsed['size_bytes'];
         $bitrateBps = (int) $parsed['bitrate_bps'];
-        $bitrateText = $bitrateBps > 0 ? ((int) round($bitrateBps / 1000)) . ' kbps' : 'VBR';
+        $bitrateText = $bitrateBps > 0 ? ((int) round($bitrateBps / 1000)).' kbps' : 'VBR';
         $durationSec = (float) $parsed['duration_sec'];
         $durationMinutes = $durationSec > 0 ? max(1, (int) round($durationSec / 60)) : null;
 
         $sampleRateKhz = ((int) $parsed['sample_rate']) / 1000;
-        $sampleRateText = (fmod($sampleRateKhz, 1.0) === 0.0 ? (int) $sampleRateKhz : round($sampleRateKhz, 1)) . ' kHz';
+        $sampleRateText = (fmod($sampleRateKhz, 1.0) === 0.0 ? (int) $sampleRateKhz : round($sampleRateKhz, 1)).' kHz';
         $hints = $this->parseFileNameHints($originalFileName);
 
         return [
-            'title' => "{$parsed['channels']} {$parsed['codec']}" . ($bitrateBps > 0 ? " ({$bitrateText})" : ''),
+            'title' => "{$parsed['channels']} {$parsed['codec']}".($bitrateBps > 0 ? " ({$bitrateText})" : ''),
             'codec' => $parsed['codec'],
             'channels' => $parsed['channels'],
             'bitrate' => $bitrateText,
@@ -176,7 +176,7 @@ class AudioProbeService
             }
         }
         $bitrateText = $bitrateBps > 0
-            ? (($measuredVbr ? '~' : '') . ((int) round($bitrateBps / 1000)) . ' kbps')
+            ? (($measuredVbr ? '~' : '').((int) round($bitrateBps / 1000)).' kbps')
             : 'VBR';
 
         $isPartialSample = $knownFileSizeBytes && $probeSizeBytes > 0 && $knownFileSizeBytes > ($probeSizeBytes * 1.1);
@@ -187,10 +187,10 @@ class AudioProbeService
 
         $sampleRateHz = (int) ($audioStream['sample_rate'] ?? 48000);
         $sampleRateKhz = $sampleRateHz / 1000;
-        $sampleRateText = (fmod($sampleRateKhz, 1.0) === 0.0 ? (int) $sampleRateKhz : round($sampleRateKhz, 1)) . ' kHz';
+        $sampleRateText = (fmod($sampleRateKhz, 1.0) === 0.0 ? (int) $sampleRateKhz : round($sampleRateKhz, 1)).' kHz';
 
         $fileSizeText = $this->formatBytes($fileSizeBytes);
-        $title = "{$channels} {$codec}" . ($bitrateBps > 0 ? " ({$bitrateText})" : '');
+        $title = "{$channels} {$codec}".($bitrateBps > 0 ? " ({$bitrateText})" : '');
 
         $hints = $this->parseFileNameHints($originalFileName);
 
@@ -292,7 +292,7 @@ class AudioProbeService
                     $bitrateBps = (int) round(($totalBytes * 8) / $totalSec);
 
                     return [
-                        'bitrate' => ((int) round($bitrateBps / 1000)) . ' kbps',
+                        'bitrate' => ((int) round($bitrateBps / 1000)).' kbps',
                         'duration_minutes' => max(1, (int) round($totalSec / 60)),
                         'duration_text' => $this->formatDuration($totalSec),
                     ];
@@ -307,7 +307,7 @@ class AudioProbeService
             $parsed = $this->pureParser->parse($pathOrUrl, true);
             if ($parsed && $parsed['bitrate_bps'] > 0 && $parsed['duration_sec'] > 0) {
                 return [
-                    'bitrate' => ((int) round($parsed['bitrate_bps'] / 1000)) . ' kbps',
+                    'bitrate' => ((int) round($parsed['bitrate_bps'] / 1000)).' kbps',
                     'duration_minutes' => max(1, (int) round($parsed['duration_sec'] / 60)),
                     'duration_text' => $this->formatDuration($parsed['duration_sec']),
                 ];
@@ -439,13 +439,13 @@ class AudioProbeService
     public function formatBytes(int $bytes): string
     {
         if ($bytes >= 1073741824) {
-            return round($bytes / 1073741824, 2) . ' GB';
+            return round($bytes / 1073741824, 2).' GB';
         }
         if ($bytes >= 1048576) {
-            return round($bytes / 1048576, 1) . ' MB';
+            return round($bytes / 1048576, 1).' MB';
         }
         if ($bytes >= 1024) {
-            return round($bytes / 1024) . ' KB';
+            return round($bytes / 1024).' KB';
         }
 
         return "{$bytes} B";
@@ -455,7 +455,7 @@ class AudioProbeService
     {
         $fps = '23.976 FPS';
         if (preg_match('/(23\.976|23\.98|24\.000|24|25|29\.97|30)\s*fps/i', $fileName, $m)) {
-            $fps = $m[1] . ' FPS';
+            $fps = $m[1].' FPS';
         }
 
         $source = 'WEB-DL';
@@ -472,7 +472,8 @@ class AudioProbeService
         $season = null;
         $episode = null;
         $episodeCode = null;
-        if (preg_match('/S(\d{1,2})E(\d{1,2})/i', $fileName, $em)) {
+        if (preg_match('/S(\d{1,2})E(\d{1,2})/i', $fileName, $em)
+            || preg_match('/\b(\d{1,2})x(\d{1,2})\b/i', $fileName, $em)) {
             $season = (int) $em[1];
             $episode = (int) $em[2];
             $episodeCode = sprintf('S%02dE%02d', $season, $episode);

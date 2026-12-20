@@ -1807,7 +1807,7 @@ class AdminController extends Controller
 
     public function trackDestroy(int $trackId, ExternalStorageService $storage): JsonResponse
     {
-        $track = AudioTrack::with(['storageServer', 'subtitles.storageServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['storageServer', 'gatewayServer', 'subtitles.storageServer'])->findOrFail($trackId);
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
         foreach ($track->subtitles as $subtitle) {
             if ($subtitle->file_path) {
@@ -1819,7 +1819,18 @@ class AdminController extends Controller
             }
         }
         if ($track->file_path) {
-            if ($track->storageServer) {
+            if ($track->gatewayServer && $track->gatewayServer->effectiveBaseUrl() && $track->gatewayServer->api_secret) {
+                try {
+                    app(GatewayClientService::class)->deleteFile($track->gatewayServer, [
+                        'path' => $track->file_path,
+                    ]);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+                GatewayFileReplica::where('fileable_type', $track->getMorphClass())
+                    ->where('fileable_id', $track->id)
+                    ->delete();
+            } elseif ($track->storageServer) {
                 $storage->delete($track->storageServer, $track->file_path);
             } else {
                 Storage::disk('local')->delete($track->file_path);

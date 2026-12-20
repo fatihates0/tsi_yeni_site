@@ -21,7 +21,7 @@ class AudioRequestFulfillment
             ->whereNotNull('file_path')
             ->get()
             ->contains(function (AudioTrack $track) use ($kind) {
-                if (! $track->file_path || (! $track->storage_server_id && ! Storage::disk('local')->exists($track->file_path))) {
+                if (! $track->file_path || (! $track->gateway_server_id && ! $track->storage_server_id && ! Storage::disk('local')->exists($track->file_path))) {
                     return false;
                 }
 

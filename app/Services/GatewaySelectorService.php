@@ -30,17 +30,30 @@ class GatewaySelectorService
 
         /** @var Collection<int, array{gateway: GatewayServer, file_path: string}> $candidates */
         $candidates = collect();
+        /** @var Collection<int, array{gateway: GatewayServer, file_path: string}> $fallbackCandidates */
+        $fallbackCandidates = collect();
+
+        $canServeFallback = static fn (GatewayServer $gw): bool => $gw->status === GatewayServer::STATUS_ACTIVE
+            && ! empty($gw->public_url)
+            && ! empty($gw->signing_secret);
 
         if ($primaryId !== null && $primaryPath !== '') {
             $primary = $model->relationLoaded('gatewayServer')
                 ? $model->getRelation('gatewayServer')
                 : GatewayServer::find($primaryId);
 
-            if ($primary instanceof GatewayServer && $primary->isHealthyForServing()) {
-                $candidates->push([
-                    'gateway' => $primary,
-                    'file_path' => $primaryPath,
-                ]);
+            if ($primary instanceof GatewayServer) {
+                if ($primary->isHealthyForServing()) {
+                    $candidates->push([
+                        'gateway' => $primary,
+                        'file_path' => $primaryPath,
+                    ]);
+                } elseif ($canServeFallback($primary)) {
+                    $fallbackCandidates->push([
+                        'gateway' => $primary,
+                        'file_path' => $primaryPath,
+                    ]);
+                }
             }
         }
 
@@ -53,21 +66,29 @@ class GatewaySelectorService
                     ->get();
 
                 foreach ($replicas as $replica) {
-                    if ($replica->gatewayServer instanceof GatewayServer && $replica->gatewayServer->isHealthyForServing()) {
-                        $candidates->push([
-                            'gateway' => $replica->gatewayServer,
-                            'file_path' => $replica->file_path,
-                        ]);
+                    if ($replica->gatewayServer instanceof GatewayServer) {
+                        if ($replica->gatewayServer->isHealthyForServing()) {
+                            $candidates->push([
+                                'gateway' => $replica->gatewayServer,
+                                'file_path' => $replica->file_path,
+                            ]);
+                        } elseif ($canServeFallback($replica->gatewayServer)) {
+                            $fallbackCandidates->push([
+                                'gateway' => $replica->gatewayServer,
+                                'file_path' => $replica->file_path,
+                            ]);
+                        }
                     }
                 }
             }
         }
 
-        if ($candidates->isEmpty()) {
+        $pool = $candidates->isNotEmpty() ? $candidates : $fallbackCandidates;
+        if ($pool->isEmpty()) {
             return null;
         }
 
-        return $candidates
+        return $pool
             ->unique(fn (array $item): int => (int) $item['gateway']->id)
             ->sortBy(function (array $item): array {
                 $gw = $item['gateway'];
