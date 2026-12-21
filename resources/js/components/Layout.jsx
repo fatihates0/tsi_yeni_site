@@ -25,23 +25,38 @@ import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
 
-const PRIMARY_NAV = [
-    { to: '/', label: 'Ana Sayfa', icon: Home },
-    { to: '/movies', label: 'Filmler', icon: Film },
-    { to: '/series', label: 'Diziler', icon: Tv },
-    { to: '/documentaries', label: 'Belgeseller', icon: TreePine },
-    { to: '/favorites', label: 'Favoriler', icon: Heart },
-    { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
-    { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
-    { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
-    { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
-    { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle },
-    { to: '/limits', label: 'Limitlerim', icon: Gauge },
-    { to: '/vip', label: 'VIP Paketler', icon: Crown },
-];
-
-const SECONDARY_NAV = [
-    { to: '/settings', hash: '', label: 'Profilim', icon: User },
+const NAV_SECTIONS = [
+    {
+        id: 'discover',
+        label: 'Keşfet',
+        items: [
+            { to: '/', label: 'Ana Sayfa', icon: Home, end: true },
+            { to: '/movies', label: 'Filmler', icon: Film },
+            { to: '/series', label: 'Diziler', icon: Tv },
+            { to: '/documentaries', label: 'Belgeseller', icon: TreePine },
+            { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
+        ],
+    },
+    {
+        id: 'tools-community',
+        label: 'Araçlar & Topluluk',
+        items: [
+            { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
+            { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle },
+            { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
+        ],
+    },
+    {
+        id: 'account',
+        label: 'Hesabım',
+        items: [
+            { to: '/favorites', label: 'Favoriler', icon: Heart },
+            { to: '/limits', label: 'Limitlerim', icon: Gauge },
+            { to: '/vip', label: 'VIP Paketler', icon: Crown },
+            { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
+            { to: '/settings', label: 'Profilim', icon: User },
+        ],
+    },
 ];
 
 export default function Layout({ children }) {
@@ -229,68 +244,51 @@ export default function Layout({ children }) {
                 </div>
             </Link>
 
-            <nav className="flex flex-col gap-[6px] w-full">
-                {PRIMARY_NAV.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                        <NavLink
-                            key={item.to}
-                            to={item.to}
-                            end={item.to === '/'}
-                            onClick={() => setMobileOpen(false)}
-                            className={({ isActive }) =>
-                                `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
-                                    ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
-                                    : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
-                                }`
-                            }
-                        >
-                            {({ isActive }) => (
-                                <>
-                                    <Icon
-                                        className={`size-[18px] shrink-0 ${isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
-                                            }`}
-                                    />
-                                    <span className="text-[14px] whitespace-nowrap">{item.label}</span>
-                                    {item.to === '/support' && supportUnread > 0 && (
-                                        <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
-                                            {supportUnread}
-                                        </span>
+            <nav className="flex flex-col gap-[16px] w-full">
+                {NAV_SECTIONS.map((section) => (
+                    <div key={section.id} className="flex flex-col gap-[4px] w-full">
+                        <span className="px-[12px] mb-[2px] text-[10px] font-semibold uppercase tracking-wider text-[#959ca3]/60">
+                            {section.label}
+                        </span>
+                        {section.items.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <NavLink
+                                    key={item.to}
+                                    to={item.to}
+                                    end={item.end}
+                                    onClick={() => setMobileOpen(false)}
+                                    className={({ isActive }) =>
+                                        `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
+                                            ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
+                                            : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
+                                        }`
+                                    }
+                                >
+                                    {({ isActive }) => (
+                                        <>
+                                            <Icon
+                                                className={`size-[18px] shrink-0 ${isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                                    }`}
+                                            />
+                                            <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                                            {item.to === '/support' && supportUnread > 0 && (
+                                                <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                                    {supportUnread}
+                                                </span>
+                                            )}
+                                        </>
                                     )}
-                                </>
-                            )}
-                        </NavLink>
-                    );
-                })}
-            </nav>
-
-            <nav className="flex flex-col gap-[6px] w-full">
-                {SECONDARY_NAV.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = location.pathname === '/settings';
-                    return (
-                        <Link
-                            key={item.to}
-                            to={item.to}
-                            onClick={() => setMobileOpen(false)}
-                            className={`flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
-                                    ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
-                                    : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
-                                }`}
-                        >
-                            <Icon
-                                className={`size-[18px] shrink-0 ${isActive ? 'text-[#f5c518]' : 'text-[#959ca3]'
-                                    }`}
-                            />
-                            <span className="text-[14px] whitespace-nowrap">{item.label}</span>
-                        </Link>
-                    );
-                })}
+                                </NavLink>
+                            );
+                        })}
+                    </div>
+                ))}
                 {isAdmin && (
                     <Link
                         to="/admin"
                         onClick={() => setMobileOpen(false)}
-                        className="flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] text-[#f5c518] bg-[#f5c518]/10 hover:bg-[#f5c518]/20 border border-[#f5c518]/25 font-semibold transition-colors mt-1"
+                        className="flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] text-[#f5c518] bg-[#f5c518]/10 hover:bg-[#f5c518]/20 border border-[#f5c518]/25 font-semibold transition-colors"
                     >
                         <ShieldCheck className="size-[18px] shrink-0" />
                         <span className="text-[14px] whitespace-nowrap">Yönetim Paneli</span>
