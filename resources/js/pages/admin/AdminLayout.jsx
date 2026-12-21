@@ -58,12 +58,11 @@ const ADMIN_NAV_GROUPS = [
     },
     {
         id: 'infrastructure',
-        label: 'Altyapı & Sistem',
+        label: 'Altyapı & Ağ',
         icon: Server,
         items: [
             { to: '/admin/gateways', label: 'Gateway Sunucuları', icon: Network, permission: 'gateways.view' },
             { to: '/admin/traffic', label: 'Trafik & İndirmeler', icon: Activity, permission: 'gateways.traffic.view' },
-            { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings, permission: 'settings.view' },
         ],
     },
     {
@@ -76,6 +75,10 @@ const ADMIN_NAV_GROUPS = [
             { to: '/admin/audit-logs', label: 'Denetim Kayıtları', icon: ScrollText, permission: 'audit_logs.view' },
         ],
     },
+];
+
+const ADMIN_BOTTOM_NAV = [
+    { to: '/admin/settings', label: 'Sistem Ayarları', icon: Settings, permission: 'settings.view' },
 ];
 
 function isNavItemActive(pathname, item) {
@@ -185,6 +188,9 @@ export default function AdminLayout({ children, title, subtitle }) {
     }
 
     const visibleStandaloneNav = ADMIN_STANDALONE_NAV.filter(
+        (item) => !item.permission || hasAnyPermission(item.permission),
+    );
+    const visibleBottomNav = ADMIN_BOTTOM_NAV.filter(
         (item) => !item.permission || hasAnyPermission(item.permission),
     );
     const visibleNavGroups = ADMIN_NAV_GROUPS.map((group) => ({
@@ -310,6 +316,33 @@ export default function AdminLayout({ children, title, subtitle }) {
                         );
                     })}
                 </div>
+
+                {visibleBottomNav.length > 0 && (
+                    <>
+                        <div className="h-px bg-[#2a343c]/60 my-[6px] w-full" />
+                        {visibleBottomNav.map((item) => {
+                            const Icon = item.icon;
+                            return (
+                                <NavLink
+                                    key={item.to}
+                                    to={item.to}
+                                    end={item.end}
+                                    onClick={() => setMobileOpen(false)}
+                                    className={({ isActive }) =>
+                                        `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-full transition-colors ${
+                                            isActive
+                                                ? 'bg-[#1a2329] text-[#f5c518] font-semibold'
+                                                : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
+                                        }`
+                                    }
+                                >
+                                    <Icon className="size-[18px] shrink-0" />
+                                    <span className="text-[14px] whitespace-nowrap">{item.label}</span>
+                                </NavLink>
+                            );
+                        })}
+                    </>
+                )}
             </nav>
 
             <Link

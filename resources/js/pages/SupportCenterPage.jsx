@@ -253,6 +253,11 @@ export default function SupportCenterPage() {
             );
         } catch (err) {
             notify(err.message || 'Mesaj gönderilemedi.', 'error');
+            if (err?.status === 404) {
+                setActiveRequest(null);
+                loadRequests(true);
+                navigate('/support', { replace: true });
+            }
         } finally {
             setSendingReply(false);
         }
@@ -267,6 +272,11 @@ export default function SupportCenterPage() {
             notify(res.message || 'Talep kapatıldı.');
         } catch (err) {
             notify(err.message || 'Talep kapatılamadı.', 'error');
+            if (err?.status === 404) {
+                setActiveRequest(null);
+                loadRequests(true);
+                navigate('/support', { replace: true });
+            }
         } finally {
             setClosing(false);
         }

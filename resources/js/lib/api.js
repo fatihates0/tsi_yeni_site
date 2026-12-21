@@ -1,3 +1,70 @@
+const RAW_TECHNICAL_PATTERN =
+    /^(No query results for model|The route .* could not be found|SQLSTATE\[|PDOException|Server Error|Call to a member function|Undefined (array key|variable|property|index)|Class ".*" not found)/i;
+
+const MODEL_NOT_FOUND_MAP = {
+    SupportRequest: 'Bu destek talebi bulunamadı veya silinmiş.',
+    SupportMessage: 'Destek mesajı bulunamadı veya silinmiş.',
+    MediaItem: 'İçerik bulunamadı veya silinmiş.',
+    AudioTrack: 'Ses dosyası bulunamadı veya silinmiş.',
+    AudioRequest: 'Ses isteği bulunamadı veya silinmiş.',
+    Comment: 'Yorum bulunamadı veya silinmiş.',
+    User: 'Kullanıcı bulunamadı.',
+    VipPlan: 'VIP planı bulunamadı.',
+    GatewayServer: 'Gateway sunucusu bulunamadı.',
+};
+
+function normalizeApiErrorMessage(rawMessage, status, data = {}) {
+    if (status === 419) {
+        return 'Oturum güvenlik anahtarı süresi doldu. Lütfen sayfayı yenileyin.';
+    }
+
+    const msg = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+
+    if (status === 401 && (!msg || msg === 'Unauthenticated.')) {
+        return 'Oturumunuz sona erdi. Lütfen tekrar giriş yapın.';
+    }
+
+    if (status === 403 && (!msg || msg === 'This action is unauthorized.')) {
+        return 'Bu işlemi yapmaya yetkiniz yok.';
+    }
+
+    if (status === 404) {
+        const modelMatch = msg.match(/No query results for model \[[^\]]*\\([A-Za-z0-9_]+)\]/i);
+        if (modelMatch && MODEL_NOT_FOUND_MAP[modelMatch[1]]) {
+            return MODEL_NOT_FOUND_MAP[modelMatch[1]];
+        }
+        if (!msg || RAW_TECHNICAL_PATTERN.test(msg)) {
+            return 'İstenen kayıt bulunamadı veya silinmiş olabilir.';
+        }
+    }
+
+    if (status === 422 && data?.errors && typeof data.errors === 'object') {
+        const firstFieldErrors = Object.values(data.errors).find(
+            (list) => Array.isArray(list) && list.length > 0,
+        );
+        if (
+            firstFieldErrors &&
+            (!msg || msg === 'The given data was invalid.' || /\(and \d+ more errors?\)$/i.test(msg))
+        ) {
+            return String(firstFieldErrors[0]);
+        }
+    }
+
+    if (status === 429 && (!msg || msg === 'Too Many Attempts.')) {
+        return 'Çok fazla istek gönderdiniz. Lütfen kısa bir süre bekleyip tekrar deneyin.';
+    }
+
+    if (status >= 500 && (!msg || RAW_TECHNICAL_PATTERN.test(msg))) {
+        return 'Sunucu tarafında beklenmeyen bir hata oluştu. Lütfen daha sonra tekrar deneyin.';
+    }
+
+    if (!msg || RAW_TECHNICAL_PATTERN.test(msg)) {
+        return 'İşlem sırasında beklenmeyen bir hata oluştu.';
+    }
+
+    return msg;
+}
+
 const getCsrfToken = () => {
     const meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? meta.getAttribute('content') : '';
@@ -39,7 +106,7 @@ export async function apiRequest(url, options = {}) {
         if (err?.name === 'AbortError') {
             throw new Error('İstek zaman aşımına uğradı. Değişiklikler arka planda işlenmiş olabilir, sayfayı yenileyip kontrol edin.');
         }
-        throw err;
+        throw new Error('Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.');
     } finally {
         if (timeoutId) clearTimeout(timeoutId);
     }
@@ -50,10 +117,7 @@ export async function apiRequest(url, options = {}) {
     }
 
     if (!res.ok) {
-        const message =
-            res.status === 419
-                ? 'Oturum güvenlik anahtarı süresi doldu. Lütfen sayfayı yenileyin.'
-                : data.message || 'Bir hata oluştu.';
+        const message = normalizeApiErrorMessage(data.message, res.status, data);
         const error = new Error(message);
         error.status = res.status;
         error.data = data;
@@ -157,7 +221,15 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0, signal =
             if (xhr.status >= 200 && xhr.status < 300) {
                 resolve(data);
             } else {
-                reject(new Error(data.message || `Yükleme başarısız (HTTP ${xhr.status}).`));
+                const message = normalizeApiErrorMessage(
+                    data.message || `Yükleme başarısız (HTTP ${xhr.status}).`,
+                    xhr.status,
+                    data,
+                );
+                const error = new Error(message);
+                error.status = xhr.status;
+                error.data = data;
+                reject(error);
             }
         };
 
