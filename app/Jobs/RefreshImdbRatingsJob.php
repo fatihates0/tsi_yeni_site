@@ -4,13 +4,12 @@ namespace App\Jobs;
 
 use App\Models\MediaItem;
 use App\Services\ImdbScraperService;
-use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
 use Throwable;
 
-class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
+class RefreshImdbRatingsJob implements ShouldQueue
 {
     use Queueable;
 
@@ -19,8 +18,6 @@ class RefreshImdbRatingsJob implements ShouldBeUnique, ShouldQueue
     public int $timeout = 1800;
 
     public int $tries = 1;
-
-    public int $uniqueFor = 1800;
 
     public function handle(ImdbScraperService $imdb): void
     {
