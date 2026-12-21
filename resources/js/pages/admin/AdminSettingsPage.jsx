@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop, FileAudio, Plus, X, RotateCcw, Trash2, Lock } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop, FileAudio, Plus, X, RotateCcw, Trash2, Lock, EyeOff } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -45,6 +45,8 @@ export default function AdminSettingsPage() {
     const [extensionGroups, setExtensionGroups] = useState(DEFAULT_AUDIO_EXTENSION_GROUPS);
     const [groupExtInputs, setGroupExtInputs] = useState({});
     const [savingExtensions, setSavingExtensions] = useState(false);
+    const [sitePrivacyMode, setSitePrivacyMode] = useState(false);
+    const [savingPrivacyMode, setSavingPrivacyMode] = useState(false);
 
     const loadStatus = () => {
         setLoading(true);
@@ -67,6 +69,10 @@ export default function AdminSettingsPage() {
                 if (Array.isArray(res.data?.audio_extension_groups) && res.data.audio_extension_groups.length > 0) {
                     setExtensionGroups(res.data.audio_extension_groups);
                 }
+                if (typeof res.data?.site_privacy_mode === 'boolean') {
+                    setSitePrivacyMode(res.data.site_privacy_mode);
+                    window.__SITE_PRIVACY_MODE__ = res.data.site_privacy_mode;
+                }
             })
             .catch((err) => {
                 notify(err.message || 'Site ayarları yüklenemedi.', 'error');
@@ -84,6 +90,27 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Ayar kaydedilemedi.', 'error');
         } finally {
             setSavingCarousel(false);
+        }
+    };
+
+    const handlePrivacyModeToggle = async () => {
+        if (!canEditSettings || savingPrivacyMode) return;
+        const nextValue = !sitePrivacyMode;
+        setSavingPrivacyMode(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', { site_privacy_mode: nextValue });
+            const saved = Boolean(res.data?.site_privacy_mode ?? nextValue);
+            setSitePrivacyMode(saved);
+            window.__SITE_PRIVACY_MODE__ = saved;
+            notify(
+                saved
+                    ? 'Tam gizlilik modu aktifleştirildi. Arama motorları artık yalnızca ana sayfayı görebilir.'
+                    : 'Tam gizlilik modu kapatıldı. SEO ve site haritaları yeniden aktif.'
+            );
+        } catch (err) {
+            notify(err.message || 'Gizlilik ayarı kaydedilemedi.', 'error');
+        } finally {
+            setSavingPrivacyMode(false);
         }
     };
 
@@ -286,6 +313,67 @@ export default function AdminSettingsPage() {
                     <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
                     Yeniden Kontrol Et
                 </button>
+            </div>
+
+            {/* Site Privacy Mode (Hide Entire Site from Search Engines) */}
+            <div
+                className={`border rounded-[18px] p-6 flex flex-col gap-4 transition-colors ${
+                    sitePrivacyMode
+                        ? 'bg-[#2a161b]/60 border-[#ef4444]/45'
+                        : 'bg-[#161e24] border-[#2a343c]'
+                }`}
+            >
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="max-w-2xl">
+                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
+                            <EyeOff className={`size-4 ${sitePrivacyMode ? 'text-[#f87171]' : 'text-[#f5c518]'}`} />
+                            Siteyi Komple Gizle (Tam Arama Motoru Gizliliği)
+                        </h2>
+                        <p className="text-[13px] text-[#959ca3] mt-1 leading-relaxed">
+                            Aktif edildiğinde arama motoru örümcekleri yalnızca ana sayfaya (<code className="text-[#f5c518]">/</code>) uğrayabilir;
+                            diğer tüm sayfalar, API uçları ve site haritaları (<code className="text-[#f5c518]">sitemap.xml</code>) arama motorlarına
+                            tamamen kapatılır ve <code className="text-[#f5c518]">noindex, nofollow</code> koruması uygulanır.
+                        </p>
+                    </div>
+
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={sitePrivacyMode}
+                        disabled={!canEditSettings || savingPrivacyMode}
+                        onClick={handlePrivacyModeToggle}
+                        className={`relative inline-flex items-center gap-2.5 px-4 py-2.5 rounded-[12px] font-bold text-[13px] border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
+                            sitePrivacyMode
+                                ? 'bg-[#ef4444] hover:bg-[#dc2626] border-[#ef4444] text-white'
+                                : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#f9f8ff]'
+                        }`}
+                    >
+                        {savingPrivacyMode ? (
+                            <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                            <span
+                                className={`size-2.5 rounded-full ${
+                                    sitePrivacyMode ? 'bg-white' : 'bg-[#6b7280]'
+                                }`}
+                            />
+                        )}
+                        {sitePrivacyMode ? 'Gizlilik Modu Aktif (Kapat)' : 'Siteyi Komple Gizle'}
+                    </button>
+                </div>
+
+                <div
+                    className={`rounded-[12px] px-4 py-3 text-[12px] border flex flex-wrap items-center justify-between gap-2 ${
+                        sitePrivacyMode
+                            ? 'bg-[#ef4444]/10 border-[#ef4444]/30 text-[#fca5a5]'
+                            : 'bg-[#1f2830]/70 border-[#2a343c] text-[#959ca3]'
+                    }`}
+                >
+                    <span>
+                        {sitePrivacyMode
+                            ? 'Durum: %100 Gizli — robots.txt yalnızca ana sayfaya izin veriyor, tüm alt sayfalar botlara 403 ile engelli.'
+                            : 'Durum: Herkese Açık (SEO Aktif) — Arama motorları tüm halka açık sayfaları ve sitemap.xml haritasını tarayabilir.'}
+                    </span>
+                </div>
             </div>
 
             {/* Home Carousel Design Selector */}

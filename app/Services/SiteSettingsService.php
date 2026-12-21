@@ -91,6 +91,7 @@ class SiteSettingsService
      * @return array{
      *     carousel_version: string,
      *     home_items_limit: int,
+     *     site_privacy_mode: bool,
      *     allowed_audio_extensions: list<string>,
      *     audio_extension_groups: list<array{id: string, name: string, extensions: list<string>, ffprobe_enabled: bool, locked: bool}>
      * }
@@ -113,6 +114,7 @@ class SiteSettingsService
      * @return array{
      *     carousel_version: string,
      *     home_items_limit: int,
+     *     site_privacy_mode: bool,
      *     allowed_audio_extensions: list<string>,
      *     audio_extension_groups: list<array{id: string, name: string, extensions: list<string>, ffprobe_enabled: bool, locked: bool}>
      * }
@@ -147,6 +149,11 @@ class SiteSettingsService
     public function allowedAudioExtensions(): array
     {
         return $this->get()['allowed_audio_extensions'];
+    }
+
+    public function isPrivacyModeEnabled(): bool
+    {
+        return (bool) ($this->get()['site_privacy_mode'] ?? false);
     }
 
     /**
@@ -360,6 +367,7 @@ class SiteSettingsService
      * @return array{
      *     carousel_version: string,
      *     home_items_limit: int,
+     *     site_privacy_mode: bool,
      *     allowed_audio_extensions: list<string>,
      *     audio_extension_groups: list<array{id: string, name: string, extensions: list<string>, ffprobe_enabled: bool, locked: bool}>
      * }
@@ -413,6 +421,7 @@ class SiteSettingsService
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
+            'site_privacy_mode' => (bool) ($raw['site_privacy_mode'] ?? false),
             'allowed_audio_extensions' => $extensions,
             'audio_extension_groups' => $groups,
         ];

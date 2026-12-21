@@ -6,6 +6,7 @@ import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import { applySeoMeta } from '../lib/seo';
 import { usePolling } from '../lib/usePolling';
 import NotFoundPage from './NotFoundPage';
 
@@ -141,6 +142,27 @@ export default function MediaDetailPage() {
             .finally(() => { if (active) setLoading(false); });
         return () => { active = false; };
     }, [authLoading, slug, user?.id, notify]);
+
+    useEffect(() => {
+        if (!media) return;
+        const origin = window.location.origin;
+        const prefix = media.type === 'series' ? '/series/' : '/movie/';
+        const canonical = `${origin}${prefix}${media.slug}`;
+        const yearPart = media.release_year ? ` (${media.release_year})` : '';
+        const typeLabel = media.type === 'series' ? 'Dizi' : media.type === 'documentary' ? 'Belgesel' : 'Film';
+        const rawDesc = String(media.description || '').replace(/<[^>]*>/g, '').trim();
+        const description = rawDesc
+            ? (rawDesc.length > 158 ? `${rawDesc.slice(0, 155)}...` : rawDesc)
+            : `${media.title}${yearPart} ${typeLabel} için senkronize Türkçe dublaj ses dosyalarını ve altyazıları indirin.`;
+
+        applySeoMeta({
+            title: `${media.title}${yearPart} Türkçe Dublaj Ses Dosyası İndir — TürkçeSesİndir`,
+            description,
+            canonical,
+            ogType: media.type === 'series' ? 'video.tv_show' : 'video.movie',
+            ogImage: media.poster_url || media.backdrop_url || null,
+        });
+    }, [media]);
 
     usePolling(async () => {
         try {

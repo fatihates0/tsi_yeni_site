@@ -41,10 +41,12 @@ import AdminRolesPage from './pages/admin/AdminRolesPage';
 import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
 import ProtectedAdminRoute from './components/ProtectedAdminRoute';
 import ActiveProbeWidget from './components/ActiveProbeWidget';
+import SeoManager from './components/SeoManager';
 
 function App() {
     return (
         <BrowserRouter>
+            <SeoManager />
             <AppProvider>
                 <MediaCacheProvider>
                     <TrackUploadProvider>

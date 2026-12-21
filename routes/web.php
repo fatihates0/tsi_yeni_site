@@ -1,8 +1,14 @@
 <?php
 
+use App\Http\Controllers\SeoController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+
+Route::get('/robots.txt', [SeoController::class, 'robots']);
+Route::get('/sitemap.xml', [SeoController::class, 'sitemapIndex']);
+Route::get('/sitemap-static.xml', [SeoController::class, 'sitemapStatic']);
+Route::get('/sitemap-media.xml', [SeoController::class, 'sitemapMedia']);
 
 Route::get('/taxonomy-media/{folder}/{filename}', function (string $folder, string $filename) {
     if (! in_array($folder, ['audio_sources', 'fps_profiles', 'audio_editions', 'audio_codecs', 'posters'], true)) {
@@ -22,16 +28,14 @@ Route::get('/taxonomy-media/{folder}/{filename}', function (string $folder, stri
     ]);
 })->where('filename', '[A-Za-z0-9._-]+');
 
-Route::get('/admin/{any?}', function (Request $request) {
+Route::get('/admin/{any?}', function (Request $request, SeoController $seoController) {
     $user = $request->user();
 
     if (! $user || ! $user->isAdmin()) {
         abort(404);
     }
 
-    return view('app');
+    return app()->call([$seoController, 'spa']);
 })->where('any', '.*');
 
-Route::get('/{any?}', function () {
-    return view('app');
-})->where('any', '.*');
+Route::get('/{any?}', [SeoController::class, 'spa'])->where('any', '.*');

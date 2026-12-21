@@ -2635,6 +2635,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'carousel_version' => ['sometimes', 'in:v1,v2'],
             'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'site_privacy_mode' => ['sometimes', 'boolean'],
             'allowed_audio_extensions' => ['sometimes', 'array', 'min:1'],
             'allowed_audio_extensions.*' => ['string', 'max:20'],
             'audio_extension_groups' => ['sometimes', 'array', 'min:1'],

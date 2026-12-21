@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnforceSitePrivacyMiddleware;
 use App\Http\Middleware\EnsureHasPermission;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureUserIsNotBanned;
@@ -32,6 +33,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->validateCsrfTokens(except: [
             'api/gateway/v1/*',
         ]);
+
+        $middleware->append(EnforceSitePrivacyMiddleware::class);
 
         $middleware->api(prepend: [
             EncryptCookies::class,
