@@ -105,9 +105,11 @@ class FetchImdbMetadataJob implements ShouldQueue
                 $updates['trailer_url'] = $meta['trailer_url'];
             }
 
-            $baseSlug = Str::slug((string) ($updates['title'] ?? $item->title)) ?: 'media';
-            if (isset($updates['title']) || ! Str::startsWith((string) $item->slug, "{$baseSlug}-")) {
-                $updates['slug'] = "{$baseSlug}-".Str::random(4);
+            $effectiveTitle = (string) ($updates['title'] ?? $item->title);
+            $effectiveYear = $updates['release_year'] ?? $item->release_year;
+            $slugPrefix = MediaItem::slugPrefix($effectiveTitle, $effectiveYear);
+            if (isset($updates['title']) || isset($updates['release_year']) || ! Str::startsWith((string) $item->slug, "{$slugPrefix}-")) {
+                $updates['slug'] = MediaItem::generateSlug($effectiveTitle, $effectiveYear);
             }
 
             if (! empty($updates)) {

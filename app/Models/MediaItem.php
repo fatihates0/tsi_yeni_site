@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\AudioRequestFulfillment;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class MediaItem extends Model
 {
@@ -35,6 +36,22 @@ class MediaItem extends Model
                 app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
             }
         });
+    }
+
+    public static function slugPrefix(string $title, mixed $releaseYear = null): string
+    {
+        $baseSlug = Str::slug($title) ?: 'media';
+
+        if (preg_match('/\b(19|20)\d{2}\b/', (string) $releaseYear, $matches) === 1) {
+            return "{$baseSlug}-{$matches[0]}";
+        }
+
+        return $baseSlug;
+    }
+
+    public static function generateSlug(string $title, mixed $releaseYear = null): string
+    {
+        return static::slugPrefix($title, $releaseYear).'-'.Str::lower(Str::random(4));
     }
 
     public function tracks(): HasMany

@@ -7,6 +7,7 @@ import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
+import NotFoundPage from './NotFoundPage';
 
 export default function MediaDetailPage() {
     const { slug } = useParams();
@@ -132,7 +133,11 @@ export default function MediaDetailPage() {
                 })));
                 setSelectedSeason(seasons[0]?.season ?? 1);
             })
-            .catch((error) => { if (active) notify(error.message, 'error'); })
+            .catch((error) => {
+                if (active && error?.status !== 404) {
+                    notify(error.message || 'İçerik yüklenemedi.', 'error');
+                }
+            })
             .finally(() => { if (active) setLoading(false); });
         return () => { active = false; };
     }, [authLoading, slug, user?.id, notify]);
@@ -161,11 +166,7 @@ export default function MediaDetailPage() {
     }
 
     if (!media) {
-        return (
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-10 text-center text-[#959ca3]">
-                Ses dosyası bulunamadı.
-            </div>
-        );
+        return <NotFoundPage />;
     }
 
     const tracks = media.tracks || [];

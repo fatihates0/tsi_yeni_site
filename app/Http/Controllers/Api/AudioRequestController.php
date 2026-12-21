@@ -13,7 +13,6 @@ use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class AudioRequestController extends Controller
 {
@@ -397,13 +396,14 @@ class AudioRequestController extends Controller
         $created = false;
         if (! $media) {
             $title = $record->title ?: strtoupper($imdbId);
+            $releaseYear = $record->release_year ?: (string) date('Y');
             $placeholder = '/assets/figma/84c0ec94d6e945da.png';
             $poster = $record->poster_url ?: $placeholder;
             $media = MediaItem::create([
                 'title' => $title,
-                'slug' => Str::slug($title).'-'.Str::random(4),
+                'slug' => MediaItem::generateSlug($title, $releaseYear),
                 'type' => in_array($record->media_type, ['movie', 'series', 'documentary'], true) ? $record->media_type : 'movie',
-                'release_year' => $record->release_year ?: (string) date('Y'),
+                'release_year' => $releaseYear,
                 'imdb_id' => $imdbId,
                 'imdb_rating' => 0,
                 'fps' => '',

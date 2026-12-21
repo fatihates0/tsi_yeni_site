@@ -23,6 +23,7 @@ import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
+import NotFoundPage from './pages/NotFoundPage';
 import AdminDashboardPage from './pages/admin/AdminDashboardPage';
 import AdminMediaPage from './pages/admin/AdminMediaPage';
 import AdminComingSoonPage from './pages/admin/AdminComingSoonPage';
@@ -97,6 +98,7 @@ function App() {
                                     <Route path="/converter/:uuid" element={<ConverterPage />} />
                                     <Route path="/vip" element={<VipPlansPage />} />
                                     <Route path="/settings" element={<SettingsSupportPage />} />
+                                    <Route path="*" element={<NotFoundPage />} />
                                 </Routes>
                             </Layout>
                         }

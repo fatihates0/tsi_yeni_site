@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 
@@ -20,6 +21,16 @@ Route::get('/taxonomy-media/{folder}/{filename}', function (string $folder, stri
         'Cache-Control' => 'public, max-age=31536000, immutable',
     ]);
 })->where('filename', '[A-Za-z0-9._-]+');
+
+Route::get('/admin/{any?}', function (Request $request) {
+    $user = $request->user();
+
+    if (! $user || ! $user->isAdmin()) {
+        abort(404);
+    }
+
+    return view('app');
+})->where('any', '.*');
 
 Route::get('/{any?}', function () {
     return view('app');

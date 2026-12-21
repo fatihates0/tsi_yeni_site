@@ -261,7 +261,7 @@ class AdminController extends Controller
             }
         }
 
-        $slug = Str::slug($validated['title']).'-'.Str::random(4);
+        $slug = MediaItem::generateSlug($validated['title'], $validated['release_year'] ?? null);
 
         $item = MediaItem::create(array_merge($validated, [
             'slug' => $slug,
@@ -345,9 +345,9 @@ class AdminController extends Controller
             && ($validated['status'] ?? null) === 'published';
 
         $item->fill($validated);
-        $baseSlug = Str::slug($item->title) ?: 'media';
-        if ($item->isDirty(['title', 'imdb_id']) || ! Str::startsWith((string) $item->slug, "{$baseSlug}-")) {
-            $item->slug = "{$baseSlug}-".Str::random(4);
+        $slugPrefix = MediaItem::slugPrefix((string) $item->title, $item->release_year);
+        if ($item->isDirty(['title', 'release_year', 'imdb_id']) || ! Str::startsWith((string) $item->slug, "{$slugPrefix}-")) {
+            $item->slug = MediaItem::generateSlug((string) $item->title, $item->release_year);
         }
         if ($publishingFromComingSoon) {
             $item->created_at = now();
