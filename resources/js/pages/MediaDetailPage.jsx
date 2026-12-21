@@ -19,11 +19,7 @@ export default function MediaDetailPage() {
     const [similar, setSimilar] = useState([]);
     const [selectedSeason, setSelectedSeason] = useState(1);
     const [seasons, setSeasons] = useState([]);
-    const [seasonArchives, setSeasonArchives] = useState({});
-    const seasonKey = `${slug}:${selectedSeason}`;
-    const seasonArchive = seasonArchives[seasonKey];
-    const checkingArchive = ['queued', 'processing'].includes(seasonArchive?.status);
-    const startingArchive = seasonArchive?.status === 'starting';
+    const [downloadingSeasonZip, setDownloadingSeasonZip] = useState(false);
     const [loading, setLoading] = useState(true);
     const [trailerOpen, setTrailerOpen] = useState(false);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
@@ -125,13 +121,6 @@ export default function MediaDetailPage() {
                 setSimilar(res.similar || []);
                 const seasons = res.seasons || [];
                 setSeasons(seasons);
-                setSeasonArchives(Object.fromEntries((res.season_archives || []).flatMap((archive) => {
-                    const current = seasons.find((season) => season.season === archive.season)?.archive_track_ids || [];
-                    const prepared = new Set(archive.track_ids);
-                    return current.length === prepared.size && current.every((id) => prepared.has(id))
-                        ? [[slug + ':' + archive.season, archive]]
-                        : [];
-                })));
                 setSelectedSeason(seasons[0]?.season ?? 1);
             })
             .catch((error) => {
@@ -163,25 +152,6 @@ export default function MediaDetailPage() {
             ogImage: media.poster_url || media.backdrop_url || null,
         });
     }, [media]);
-
-    usePolling(async () => {
-        try {
-            const archive = await api.get(seasonArchive.status_url.replace(/^\/api/, ''));
-            setSeasonArchives((previous) => ({
-                ...previous,
-                [seasonKey]: archive,
-            }));
-            if (archive?.stream && archive?.download_url) {
-                window.location.assign(archive.download_url);
-                setTimeout(refreshRecentDownloads, 800);
-            }
-            if (archive.status === 'failed') notify('Sezon paketi hazırlanamadı. Tekrar deneyebilirsiniz.', 'error');
-        } catch (error) {
-            if (error.status === 404) {
-                setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'failed', stage: 'Paketin süresi doldu' } }));
-            }
-        }
-    }, 2500, Boolean(user && checkingArchive));
 
     if (loading) {
         return <div className="h-[400px] rounded-[22px] bg-[#161e24] animate-pulse w-full" />;
@@ -241,23 +211,27 @@ export default function MediaDetailPage() {
         }
     };
 
-    const handleSeasonArchive = async () => {
-        setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'starting' } }));
+    const handleSeasonZipDownload = async () => {
+        if (!user) {
+            navigate('/login');
+            return;
+        }
+        if (downloadingSeasonZip) return;
+        setDownloadingSeasonZip(true);
         try {
-            const archive = await api.post('/media/' + media.id + '/seasons/' + selectedSeason + '/zip', {
+            const res = await api.post(`/media/${media.id}/seasons/${selectedSeason}/zip`, {
                 track_ids: packageTrackIds,
             });
-            setSeasonArchives((previous) => ({
-                ...previous,
-                [seasonKey]: archive,
-            }));
-            if (archive?.stream && archive?.download_url) {
-                window.location.assign(archive.download_url);
+            if (res?.download_url) {
+                window.location.assign(res.download_url);
                 setTimeout(refreshRecentDownloads, 800);
+            } else {
+                notify('Sezon ZIP akışı başlatılamadı.', 'error');
             }
         } catch (error) {
-            setSeasonArchives((previous) => ({ ...previous, [seasonKey]: { status: 'failed' } }));
-            notify(error.message, 'error');
+            notify(error.message || 'Sezon ZIP indirilemedi.', 'error');
+        } finally {
+            setDownloadingSeasonZip(false);
         }
     };
 
@@ -451,43 +425,18 @@ export default function MediaDetailPage() {
                             );
                         })}
                     </div>
-                    {user && packageTrackIds.length > 0 && (seasonArchive?.download_url ? (
-                        <a href={seasonArchive.download_url} className="bg-[#f5c518] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-bold text-[#0e1518] whitespace-nowrap">
-                            Sezon ZIP dosyasını indir
-                        </a>
-                    ) : (
+                    {user && packageTrackIds.length > 0 && (
                         <a
                             href={`/api/media/${media.id}/seasons/${selectedSeason}/zip`}
                             onClick={(e) => {
                                 e.preventDefault();
-                                if (!checkingArchive && !startingArchive) {
-                                    handleSeasonArchive();
-                                }
+                                handleSeasonZipDownload();
                             }}
-                            aria-disabled={checkingArchive || startingArchive}
-                            className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${checkingArchive || startingArchive ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
+                            aria-disabled={downloadingSeasonZip}
+                            className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${downloadingSeasonZip ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
                         >
-                            {checkingArchive || startingArchive
-                                ? 'Sezon paketi hazırlanıyor…'
-                                : 'Sezon ZIP İndir'}
+                            Sezon ZIP İndir
                         </a>
-                    ))}
-                    {user && (checkingArchive || startingArchive) && (
-                        <div className="flex w-full flex-col gap-1.5">
-                            <p aria-live="polite" className="flex justify-between gap-2 text-[13px] text-[#f9f8ff]">
-                                <span>{seasonArchive.stage || 'Kuyruğa alınıyor'}</span>
-                                <span className="text-[#f5c518]">%{seasonArchive.progress ?? 0}</span>
-                            </p>
-                            <progress
-                                max={100}
-                                value={seasonArchive.progress ?? 0}
-                                aria-label="Sezon ZIP hazırlama ilerlemesi"
-                                className="h-2 w-full overflow-hidden rounded-full accent-[#f5c518]"
-                            />
-                        </div>
-                    )}
-                    {user && seasonArchive?.status === 'failed' && seasonArchive.stage && (
-                        <p role="status" className="w-full text-[13px] text-red-300">{seasonArchive.stage}</p>
                     )}
                 </div>
             )}

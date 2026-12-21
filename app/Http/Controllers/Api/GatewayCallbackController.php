@@ -7,7 +7,6 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
-use App\Models\SeasonArchive;
 use App\Models\User;
 use App\Notifications\MediaReadyNotification;
 use App\Services\AudioFileNamer;
@@ -288,86 +287,6 @@ class GatewayCallbackController extends Controller
                 'file_size_text' => $track->file_size_text,
             ]);
         }
-
-        return response()->json(['ok' => true]);
-    }
-
-    /**
-     * Season ZIP cache build progress/completion callback.
-     */
-    public function zipCallback(Request $request): JsonResponse
-    {
-        /** @var GatewayServer $gateway */
-        $gateway = $request->attributes->get('gateway_server');
-
-        $validated = $request->validate([
-            'archive_uuid' => ['required', 'string'],
-            'status' => ['required', 'string', 'in:processing,ready,failed,cancelled'],
-            'progress' => ['nullable', 'integer', 'min:0', 'max:100'],
-            'stage' => ['nullable', 'string', 'max:160'],
-            'file_path' => ['nullable', 'string', 'max:1000'],
-            'file_size_bytes' => ['nullable', 'integer', 'min:0'],
-            'sha256' => ['nullable', 'string', 'size:64'],
-            'error' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        $archive = SeasonArchive::where('uuid', $validated['archive_uuid'])->first();
-        if (! $archive) {
-            return response()->json(['ok' => true, 'ignored' => 'archive_not_found']);
-        }
-
-        $status = $validated['status'];
-        if ($status === 'processing') {
-            $archive->update([
-                'status' => 'processing',
-                'progress' => max((int) $archive->progress, (int) ($validated['progress'] ?? 0)),
-                'stage' => $validated['stage'] ?? $archive->stage,
-            ]);
-
-            return response()->json(['ok' => true]);
-        }
-
-        if ($status === 'ready') {
-            $archive->update([
-                'gateway_server_id' => $archive->gateway_server_id ?: $gateway->id,
-                'file_path' => $validated['file_path'] ?? $archive->file_path,
-                'status' => 'ready',
-                'progress' => 100,
-                'stage' => 'İndirmeye hazır',
-                'expires_at' => now()->addDays(3),
-            ]);
-
-            if (! empty($validated['file_path'])) {
-                GatewayFileReplica::updateOrCreate(
-                    [
-                        'gateway_server_id' => $gateway->id,
-                        'fileable_type' => $archive->getMorphClass(),
-                        'fileable_id' => $archive->id,
-                    ],
-                    [
-                        'file_path' => $validated['file_path'],
-                        'file_size_bytes' => $validated['file_size_bytes'] ?? null,
-                        'sha256' => $validated['sha256'] ?? null,
-                        'status' => GatewayFileReplica::STATUS_READY,
-                        'verified_at' => now(),
-                    ],
-                );
-            }
-
-            $archive->requesters()->each(fn (User $user) => $user->notify(new MediaReadyNotification(
-                'Sezon ZIP paketi hazır',
-                $archive->archive_name,
-                route('season-archives.download', ['uuid' => $archive->uuid], false),
-            )));
-
-            return response()->json(['ok' => true]);
-        }
-
-        $archive->update([
-            'status' => $status,
-            'stage' => mb_substr((string) ($validated['error'] ?: ($validated['stage'] ?: ($status === 'cancelled' ? 'İptal edildi' : 'ZIP paketi hazırlanamadı'))), 0, 160),
-            'expires_at' => now()->addDays(3),
-        ]);
 
         return response()->json(['ok' => true]);
     }

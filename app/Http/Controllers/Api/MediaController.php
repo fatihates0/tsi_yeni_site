@@ -3,26 +3,21 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Jobs\BuildSeasonArchive;
 use App\Models\AudioCodec;
 use App\Models\AudioTrack;
 use App\Models\DownloadLog;
 use App\Models\Favorite;
 use App\Models\MediaItem;
-use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\CatalogReadiness;
 use App\Services\MediaDownloadService;
 use App\Services\VipAccessService;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 class MediaController extends Controller
@@ -335,15 +330,7 @@ class MediaController extends Controller
             'data' => $item,
             'similar' => $similar,
             'seasons' => $readiness->archiveSeasons($item),
-            'season_archives' => $user && $item->type !== 'movie'
-                ? SeasonArchive::availableTo($user->id)->where('media_item_id', $item->id)
-                    ->whereIn('status', ['queued', 'processing', 'ready'])->unexpired()->latest('id')
-                    ->get()->unique('season')->map(fn (SeasonArchive $archive) => [
-                        'season' => $archive->season,
-                        'track_ids' => $archive->track_ids,
-                        ...$archive->clientStatus(),
-                    ])->values()
-                : [],
+            'season_archives' => [],
         ]);
     }
 
@@ -506,14 +493,10 @@ class MediaController extends Controller
     ): void {
         DB::transaction(function () use ($user, $media, $season, $tracks, $ip, $vip): void {
             $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            if ($denial = $vip->checkCanCreateSeasonArchive($account, $ip)) {
-                abort(429, $denial);
-            }
             if ($denial = $vip->checkCanDownloadSeasonArchive($account, $ip)) {
                 abort(429, $denial);
             }
             if ($account->role !== 'admin') {
-                $vip->incrementUsageAtomic($account, 'zip');
                 $vip->incrementUsageAtomic($account, 'zip_download');
             }
             $media->increment('download_count');
@@ -545,22 +528,15 @@ class MediaController extends Controller
         );
 
         $streamDownload = $downloads->issueSeasonZipStreamGatewayDownload($user, $tracks, $archiveName, $request->ip());
-        if ($streamDownload !== null) {
-            if ($request->isMethod('GET')) {
-                $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
-            }
-
-            return redirect()->away($streamDownload['url'])->header('Cache-Control', 'private, no-store');
+        if ($streamDownload === null) {
+            abort(422, 'Bu sezon için anlık ZIP akışı şu anda kullanılamıyor.');
         }
 
-        $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
-        $archive = SeasonArchive::where('destination_key', $destination)->first();
-        if ($archive && $archive->status === 'ready' && $archive->expires_at?->isFuture() && $archive->track_ids === $tracks->modelKeys()) {
-            return redirect()->to(route('season-archives.download', ['uuid' => $archive->uuid], false))
-                ->header('Cache-Control', 'private, no-store');
+        if ($request->isMethod('GET')) {
+            $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
         }
 
-        abort(409, 'Bu sezon paketi için önce hazırlama başlatılmalıdır.');
+        return redirect()->away($streamDownload['url'])->header('Cache-Control', 'private, no-store');
     }
 
     public function downloadSeasonZip(
@@ -578,157 +554,22 @@ class MediaController extends Controller
             $downloads,
             $readiness
         );
-        $trackIds = $tracks->modelKeys();
 
-        // Prefer instant on-the-fly ZIP streaming when all season tracks are served by an active Go Gateway.
         $streamDownload = $downloads->issueSeasonZipStreamGatewayDownload($user, $tracks, $archiveName, $request->ip());
-        if ($streamDownload !== null) {
-            $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
-
-            return response()->json([
-                'status' => 'ready',
-                'progress' => 100,
-                'stage' => 'Anlık ZIP akışı hazır',
-                'archive_name' => $archiveName,
-                'download_url' => $streamDownload['url'],
-                'stream' => true,
-            ]);
+        if ($streamDownload === null) {
+            abort(422, 'Bu sezon için anlık ZIP akışı şu anda kullanılamıyor.');
         }
 
-        $destination = SeasonArchive::destinationPath($imdbId, $archiveName);
-        $gatewayServerId = $tracks->pluck('gateway_server_id')->filter()->countBy()->sortDesc()->keys()->first();
+        $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
 
-        [$archive, $enqueue] = DB::transaction(function () use ($request, $user, $media, $imdbId, $season, $trackIds, $archiveName, $destination, $gatewayServerId, $vip): array {
-            $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $archive = SeasonArchive::where('destination_key', $destination)->lockForUpdate()->first();
-            $active = $archive && in_array($archive->status, ['queued', 'processing'], true);
-            $ready = $archive?->status === 'ready' && $archive->expires_at?->isFuture();
-
-            if (($active || $ready) && $archive->track_ids === $trackIds) {
-                if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
-                    abort(429, $denial);
-                }
-                $archive->requesters()->syncWithoutDetaching([$account->id]);
-
-                return [$archive, false];
-            }
-
-            abort_if($active, 409, 'Sezonun önceki paketi hazırlanıyor. Tamamlandığında tekrar deneyin.');
-
-            if ($denial = $vip->checkCanCreateSeasonArchive($account, $request->ip())) {
-                abort(429, $denial);
-            }
-            if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
-                abort(429, $denial);
-            }
-
-            $expired = $archive?->expires_at?->isPast() || in_array($archive?->status, ['failed', 'cancelled'], true);
-            $archive ??= new SeasonArchive(['uuid' => (string) Str::uuid(), 'destination_key' => $destination]);
-            $archive->fill([
-                'media_item_id' => $media->id,
-                'gateway_server_id' => $gatewayServerId,
-                'imdb_id' => $imdbId,
-                'season' => $season,
-                'track_ids' => $trackIds,
-                'archive_name' => $archiveName,
-                'status' => 'queued',
-                'progress' => 0,
-                'stage' => 'Kuyrukta bekliyor',
-                'last_download_at' => null,
-                'expires_at' => null,
-            ])->save();
-            if ($expired) {
-                $archive->requesters()->detach();
-            }
-            $archive->requesters()->syncWithoutDetaching([$user->id]);
-
-            return [$archive, true];
-        }, 3);
-
-        if ($enqueue) {
-            Cache::forget(BuildSeasonArchive::cancelCacheKey($archive->uuid));
-            $job = new BuildSeasonArchive($archive->uuid);
-            try {
-                dispatch($job);
-            } catch (\Throwable $error) {
-                $job->failed($error);
-                throw $error;
-            }
-            if ($user->role !== 'admin') {
-                $vip->incrementUsageAtomic($user, 'zip');
-            }
-            $archive->refresh();
-        }
-
-        return response()->json($archive->clientStatus(), 202);
-    }
-
-    public function showSeasonArchive(Request $request, string $uuid): JsonResponse
-    {
-        $archive = $this->ownedSeasonArchive($request, $uuid)->first();
-        abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
-
-        return response()->json($archive->clientStatus());
-    }
-
-    public function downloadSeasonArchive(Request $request, string $uuid, MediaDownloadService $downloads, VipAccessService $vip): Response
-    {
-        abort_unless($request->isMethod('GET'), 405);
-
-        // Step 1: Resolve archive & validate without holding DB locks across network calls.
-        $archive = $this->ownedSeasonArchive($request, $uuid)
-            ->with(['gatewayServer'])
-            ->first();
-        abort_unless($archive !== null, 404, 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.');
-        abort_unless($archive->status === 'ready', 409, 'Sezon paketi henüz hazır değil.');
-        abort_unless($archive->file_path, 404, 'Sezon paketi depolamada bulunamadı.');
-
-        $tracks = AudioTrack::with('mediaItem')->where('media_item_id', $archive->media_item_id)
-            ->whereIn('id', $archive->track_ids)->get();
-        abort_unless($tracks->isNotEmpty() && $tracks->count() === count($archive->track_ids), 404, 'Sezon paketindeki ses dosyaları değişti.');
-
-        // Step 2: Prepare response outside DB transaction (zero locks during remote storage/gateway calls).
-        $gatewayDownload = $downloads->issueSeasonArchiveGatewayDownload($request->user(), $archive, $request->ip());
-        $response = $gatewayDownload !== null
-            ? redirect()->away($gatewayDownload['url'])->header('Cache-Control', 'private, no-store')
-            : $downloads->seasonArchiveResponse($archive);
-
-        // Step 3: Atomically check/increment VIP quota and record download metadata.
-        DB::transaction(function () use ($request, $archive, $tracks, $downloads, $vip): void {
-            $account = User::whereKey($request->user()->id)->lockForUpdate()->firstOrFail();
-            if ($denial = $vip->checkCanDownloadSeasonArchive($account, $request->ip())) {
-                abort(429, $denial);
-            }
-            foreach ($tracks as $track) {
-                $downloads->authorize($account, $track, $request->ip(), false);
-            }
-
-            if ($account->role !== 'admin') {
-                $vip->incrementUsageAtomic($account, 'zip_download');
-            }
-            $downloadedAt = now();
-            $archive->update(['last_download_at' => $downloadedAt, 'expires_at' => $downloadedAt->copy()->addDays(3)]);
-            $media = $tracks->first()->mediaItem;
-            $media->increment('download_count');
-            DownloadLog::create([
-                'user_id' => $account->id,
-                'media_item_id' => $media->id,
-                'title' => "{$media->title} (Sezon {$archive->season} ZIP)",
-                'format_label' => "ZIP • {$tracks->count()} Ses",
-                'progress' => 100,
-                'poster_url' => $media->poster_url,
-            ]);
-        }, 3);
-
-        return $response;
-    }
-
-    private function ownedSeasonArchive(Request $request, string $uuid): Builder
-    {
-        $user = $request->user();
-        abort_unless($user, 401, 'Sezon paketi indirmek için giriş yapın.');
-
-        return SeasonArchive::where('uuid', $uuid)->availableTo($user->id)->unexpired();
+        return response()->json([
+            'status' => 'ready',
+            'progress' => 100,
+            'stage' => 'Anlık ZIP akışı hazır',
+            'archive_name' => $archiveName,
+            'download_url' => $streamDownload['url'],
+            'stream' => true,
+        ]);
     }
 
     public function actorProfile(string $name): JsonResponse

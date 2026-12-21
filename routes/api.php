@@ -29,8 +29,6 @@ Route::get('/tracks/{trackId}/stream', [MediaController::class, 'streamTrack'])-
 Route::get('/subtitles/{subtitleId}/stream', [MediaController::class, 'streamSubtitle']);
 Route::get('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'streamSeasonZip'])->whereNumber(['mediaId', 'season'])->name('media.seasons.zip.stream');
 Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'downloadSeasonZip'])->whereNumber(['mediaId', 'season'])->middleware('throttle:user-writes');
-Route::get('/season-archives/{uuid}', [MediaController::class, 'showSeasonArchive'])->whereUuid('uuid')->name('season-archives.show');
-Route::get('/season-archives/{uuid}/download', [MediaController::class, 'downloadSeasonArchive'])->whereUuid('uuid')->name('season-archives.download');
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
@@ -98,7 +96,6 @@ Route::prefix('gateway/v1')->group(function () {
         Route::post('/telemetry', [GatewayCallbackController::class, 'telemetry']);
         Route::post('/callbacks/analysis', [GatewayCallbackController::class, 'analysisCallback']);
         Route::post('/callbacks/convert', [GatewayCallbackController::class, 'convertCallback']);
-        Route::post('/callbacks/zip', [GatewayCallbackController::class, 'zipCallback']);
         Route::post('/callbacks/upload', [GatewayCallbackController::class, 'uploadCallback']);
         Route::post('/callbacks/transfer', [GatewayCallbackController::class, 'transferCallback']);
     });
@@ -115,12 +112,6 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate'])->middleware('permission:media.edit');
     Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump'])->middleware('permission:media.bump');
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy'])->middleware('permission:media.delete');
-    Route::get('/media/{mediaId}/season-archives', [AdminController::class, 'mediaSeasonArchives'])->whereNumber('mediaId')->middleware('permission:media.archives.view');
-    Route::get('/season-archives', [AdminController::class, 'seasonArchivesIndex'])->middleware('permission:media.archives.view');
-    Route::post('/season-archives/bulk-delete', [AdminController::class, 'seasonArchiveBulkDestroy'])->middleware('permission:media.archives.manage');
-    Route::get('/season-archives/{uuid}/download', [AdminController::class, 'seasonArchiveDownload'])->whereUuid('uuid')->middleware('permission:media.archives.view');
-    Route::post('/season-archives/{uuid}/cancel', [AdminController::class, 'seasonArchiveCancel'])->whereUuid('uuid')->middleware('permission:media.archives.manage');
-    Route::delete('/season-archives/{uuid}', [AdminController::class, 'seasonArchiveDestroy'])->whereUuid('uuid')->middleware('permission:media.archives.manage');
     Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign'])->middleware('permission:media.tracks.manage');
     Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete'])->middleware('permission:media.tracks.manage');
     Route::post('/media/{mediaId}/tracks/chunk', [AdminController::class, 'trackChunkUpload'])->middleware('permission:media.tracks.manage');

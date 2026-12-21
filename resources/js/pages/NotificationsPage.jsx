@@ -146,22 +146,6 @@ export default function NotificationsPage() {
         }
         if (expired || !item.data?.url) return;
 
-        const match = item.data.url.match(/^\/api\/season-archives\/([0-9a-f-]+)\/download$/i);
-        if (match) {
-            try {
-                const statusRes = await api.get(`/season-archives/${match[1]}`);
-                if (statusRes?.status && statusRes.status !== 'ready') {
-                    notify('Bu paketlenmiş ZIP dosyası henüz indirmeye hazır değil.', 'error');
-                    return;
-                }
-            } catch (err) {
-                notify(err.message || 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.', 'error');
-                return;
-            }
-            window.location.assign(item.data.url);
-            return;
-        }
-
         if (item.data.url.startsWith('/api/')) {
             window.location.assign(item.data.url);
             return;

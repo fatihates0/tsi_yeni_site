@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\GatewayServer;
-use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use App\Models\User;
 use Closure;
@@ -108,38 +107,6 @@ class MediaDownloadService
     }
 
     /**
-     * Issue a signed Gateway download URL for a cached season archive ZIP.
-     *
-     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
-     */
-    public function issueSeasonArchiveGatewayDownload(User $user, SeasonArchive $archive, ?string $ip = null): ?array
-    {
-        $selected = $this->resolveGateway($archive);
-        if (! $selected) {
-            return null;
-        }
-
-        $policy = $this->vip->downloadPolicy($user);
-        $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
-        $issued = $this->gatewayTokens->issueDownloadUrl($selected['gateway'], [
-            'uid' => (int) $user->id,
-            'kind' => 'zip_cached',
-            'path' => $selected['file_path'],
-            'name' => $archive->archive_name ?: basename($selected['file_path']),
-            'max_bps' => $policy['max_bps'],
-            'max_conns' => $policy['max_conns'],
-            'prio' => $policy['prio'],
-            'ip' => $this->tokenBoundIp($ip),
-            'exp' => now()->addSeconds($ttl)->timestamp,
-            'archive_uuid' => (string) $archive->uuid,
-        ]);
-
-        $issued['gateway'] = $selected['gateway'];
-
-        return $issued;
-    }
-
-    /**
      * Issue an on-the-fly ZIP streaming Gateway URL when all tracks are available on one Gateway.
      *
      * @param  Collection<int, AudioTrack>  $tracks
@@ -160,7 +127,6 @@ class MediaDownloadService
         /** @var GatewayServer|null $gateway */
         $gateway = null;
         $items = [];
-        $hashParts = [];
         $usedNames = [];
 
         $uniqueEntry = static function (string $entry) use (&$usedNames): string {
@@ -195,7 +161,6 @@ class MediaDownloadService
                 'path' => (string) $selected['file_path'],
                 'name' => $uniqueEntry($fileName),
             ];
-            $hashParts[] = $track->id.':'.$selected['file_path'];
 
             foreach ($track->subtitles as $subtitle) {
                 $subSelected = $this->resolveGateway($subtitle);
@@ -207,7 +172,6 @@ class MediaDownloadService
                     'path' => (string) $subSelected['file_path'],
                     'name' => $uniqueEntry("subtitles/{$subName}"),
                 ];
-                $hashParts[] = 'sub:'.$subtitle->id.':'.$subSelected['file_path'];
             }
         }
 
@@ -217,35 +181,6 @@ class MediaDownloadService
 
         $policy = $this->vip->downloadPolicy($user);
         $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
-        $totalBytes = (int) $tracks->sum('file_size_bytes');
-
-        // Prefer cached physical Store-mode ZIP (<= 4 GB) so IDM/browsers get Accept-Ranges: bytes + multi-connection speed.
-        if ($totalBytes <= 4 * 1024 * 1024 * 1024) {
-            $hash = substr(hash('sha256', implode('|', $hashParts)), 0, 12);
-            $destPath = 'season-archives/'.preg_replace('/\.zip$/i', '', $archiveName).'_'.$hash.'.zip';
-            $ensured = app(GatewayClientService::class)->ensureZip($gateway, [
-                'dest_path' => $destPath,
-                'archive_name' => $archiveName,
-                'mode' => 'store',
-                'items' => $items,
-            ]);
-            if ($ensured !== null && ! empty($ensured['file_path'])) {
-                $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
-                    'uid' => (int) $user->id,
-                    'kind' => 'zip_cached',
-                    'path' => (string) $ensured['file_path'],
-                    'name' => $archiveName,
-                    'max_bps' => $policy['max_bps'],
-                    'max_conns' => $policy['max_conns'],
-                    'prio' => $policy['prio'],
-                    'ip' => $this->tokenBoundIp($ip),
-                    'exp' => now()->addSeconds($ttl)->timestamp,
-                ]);
-                $issued['gateway'] = $gateway;
-
-                return $issued;
-            }
-        }
 
         $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
             'uid' => (int) $user->id,
@@ -306,17 +241,6 @@ class MediaDownloadService
         }
 
         abort_unless(Storage::disk('local')->exists($path), 404, 'Dosya depolamada bulunamadı.');
-    }
-
-    public function seasonArchiveResponse(SeasonArchive $archive): Response
-    {
-        $this->assertFileExists($archive->file_path);
-
-        return response()->download(
-            Storage::disk('local')->path($archive->file_path),
-            $archive->archive_name,
-            ['Content-Type' => 'application/zip', 'Cache-Control' => 'private, no-store']
-        );
     }
 
     /** @param iterable<AudioTrack> $tracks */

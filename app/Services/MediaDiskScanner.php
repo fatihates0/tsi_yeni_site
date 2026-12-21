@@ -7,7 +7,6 @@ use App\Models\AudioTrack;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
-use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -151,67 +150,6 @@ class MediaDiskScanner
                 $counts['audio']++;
             }
 
-            foreach ($zipInventory as [$gateway, $file]) {
-                $path = ltrim(str_replace('\\', '/', (string) $file['path']), '/');
-                $size = (int) ($file['size'] ?? 0);
-                $name = basename($path);
-                $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-                $destinationKey = SeasonArchive::destinationPath($imdb, $name);
-                $season = $extension === 'zip' ? $this->parseZipSeason($name) : null;
-
-                if (! $season
-                    || mb_strlen($name) > 255
-                    || mb_strlen($path) > 1000
-                    || mb_strlen($destinationKey) > 295
-                    || SeasonArchive::where('gateway_server_id', $gateway->id)->where('file_path', $path)->exists()) {
-                    $counts['skipped']++;
-
-                    continue;
-                }
-
-                $existing = SeasonArchive::where('destination_key', $destinationKey)->first();
-                if ($existing && $existing->status !== 'failed') {
-                    $counts['skipped']++;
-
-                    continue;
-                }
-
-                $trackIds = $media->tracks()
-                    ->where('season_number', $season)
-                    ->whereNotNull('file_path')
-                    ->orderBy('id')
-                    ->pluck('id')
-                    ->all();
-
-                $attributes = [
-                    'media_item_id' => $media->id,
-                    'gateway_server_id' => $gateway->id,
-                    'imdb_id' => $imdb,
-                    'season' => $season,
-                    'track_ids' => $trackIds,
-                    'archive_name' => $name,
-                    'file_path' => $path,
-                    'status' => 'ready',
-                    'progress' => 100,
-                    'stage' => 'İndirmeye hazır',
-                    'expires_at' => now()->addDays(3),
-                ];
-
-                if ($existing) {
-                    $existing->update($attributes);
-                    $archive = $existing;
-                } else {
-                    $archive = SeasonArchive::create([
-                        'uuid' => (string) Str::uuid(),
-                        'destination_key' => $destinationKey,
-                        ...$attributes,
-                    ]);
-                }
-                $this->upsertReplica($gateway->id, $archive, $path, $size);
-
-                $counts['zips']++;
-            }
-
             return $counts;
         });
 
@@ -222,7 +160,7 @@ class MediaDiskScanner
         return $result;
     }
 
-    private function upsertReplica(int $gatewayId, AudioTrack|TrackSubtitle|SeasonArchive $model, string $path, int $size): void
+    private function upsertReplica(int $gatewayId, AudioTrack|TrackSubtitle $model, string $path, int $size): void
     {
         GatewayFileReplica::updateOrCreate(
             [

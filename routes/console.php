@@ -47,11 +47,6 @@ Schedule::command('converter:clean-expired')
     ->hourly()
     ->withoutOverlapping(10);
 
-Schedule::command('season-archives:clean-expired')
-    ->hourly()
-    ->withoutOverlapping(55)
-    ->onOneServer();
-
 Schedule::call([AuditMediaStorage::class, 'start'])->name('audit-media-storage')->dailyAt('04:00')->onOneServer();
 
 // Hourly VIP expiry sweep.

@@ -69,16 +69,6 @@ class MediaItem extends Model
         return $this->hasMany(TrackSubtitle::class)->whereNull('audio_track_id');
     }
 
-    public function seasonArchives(): HasMany
-    {
-        return $this->hasMany(SeasonArchive::class);
-    }
-
-    public function activeSeasonArchives(): HasMany
-    {
-        return $this->hasMany(SeasonArchive::class)->whereIn('status', ['queued', 'processing']);
-    }
-
     public function comments(): HasMany
     {
         return $this->hasMany(Comment::class)->latest();

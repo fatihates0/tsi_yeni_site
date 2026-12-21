@@ -6,7 +6,6 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
-use App\Models\SeasonArchive;
 use App\Models\TrackSubtitle;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -57,7 +56,7 @@ class GatewaySelectorService
             }
         }
 
-        if ($model instanceof AudioTrack || $model instanceof TrackSubtitle || $model instanceof SeasonArchive || $model instanceof ConversionJob) {
+        if ($model instanceof AudioTrack || $model instanceof TrackSubtitle || $model instanceof ConversionJob) {
             if ($model instanceof AudioTrack) {
                 $replicas = GatewayFileReplica::with('gatewayServer')
                     ->where('fileable_type', $model->getMorphClass())

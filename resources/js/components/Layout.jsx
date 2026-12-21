@@ -572,21 +572,8 @@ export default function Layout({ children }) {
                                             if (expired) {
                                                 return <button type="button" key={item.id} onClick={() => readNotification(item.id)} className={itemClass + ' text-left'}>{content}<span>Paketin süresi doldu.</span></button>;
                                             }
-                                            const handleApiNotification = async () => {
+                                            const handleApiNotification = () => {
                                                 open();
-                                                const match = item.data.url.match(/^\/api\/season-archives\/([0-9a-f-]+)\/download$/i);
-                                                if (match) {
-                                                    try {
-                                                        const statusRes = await api.get(`/season-archives/${match[1]}`);
-                                                        if (statusRes?.status && statusRes.status !== 'ready') {
-                                                            notify('Bu paketlenmiş ZIP dosyası henüz indirmeye hazır değil.', 'error');
-                                                            return;
-                                                        }
-                                                    } catch (err) {
-                                                        notify(err.message || 'Bu paketlenmiş ZIP dosyası süresi dolmuş veya silinmiş.', 'error');
-                                                        return;
-                                                    }
-                                                }
                                                 window.location.assign(item.data.url);
                                             };
 
