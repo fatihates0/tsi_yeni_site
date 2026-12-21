@@ -11,6 +11,7 @@ use App\Models\VipInstallment;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
+use App\Services\Invitation\InvitationVipService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -893,6 +894,16 @@ class VipAccessService
                 'meta' => ! empty($meta) ? $meta : null,
             ]);
 
+            if ($plan !== null && in_array($action, ['assigned', 'renewed', 'upgraded'], true)) {
+                DB::afterCommit(function () use ($locked, $plan, $action): void {
+                    try {
+                        app(InvitationVipService::class)->handlePlanAssigned($locked, $plan, $action);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                });
+            }
+
             return $locked->fresh(['vipPlanRef.audioCodecs', 'installmentTargetPlan']);
         });
     }
@@ -1195,6 +1206,17 @@ class VipAccessService
                 'previous_expires_at' => $locked->vip_expires_at,
                 'note' => 'VIP üyelik süresi dolduğu için sistem tarafından otomatik sonlandırıldı.',
             ]);
+
+            if ($locked->vip_plan_id !== null) {
+                $expiredPlan = VipPlan::find($locked->vip_plan_id);
+                DB::afterCommit(function () use ($locked, $expiredPlan): void {
+                    try {
+                        app(InvitationVipService::class)->handlePlanExpired($locked, $expiredPlan);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                });
+            }
         });
     }
 

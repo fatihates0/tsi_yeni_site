@@ -19,6 +19,7 @@ import {
     LifeBuoy,
     Gauge,
     PlusCircle,
+    Ticket,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
@@ -52,6 +53,7 @@ const NAV_SECTIONS = [
         items: [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
             { to: '/limits', label: 'Limitlerim', icon: Gauge },
+            { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },
             { to: '/vip', label: 'VIP Paketler', icon: Crown },
             { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
             { to: '/settings', label: 'Profilim', icon: User },

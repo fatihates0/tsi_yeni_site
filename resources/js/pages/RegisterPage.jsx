@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Check, EyeOff, Loader2, X } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Check, EyeOff, Loader2, Ticket, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
 export default function RegisterPage() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const { setUser, notify } = useApp();
 
     const [name, setName] = useState('');
@@ -14,11 +15,26 @@ export default function RegisterPage() {
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [passwordConfirmation, setPasswordConfirmation] = useState('');
+    const [inviteCode, setInviteCode] = useState(() => (searchParams.get('invite') || '').toUpperCase().trim());
+    const [policy, setPolicy] = useState({ registration_mode: 'open', invite_required: false, is_closed: false });
     const [terms, setTerms] = useState(true);
     const [showPass, setShowPass] = useState(false);
     const [showPassConfirm, setShowPassConfirm] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
+
+    useEffect(() => {
+        const initialInvite = searchParams.get('invite') || '';
+        const query = initialInvite ? `?invite=${encodeURIComponent(initialInvite)}` : '';
+        api.get(`/auth/registration-policy${query}`)
+            .then((res) => {
+                setPolicy(res);
+                if (res.invite_valid === false && res.invite_message) {
+                    setError(res.invite_message);
+                }
+            })
+            .catch(() => {});
+    }, [searchParams]);
 
     useEffect(() => {
         const trimmed = name.trim();
@@ -76,7 +92,13 @@ export default function RegisterPage() {
                 password,
                 password_confirmation: passwordConfirmation,
                 terms,
+                invite_code: inviteCode.trim() || null,
             });
+            if (res.pending_approval) {
+                notify(res.message);
+                navigate('/login');
+                return;
+            }
             setUser(res.user);
             notify(res.message);
             navigate('/');
@@ -116,8 +138,8 @@ export default function RegisterPage() {
                     <div className="flex flex-col gap-[8px]">
                         {[
                             'Günlük ücretsiz Türkçe ses dosyası indirme',
-                            'Favori film & dizi ses dosyalarını kaydetme',
-                            'FFmpeg ile anında format ve FPS dönüştürme',
+                            'Film & dizi içeriklerini favorileme',
+                            'Türkçe ses dosyalarını anında format ve FPS dönüştürme',
                         ].map((item) => (
                             <div key={item} className="flex items-center gap-[10px]">
                                 <img src="/assets/figma/586a9ac50209fc4a.svg" alt="" className="size-[16px] shrink-0" />
@@ -203,6 +225,32 @@ export default function RegisterPage() {
                         />
                     </div>
 
+                    {policy.is_closed ? (
+                        <div className="rounded-[12px] border border-[#ef4444]/40 bg-[#ef4444]/10 px-[14px] py-[12px] text-[12px] text-[#fca5a5]">
+                            Yeni üye kayıtları şu anda kapalıdır.
+                        </div>
+                    ) : (
+                        <div className="flex flex-col gap-[6px]">
+                            <div className="flex items-center justify-between">
+                                <label className="font-medium text-[#f9f8ff] text-[12px] flex items-center gap-[6px]">
+                                    <Ticket className="size-[13px] text-[#f5c518]" />
+                                    Davetiye Kodu
+                                </label>
+                                <span className="text-[11px] text-[#959ca3]">
+                                    {policy.invite_required ? 'Zorunlu' : 'İsteğe bağlı'}
+                                </span>
+                            </div>
+                            <input
+                                type="text"
+                                required={policy.invite_required}
+                                value={inviteCode}
+                                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                                placeholder="TSI-XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"
+                                className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-[14px] py-[12px] text-[#f9f8ff] placeholder-[#959ca3] text-[13px] font-mono outline-none transition-colors"
+                            />
+                        </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
                         <div className="flex flex-col gap-[6px]">
                             <label className="font-medium text-[#f9f8ff] text-[12px]">Şifre</label>
@@ -276,7 +324,7 @@ export default function RegisterPage() {
 
                     <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || policy.is_closed}
                         className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 py-[14px] rounded-[14px] font-bold text-[#0e1518] text-[14px] w-full cursor-pointer transition-all"
                     >
                         {submitting ? 'Hesap Oluşturuluyor...' : 'Kayıt Ol'}

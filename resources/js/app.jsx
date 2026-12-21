@@ -12,6 +12,7 @@ import ComingSoonPage from './pages/ComingSoonPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
 import LimitsPage from './pages/LimitsPage';
+import InvitationsPage from './pages/InvitationsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import AudioRequestsPage from './pages/AudioRequestsPage';
 import MediaDetailPage from './pages/MediaDetailPage';
@@ -32,6 +33,7 @@ import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
+import AdminInvitationsPage from './pages/admin/AdminInvitationsPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminGatewaysPage from './pages/admin/AdminGatewaysPage';
 import AdminTrafficPage from './pages/admin/AdminTrafficPage';
@@ -67,6 +69,7 @@ function App() {
                     <Route path="/admin/support/:uuid" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/audio-requests" element={<ProtectedAdminRoute permission="audio_requests.view"><AdminAudioRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/users" element={<ProtectedAdminRoute permission="users.view"><AdminUsersPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/invitations" element={<ProtectedAdminRoute permission="invitations.view"><AdminInvitationsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/vip" element={<ProtectedAdminRoute permission="vip.view"><AdminVipPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/gateways" element={<ProtectedAdminRoute permission="gateways.view"><AdminGatewaysPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/traffic" element={<ProtectedAdminRoute permission="gateways.traffic.view"><AdminTrafficPage /></ProtectedAdminRoute>} />
@@ -91,6 +94,7 @@ function App() {
                                     <Route path="/support" element={<SupportCenterPage />} />
                                     <Route path="/support/:uuid" element={<SupportCenterPage />} />
                                     <Route path="/limits" element={<LimitsPage />} />
+                                    <Route path="/invitations" element={<InvitationsPage />} />
                                     <Route path="/notifications" element={<NotificationsPage />} />
                                     <Route path="/audio-requests" element={<AudioRequestsPage />} />
                                     <Route path="/movie/:slug" element={<MediaDetailPage />} />

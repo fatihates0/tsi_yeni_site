@@ -59,3 +59,15 @@ Schedule::command('gateway:clean-pending-deletions')
     ->hourly()
     ->withoutOverlapping(10)
     ->onOneServer();
+
+// Hourly expiration of due invitations and release of unused reserved quota.
+Schedule::command('invitations:expire')
+    ->hourly()
+    ->withoutOverlapping(10)
+    ->onOneServer();
+
+// Daily periodic invitation quota grants for VIP plans and roles.
+Schedule::command('invitations:process-periodic-grants')
+    ->dailyAt('02:30')
+    ->withoutOverlapping(15)
+    ->onOneServer();

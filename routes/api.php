@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\Admin\AdminInvitationController;
 use App\Http\Controllers\Api\Admin\AdminRbacController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminVipController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\GatewayAdminController;
 use App\Http\Controllers\Api\GatewayCallbackController;
+use App\Http\Controllers\Api\InvitationController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
@@ -74,7 +76,13 @@ Route::post('/notifications/{id}/read', [NotificationController::class, 'read'])
 Route::delete('/notifications', [NotificationController::class, 'destroyAll'])->middleware('throttle:user-writes');
 Route::delete('/notifications/{id}', [NotificationController::class, 'destroy'])->whereUuid('id')->middleware('throttle:user-writes');
 
+// User Invitations
+Route::get('/invitations', [InvitationController::class, 'index']);
+Route::post('/invitations', [InvitationController::class, 'store'])->middleware('throttle:user-writes');
+Route::post('/invitations/{id}/revoke', [InvitationController::class, 'revoke'])->whereNumber('id')->middleware('throttle:user-writes');
+
 // Auth Endpoints
+Route::get('/auth/registration-policy', [AuthController::class, 'registrationPolicy'])->middleware('throttle:auth-lookup');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
 Route::get('/auth/check-username', [AuthController::class, 'checkUsername'])->middleware('throttle:auth-lookup');
@@ -244,4 +252,25 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     // Audit Logs
     Route::get('/audit-logs', [AdminAuditLogController::class, 'index'])->middleware('permission:audit_logs.view');
     Route::get('/audit-logs/filters', [AdminAuditLogController::class, 'filters'])->middleware('permission:audit_logs.view');
+
+    // Invitation System Management
+    Route::get('/invitations', [AdminInvitationController::class, 'index'])->middleware('permission:invitations.view');
+    Route::get('/invitations/reports', [AdminInvitationController::class, 'reports'])->middleware('permission:invitations.view');
+    Route::get('/invitations/export', [AdminInvitationController::class, 'export'])->middleware('permission:invitations.export');
+    Route::get('/invitations/tree', [AdminInvitationController::class, 'tree'])->middleware('permission:invitations.tree.view');
+    Route::get('/invitations/users/{userId}/profile', [AdminInvitationController::class, 'userProfile'])->whereNumber('userId')->middleware('permission:invitations.tree.view');
+    Route::get('/invitations/settings', [AdminInvitationController::class, 'settings'])->middleware('permission:invitations.settings.manage');
+    Route::put('/invitations/settings', [AdminInvitationController::class, 'updateSettings'])->middleware('permission:invitations.settings.manage');
+    Route::get('/invitations/rules', [AdminInvitationController::class, 'rulesIndex'])->middleware('permission:invitations.settings.manage');
+    Route::post('/invitations/rules', [AdminInvitationController::class, 'ruleStore'])->middleware('permission:invitations.settings.manage');
+    Route::put('/invitations/rules/{id}', [AdminInvitationController::class, 'ruleUpdate'])->whereNumber('id')->middleware('permission:invitations.settings.manage');
+    Route::delete('/invitations/rules/{id}', [AdminInvitationController::class, 'ruleDestroy'])->whereNumber('id')->middleware('permission:invitations.settings.manage');
+    Route::get('/invitations/logs', [AdminInvitationController::class, 'logs'])->middleware('permission:invitations.logs.view');
+    Route::post('/invitations', [AdminInvitationController::class, 'store'])->middleware('permission:invitations.create');
+    Route::get('/invitations/{id}', [AdminInvitationController::class, 'show'])->whereNumber('id')->middleware('permission:invitations.view');
+    Route::post('/invitations/{id}/revoke', [AdminInvitationController::class, 'revoke'])->whereNumber('id')->middleware('permission:invitations.revoke');
+    Route::post('/invitations/users/{userId}/balance', [AdminInvitationController::class, 'manageUserBalance'])->whereNumber('userId')->middleware('permission:invitations.balance.manage');
+    Route::post('/invitations/bulk-grant', [AdminInvitationController::class, 'bulkGrant'])->middleware('permission:invitations.bulk.manage');
+    Route::post('/invitations/pending-users/{userId}/approve', [AdminInvitationController::class, 'approveUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
+    Route::post('/invitations/pending-users/{userId}/reject', [AdminInvitationController::class, 'rejectUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
 });

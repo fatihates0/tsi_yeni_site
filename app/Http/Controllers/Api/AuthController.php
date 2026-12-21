@@ -3,8 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\InvitationSetting;
 use App\Models\User;
-use App\Models\VipPlan;
+use App\Services\Invitation\InvitationRegistrationService;
+use App\Services\Invitation\InvitationSettingsService;
+use App\Services\Invitation\InvitationValidationService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
@@ -43,6 +46,27 @@ class AuthController extends Controller
             return response()->json(['message' => $message, 'banned' => true], 403);
         }
 
+        if ($user && ($user->account_status ?? 'active') === 'pending_approval') {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return response()->json([
+                'message' => 'Hesabınız yönetici onayı bekliyor. Onaylandığında giriş yapabilirsiniz.',
+                'pending_approval' => true,
+            ], 403);
+        }
+
+        if ($user && ($user->account_status ?? 'active') === 'rejected') {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return response()->json([
+                'message' => 'Hesap başvurunuz reddedilmiştir.',
+            ], 403);
+        }
+
         if ($user && $user->role === 'admin') {
             $user->forceFill(['last_admin_login_at' => now()])->saveQuietly();
         }
@@ -56,13 +80,39 @@ class AuthController extends Controller
         ]);
     }
 
-    public function register(Request $request): JsonResponse
+    public function registrationPolicy(
+        Request $request,
+        InvitationSettingsService $settingsService,
+        InvitationValidationService $validationService,
+    ): JsonResponse {
+        $settings = $settingsService->get();
+        $mode = $settings->registration_mode;
+
+        $response = [
+            'registration_mode' => $mode,
+            'invite_required' => $mode === InvitationSetting::MODE_INVITE_ONLY,
+            'is_closed' => $mode === InvitationSetting::MODE_CLOSED,
+            'require_admin_approval' => $settings->require_admin_approval,
+        ];
+
+        $rawInvite = $request->query('invite');
+        if (is_string($rawInvite) && trim($rawInvite) !== '') {
+            $check = $validationService->validateForRegistration($rawInvite);
+            $response['invite_valid'] = $check['valid'];
+            $response['invite_message'] = $check['message'];
+        }
+
+        return response()->json($response);
+    }
+
+    public function register(Request $request, InvitationRegistrationService $registrationService): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:2', 'max:120', 'unique:users,name'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
             'terms' => ['accepted'],
+            'invite_code' => ['nullable', 'string', 'max:64'],
         ], [
             'name.unique' => 'Bu kullanıcı adı zaten kullanılıyor.',
             'email.unique' => 'Bu e-posta adresi zaten kayıtlı.',
@@ -83,32 +133,22 @@ class AuthController extends Controller
             ], 422);
         }
 
-        $defaultPlan = VipPlan::where('slug', 'standart-uye')
-            ->where('is_active', true)
-            ->first()
-            ?? VipPlan::where('is_active', true)
-                ->where('monthly_price', 0)
-                ->orderBy('sort_order')
-                ->first();
+        $user = $registrationService->register(
+            userData: [
+                'name' => $validated['name'],
+                'email' => $validated['email'],
+                'password' => $validated['password'],
+            ],
+            rawCode: $validated['invite_code'] ?? null,
+            channel: 'web',
+            ip: $request->ip(),
+        );
 
-        // Standart kayıtlar her zaman 'user' rolü ile oluşturulur
-        $user = User::create([
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'password' => Hash::make($validated['password']),
-            'role' => 'user',
-            'vip_plan' => $defaultPlan?->name ?? 'Standart Üye',
-            'vip_plan_id' => $defaultPlan?->id,
-            'vip_status' => $defaultPlan ? 'active' : 'none',
-            'vip_starts_at' => $defaultPlan ? now() : null,
-            'vip_expires_at' => null,
-            'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
-        ]);
-
-        try {
-            $user->sendEmailVerificationNotification();
-        } catch (\Throwable) {
-            // Mail server may not be configured in local/dev environments.
+        if ($user->account_status === 'pending_approval') {
+            return response()->json([
+                'message' => 'Kaydınız alındı! Hesabınız yönetici onayının ardından aktif olacaktır.',
+                'pending_approval' => true,
+            ], 201);
         }
 
         Auth::login($user);

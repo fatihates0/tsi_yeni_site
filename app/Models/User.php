@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Cache;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Cache;
     'email',
     'password',
     'role',
+    'account_status',
     'is_super_admin',
     'admin_status',
     'hierarchy_level',
@@ -260,6 +262,31 @@ class User extends Authenticatable implements MustVerifyEmail
     public function vipInstallments(): HasMany
     {
         return $this->hasMany(VipInstallment::class)->orderBy('installment_number')->orderBy('id');
+    }
+
+    public function invitationBalance(): HasOne
+    {
+        return $this->hasOne(InvitationBalance::class);
+    }
+
+    public function invitations(): HasMany
+    {
+        return $this->hasMany(Invitation::class, 'inviter_id');
+    }
+
+    public function invitationRedemption(): HasOne
+    {
+        return $this->hasOne(InvitationRedemption::class, 'invited_user_id');
+    }
+
+    public function invitedRedemptions(): HasMany
+    {
+        return $this->hasMany(InvitationRedemption::class, 'inviter_id');
+    }
+
+    public function invitationTransactions(): HasMany
+    {
+        return $this->hasMany(InvitationTransaction::class);
     }
 
     public function isBanned(): bool
