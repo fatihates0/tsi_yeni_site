@@ -675,11 +675,19 @@ export default function AdminInvitationsPage() {
                             <div className="rounded-[14px] bg-[#141d21] border border-[#243038] p-4 flex flex-col gap-2">
                                 <h3 className="text-[15px] font-semibold">Davet Zinciri</h3>
                                 {treeData?.mode === 'search' ? (
-                                    (treeData.users?.data || []).map((u) => (
-                                        <button key={u.id} type="button" onClick={() => selectUserProfile(u.id)} className="text-left px-3 py-2 rounded bg-[#1b262c] text-[13px] cursor-pointer">
-                                            #{u.id} {u.name} — Davet ettiği: {u.invited_redemptions_count}
-                                        </button>
-                                    ))
+                                    (treeData.users?.data || []).length === 0 ? (
+                                        <p className="text-[13px] text-[#959ca3]">Aramanızla eşleşen üye bulunamadı.</p>
+                                    ) : (
+                                        (treeData.users?.data || []).map((u) => (
+                                            <button key={u.id} type="button" onClick={() => selectUserProfile(u.id)} className="text-left px-3 py-2 rounded bg-[#1b262c] text-[13px] cursor-pointer">
+                                                #{u.id} {u.name} — Davet ettiği: {u.invited_redemptions_count}
+                                            </button>
+                                        ))
+                                    )
+                                ) : (treeData?.roots?.data || []).length === 0 ? (
+                                    <p className="text-[13px] text-[#959ca3]">
+                                        Henüz davetiye ile kayıt olmuş üye bulunmuyor. Bir üye davetiye koduyla kayıt olduğunda davet zinciri burada görüntülenecektir.
+                                    </p>
                                 ) : (
                                     (treeData?.roots?.data || []).map((node) => (
                                         <TreeNode key={node.id} node={node} onSelect={selectUserProfile} />

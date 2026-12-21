@@ -237,16 +237,22 @@ class AdminInvitationController extends Controller
             ]);
         }
 
-        $rootRedemptions = InvitationRedemption::query()
+        $inviterIds = InvitationRedemption::query()
             ->whereNotNull('inviter_id')
             ->select('inviter_id')
             ->distinct()
             ->pluck('inviter_id');
 
         $roots = User::query()
-            ->whereIn('id', $rootRedemptions)
-            ->whereDoesntHave('invitationRedemption')
-            ->with(['invitationBalance'])
+            ->where(function ($q) use ($inviterIds): void {
+                $q->where(function ($sub) use ($inviterIds): void {
+                    $sub->whereIn('id', $inviterIds)
+                        ->whereDoesntHave('invitationRedemption');
+                })->orWhereHas('invitationRedemption', function ($sub): void {
+                    $sub->whereNull('inviter_id');
+                });
+            })
+            ->with(['invitationBalance', 'invitationRedemption'])
             ->withCount('invitedRedemptions')
             ->paginate(15);
 
