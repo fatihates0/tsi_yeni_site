@@ -11,7 +11,6 @@ return new class extends Migration
         Schema::table('audio_tracks', function (Blueprint $table): void {
             $table->foreignId('gateway_server_id')
                 ->nullable()
-                ->after('storage_server_id')
                 ->constrained('gateway_servers')
                 ->nullOnDelete();
         });
@@ -19,7 +18,6 @@ return new class extends Migration
         Schema::table('track_subtitles', function (Blueprint $table): void {
             $table->foreignId('gateway_server_id')
                 ->nullable()
-                ->after('storage_server_id')
                 ->constrained('gateway_servers')
                 ->nullOnDelete();
         });
@@ -27,7 +25,6 @@ return new class extends Migration
         Schema::table('season_archives', function (Blueprint $table): void {
             $table->foreignId('gateway_server_id')
                 ->nullable()
-                ->after('storage_server_id')
                 ->constrained('gateway_servers')
                 ->nullOnDelete();
         });
@@ -35,7 +32,6 @@ return new class extends Migration
         Schema::table('conversion_jobs', function (Blueprint $table): void {
             $table->foreignId('gateway_server_id')
                 ->nullable()
-                ->after('storage_server_id')
                 ->constrained('gateway_servers')
                 ->nullOnDelete();
         });
