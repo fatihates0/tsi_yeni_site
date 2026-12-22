@@ -1129,6 +1129,36 @@ class GatewayIntegrationTest extends TestCase
         $zipGet = $this->actingAs($admin)->get("/api/media/{$media->id}/seasons/1/zip");
         $zipGet->assertRedirect();
         $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $zipGet->headers->get('Location'));
+
+        // Non-admin IDM right-click (HEAD followed by optional GET) must charge quota once.
+        $plan = \App\Models\VipPlan::create([
+            'name' => 'IDM Test Plan',
+            'slug' => 'idm-test-plan',
+            'description' => 'Test',
+            'features' => [],
+            'is_active' => true,
+            'monthly_price' => 100,
+            'daily_download_limit' => 5,
+            'monthly_download_limit' => 10,
+            'all_codecs_allowed' => true,
+        ]);
+        $member = User::factory()->create([
+            'role' => 'user',
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_starts_at' => now()->subDay(),
+            'vip_expires_at' => now()->addMonth(),
+        ]);
+
+        $memberHead = $this->actingAs($member)->head("/api/tracks/{$t1->id}/stream");
+        $memberHead->assertRedirect();
+        $vip = app(\App\Services\VipAccessService::class);
+        $this->assertSame(1, $vip->getUsageSnapshot($member->fresh())['download']['daily']['used']);
+
+        // Immediate GET after HEAD (15s dedupe) should not double-charge.
+        $memberGet = $this->actingAs($member)->get("/api/tracks/{$t1->id}/stream");
+        $memberGet->assertRedirect();
+        $this->assertSame(1, $vip->getUsageSnapshot($member->fresh())['download']['daily']['used']);
     }
 
     public function test_media_destroy_immediately_deletes_gateway_files_subtitles_and_replicas(): void
