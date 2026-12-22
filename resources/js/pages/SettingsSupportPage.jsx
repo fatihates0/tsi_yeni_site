@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AudioWaveform, Camera, CheckCircle2, Crown, Download, History, KeyRound, LogOut, MailWarning, ShieldCheck, User as UserIcon } from 'lucide-react';
+import { AudioWaveform, Camera, CheckCircle2, Crown, Download, History, KeyRound, LogOut, Mail, MailWarning, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 
@@ -30,6 +30,34 @@ const VIP_ACTION_LABELS = {
     installment_completed: 'Taksit Tamamlandı',
 };
 
+const MAIL_PREFERENCE_ITEMS = [
+    {
+        key: 'vip_updates',
+        label: 'VIP Üyelik ve Taksit Bildirimleri',
+        description: 'VIP paket atamaları, süre bitiş hatırlatmaları ve taksit ödeme/vade uyarıları.',
+    },
+    {
+        key: 'support_updates',
+        label: 'Destek Talebi Güncellemeleri',
+        description: 'Açtığınız destek taleplerine yönetici yanıtı geldiğinde veya durumu değiştiğinde.',
+    },
+    {
+        key: 'media_ready',
+        label: 'Ses ve Medya Hazır Bildirimleri',
+        description: 'Talep ettiğiniz veya dönüştürülmesini beklediğiniz ses dosyası hazır olduğunda.',
+    },
+    {
+        key: 'invitation_updates',
+        label: 'Davetiye Kullanım Bildirimleri',
+        description: 'Oluşturduğunuz davetiye koduyla yeni bir üye kayıt olduğunda.',
+    },
+    {
+        key: 'security_alerts',
+        label: 'Hesap Güvenlik Uyarıları',
+        description: 'Şifre veya e-posta adresi değişikliği yapıldığında gönderilen bilgilendirme mailleri.',
+    },
+];
+
 const CONV_STATUS_BADGE = {
     queued: { label: 'Sırada', cls: 'bg-[#1f2830] text-[#959ca3]' },
     processing: { label: 'İşleniyor', cls: 'bg-[#f5c518]/15 text-[#f5c518]' },
@@ -58,6 +86,14 @@ export default function SettingsSupportPage() {
     const [savingPassword, setSavingPassword] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [sendingVerification, setSendingVerification] = useState(false);
+    const [mailPreferences, setMailPreferences] = useState({
+        vip_updates: true,
+        support_updates: true,
+        media_ready: true,
+        invitation_updates: true,
+        security_alerts: true,
+    });
+    const [savingMailPrefKey, setSavingMailPrefKey] = useState(null);
 
     useEffect(() => {
         const verified = searchParams.get('verified');
@@ -76,7 +112,12 @@ export default function SettingsSupportPage() {
         if (!user) return;
         setProfileForm({ name: user.name || '', email: user.email || '' });
         api.get('/profile')
-            .then((res) => setVipSummary(res.vip_summary || null))
+            .then((res) => {
+                setVipSummary(res.vip_summary || null);
+                if (res.mail_preferences) {
+                    setMailPreferences((prev) => ({ ...prev, ...res.mail_preferences }));
+                }
+            })
             .catch(() => {});
         setHistoryLoading(true);
         api.get('/profile/history')
@@ -528,6 +569,74 @@ export default function SettingsSupportPage() {
                         {savingPassword ? 'Güncelleniyor...' : 'Şifreyi Değiştir'}
                     </button>
                 </form>
+            </div>
+
+            {/* Email Notification Preferences */}
+            <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h3 className="font-semibold text-[#f9f8ff] text-[18px] flex items-center gap-2">
+                            <Mail className="size-4 text-[#f5c518]" /> E-posta Bildirim Tercihleri
+                        </h3>
+                        <p className="text-[12px] text-[#959ca3] mt-1">
+                            Hangi konularda e-posta almak istediğinizi buradan yönetebilirsiniz. E-posta doğrulama ve şifre sıfırlama gibi zorunlu işlem mailleri her zaman gönderilir.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {MAIL_PREFERENCE_ITEMS.map((item) => {
+                        const enabled = Boolean(mailPreferences[item.key]);
+                        const busy = savingMailPrefKey === item.key;
+
+                        return (
+                            <label
+                                key={item.key}
+                                className="flex items-start justify-between gap-4 p-4 rounded-[14px] bg-[#0e1518]/80 border border-[#2a343c]/60 cursor-pointer hover:border-[#f5c518]/40 transition-colors"
+                            >
+                                <div className="flex flex-col gap-1">
+                                    <span className="text-[13px] font-semibold text-[#f9f8ff]">{item.label}</span>
+                                    <span className="text-[12px] text-[#959ca3] leading-relaxed">{item.description}</span>
+                                </div>
+                                <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={enabled}
+                                    disabled={busy}
+                                    onClick={async () => {
+                                        const nextValue = !enabled;
+                                        const nextPrefs = { ...mailPreferences, [item.key]: nextValue };
+                                        setMailPreferences(nextPrefs);
+                                        setSavingMailPrefKey(item.key);
+                                        try {
+                                            const res = await api.put('/profile/preferences', {
+                                                mail_preferences: { [item.key]: nextValue },
+                                            });
+                                            if (res.mail_preferences) {
+                                                setMailPreferences(res.mail_preferences);
+                                            }
+                                            notify('E-posta tercihiniz güncellendi.');
+                                        } catch (err) {
+                                            setMailPreferences(mailPreferences);
+                                            notify(err?.message || 'Tercih güncellenemedi.', 'error');
+                                        } finally {
+                                            setSavingMailPrefKey(null);
+                                        }
+                                    }}
+                                    className={`relative shrink-0 mt-0.5 inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
+                                        enabled ? 'bg-[#f5c518]' : 'bg-[#2a343c]'
+                                    }`}
+                                >
+                                    <span
+                                        className={`inline-block h-4 w-4 transform rounded-full bg-[#0e1518] transition-transform ${
+                                            enabled ? 'translate-x-6' : 'translate-x-1'
+                                        }`}
+                                    />
+                                </button>
+                            </label>
+                        );
+                    })}
+                </div>
             </div>
 
             {/* Account History */}

@@ -50,12 +50,24 @@ use Illuminate\Support\Facades\Cache;
     'avatar_url',
     'auto_extract',
     'cdn_server',
+    'mail_preferences',
 ])]
 #[Hidden(['password', 'remember_token', 'default_format', 'default_fps'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    /**
+     * @var array<string, bool>
+     */
+    public const array DEFAULT_MAIL_PREFERENCES = [
+        'vip_updates' => true,
+        'support_updates' => true,
+        'media_ready' => true,
+        'invitation_updates' => true,
+        'security_alerts' => true,
+    ];
 
     /**
      * Get the attributes that should be cast.
@@ -70,6 +82,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'is_super_admin' => 'boolean',
             'hierarchy_level' => 'integer',
             'last_admin_login_at' => 'datetime',
+            'mail_preferences' => 'array',
             'vip_starts_at' => 'datetime',
             'vip_expires_at' => 'datetime',
             'vip_is_installment' => 'boolean',
@@ -323,5 +336,27 @@ class User extends Authenticatable implements MustVerifyEmail
     public function sendPasswordResetNotification(#[\SensitiveParameter] $token): void
     {
         $this->notify(new QueuedResetPasswordNotification((string) $token));
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function resolvedMailPreferences(): array
+    {
+        $stored = is_array($this->mail_preferences) ? $this->mail_preferences : [];
+        $resolved = [];
+
+        foreach (self::DEFAULT_MAIL_PREFERENCES as $key => $default) {
+            $resolved[$key] = array_key_exists($key, $stored) ? (bool) $stored[$key] : $default;
+        }
+
+        return $resolved;
+    }
+
+    public function wantsMail(string $category): bool
+    {
+        $preferences = $this->resolvedMailPreferences();
+
+        return $preferences[$category] ?? true;
     }
 }

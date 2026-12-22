@@ -15,6 +15,11 @@ class MediaReadyNotification extends BaseQueuedMailNotification
         parent::__construct();
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return 'media_ready';
+    }
+
     /**
      * @return list<string>
      */

@@ -32,6 +32,7 @@ class SettingsController extends Controller
         return response()->json([
             'data' => $user,
             'vip_summary' => $vip->buildUserSummary($user),
+            'mail_preferences' => $user->resolvedMailPreferences(),
         ]);
     }
 
@@ -188,13 +189,38 @@ class SettingsController extends Controller
         $validated = $request->validate([
             'auto_extract' => ['sometimes', 'boolean'],
             'cdn_server' => ['sometimes', 'string', 'max:80'],
+            'mail_preferences' => ['sometimes', 'array'],
+            'mail_preferences.*' => ['boolean'],
         ]);
 
-        $user->update($validated);
+        $updates = [];
+        if (array_key_exists('auto_extract', $validated)) {
+            $updates['auto_extract'] = (bool) $validated['auto_extract'];
+        }
+        if (array_key_exists('cdn_server', $validated)) {
+            $updates['cdn_server'] = $validated['cdn_server'];
+        }
+        if (isset($validated['mail_preferences'])) {
+            $allowedKeys = array_keys(User::DEFAULT_MAIL_PREFERENCES);
+            $merged = $user->resolvedMailPreferences();
+            foreach ($allowedKeys as $key) {
+                if (array_key_exists($key, $validated['mail_preferences'])) {
+                    $merged[$key] = (bool) $validated['mail_preferences'][$key];
+                }
+            }
+            $updates['mail_preferences'] = $merged;
+        }
+
+        if ($updates !== []) {
+            $user->update($updates);
+        }
+
+        $fresh = $user->fresh();
 
         return response()->json([
-            'message' => 'İndirme tercihleriniz güncellendi.',
-            'data' => $user->fresh(),
+            'message' => 'Tercihleriniz güncellendi.',
+            'data' => $fresh,
+            'mail_preferences' => $fresh->resolvedMailPreferences(),
         ]);
     }
 

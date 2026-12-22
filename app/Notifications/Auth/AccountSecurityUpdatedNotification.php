@@ -14,6 +14,11 @@ class AccountSecurityUpdatedNotification extends BaseQueuedMailNotification
         parent::__construct();
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return 'security_alerts';
+    }
+
     /**
      * @return list<string>
      */

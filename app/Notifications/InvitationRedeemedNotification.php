@@ -13,6 +13,11 @@ class InvitationRedeemedNotification extends BaseQueuedMailNotification
         parent::__construct();
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return 'invitation_updates';
+    }
+
     /**
      * @return list<string>
      */

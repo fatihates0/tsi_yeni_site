@@ -17,6 +17,11 @@ class SupportRequestUpdatedNotification extends BaseQueuedMailNotification
         parent::__construct();
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return 'support_updates';
+    }
+
     /**
      * @return list<string>
      */

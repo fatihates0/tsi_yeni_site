@@ -17,6 +17,11 @@ class VipMembershipNotification extends BaseQueuedMailNotification
         parent::__construct();
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return 'vip_updates';
+    }
+
     /**
      * @return list<string>
      */

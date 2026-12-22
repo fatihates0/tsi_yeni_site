@@ -2,6 +2,7 @@
 
 namespace App\Notifications;
 
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\AnonymousNotifiable;
@@ -39,13 +40,27 @@ abstract class BaseQueuedMailNotification extends Notification implements Should
         ];
     }
 
+    protected function mailPreferenceCategory(): ?string
+    {
+        return null;
+    }
+
     protected function hasMailRecipient(object $notifiable): bool
     {
         if ($notifiable instanceof AnonymousNotifiable) {
             return ! empty($notifiable->routes['mail']);
         }
 
-        return ! empty($notifiable->email);
+        if (empty($notifiable->email)) {
+            return false;
+        }
+
+        $category = $this->mailPreferenceCategory();
+        if ($category !== null && $notifiable instanceof User) {
+            return $notifiable->wantsMail($category);
+        }
+
+        return true;
     }
 
     protected function recipientName(object $notifiable): string

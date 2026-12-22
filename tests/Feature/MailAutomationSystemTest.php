@@ -249,4 +249,39 @@ class MailAutomationSystemTest extends TestCase
 
         $this->assertInstanceOf(ResendTransport::class, $transport);
     }
+
+    public function test_user_can_update_mail_preferences_and_opt_out_of_optional_emails(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create([
+            'email' => 'tercih@example.com',
+        ]);
+
+        $this->actingAs($user)
+            ->putJson('/api/profile/preferences', [
+                'mail_preferences' => [
+                    'vip_updates' => false,
+                    'media_ready' => false,
+                ],
+            ])
+            ->assertOk()
+            ->assertJsonPath('mail_preferences.vip_updates', false)
+            ->assertJsonPath('mail_preferences.media_ready', false)
+            ->assertJsonPath('mail_preferences.support_updates', true);
+
+        $freshUser = $user->fresh();
+
+        $vipNotification = new VipMembershipNotification('assigned', 'Gold VIP');
+        $this->assertSame([], $vipNotification->via($freshUser));
+
+        // MediaReadyNotification should still keep the database channel even when mail is opted out.
+        $mediaNotification = new MediaReadyNotification('Ses talebiniz tamamlandı', 'Matrix', '/movie/matrix');
+        $this->assertSame(['database'], $mediaNotification->via($freshUser));
+
+        // Support updates remain enabled, and mandatory verification mail always uses mail.
+        $supportNotification = new SupportRequestUpdatedNotification('replied', 'uuid-1', 'Yardım', 'in_progress');
+        $this->assertSame(['mail'], $supportNotification->via($freshUser));
+        $this->assertSame(['mail'], (new QueuedVerifyEmailNotification)->via($freshUser));
+    }
 }
