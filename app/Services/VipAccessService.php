@@ -46,6 +46,7 @@ class VipAccessService
         'max_connections_per_download',
         'max_zip_size_mb',
         'max_zip_file_count',
+        'max_download_list_items',
         'download_priority',
         'priority_level',
     ];
@@ -649,8 +650,12 @@ class VipAccessService
      * Atomically increment usage across daily, weekly, and monthly counters.
      * Call ONLY after the underlying operation has succeeded.
      */
-    public function incrementUsageAtomic(User $user, string $metric): void
+    public function incrementUsageAtomic(User $user, string $metric, int $amount = 1): void
     {
+        if ($amount <= 0) {
+            return;
+        }
+
         $col = match ($metric) {
             'convert' => 'convert_used',
             'request' => 'request_used',
@@ -663,7 +668,7 @@ class VipAccessService
         $periods = $this->getPeriods($user, $plan);
         $rollover = $this->computeMonthlyRollover($user, $plan, $periods['monthly']);
 
-        DB::transaction(function () use ($user, $col, $periods, $rollover) {
+        DB::transaction(function () use ($user, $col, $periods, $rollover, $amount) {
             foreach ($periods as $type => $info) {
                 $counter = VipUsageCounter::where('user_id', $user->id)
                     ->where('period_type', $type)
@@ -688,9 +693,56 @@ class VipAccessService
                     ]);
                 }
 
-                $counter->increment($col);
+                $counter->increment($col, $amount);
             }
         });
+    }
+
+    /**
+     * Resolve the remaining download quota for the user across active periods.
+     * Returns null when unlimited.
+     */
+    public function getRemainingDownloadQuota(User $user): ?int
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            return 0;
+        }
+
+        $usage = $this->getUsageSnapshot($user)['download'];
+        $minRemaining = null;
+        foreach (['daily', 'weekly', 'monthly'] as $period) {
+            if ($usage[$period]['effective_limit'] !== null) {
+                $rem = (int) ($usage[$period]['remaining'] ?? 0);
+                $minRemaining = $minRemaining === null ? $rem : min($minRemaining, $rem);
+            }
+        }
+
+        return $minRemaining;
+    }
+
+    /**
+     * Resolve the maximum number of items allowed in the user's download list.
+     * Returns null when unlimited.
+     */
+    public function getMaxDownloadListItems(User $user): ?int
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            return 0;
+        }
+
+        $limits = $this->effectiveLimits($user);
+
+        return $limits['max_download_list_items'] ?? null;
     }
 
     /**

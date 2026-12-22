@@ -28,6 +28,7 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'monthly_zip_download_limit', label: 'Aylık Sezon ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'max_zip_size_mb', label: 'Maks. ZIP Boyutu (MB)', min: 1, placeholder: 'Sınırsız' },
     { key: 'max_zip_file_count', label: 'Maks. ZIP Dosya Sayısı', min: 1, placeholder: 'Sınırsız' },
+    { key: 'max_download_list_items', label: 'Maks. İndirme Listesi İçeriği', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
 ];
@@ -61,7 +62,7 @@ const FEATURE_GROUPS = [
         title: 'Sezon ZIP İndirme',
         offHint: 'Kapalı — kullanıcılar bu pakette sezon ZIP indirme yapamaz.',
         quotaKeys: ['daily_zip_download_limit', 'weekly_zip_download_limit', 'monthly_zip_download_limit'],
-        extraKeys: ['max_zip_size_mb', 'max_zip_file_count'],
+        extraKeys: ['max_zip_size_mb', 'max_zip_file_count', 'max_download_list_items'],
     },
 ];
 
@@ -135,6 +136,7 @@ const EMPTY_PLAN = {
     monthly_zip_download_limit: '',
     max_zip_size_mb: '',
     max_zip_file_count: '',
+    max_download_list_items: '',
     concurrent_convert_limit: '',
     max_file_size_mb: '',
     min_bitrate_kbps: '',
@@ -321,6 +323,7 @@ export default function AdminVipPage() {
             monthly_zip_download_limit: plan.monthly_zip_download_limit ?? '',
             max_zip_size_mb: plan.max_zip_size_mb ?? '',
             max_zip_file_count: plan.max_zip_file_count ?? '',
+            max_download_list_items: plan.max_download_list_items ?? '',
             concurrent_convert_limit: plan.concurrent_convert_limit ?? '',
             max_file_size_mb: plan.max_file_size_mb ?? '',
             min_bitrate_kbps: plan.min_bitrate_kbps ?? '',
@@ -455,6 +458,7 @@ export default function AdminVipPage() {
                 monthly_zip_download_limit: nullIfEmpty(form.monthly_zip_download_limit),
                 max_zip_size_mb: nullIfEmpty(form.max_zip_size_mb),
                 max_zip_file_count: nullIfEmpty(form.max_zip_file_count),
+                max_download_list_items: nullIfEmpty(form.max_download_list_items),
                 concurrent_convert_limit: nullIfEmpty(form.concurrent_convert_limit),
                 max_file_size_mb: nullIfEmpty(form.max_file_size_mb),
                 min_bitrate_kbps: nullIfEmpty(form.min_bitrate_kbps),

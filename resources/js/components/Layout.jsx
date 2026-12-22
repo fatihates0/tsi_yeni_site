@@ -20,8 +20,10 @@ import {
     Gauge,
     PlusCircle,
     Ticket,
+    FolderArchive,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useDownloadList } from '../context/DownloadListContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
@@ -52,6 +54,7 @@ const NAV_SECTIONS = [
         label: 'Hesabım',
         items: [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
+            { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
             { to: '/limits', label: 'Limitlerim', icon: Gauge },
             { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },
             { to: '/vip', label: 'VIP Paketler', icon: Crown },
@@ -63,6 +66,7 @@ const NAV_SECTIONS = [
 
 export default function Layout({ children }) {
     const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
+    const { summary: downloadListSummary } = useDownloadList();
     const { isAdmin } = usePermission();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -528,6 +532,22 @@ export default function Layout({ children }) {
                     >
                         <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
                     </button>
+
+                    {user && (
+                        <Link
+                            to="/download-list"
+                            aria-label="İndirme Listesi"
+                            title="İndirme Listesi"
+                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] relative shrink-0"
+                        >
+                            <FolderArchive className="size-[18px] text-[#f9f8ff]" />
+                            {downloadListSummary?.total_items > 0 && (
+                                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#f5c518] text-[#0e1518] text-[10px] font-extrabold flex items-center justify-center">
+                                    {downloadListSummary.total_items}
+                                </span>
+                            )}
+                        </Link>
+                    )}
 
                     {user && (
                         <div ref={notifBoxRef} className="static sm:relative shrink-0">

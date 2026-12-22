@@ -12,7 +12,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\Response;
 
 class MediaDownloadService
 {
@@ -102,6 +101,109 @@ class MediaDownloadService
         ]);
 
         $issued['gateway'] = $selected['gateway'];
+
+        return $issued;
+    }
+
+    /**
+     * Issue an on-the-fly ZIP streaming Gateway URL for a bulk download list.
+     *
+     * @param  Collection<int, AudioTrack>  $tracks
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}|null
+     */
+    public function issueBulkZipStreamGatewayDownload(
+        User $user,
+        Collection $tracks,
+        string $archiveName,
+        ?string $ip = null,
+    ): ?array {
+        if ($tracks->isEmpty()) {
+            return null;
+        }
+
+        \Illuminate\Database\Eloquent\Collection::make($tracks->all())->loadMissing(['mediaItem', 'subtitles.gatewayServer']);
+
+        /** @var GatewayServer|null $gateway */
+        $gateway = null;
+        $items = [];
+        $usedNames = [];
+
+        $uniqueEntry = static function (string $entry) use (&$usedNames): string {
+            $lower = strtolower($entry);
+            if (! isset($usedNames[$lower])) {
+                $usedNames[$lower] = 1;
+
+                return $entry;
+            }
+            $usedNames[$lower]++;
+            $ext = pathinfo($entry, PATHINFO_EXTENSION);
+            $dir = pathinfo($entry, PATHINFO_DIRNAME);
+            $stem = pathinfo($entry, PATHINFO_FILENAME);
+            $prefix = ($dir !== '' && $dir !== '.') ? $dir.'/' : '';
+
+            return $prefix.$stem.' ('.$usedNames[$lower].')'.($ext !== '' ? '.'.$ext : '');
+        };
+
+        foreach ($tracks as $track) {
+            $selected = $this->resolveGateway($track);
+            if (! $selected) {
+                return null;
+            }
+            if ($gateway === null) {
+                $gateway = $selected['gateway'];
+            } elseif ((int) $gateway->id !== (int) $selected['gateway']->id) {
+                return null;
+            }
+
+            $media = $track->mediaItem;
+            $folder = preg_replace('/[\\\\\\/\\:\\*\\?\\"\\<\\>\\|]+/', '', (string) ($media?->title ?? 'Media')) ?: 'Media';
+            if ($media?->release_year) {
+                $folder .= " ({$media->release_year})";
+            }
+            if ($media?->type === 'series' && $track->season_number) {
+                $folder = sprintf('%s/Sezon %02d', $folder, $track->season_number);
+            }
+
+            $fileName = basename(str_replace('\\', '/', (string) $track->file_name));
+            $items[] = [
+                'path' => (string) $selected['file_path'],
+                'name' => $uniqueEntry("{$folder}/{$fileName}"),
+            ];
+
+            foreach ($track->subtitles as $subtitle) {
+                $subSelected = $this->resolveGateway($subtitle);
+                if (! $subSelected || (int) $subSelected['gateway']->id !== (int) $gateway->id) {
+                    continue;
+                }
+                $subName = basename(str_replace('\\', '/', (string) ($subtitle->file_name ?: $subSelected['file_path'])));
+                $items[] = [
+                    'path' => (string) $subSelected['file_path'],
+                    'name' => $uniqueEntry("{$folder}/subtitles/{$subName}"),
+                ];
+            }
+        }
+
+        if (! $gateway) {
+            return null;
+        }
+
+        $policy = $this->vip->downloadPolicy($user);
+        $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
+
+        $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
+            'uid' => (int) $user->id,
+            'kind' => 'zip_stream',
+            'name' => $archiveName,
+            'zip_items' => $items,
+            'zip_mode' => 'store',
+            'max_bps' => $policy['max_bps'],
+            'max_conns' => $policy['max_conns'],
+            'prio' => $policy['prio'],
+            'ip' => $this->tokenBoundIp($ip),
+            'exp' => now()->addSeconds($ttl)->timestamp,
+        ]);
+
+        $issued['gateway'] = $gateway;
 
         return $issued;
     }

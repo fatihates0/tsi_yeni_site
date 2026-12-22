@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
+import { DownloadListProvider } from './context/DownloadListContext';
 import { MediaCacheProvider } from './context/MediaCacheContext';
 import { TrackUploadProvider } from './context/TrackUploadContext';
 import Layout from './components/Layout';
@@ -12,6 +13,7 @@ import ComingSoonPage from './pages/ComingSoonPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
 import LimitsPage from './pages/LimitsPage';
+import DownloadListPage from './pages/DownloadListPage';
 import InvitationsPage from './pages/InvitationsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import AudioRequestsPage from './pages/AudioRequestsPage';
@@ -50,6 +52,7 @@ function App() {
         <BrowserRouter>
             <SeoManager />
             <AppProvider>
+                <DownloadListProvider>
                 <MediaCacheProvider>
                     <TrackUploadProvider>
                     <Routes>
@@ -94,6 +97,7 @@ function App() {
                                     <Route path="/support" element={<SupportCenterPage />} />
                                     <Route path="/support/:uuid" element={<SupportCenterPage />} />
                                     <Route path="/limits" element={<LimitsPage />} />
+                                    <Route path="/download-list" element={<DownloadListPage />} />
                                     <Route path="/invitations" element={<InvitationsPage />} />
                                     <Route path="/notifications" element={<NotificationsPage />} />
                                     <Route path="/audio-requests" element={<AudioRequestsPage />} />
@@ -113,6 +117,7 @@ function App() {
                 <ActiveProbeWidget />
                     </TrackUploadProvider>
                 </MediaCacheProvider>
+                </DownloadListProvider>
             </AppProvider>
         </BrowserRouter>
     );

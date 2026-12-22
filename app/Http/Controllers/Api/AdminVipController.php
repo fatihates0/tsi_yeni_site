@@ -794,6 +794,7 @@ class AdminVipController extends Controller
             'max_connections_per_download' => ['nullable', 'integer', 'min:0', 'max:100'],
             'max_zip_size_mb' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'max_zip_file_count' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'max_download_list_items' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'download_priority' => ['nullable', 'integer', 'min:0', 'max:100'],
             'allowed_channels' => ['nullable', 'array'],
             'features' => ['nullable', 'array'],
@@ -828,6 +829,7 @@ class AdminVipController extends Controller
             $rules["{$prefix}.max_connections_per_download"] = ['nullable', 'integer', 'min:0', 'max:100'];
             $rules["{$prefix}.max_zip_size_mb"] = ['nullable', 'integer', 'min:0', 'max:1000000'];
             $rules["{$prefix}.max_zip_file_count"] = ['nullable', 'integer', 'min:0', 'max:10000'];
+            $rules["{$prefix}.max_download_list_items"] = ['nullable', 'integer', 'min:0', 'max:10000'];
             $rules["{$prefix}.download_priority"] = ['nullable', 'integer', 'min:0', 'max:100'];
             $rules["{$prefix}.priority_level"] = ['nullable', 'integer', 'min:0', 'max:100'];
             $rules["{$prefix}.allowed_channels"] = ['nullable', 'array'];

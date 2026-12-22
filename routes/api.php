@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\AudioRequestController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CommentController;
 use App\Http\Controllers\Api\ConverterController;
+use App\Http\Controllers\Api\DownloadListController;
 use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\GatewayAdminController;
 use App\Http\Controllers\Api\GatewayCallbackController;
@@ -34,6 +35,16 @@ Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'd
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
+
+Route::get('/download-list', [DownloadListController::class, 'index']);
+Route::post('/download-list/items', [DownloadListController::class, 'store'])->middleware('throttle:user-writes');
+Route::delete('/download-list/items/{id}', [DownloadListController::class, 'destroy'])->whereNumber('id')->middleware('throttle:user-writes');
+Route::delete('/download-list', [DownloadListController::class, 'clear'])->middleware('throttle:user-writes');
+Route::post('/download-list/checkout', [DownloadListController::class, 'checkout'])->middleware('throttle:user-writes');
+Route::get('/download-list/stream/{userId}/{token}', [DownloadListController::class, 'streamLocal'])
+    ->whereNumber('userId')
+    ->middleware('signed:relative')
+    ->name('download-list.stream');
 
 Route::get('/comments/recent', [CommentController::class, 'recent']);
 Route::get('/media/{mediaId}/comments', [CommentController::class, 'index']);

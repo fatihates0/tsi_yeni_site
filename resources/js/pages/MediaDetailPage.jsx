@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X, ListPlus, Check } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
+import { useDownloadList } from '../context/DownloadListContext';
 import { api } from '../lib/api';
 import { applySeoMeta } from '../lib/seo';
 import { usePolling } from '../lib/usePolling';
@@ -14,6 +15,7 @@ export default function MediaDetailPage() {
     const { slug } = useParams();
     const navigate = useNavigate();
     const { user, authLoading, notify, refreshRecentDownloads } = useApp();
+    const { addTrack, addSeason, isTrackInList, isSeasonInList } = useDownloadList();
 
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
@@ -426,17 +428,41 @@ export default function MediaDetailPage() {
                         })}
                     </div>
                     {user && packageTrackIds.length > 0 && (
-                        <a
-                            href={`/api/media/${media.id}/seasons/${selectedSeason}/zip`}
-                            onClick={(e) => {
-                                e.preventDefault();
-                                handleSeasonZipDownload();
-                            }}
-                            aria-disabled={downloadingSeasonZip}
-                            className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${downloadingSeasonZip ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
-                        >
-                            Sezon ZIP İndir
-                        </a>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={() => addSeason(media.id, selectedSeason)}
+                                disabled={isSeasonInList(media.id, selectedSeason)}
+                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition ${
+                                    isSeasonInList(media.id, selectedSeason)
+                                        ? 'bg-[#22c55e]/20 text-[#22c55e] border border-[#22c55e]/40 cursor-default'
+                                        : 'bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 hover:bg-[#f5c518]/25 cursor-pointer'
+                                }`}
+                            >
+                                {isSeasonInList(media.id, selectedSeason) ? (
+                                    <>
+                                        <Check className="size-3.5" />
+                                        Sezon Listede
+                                    </>
+                                ) : (
+                                    <>
+                                        <ListPlus className="size-3.5" />
+                                        Sezonu Listeye Ekle
+                                    </>
+                                )}
+                            </button>
+                            <a
+                                href={`/api/media/${media.id}/seasons/${selectedSeason}/zip`}
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    handleSeasonZipDownload();
+                                }}
+                                aria-disabled={downloadingSeasonZip}
+                                className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${downloadingSeasonZip ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
+                            >
+                                Sezon ZIP İndir
+                            </a>
+                        </div>
                     )}
                 </div>
             )}
@@ -611,6 +637,31 @@ export default function MediaDetailPage() {
                                                 </Link>
                                             ) : <span className="sm:hidden" />}
                                             <div className="flex items-center gap-2 ml-auto sm:ml-0">
+                                                {user && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => addTrack(track.id)}
+                                                        disabled={isTrackInList(track.id)}
+                                                        title={isTrackInList(track.id) ? 'İndirme listesinde' : 'İndirme listesine ekle'}
+                                                        className={`px-[10px] py-[6px] rounded-[10px] font-medium text-[11px] shrink-0 transition-colors inline-flex items-center gap-1 ${
+                                                            isTrackInList(track.id)
+                                                                ? 'bg-[#22c55e]/20 text-[#22c55e] border border-[#22c55e]/30 cursor-default'
+                                                                : 'bg-[#2a343c] hover:bg-[#35424c] text-[#f9f8ff] cursor-pointer'
+                                                        }`}
+                                                    >
+                                                        {isTrackInList(track.id) ? (
+                                                            <>
+                                                                <Check className="size-3" />
+                                                                Listede
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <ListPlus className="size-3" />
+                                                                Listeye Ekle
+                                                            </>
+                                                        )}
+                                                    </button>
+                                                )}
                                                 <button
                                                     onClick={() => handleConvertTrack(track)}
                                                     className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"

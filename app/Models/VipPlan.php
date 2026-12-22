@@ -49,6 +49,7 @@ class VipPlan extends Model
         'max_connections_per_download' => 'integer',
         'max_zip_size_mb' => 'integer',
         'max_zip_file_count' => 'integer',
+        'max_download_list_items' => 'integer',
         'download_priority' => 'integer',
         'sort_order' => 'integer',
     ];
@@ -234,6 +235,12 @@ class VipPlan extends Model
             $items[] = 'Sınırsız aylık paketli ZIP indirme';
         } elseif ($zipDownloadQuota['limit'] > 0) {
             $items[] = "{$zipDownloadQuota['period']} {$zipDownloadQuota['limit']} paketli ZIP indirme hakkı";
+        }
+
+        if ($cfg['max_download_list_items'] === null) {
+            $items[] = 'Sınırsız indirme listesi kapasitesi';
+        } elseif ($cfg['max_download_list_items'] > 0) {
+            $items[] = "İndirme listesinde maks. {$cfg['max_download_list_items']} içerik";
         }
 
         if ($hasConvertAccess && $cfg['concurrent_convert_limit'] !== null && $cfg['concurrent_convert_limit'] > 0) {
