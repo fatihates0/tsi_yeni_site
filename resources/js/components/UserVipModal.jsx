@@ -125,6 +125,7 @@ const TECHNICAL_LIMIT_FIELDS = [
     { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1 },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 0 },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 0 },
+    { key: 'max_download_speed_kbps', label: 'Maks. İndirme Hızı (KB/s)', min: 0 },
     { key: 'priority_level', label: 'Öncelik Seviyesi', min: 0 },
 ];
 
