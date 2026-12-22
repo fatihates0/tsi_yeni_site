@@ -16,6 +16,7 @@ use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
@@ -410,8 +411,16 @@ class MediaController extends Controller
 
         $gatewayDownload = $downloads->issueTrackGatewayDownload($user, $track, $request->ip());
         if ($gatewayDownload !== null) {
-            if ($request->isMethod('GET') && ! $continuation) {
-                $downloads->record($user, [$track], $request->ip(), fn () => $this->recordDownload($request, $track));
+            if (! $continuation && ($request->isMethod('GET') || $request->isMethod('HEAD'))) {
+                $headDedupeKey = "track_head_charged:{$user?->id}:{$trackId}";
+                $alreadyChargedByHead = $request->isMethod('GET') && Cache::pull($headDedupeKey);
+
+                if (! $alreadyChargedByHead) {
+                    $downloads->record($user, [$track], $request->ip(), fn () => $this->recordDownload($request, $track));
+                    if ($request->isMethod('HEAD') && $user) {
+                        Cache::put($headDedupeKey, true, now()->addSeconds(15));
+                    }
+                }
                 $request->session()->put($key, now()->addMinutes(15)->timestamp);
             }
 
