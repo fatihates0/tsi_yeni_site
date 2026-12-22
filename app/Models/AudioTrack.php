@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Events\MediaAudioTracksUpdated;
 use App\Services\AudioFileNamer;
 use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
@@ -86,6 +87,16 @@ class AudioTrack extends Model
                 } else {
                     $fulfillment->syncWithMedia($track->mediaItem);
                 }
+            }
+
+            if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged('probe_status'))) {
+                MediaAudioTracksUpdated::dispatch((int) $track->media_item_id);
+            }
+        });
+
+        static::deleted(function (AudioTrack $track) {
+            if ($track->media_item_id) {
+                MediaAudioTracksUpdated::dispatch((int) $track->media_item_id);
             }
         });
     }

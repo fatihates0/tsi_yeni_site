@@ -21,6 +21,7 @@ import {
     PlusCircle,
     Ticket,
     FolderArchive,
+    ListChecks,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
@@ -54,6 +55,7 @@ const NAV_SECTIONS = [
         label: 'Hesabım',
         items: [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
+            { to: '/lists', label: 'Listelerim', icon: ListChecks },
             { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
             { to: '/limits', label: 'Limitlerim', icon: Gauge },
             { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },

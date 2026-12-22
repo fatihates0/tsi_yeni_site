@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AudioTrack;
+use App\Models\MediaItem;
+use App\Models\User;
+use App\Models\UserListItem;
+use App\Notifications\ListMediaAudioAddedNotification;
+use Illuminate\Support\Facades\DB;
+
+class UserListAudioWatcherService
+{
+    /**
+     * Get the current ready audio track snapshot for a media item.
+     *
+     * @return array{count: int, ids: list<int>}
+     */
+    public function snapshotForMedia(int $mediaItemId): array
+    {
+        $ids = AudioTrack::query()
+            ->where('media_item_id', $mediaItemId)
+            ->where('probe_status', 'done')
+            ->orderBy('id')
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->values()
+            ->all();
+
+        return [
+            'count' => count($ids),
+            'ids' => $ids,
+        ];
+    }
+
+    /**
+     * Synchronize tracked audio IDs for all list items watching the given media
+     * and dispatch a single deduplicated notification per user when new tracks appear.
+     */
+    public function syncMediaAndNotify(int $mediaItemId): void
+    {
+        $media = MediaItem::query()->find($mediaItemId);
+        if (! $media) {
+            return;
+        }
+
+        $snapshot = $this->snapshotForMedia($mediaItemId);
+        $currentIds = $snapshot['ids'];
+        $currentCount = $snapshot['count'];
+
+        /** @var list<array{user: User, count: int}> $notificationsToSend */
+        $notificationsToSend = [];
+
+        DB::transaction(function () use ($mediaItemId, $currentIds, $currentCount, &$notificationsToSend): void {
+            $items = UserListItem::query()
+                ->where('media_item_id', $mediaItemId)
+                ->with(['userList.user'])
+                ->lockForUpdate()
+                ->get();
+
+            if ($items->isEmpty()) {
+                return;
+            }
+
+            $groupedByUser = $items->groupBy(fn (UserListItem $item): int => (int) ($item->userList?->user_id ?? 0));
+
+            foreach ($groupedByUser as $userId => $userItems) {
+                if ($userId <= 0) {
+                    continue;
+                }
+
+                $user = $userItems->first()?->userList?->user;
+                if (! $user) {
+                    continue;
+                }
+
+                $newTrackIdsForUser = [];
+
+                foreach ($userItems as $listItem) {
+                    $list = $listItem->userList;
+                    if ($list && $list->notifications_enabled) {
+                        $knownIds = array_map('intval', $listItem->known_audio_track_ids ?? []);
+                        $diff = array_diff($currentIds, $knownIds);
+                        foreach ($diff as $trackId) {
+                            $newTrackIdsForUser[$trackId] = true;
+                        }
+                    }
+
+                    $existingKnownIds = array_map('intval', $listItem->known_audio_track_ids ?? []);
+                    if ($listItem->known_audio_track_count !== $currentCount || $existingKnownIds !== $currentIds) {
+                        $listItem->update([
+                            'known_audio_track_count' => $currentCount,
+                            'known_audio_track_ids' => $currentIds,
+                        ]);
+                    }
+                }
+
+                $newCount = count($newTrackIdsForUser);
+                if ($newCount > 0) {
+                    $notificationsToSend[] = [
+                        'user' => $user,
+                        'count' => $newCount,
+                    ];
+                }
+            }
+        });
+
+        foreach ($notificationsToSend as $entry) {
+            $entry['user']->notify(new ListMediaAudioAddedNotification($media, $entry['count']));
+        }
+    }
+}

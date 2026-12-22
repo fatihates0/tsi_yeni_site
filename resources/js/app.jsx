@@ -9,6 +9,7 @@ import Layout from './components/Layout';
 import HomePage from './pages/HomePage';
 import CatalogPage from './pages/CatalogPage';
 import FavoritesPage from './pages/FavoritesPage';
+import ListsPage from './pages/ListsPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
@@ -92,6 +93,7 @@ function App() {
                                     <Route path="/series" element={<CatalogPage type="series" />} />
                                     <Route path="/documentaries" element={<CatalogPage type="documentary" />} />
                                     <Route path="/favorites" element={<FavoritesPage />} />
+                                    <Route path="/lists" element={<ListsPage />} />
                                     <Route path="/coming-soon" element={<ComingSoonPage />} />
                                     <Route path="/comments" element={<RecentCommentsPage />} />
                                     <Route path="/support" element={<SupportCenterPage />} />

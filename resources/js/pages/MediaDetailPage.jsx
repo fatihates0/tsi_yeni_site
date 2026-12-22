@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X, ListPlu
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
+import MediaListPickerModal from '../components/MediaListPickerModal';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { api } from '../lib/api';
@@ -24,6 +25,8 @@ export default function MediaDetailPage() {
     const [downloadingSeasonZip, setDownloadingSeasonZip] = useState(false);
     const [loading, setLoading] = useState(true);
     const [trailerOpen, setTrailerOpen] = useState(false);
+    const [listModalOpen, setListModalOpen] = useState(false);
+    const [userListCount, setUserListCount] = useState(0);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const castScrollRef = useRef(null);
     const posterRef = useRef(null);
@@ -198,6 +201,28 @@ export default function MediaDetailPage() {
         }
     };
 
+    useEffect(() => {
+        if (!user?.id || !media?.id) {
+            setUserListCount(0);
+            return;
+        }
+        api.get(`/lists?media_item_id=${media.id}`)
+            .then((res) => {
+                const count = (res.data || []).filter((l) => l.contains_media).length;
+                setUserListCount(count);
+            })
+            .catch(() => {});
+    }, [user?.id, media?.id]);
+
+    const handleOpenListPicker = () => {
+        if (!user) {
+            notify('Listeye eklemek için giriş yapmalısınız.', 'error');
+            navigate('/login');
+            return;
+        }
+        setListModalOpen(true);
+    };
+
     const handleTrackDownload = async (track) => {
         if (!user) {
             navigate('/login');
@@ -333,6 +358,17 @@ export default function MediaDetailPage() {
                                 }`}
                         >
                             {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleOpenListPicker}
+                            className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${userListCount > 0
+                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                }`}
+                        >
+                            <ListPlus className="size-4" />
+                            <span>{userListCount > 0 ? `Listelerde (${userListCount})` : 'Listeye Ekle'}</span>
                         </button>
                     </div>
                 </div>
@@ -837,6 +873,12 @@ export default function MediaDetailPage() {
                     />
                 </div>
             )}
+            <MediaListPickerModal
+                open={listModalOpen}
+                onClose={() => setListModalOpen(false)}
+                media={media}
+                onSaved={(count) => setUserListCount(count)}
+            />
         </div>
     );
 }

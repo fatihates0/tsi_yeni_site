@@ -115,6 +115,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasMany(DownloadListItem::class);
     }
 
+    public function userLists(): HasMany
+    {
+        return $this->hasMany(UserList::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin' && ($this->admin_status ?? 'active') === 'active';

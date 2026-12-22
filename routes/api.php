@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\SupportController;
+use App\Http\Controllers\Api\UserListController;
 use Illuminate\Support\Facades\Route;
 
 // Public & User SPA Endpoints
@@ -35,6 +36,15 @@ Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'd
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
+
+Route::get('/lists', [UserListController::class, 'index']);
+Route::post('/lists', [UserListController::class, 'store'])->middleware('throttle:user-writes');
+Route::get('/lists/{id}', [UserListController::class, 'show'])->whereNumber('id');
+Route::put('/lists/{id}', [UserListController::class, 'update'])->whereNumber('id')->middleware('throttle:user-writes');
+Route::delete('/lists/{id}', [UserListController::class, 'destroy'])->whereNumber('id')->middleware('throttle:user-writes');
+Route::post('/lists/{id}/items', [UserListController::class, 'addItem'])->whereNumber('id')->middleware('throttle:user-writes');
+Route::delete('/lists/{id}/items/{mediaId}', [UserListController::class, 'removeItem'])->whereNumber(['id', 'mediaId'])->middleware('throttle:user-writes');
+Route::put('/media/{mediaId}/lists', [UserListController::class, 'syncMediaLists'])->whereNumber('mediaId')->middleware('throttle:user-writes');
 
 Route::get('/download-list', [DownloadListController::class, 'index']);
 Route::post('/download-list/items', [DownloadListController::class, 'store'])->middleware('throttle:user-writes');

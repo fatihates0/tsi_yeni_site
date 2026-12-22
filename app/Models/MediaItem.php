@@ -64,6 +64,11 @@ class MediaItem extends Model
         return $this->hasMany(Favorite::class);
     }
 
+    public function userListItems(): HasMany
+    {
+        return $this->hasMany(UserListItem::class);
+    }
+
     public function pendingSubtitles(): HasMany
     {
         return $this->hasMany(TrackSubtitle::class)->whereNull('audio_track_id');
