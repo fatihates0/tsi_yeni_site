@@ -33,6 +33,7 @@ const KIND_LABELS = {
 const STATUS_META = {
     active: { label: 'Aktif', cls: 'bg-[#22c55e]/15 text-[#4ade80]' },
     throttled: { label: 'Hız Sınırlı', cls: 'bg-amber-500/15 text-amber-400' },
+    stalled: { label: 'Beklemede', cls: 'bg-amber-500/15 text-amber-400' },
     completed: { label: 'Tamamlandı', cls: 'bg-sky-500/15 text-sky-400' },
     terminated: { label: 'Sonlandırıldı', cls: 'bg-red-500/15 text-red-400' },
     revoked: { label: 'İptal Edildi', cls: 'bg-red-500/20 text-red-300' },
@@ -321,6 +322,7 @@ export default function AdminTrafficPage() {
                         <option value="active">Aktif İndirmeler</option>
                         <option value="">Tüm Durumlar</option>
                         <option value="throttled">Hız Sınırlı</option>
+                        <option value="stalled">Beklemede</option>
                         <option value="completed">Tamamlanan</option>
                         <option value="terminated">Sonlandırılan</option>
                         <option value="revoked">İptal Edilen</option>

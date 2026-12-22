@@ -13,6 +13,7 @@ class SupportRequest extends Model
     protected $casts = [
         'last_reply_at' => 'datetime',
         'audio_track_context' => 'array',
+        'vip_request_context' => 'array',
         'closed_at' => 'datetime',
         'user_last_read_at' => 'datetime',
         'admin_last_read_at' => 'datetime',

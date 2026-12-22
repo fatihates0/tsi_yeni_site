@@ -820,6 +820,11 @@ class GatewayAdminController extends Controller
                 // Keep last known rows when gateway is unreachable.
             }
         }
+
+        // Sweep stale rows if a gateway was offline/restarted for more than 2 minutes.
+        GatewayActiveDownload::whereIn('status', ['active', 'throttled', 'stalled'])
+            ->where('last_seen_at', '<', now()->subMinutes(2))
+            ->update(['status' => 'completed']);
     }
 
     public function terminateDownload(Request $request, string $id, GatewayClientService $client): JsonResponse

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AudioTrack;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
+use App\Models\VipPlan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -148,6 +149,11 @@ class SupportController extends Controller
             'description' => ['required', 'string', 'min:5', 'max:3000'],
             'audio_track_id' => ['nullable', 'integer', 'min:1'],
             'audio_issue' => ['required_with:audio_track_id', 'in:sync,wrong_episode,file_error,other'],
+            'vip_plan_id' => ['nullable', 'integer', 'min:1'],
+            'vip_billing_cycle' => ['nullable', 'string', 'in:1,3,6,12,lifetime'],
+            'vip_payment_type' => ['nullable', 'string', 'in:cash,installment'],
+            'vip_installment_count' => ['nullable', 'integer', 'min:1', 'max:120'],
+            'vip_installment_monthly_amount' => ['nullable', 'numeric', 'min:0'],
             'attachment' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png,webp,gif,pdf,txt,log,zip,rar,7z,srt,ass,sub'],
         ], [
             'attachment.max' => 'Ek dosya boyutu en fazla 2 MB olabilir.',
@@ -155,6 +161,20 @@ class SupportController extends Controller
         ]);
 
         $track = isset($validated['audio_track_id']) ? $this->reportableTrack((int) $validated['audio_track_id']) : null;
+        $vipPlan = isset($validated['vip_plan_id'])
+            ? VipPlan::whereKey((int) $validated['vip_plan_id'])
+                ->where('slug', '!=', 'standart-uye')
+                ->first()
+            : null;
+        $vipRequestContext = $vipPlan ? [
+            'plan_id' => $vipPlan->id,
+            'plan_name' => $vipPlan->name,
+            'plan_slug' => $vipPlan->slug,
+            'billing_cycle' => $validated['vip_billing_cycle'] ?? null,
+            'payment_type' => $validated['vip_payment_type'] ?? 'cash',
+            'installment_count' => isset($validated['vip_installment_count']) ? (int) $validated['vip_installment_count'] : null,
+            'monthly_amount' => isset($validated['vip_installment_monthly_amount']) ? (float) $validated['vip_installment_monthly_amount'] : null,
+        ] : null;
         $attachmentData = $this->storeAttachment($request);
 
         $now = now();
@@ -165,6 +185,7 @@ class SupportController extends Controller
             'type' => $track ? 'sync_issue' : 'guide_question',
             'audio_track_id' => $track?->id,
             'audio_track_context' => $track ? [...$this->describeTrack($track), 'issue' => $validated['audio_issue']] : null,
+            'vip_request_context' => $vipRequestContext,
             'priority' => 'normal',
             'title' => trim($validated['title']),
             'description' => trim($validated['description']),

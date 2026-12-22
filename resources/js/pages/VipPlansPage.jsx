@@ -137,6 +137,15 @@ export default function VipPlansPage() {
             const res = await api.post('/support', {
                 title: `VIP Üyelik Talebi: ${plan.name} (${chosenInst ? `₺${chosenInst.monthly_amount} × ${chosenInst.installment_count} Taksit` : `₺${price} ${periodLabel}`})`,
                 description: `Merhaba, "${plan.name}" paketine geçmek istiyorum.\n\nPaket: ${plan.name}\nDönem: ${billingLabel}\n${paymentLine}\n\nÖdeme bilgilerini paylaşabilir misiniz?`,
+                vip_plan_id: plan.id,
+                vip_billing_cycle: cycleKey,
+                vip_payment_type: chosenInst ? 'installment' : 'cash',
+                ...(chosenInst
+                    ? {
+                          vip_installment_count: Number(chosenInst.installment_count),
+                          vip_installment_monthly_amount: Number(chosenInst.monthly_amount),
+                      }
+                    : {}),
             });
             notify('VIP üyelik talebiniz destek kaydı olarak oluşturuldu.');
             if (res.data?.uuid) {

@@ -12,10 +12,12 @@ import {
     BellRing,
     Paperclip,
     X,
+    Crown,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import TrackIssueContext from '../../components/TrackIssueContext';
+import UserVipModal from '../../components/UserVipModal';
 import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -30,9 +32,48 @@ import {
     getStatusMeta,
 } from '../../lib/supportMeta';
 
+const extractVipRequestContext = (req) => {
+    if (!req) return null;
+    if (req.vip_request_context && typeof req.vip_request_context === 'object') {
+        return req.vip_request_context;
+    }
+    const title = req.title || '';
+    if (!title.startsWith('VIP Üyelik Talebi:')) {
+        return null;
+    }
+    const body = req.description || req.messages?.[0]?.body || '';
+    const planMatch = body.match(/Paket:\s*(.+)/i);
+    const titlePlanMatch = title.match(/VIP Üyelik Talebi:\s*([^(]+)/i);
+    const planName = (planMatch?.[1] || titlePlanMatch?.[1] || '').trim();
+    if (!planName) return null;
+
+    const cycleMatch = body.match(/Dönem:\s*(.+)/i);
+    const cycleText = (cycleMatch?.[1] || '').trim().toLowerCase();
+    let billingCycle = null;
+    if (cycleText.includes('lifetime') || cycleText.includes('süresiz')) {
+        billingCycle = 'lifetime';
+    } else {
+        const numMatch = cycleText.match(/(\d+)/);
+        if (numMatch && ['1', '3', '6', '12'].includes(numMatch[1])) {
+            billingCycle = numMatch[1];
+        }
+    }
+
+    const instMatch = body.match(/Ödeme Şekli:\s*Taksitli\s*\(Aylık\s*₺([\d.]+)\s*×\s*(\d+)\s*Taksit/i);
+    return {
+        plan_id: null,
+        plan_name: planName,
+        billing_cycle: billingCycle,
+        payment_type: instMatch ? 'installment' : 'cash',
+        monthly_amount: instMatch ? Number(instMatch[1]) : null,
+        installment_count: instMatch ? Number(instMatch[2]) : null,
+    };
+};
+
 export default function AdminRequestsPage() {
     const { notify } = useApp();
-    const { hasPermission } = usePermission();
+    const { hasPermission, hasAnyPermission } = usePermission();
+    const canManageVip = hasAnyPermission(['vip.users.assign', 'vip.users.overrides', 'vip.installments.manage']);
     const { uuid: routeUuid } = useParams();
     const navigate = useNavigate();
     const [requests, setRequests] = useState([]);
@@ -47,6 +88,7 @@ export default function AdminRequestsPage() {
     const [activeRequest, setActiveRequest] = useState(null);
     const [loadingDetail, setLoadingDetail] = useState(false);
     const [previewAttachment, setPreviewAttachment] = useState(null);
+    const [vipModalState, setVipModalState] = useState(null);
 
     const [replyBody, setReplyBody] = useState('');
     const [replyFile, setReplyFile] = useState(null);
@@ -213,6 +255,7 @@ export default function AdminRequestsPage() {
 
     // Conversation View
     if (activeRequest) {
+        const vipRequestContext = extractVipRequestContext(activeRequest);
         return (
             <AdminLayout title="Destek Merkezi" subtitle={activeRequest.request_no}>
                 <div className="flex flex-col gap-4 w-full">
@@ -227,6 +270,16 @@ export default function AdminRequestsPage() {
                         </button>
 
                         <div className="flex items-center gap-2 flex-wrap">
+                            {canManageVip && activeRequest.user && vipRequestContext && (
+                                <button
+                                    type="button"
+                                    onClick={() => setVipModalState({ user: activeRequest.user, preset: vipRequestContext })}
+                                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[12px] font-bold px-3.5 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <Crown className="size-3.5" />
+                                    VIP Paketi Ata
+                                </button>
+                            )}
                             <select
                                 value={activeRequest.status}
                                 disabled={!hasPermission('support.edit')}
@@ -446,6 +499,12 @@ export default function AdminRequestsPage() {
                         onClose={() => setPreviewAttachment(null)}
                     />
                 )}
+
+                <UserVipModal
+                    user={vipModalState?.user || null}
+                    presetVipRequest={vipModalState?.preset || null}
+                    onClose={() => setVipModalState(null)}
+                />
             </AdminLayout>
         );
     }

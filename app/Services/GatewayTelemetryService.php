@@ -75,6 +75,17 @@ class GatewayTelemetryService
                     }
                     $downloadId = (string) $row['download_id'];
                     $seenIds[] = $downloadId;
+                    $currentBps = max(0, (int) ($row['current_bps'] ?? 0));
+                    $rowStatus = isset($row['status']) ? (string) $row['status'] : 'active';
+                    if ($rowStatus === 'active' && $currentBps === 0 && ! empty($row['last_active_at'])) {
+                        try {
+                            if (Carbon::parse((string) $row['last_active_at'])->lt($now->copy()->subSeconds(60))) {
+                                $rowStatus = 'stalled';
+                            }
+                        } catch (\Throwable) {
+                            // Ignore malformed timestamps from external payloads.
+                        }
+                    }
 
                     GatewayActiveDownload::updateOrCreate(
                         [
@@ -90,11 +101,11 @@ class GatewayTelemetryService
                             'client_ip' => isset($row['client_ip']) ? (string) $row['client_ip'] : null,
                             'bytes_sent' => max(0, (int) ($row['bytes_sent'] ?? 0)),
                             'total_bytes' => isset($row['total_bytes']) ? max(0, (int) $row['total_bytes']) : null,
-                            'current_bps' => max(0, (int) ($row['current_bps'] ?? 0)),
+                            'current_bps' => $currentBps,
                             'max_bps' => max(0, (int) ($row['max_bps'] ?? 0)),
                             'connections' => max(1, (int) ($row['connections'] ?? 1)),
                             'duration_seconds' => max(0, (int) ($row['duration_seconds'] ?? 0)),
-                            'status' => isset($row['status']) ? (string) $row['status'] : 'active',
+                            'status' => $rowStatus,
                             'started_at' => ! empty($row['started_at']) ? Carbon::parse((string) $row['started_at']) : $now,
                             'last_seen_at' => $now,
                         ],
@@ -103,7 +114,7 @@ class GatewayTelemetryService
 
                 // Mark downloads not present in this snapshot as completed.
                 $cleanup = GatewayActiveDownload::where('gateway_server_id', $gateway->id)
-                    ->where('status', 'active');
+                    ->whereIn('status', ['active', 'throttled', 'stalled']);
                 if (count($seenIds) > 0) {
                     $cleanup->whereNotIn('download_id', $seenIds);
                 }
