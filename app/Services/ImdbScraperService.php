@@ -396,7 +396,13 @@ class ImdbScraperService
         }
 
         $json = $response->json();
-        $item = $json['d'][0] ?? null;
+        $item = null;
+        foreach ($json['d'] ?? [] as $candidate) {
+            if (is_array($candidate) && strtolower((string) ($candidate['id'] ?? '')) === $imdbId) {
+                $item = $candidate;
+                break;
+            }
+        }
 
         if (! $item) {
             throw new RuntimeException("IMDb'de '{$imdbId}' ID'sine ait içerik bulunamadı.");
