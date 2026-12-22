@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Notifications\Auth\AccountSecurityUpdatedNotification;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
+use App\Services\AuditLogService;
 use App\Services\SiteSettingsService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,9 @@ use Illuminate\Validation\Rule;
 
 class SettingsController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+    ) {}
     private function currentUser(Request $request): User
     {
         return $request->user() ?? User::where('email', 'yuki@turkcesesindir.com')->firstOrFail();
@@ -108,6 +112,7 @@ class SettingsController extends Controller
             ], 422);
         }
 
+        $oldName = (string) $user->name;
         $oldEmail = strtolower(trim((string) $user->email));
         $newEmail = strtolower(trim($validated['email']));
 
@@ -115,6 +120,30 @@ class SettingsController extends Controller
             'name' => $name,
             'email' => $newEmail,
         ]);
+
+        $oldValues = [];
+        $newValues = [];
+        if ($oldName !== $name) {
+            $oldValues['name'] = $oldName;
+            $newValues['name'] = $name;
+        }
+        if ($oldEmail !== $newEmail) {
+            $oldValues['email'] = $oldEmail;
+            $newValues['email'] = $newEmail;
+        }
+
+        if ($oldValues !== []) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.profile.updated',
+                module: 'users',
+                targetType: User::class,
+                targetId: $user->id,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                request: $request,
+            );
+        }
 
         if ($oldEmail !== $newEmail) {
             try {
@@ -141,13 +170,26 @@ class SettingsController extends Controller
             'avatar' => ['required', 'image', 'mimes:png,jpg,jpeg,webp,gif', 'max:2048'],
         ]);
 
-        if ($user->avatar_url && str_starts_with($user->avatar_url, '/storage/avatars/')) {
-            $oldPath = substr($user->avatar_url, strlen('/storage/'));
+        $oldAvatarUrl = $user->avatar_url;
+        if ($oldAvatarUrl && str_starts_with($oldAvatarUrl, '/storage/avatars/')) {
+            $oldPath = substr($oldAvatarUrl, strlen('/storage/'));
             Storage::disk('public')->delete($oldPath);
         }
 
         $path = $request->file('avatar')->store('avatars', 'public');
-        $user->update(['avatar_url' => '/storage/'.$path]);
+        $newAvatarUrl = '/storage/'.$path;
+        $user->update(['avatar_url' => $newAvatarUrl]);
+
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.avatar.updated',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+            oldValues: ['avatar_url' => $oldAvatarUrl],
+            newValues: ['avatar_url' => $newAvatarUrl],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'Profil fotoğrafınız güncellendi.',
@@ -173,6 +215,16 @@ class SettingsController extends Controller
 
         $user->update(['password' => Hash::make($validated['password'])]);
 
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.password.updated',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+            metadata: ['via' => 'settings'],
+            request: $request,
+        );
+
         try {
             $user->notify(new AccountSecurityUpdatedNotification('password'));
         } catch (\Throwable) {
@@ -193,26 +245,55 @@ class SettingsController extends Controller
             'mail_preferences.*' => ['boolean'],
         ]);
 
+        $oldValues = [];
+        $newValues = [];
         $updates = [];
         if (array_key_exists('auto_extract', $validated)) {
-            $updates['auto_extract'] = (bool) $validated['auto_extract'];
+            $newAutoExtract = (bool) $validated['auto_extract'];
+            if ((bool) $user->auto_extract !== $newAutoExtract) {
+                $oldValues['auto_extract'] = (bool) $user->auto_extract;
+                $newValues['auto_extract'] = $newAutoExtract;
+            }
+            $updates['auto_extract'] = $newAutoExtract;
         }
         if (array_key_exists('cdn_server', $validated)) {
+            if ($user->cdn_server !== $validated['cdn_server']) {
+                $oldValues['cdn_server'] = $user->cdn_server;
+                $newValues['cdn_server'] = $validated['cdn_server'];
+            }
             $updates['cdn_server'] = $validated['cdn_server'];
         }
         if (isset($validated['mail_preferences'])) {
             $allowedKeys = array_keys(User::DEFAULT_MAIL_PREFERENCES);
-            $merged = $user->resolvedMailPreferences();
+            $previousMailPrefs = $user->resolvedMailPreferences();
+            $merged = $previousMailPrefs;
             foreach ($allowedKeys as $key) {
                 if (array_key_exists($key, $validated['mail_preferences'])) {
                     $merged[$key] = (bool) $validated['mail_preferences'][$key];
                 }
+            }
+            if ($previousMailPrefs !== $merged) {
+                $oldValues['mail_preferences'] = $previousMailPrefs;
+                $newValues['mail_preferences'] = $merged;
             }
             $updates['mail_preferences'] = $merged;
         }
 
         if ($updates !== []) {
             $user->update($updates);
+        }
+
+        if ($oldValues !== []) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.preferences.updated',
+                module: 'users',
+                targetType: User::class,
+                targetId: $user->id,
+                oldValues: $oldValues,
+                newValues: $newValues,
+                request: $request,
+            );
         }
 
         $fresh = $user->fresh();

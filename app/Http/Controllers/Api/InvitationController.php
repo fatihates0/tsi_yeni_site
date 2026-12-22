@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Invitation;
 use App\Models\InvitationTransaction;
+use App\Services\AuditLogService;
 use App\Services\Invitation\InvitationBalanceService;
 use App\Services\Invitation\InvitationService;
 use App\Services\Invitation\InvitationSettingsService;
@@ -19,6 +20,7 @@ class InvitationController extends Controller
         private readonly InvitationBalanceService $balanceService,
         private readonly InvitationSettingsService $settingsService,
         private readonly InvitationVipService $vipService,
+        private readonly AuditLogService $auditLog,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -132,6 +134,20 @@ class InvitationController extends Controller
         $rawCode = $result['raw_code'];
         $invitation = $result['invitation'];
 
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.invitation.created',
+            module: 'invitations',
+            targetType: Invitation::class,
+            targetId: $invitation->id,
+            newValues: [
+                'code_masked' => $invitation->code_masked,
+                'email_constraint' => $invitation->email_constraint,
+                'expires_at' => $invitation->expires_at?->toIso8601String(),
+            ],
+            request: $request,
+        );
+
         return response()->json([
             'message' => 'Davetiye kodunuz başarıyla oluşturuldu. Güvenlik nedeniyle tam kod yalnızca şimdi görüntülenir.',
             'raw_code' => $rawCode,
@@ -169,10 +185,22 @@ class InvitationController extends Controller
             return response()->json(['message' => 'Kullanılmış davetiyeler kullanıcı tarafından iptal edilemez.'], 422);
         }
 
+        $previousStatus = $invitation->status;
         $updated = $this->invitationService->revoke(
             invitation: $invitation,
             actor: $user,
             reason: 'Kullanıcı tarafından iptal edildi',
+        );
+
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.invitation.revoked',
+            module: 'invitations',
+            targetType: Invitation::class,
+            targetId: $updated->id,
+            oldValues: ['status' => $previousStatus],
+            newValues: ['status' => $updated->status],
+            request: $request,
         );
 
         return response()->json([

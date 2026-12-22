@@ -86,6 +86,37 @@ export default function DownloadListPage() {
         setClearing(false);
     };
 
+    const canZipDownload = summary.can_zip_download !== false;
+    const zipFileCountExceeded =
+        summary.max_zip_file_count !== null &&
+        summary.max_zip_file_count !== undefined &&
+        summary.total_files > summary.max_zip_file_count;
+    const zipSizeExceeded =
+        summary.max_zip_size_mb !== null &&
+        summary.max_zip_size_mb !== undefined &&
+        summary.total_bytes > summary.max_zip_size_mb * 1024 * 1024;
+    const canStartZip = canZipDownload && summary.has_sufficient_quota && !zipFileCountExceeded && !zipSizeExceeded;
+
+    const handleOpenConfirm = () => {
+        if (!canZipDownload) {
+            notify(summary.zip_denial_message || 'Mevcut paketinizde toplu ZIP indirme yetkisi bulunmuyor.', 'error');
+            return;
+        }
+        if (zipFileCountExceeded) {
+            notify(`Toplu ZIP paketi en fazla ${summary.max_zip_file_count} dosya içerebilir.`, 'error');
+            return;
+        }
+        if (zipSizeExceeded) {
+            notify(`Toplu ZIP paketi en fazla ${summary.max_zip_size_mb} MB olabilir.`, 'error');
+            return;
+        }
+        if (!summary.has_sufficient_quota) {
+            notify('İndirme kotanız yetersiz.', 'error');
+            return;
+        }
+        setConfirmOpen(true);
+    };
+
     const handleConfirmDownload = async () => {
         if (downloading) return;
         setDownloading(true);
@@ -144,12 +175,11 @@ export default function DownloadListPage() {
                         </button>
                         <button
                             type="button"
-                            onClick={() => setConfirmOpen(true)}
-                            disabled={!summary.has_sufficient_quota}
-                            className={`px-[20px] py-[9px] rounded-[20px] text-[13px] font-bold inline-flex items-center gap-2 transition ${
-                                summary.has_sufficient_quota
-                                    ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105 cursor-pointer'
-                                    : 'bg-[#2a343c] text-[#959ca3] cursor-not-allowed opacity-70'
+                            onClick={handleOpenConfirm}
+                            className={`px-[20px] py-[9px] rounded-[20px] text-[13px] font-bold inline-flex items-center gap-2 transition cursor-pointer ${
+                                canStartZip
+                                    ? 'bg-[#f5c518] text-[#0e1518] hover:brightness-105'
+                                    : 'bg-[#2a343c] text-[#959ca3] hover:bg-[#323d46]'
                             }`}
                         >
                             <Download className="size-4" />
@@ -293,6 +323,61 @@ export default function DownloadListPage() {
                     </div>
                 </div>
             </div>
+
+            {/* ZIP Permission / Quota Exhausted Alert */}
+            {items.length > 0 && !canZipDownload && (
+                <div className="bg-[#161e24] border border-red-500/40 rounded-[18px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                        <div className="size-9 rounded-[10px] bg-red-500/15 text-red-400 flex items-center justify-center shrink-0">
+                            <AlertTriangle className="size-5" />
+                        </div>
+                        <div className="text-[13px] text-[#f9f8ff]">
+                            <p className="font-bold text-red-400">
+                                {summary.zip_denial_reason === 'zip_download_limit_reached'
+                                    ? 'ZIP indirme hakkınız doldu'
+                                    : 'Toplu ZIP indirme yetkiniz bulunmuyor'}
+                            </p>
+                            <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                {summary.zip_denial_message ||
+                                    'Mevcut paketinizde toplu ZIP indirme yetkisi bulunmuyor.'}{' '}
+                                İçerikleri listenizde tutmaya devam edebilir veya VIP paketinizi yükseltebilirsiniz.
+                            </p>
+                        </div>
+                    </div>
+                    <Link
+                        to="/vip"
+                        className="px-[18px] py-[9px] rounded-[12px] bg-[#f5c518] text-[#0e1518] text-[12px] font-bold whitespace-nowrap self-start sm:self-center hover:brightness-105 transition"
+                    >
+                        VIP Paketleri İncele
+                    </Link>
+                </div>
+            )}
+
+            {/* ZIP Size / File Count Limit Alert */}
+            {items.length > 0 && canZipDownload && (zipFileCountExceeded || zipSizeExceeded) && (
+                <div className="bg-[#161e24] border border-red-500/40 rounded-[18px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                        <div className="size-9 rounded-[10px] bg-red-500/15 text-red-400 flex items-center justify-center shrink-0">
+                            <AlertTriangle className="size-5" />
+                        </div>
+                        <div className="text-[13px] text-[#f9f8ff]">
+                            <p className="font-bold text-red-400">Paket ZIP sınırını aşıyor</p>
+                            <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                {zipFileCountExceeded
+                                    ? `Toplu ZIP paketi en fazla ${summary.max_zip_file_count} dosya içerebilir (mevcut: ${summary.total_files}).`
+                                    : `Toplu ZIP paketi en fazla ${summary.max_zip_size_mb} MB olabilir (mevcut: ${summary.total_size_text}).`}{' '}
+                                Listenizden öğe çıkarabilir veya VIP paketinizi yükseltebilirsiniz.
+                            </p>
+                        </div>
+                    </div>
+                    <Link
+                        to="/vip"
+                        className="px-[18px] py-[9px] rounded-[12px] bg-[#f5c518] text-[#0e1518] text-[12px] font-bold whitespace-nowrap self-start sm:self-center hover:brightness-105 transition"
+                    >
+                        VIP Paketleri İncele
+                    </Link>
+                </div>
+            )}
 
             {/* Insufficient Quota Alert */}
             {items.length > 0 && !summary.has_sufficient_quota && (

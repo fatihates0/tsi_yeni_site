@@ -671,9 +671,10 @@ export default function Layout({ children }) {
                                         </Link>
                                     )}
                                     <button
-                                        onClick={() => {
+                                        onClick={async () => {
                                             setProfileMenuOpen(false);
-                                            logout();
+                                            await logout();
+                                            navigate('/');
                                         }}
                                         className="w-full text-left px-4 py-2 text-[13px] text-[#ef4444] hover:bg-[#1f2830] flex items-center gap-2 border-t border-[#2a343c] mt-1 pt-2 cursor-pointer"
                                     >

@@ -212,6 +212,8 @@ class DownloadListService
         $remainingQuota = $this->vip->getRemainingDownloadQuota($user);
         $afterQuota = $remainingQuota === null ? null : max(0, $remainingQuota - $requiredQuota);
         $maxItems = $this->vip->getMaxDownloadListItems($user);
+        $zipStatus = $this->vip->getZipDownloadStatus($user, 'toplu ZIP');
+        $policy = $this->vip->downloadPolicy($user);
 
         return [
             'items' => $formattedItems,
@@ -227,6 +229,14 @@ class DownloadListService
                 'after_quota' => $afterQuota,
                 'has_sufficient_quota' => $remainingQuota === null || $remainingQuota >= $requiredQuota,
                 'max_items' => $maxItems,
+                'can_zip_download' => $zipStatus['allowed'],
+                'zip_denial_reason' => $zipStatus['reason'],
+                'zip_denial_message' => $zipStatus['message'],
+                'zip_limit' => $zipStatus['limit'],
+                'zip_remaining_quota' => $zipStatus['remaining'],
+                'zip_period_label' => $zipStatus['period_label'],
+                'max_zip_size_mb' => $policy['max_zip_size_mb'],
+                'max_zip_file_count' => $policy['max_zip_file_count'],
             ],
         ];
     }
@@ -270,6 +280,40 @@ class DownloadListService
                 $this->downloads->authorize($account, $track, $ip, false);
             }
 
+            $zipStatus = $this->vip->getZipDownloadStatus($account, 'toplu ZIP');
+            if (! $zipStatus['allowed']) {
+                $denialMessage = $this->vip->checkCanDownloadZip($account, $ip, 'toplu ZIP')
+                    ?? ($zipStatus['message'] ?? 'Toplu ZIP indirme yetkiniz bulunmuyor.');
+                $statusCode = $zipStatus['reason'] === 'zip_download_limit_reached' ? 429 : 403;
+                $this->abortJson($statusCode, $denialMessage, [
+                    'code' => $zipStatus['reason'] === 'zip_download_limit_reached'
+                        ? 'zip_download_limit_reached'
+                        : 'zip_download_disabled',
+                    'zip_limit' => $zipStatus['limit'],
+                    'zip_remaining_quota' => $zipStatus['remaining'],
+                ]);
+            }
+
+            $totalFiles = $tracks->count() + $subtitles->count();
+            $totalBytes = $this->sumTracksBytes($tracks);
+            $policy = $this->vip->downloadPolicy($account);
+
+            if ($account->role !== 'admin' && $policy['max_zip_file_count'] !== null && $totalFiles > $policy['max_zip_file_count']) {
+                $this->abortJson(422, "Toplu ZIP paketi en fazla {$policy['max_zip_file_count']} dosya içerebilir (mevcut: {$totalFiles}).", [
+                    'code' => 'zip_file_count_exceeded',
+                    'max_zip_file_count' => $policy['max_zip_file_count'],
+                    'total_files' => $totalFiles,
+                ]);
+            }
+
+            if ($account->role !== 'admin' && $policy['max_zip_size_mb'] !== null && $totalBytes > ($policy['max_zip_size_mb'] * 1024 * 1024)) {
+                $this->abortJson(422, "Toplu ZIP paketi en fazla {$policy['max_zip_size_mb']} MB olabilir.", [
+                    'code' => 'zip_size_exceeded',
+                    'max_zip_size_mb' => $policy['max_zip_size_mb'],
+                    'total_bytes' => $totalBytes,
+                ]);
+            }
+
             $requiredQuota = $this->calculateRequiredQuota($tracks);
             $remainingQuota = $this->vip->getRemainingDownloadQuota($account);
 
@@ -308,12 +352,12 @@ class DownloadListService
             }
 
             // Deduct quota ONLY after the ZIP stream URL has been successfully prepared.
-            if ($account->role !== 'admin' && $requiredQuota > 0) {
-                $this->vip->incrementUsageAtomic($account, 'download', $requiredQuota);
+            if ($account->role !== 'admin') {
+                if ($requiredQuota > 0) {
+                    $this->vip->incrementUsageAtomic($account, 'download', $requiredQuota);
+                }
+                $this->vip->incrementUsageAtomic($account, 'zip_download');
             }
-
-            $totalFiles = $tracks->count() + $subtitles->count();
-            $totalBytes = $this->sumTracksBytes($tracks);
 
             $firstMedia = $tracks->first()->mediaItem;
             if ($firstMedia) {

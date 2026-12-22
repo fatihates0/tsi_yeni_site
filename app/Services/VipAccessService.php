@@ -612,17 +612,50 @@ class VipAccessService
         return null;
     }
 
-    public function checkCanDownloadSeasonArchive(User $user, ?string $ip = null): ?string
+    /**
+     * Evaluate the user's ZIP download permission and remaining quota without logging.
+     *
+     * @return array{
+     *     allowed: bool,
+     *     reason: string|null,
+     *     message: string|null,
+     *     period: string|null,
+     *     period_label: string|null,
+     *     limit: int|null,
+     *     remaining: int|null,
+     *     plan: VipPlan|null,
+     *     usage_entry: array<string, mixed>
+     * }
+     */
+    public function getZipDownloadStatus(User $user, string $contextLabel = 'ZIP'): array
     {
         if ($user->role === 'admin') {
-            return null;
+            return [
+                'allowed' => true,
+                'reason' => null,
+                'message' => null,
+                'period' => null,
+                'period_label' => null,
+                'limit' => null,
+                'remaining' => null,
+                'plan' => null,
+                'usage_entry' => [],
+            ];
         }
 
         $plan = $this->resolveEffectivePlan($user);
         if (! $plan) {
-            $this->logDenied($user, null, 'zip_download', 'no_active_plan', [], $ip);
-
-            return 'Aktif bir üyelik paketiniz bulunmadığı için sezon ZIP indiremezsiniz.';
+            return [
+                'allowed' => false,
+                'reason' => 'no_active_plan',
+                'message' => "Aktif bir üyelik paketiniz bulunmadığı için {$contextLabel} indiremezsiniz.",
+                'period' => null,
+                'period_label' => null,
+                'limit' => 0,
+                'remaining' => 0,
+                'plan' => null,
+                'usage_entry' => [],
+            ];
         }
 
         $usage = $this->getUsageSnapshot($user)['zip_download'];
@@ -630,21 +663,79 @@ class VipAccessService
         foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
             if ($usage[$p]['effective_limit'] !== null) {
                 if ($usage[$p]['effective_limit'] <= 0) {
-                    $this->logDenied($user, $plan, 'zip_download', 'zip_download_disabled_for_plan', $usage[$p], $ip);
-
-                    return 'Mevcut paketinizde sezon ZIP indirme yetkisi bulunmuyor.';
+                    return [
+                        'allowed' => false,
+                        'reason' => 'zip_download_disabled_for_plan',
+                        'message' => "Mevcut paketinizde {$contextLabel} indirme yetkisi bulunmuyor.",
+                        'period' => $p,
+                        'period_label' => $label,
+                        'limit' => 0,
+                        'remaining' => 0,
+                        'plan' => $plan,
+                        'usage_entry' => $usage[$p],
+                    ];
                 }
 
                 if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
-                    $this->logDenied($user, $plan, 'zip_download', "{$p}_zip_download_limit_reached", $usage[$p], $ip);
-
-                    return "Bu {$label} dönemdeki sezon ZIP indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                    return [
+                        'allowed' => false,
+                        'reason' => 'zip_download_limit_reached',
+                        'message' => "Bu {$label} dönemdeki {$contextLabel} indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.",
+                        'period' => $p,
+                        'period_label' => $label,
+                        'limit' => (int) $usage[$p]['effective_limit'],
+                        'remaining' => 0,
+                        'plan' => $plan,
+                        'usage_entry' => $usage[$p],
+                    ];
                 }
-                break;
+
+                return [
+                    'allowed' => true,
+                    'reason' => null,
+                    'message' => null,
+                    'period' => $p,
+                    'period_label' => $label,
+                    'limit' => (int) $usage[$p]['effective_limit'],
+                    'remaining' => $usage[$p]['remaining'] !== null ? (int) $usage[$p]['remaining'] : null,
+                    'plan' => $plan,
+                    'usage_entry' => $usage[$p],
+                ];
             }
         }
 
-        return null;
+        return [
+            'allowed' => true,
+            'reason' => null,
+            'message' => null,
+            'period' => null,
+            'period_label' => null,
+            'limit' => null,
+            'remaining' => null,
+            'plan' => $plan,
+            'usage_entry' => [],
+        ];
+    }
+
+    public function checkCanDownloadZip(User $user, ?string $ip = null, string $contextLabel = 'ZIP'): ?string
+    {
+        $status = $this->getZipDownloadStatus($user, $contextLabel);
+        if ($status['allowed']) {
+            return null;
+        }
+
+        $logReason = $status['reason'] === 'zip_download_limit_reached' && $status['period']
+            ? "{$status['period']}_zip_download_limit_reached"
+            : (string) $status['reason'];
+
+        $this->logDenied($user, $status['plan'], 'zip_download', $logReason, $status['usage_entry'], $ip);
+
+        return $status['message'];
+    }
+
+    public function checkCanDownloadSeasonArchive(User $user, ?string $ip = null): ?string
+    {
+        return $this->checkCanDownloadZip($user, $ip, 'sezon ZIP');
     }
 
     /**

@@ -16,6 +16,14 @@ const EMPTY_SUMMARY = {
     after_quota: null,
     has_sufficient_quota: true,
     max_items: null,
+    can_zip_download: true,
+    zip_denial_reason: null,
+    zip_denial_message: null,
+    zip_limit: null,
+    zip_remaining_quota: null,
+    zip_period_label: null,
+    max_zip_size_mb: null,
+    max_zip_file_count: null,
 };
 
 export function DownloadListProvider({ children }) {

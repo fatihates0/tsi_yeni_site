@@ -376,4 +376,85 @@ class DownloadListTest extends TestCase
 
         $this->assertSame(1, DownloadListItem::where('user_id', $user->id)->count());
     }
+
+    public function test_user_without_zip_permission_can_add_to_list_but_is_blocked_at_checkout(): void
+    {
+        Storage::fake('local');
+        $standartPlan = $this->createVipPlan([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'daily_download_limit' => null,
+            'weekly_download_limit' => 5,
+            'daily_zip_download_limit' => 0,
+            'weekly_zip_download_limit' => 0,
+            'monthly_zip_download_limit' => 0,
+        ]);
+
+        $user = User::factory()->create([
+            'role' => 'user',
+            'vip_status' => 'none',
+            'vip_plan_id' => $standartPlan->id,
+        ]);
+
+        [, $track] = $this->createMovieWithTrack('The Boys', 'the_boys.eac3', '288 MB', 'AUDIO');
+
+        // Adding to list is allowed
+        $addRes = $this->actingAs($user)->postJson('/api/download-list/items', [
+            'item_type' => 'track',
+            'audio_track_id' => $track->id,
+        ])->assertCreated();
+
+        $addRes->assertJsonPath('summary.can_zip_download', false)
+            ->assertJsonPath('summary.zip_denial_reason', 'zip_download_disabled_for_plan')
+            ->assertJsonPath('summary.remaining_quota', 5);
+
+        // Checkout is blocked with 403 and does not consume weekly download quota
+        $this->actingAs($user)->postJson('/api/download-list/checkout', ['confirmed' => true])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'zip_download_disabled');
+
+        $this->actingAs($user)->getJson('/api/download-list')
+            ->assertOk()
+            ->assertJsonPath('summary.remaining_quota', 5);
+    }
+
+    public function test_user_with_exhausted_zip_quota_is_blocked_at_checkout_with_limit_warning(): void
+    {
+        Storage::fake('local');
+        $plan = $this->createVipPlan([
+            'daily_download_limit' => 10,
+            'weekly_zip_download_limit' => 1,
+        ]);
+        $user = $this->createVipUser($plan);
+
+        [, $track] = $this->createMovieWithTrack('Breaking Bad', 'bb.eac3', '40 MB', 'BB_AUDIO');
+
+        $this->actingAs($user)->postJson('/api/download-list/items', [
+            'item_type' => 'track',
+            'audio_track_id' => $track->id,
+        ])->assertCreated();
+
+        // First ZIP checkout succeeds and consumes 1 zip_download + 1 download
+        $this->actingAs($user)->postJson('/api/download-list/checkout', ['confirmed' => true])
+            ->assertOk();
+
+        // Summary now reflects exhausted ZIP quota
+        $this->actingAs($user)->getJson('/api/download-list')
+            ->assertOk()
+            ->assertJsonPath('summary.can_zip_download', false)
+            ->assertJsonPath('summary.zip_denial_reason', 'zip_download_limit_reached')
+            ->assertJsonPath('summary.zip_remaining_quota', 0)
+            ->assertJsonPath('summary.remaining_quota', 9);
+
+        // Second ZIP checkout is blocked with 429 and does not deduct download quota
+        $this->actingAs($user)->postJson('/api/download-list/checkout', ['confirmed' => true])
+            ->assertStatus(429)
+            ->assertJsonPath('code', 'zip_download_limit_reached');
+
+        $this->actingAs($user)->getJson('/api/download-list')
+            ->assertOk()
+            ->assertJsonPath('summary.remaining_quota', 9);
+    }
 }

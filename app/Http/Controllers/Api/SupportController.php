@@ -7,6 +7,7 @@ use App\Models\AudioTrack;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\VipPlan;
+use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -15,6 +16,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SupportController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+    ) {}
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -206,6 +210,21 @@ class SupportController extends Controller
         $record->load('publicMessages.user:id,name,role,avatar_url');
         $record->setAttribute('unread_count', 0);
 
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.support.created',
+            module: 'support',
+            targetType: SupportRequest::class,
+            targetId: $record->id,
+            newValues: [
+                'uuid' => $record->uuid,
+                'category' => $record->category,
+                'title' => $record->title,
+                'vip_request_context' => $record->vip_request_context,
+            ],
+            request: $request,
+        );
+
         return response()->json([
             'message' => 'Destek talebiniz oluşturuldu.',
             'data' => $record,
@@ -240,6 +259,21 @@ class SupportController extends Controller
 
         $record->load('publicMessages.user:id,name,role,avatar_url');
         $record->setAttribute('unread_count', 0);
+
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.support.created',
+            module: 'support',
+            targetType: SupportRequest::class,
+            targetId: $record->id,
+            newValues: [
+                'uuid' => $record->uuid,
+                'category' => $record->category,
+                'title' => $record->title,
+                'vip_request_context' => $record->vip_request_context,
+            ],
+            request: $request,
+        );
 
         return response()->json(['data' => $record]);
     }
@@ -328,10 +362,24 @@ class SupportController extends Controller
             return response()->json(['message' => 'Bu talebi kapatma yetkiniz yok.'], 403);
         }
 
+        $previousStatus = $record->status;
         $record->update([
             'status' => 'rejected',
             'closed_at' => now(),
         ]);
+
+        $this->auditLog->log(
+            actor: $user,
+            action: $canCloseAsAdmin && (int) $record->user_id !== (int) $user->id
+                ? 'admin.support.closed'
+                : 'user.support.closed',
+            module: 'support',
+            targetType: SupportRequest::class,
+            targetId: $record->id,
+            oldValues: ['status' => $previousStatus],
+            newValues: ['status' => 'rejected'],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'Destek talebi kapatıldı.',

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\InvitationSetting;
 use App\Models\User;
 use App\Notifications\Auth\AccountSecurityUpdatedNotification;
+use App\Services\AuditLogService;
 use App\Services\Invitation\InvitationRegistrationService;
 use App\Services\Invitation\InvitationSettingsService;
 use App\Services\Invitation\InvitationValidationService;
@@ -21,6 +22,9 @@ use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
+    public function __construct(
+        private readonly AuditLogService $auditLog,
+    ) {}
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -40,6 +44,15 @@ class AuthController extends Controller
         $user = Auth::user();
         if ($user && $user->isBanned()) {
             $message = $user->banMessage();
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.login_denied',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['reason' => 'banned'],
+                request: $request,
+            );
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -48,6 +61,15 @@ class AuthController extends Controller
         }
 
         if ($user && ($user->account_status ?? 'active') === 'pending_approval') {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.login_denied',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['reason' => 'pending_approval'],
+                request: $request,
+            );
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -59,6 +81,15 @@ class AuthController extends Controller
         }
 
         if ($user && ($user->account_status ?? 'active') === 'rejected') {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.login_denied',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['reason' => 'rejected'],
+                request: $request,
+            );
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -73,6 +104,21 @@ class AuthController extends Controller
         }
 
         $request->session()->regenerate();
+
+        if ($user) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.login',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: [
+                    'login_field' => $field,
+                    'remember' => $remember,
+                ],
+                request: $request,
+            );
+        }
 
         return response()->json([
             'message' => 'Giriş başarılı.',
@@ -145,6 +191,23 @@ class AuthController extends Controller
             ip: $request->ip(),
         );
 
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.auth.registered',
+            module: 'auth',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: [
+                'name' => $user->name,
+                'email' => $user->email,
+                'account_status' => $user->account_status,
+            ],
+            metadata: [
+                'used_invite' => ! empty($validated['invite_code']),
+            ],
+            request: $request,
+        );
+
         if ($user->account_status === 'pending_approval') {
             return response()->json([
                 'message' => 'Kaydınız alındı! Hesabınız yönetici onayının ardından aktif olacaktır.',
@@ -164,9 +227,22 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
+        $user = $request->user();
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        if ($user) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.logout',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                request: $request,
+            );
+        }
 
         return response()->json([
             'message' => 'Çıkış yapıldı.',
@@ -258,6 +334,16 @@ class AuthController extends Controller
 
                 event(new PasswordReset($user));
 
+                $this->auditLog->log(
+                    actor: $user,
+                    action: 'user.password.reset',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $user->id,
+                    metadata: ['via' => 'password_reset_token'],
+                    request: $request,
+                );
+
                 try {
                     $user->notify(new AccountSecurityUpdatedNotification('password'));
                 } catch (\Throwable) {
@@ -309,6 +395,16 @@ class AuthController extends Controller
 
         if (! $user->hasVerifiedEmail() && $user->markEmailAsVerified()) {
             event(new Verified($user));
+
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.email.verified',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                newValues: ['email_verified_at' => $user->email_verified_at?->toIso8601String()],
+                request: $request,
+            );
         }
 
         if ($request->expectsJson()) {
