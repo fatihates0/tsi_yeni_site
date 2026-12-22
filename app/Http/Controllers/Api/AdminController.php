@@ -406,8 +406,8 @@ class AdminController extends Controller
             }
         }
 
-        foreach (GatewayServer::where('is_enabled', true)->get() as $enabledGateway) {
-            $gateways->push($enabledGateway);
+        foreach (GatewayServer::whereNotNull('api_secret')->get() as $configuredGateway) {
+            $gateways->push($configuredGateway);
         }
 
         $client = app(GatewayClientService::class);

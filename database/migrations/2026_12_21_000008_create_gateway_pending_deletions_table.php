@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('gateway_pending_deletions')) {
+            return;
+        }
+
         Schema::create('gateway_pending_deletions', function (Blueprint $table) {
             $table->id();
             $table->foreignId('gateway_server_id')->constrained('gateway_servers')->cascadeOnDelete();
