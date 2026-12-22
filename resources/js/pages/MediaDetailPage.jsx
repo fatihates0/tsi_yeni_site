@@ -158,6 +158,22 @@ export default function MediaDetailPage() {
         });
     }, [media]);
 
+    useEffect(() => {
+        if (!user?.id || !media?.id) {
+            setUserListCount(0);
+            return;
+        }
+        let active = true;
+        api.get(`/lists?media_item_id=${media.id}`)
+            .then((res) => {
+                if (!active) return;
+                const count = (res.data || []).filter((l) => l.contains_media).length;
+                setUserListCount(count);
+            })
+            .catch(() => {});
+        return () => { active = false; };
+    }, [user?.id, media?.id]);
+
     if (loading) {
         return <div className="h-[400px] rounded-[22px] bg-[#161e24] animate-pulse w-full" />;
     }
@@ -200,19 +216,6 @@ export default function MediaDetailPage() {
             notify(err.message, 'error');
         }
     };
-
-    useEffect(() => {
-        if (!user?.id || !media?.id) {
-            setUserListCount(0);
-            return;
-        }
-        api.get(`/lists?media_item_id=${media.id}`)
-            .then((res) => {
-                const count = (res.data || []).filter((l) => l.contains_media).length;
-                setUserListCount(count);
-            })
-            .catch(() => {});
-    }, [user?.id, media?.id]);
 
     const handleOpenListPicker = () => {
         if (!user) {
