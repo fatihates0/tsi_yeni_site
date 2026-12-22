@@ -127,6 +127,9 @@ export default function MediaDetailPage() {
                 const seasons = res.seasons || [];
                 setSeasons(seasons);
                 setSelectedSeason(seasons[0]?.season ?? 1);
+                if (user?.id) {
+                    window.dispatchEvent(new Event('notifications:updated'));
+                }
             })
             .catch((error) => {
                 if (active && error?.status !== 404) {
@@ -486,7 +489,7 @@ export default function MediaDetailPage() {
                                 ) : (
                                     <>
                                         <ListPlus className="size-3.5" />
-                                        Sezonu Listeye Ekle
+                                        Sezonu İndirme Listesine Ekle
                                     </>
                                 )}
                             </button>

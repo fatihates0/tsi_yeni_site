@@ -135,4 +135,57 @@ class UserListAudioWatcherService
 
         $user->notify(new ListMediaAudioAddedNotification($media, $newCount));
     }
+
+    /**
+     * Acknowledge that the user has viewed or re-added a media item:
+     * sync all of their list snapshots for this media and mark its unread
+     * list-audio notifications as read.
+     *
+     * @param  list<int>|null  $readyTrackIds
+     */
+    public function acknowledgeMediaForUser(User $user, int $mediaItemId, ?array $readyTrackIds = null): void
+    {
+        $userListIds = $user->userLists()->pluck('id');
+
+        if ($userListIds->isNotEmpty()) {
+            $items = UserListItem::query()
+                ->whereIn('user_list_id', $userListIds)
+                ->where('media_item_id', $mediaItemId)
+                ->get();
+
+            if ($items->isNotEmpty()) {
+                $currentIds = $readyTrackIds !== null
+                    ? array_values(array_map('intval', $readyTrackIds))
+                    : $this->snapshotForMedia($mediaItemId)['ids'];
+                sort($currentIds);
+                $currentCount = count($currentIds);
+
+                foreach ($items as $listItem) {
+                    $existingIds = array_map('intval', $listItem->known_audio_track_ids ?? []);
+                    sort($existingIds);
+                    if ($listItem->known_audio_track_count !== $currentCount || $existingIds !== $currentIds) {
+                        $listItem->update([
+                            'known_audio_track_count' => $currentCount,
+                            'known_audio_track_ids' => $currentIds,
+                        ]);
+                    }
+                }
+            }
+        }
+
+        $this->markMediaNotificationsRead($user, $mediaItemId);
+    }
+
+    public function markMediaNotificationsRead(User $user, int $mediaItemId): void
+    {
+        $unread = $user->unreadNotifications()
+            ->where('type', ListMediaAudioAddedNotification::class)
+            ->get();
+
+        foreach ($unread as $notification) {
+            if ((int) ($notification->data['media_item_id'] ?? 0) === $mediaItemId) {
+                $notification->markAsRead();
+            }
+        }
+    }
 }

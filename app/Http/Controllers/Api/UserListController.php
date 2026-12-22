@@ -172,6 +172,10 @@ class UserListController extends Controller
 
         $list->loadCount('items');
 
+        if (! empty($validated['media_item_id'])) {
+            $watcher->markMediaNotificationsRead($user, (int) $validated['media_item_id']);
+        }
+
         return response()->json([
             'message' => 'Liste oluşturuldu.',
             'data' => [
@@ -297,13 +301,15 @@ class UserListController extends Controller
             'known_audio_track_ids' => $snapshot['ids'],
         ]);
 
+        $watcher->markMediaNotificationsRead($user, $mediaId);
+
         return response()->json([
             'message' => 'İçerik listeye eklendi.',
             'item' => $item,
         ], 201);
     }
 
-    public function removeItem(Request $request, int $id, int $mediaId): JsonResponse
+    public function removeItem(Request $request, int $id, int $mediaId, UserListAudioWatcherService $watcher): JsonResponse
     {
         $user = $request->user();
         abort_unless($user, 401, 'Giriş yapmanız gerekiyor.');
@@ -314,6 +320,8 @@ class UserListController extends Controller
             ->where('user_list_id', $list->id)
             ->where('media_item_id', $mediaId)
             ->delete();
+
+        $watcher->markMediaNotificationsRead($user, $mediaId);
 
         return response()->json([
             'message' => 'İçerik listeden çıkarıldı.',
@@ -369,6 +377,8 @@ class UserListController extends Controller
                 }
             }
         });
+
+        $watcher->markMediaNotificationsRead($user, $mediaId);
 
         return response()->json([
             'message' => 'Liste tercihleriniz güncellendi.',

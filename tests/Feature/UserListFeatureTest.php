@@ -329,5 +329,30 @@ class UserListFeatureTest extends TestCase
             ->getJson("/api/lists/{$list->id}")
             ->assertOk()
             ->assertJsonPath('items.0.unread_new_tracks_count', 12);
+
+        // Visiting the media detail page acknowledges the update, clears the badge, and syncs count
+        $this->actingAs($user)
+            ->getJson("/api/media/{$media->slug}")
+            ->assertOk();
+
+        $this->assertSame(0, $user->unreadNotifications()->count());
+
+        $this->actingAs($user)
+            ->getJson("/api/lists/{$list->id}")
+            ->assertOk()
+            ->assertJsonPath('items.0.unread_new_tracks_count', 0);
+
+        // Removing and re-adding records the latest track count (22) with 0 unread badge
+        $this->actingAs($user)
+            ->deleteJson("/api/lists/{$list->id}/items/{$media->id}")
+            ->assertOk();
+
+        $this->actingAs($user)
+            ->postJson("/api/lists/{$list->id}/items", ['media_item_id' => $media->id])
+            ->assertCreated();
+
+        $readded = UserListItem::where('user_list_id', $list->id)->where('media_item_id', $media->id)->firstOrFail();
+        $this->assertSame(22, $readded->known_audio_track_count);
+        $this->assertCount(22, $readded->known_audio_track_ids);
     }
 }

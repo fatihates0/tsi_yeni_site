@@ -12,6 +12,7 @@ use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\CatalogReadiness;
 use App\Services\MediaDownloadService;
+use App\Services\UserListAudioWatcherService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +20,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Symfony\Component\HttpFoundation\Response;
 
 class MediaController extends Controller
 {
@@ -290,6 +290,13 @@ class MediaController extends Controller
         }
 
         $user = $this->currentUser($request);
+        if ($user) {
+            app(UserListAudioWatcherService::class)->acknowledgeMediaForUser(
+                $user,
+                $item->id,
+                $item->tracks->pluck('id')->all(),
+            );
+        }
         $isFav = $user
             ? Favorite::where('user_id', $user->id)->where('media_item_id', $item->id)->exists()
             : false;
