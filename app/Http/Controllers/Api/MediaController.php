@@ -373,6 +373,8 @@ class MediaController extends Controller
 
         $gatewayDownload = $downloads->issueTrackGatewayDownload($user, $track, $request->ip());
         if ($gatewayDownload !== null) {
+            $downloads->record($user, [$track], $request->ip(), fn () => $this->recordDownload($request, $track));
+
             return response()->json([
                 'message' => "{$track->file_name} indiriliyor...",
                 'file_name' => $track->file_name,
