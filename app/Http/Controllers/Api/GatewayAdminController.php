@@ -28,7 +28,7 @@ class GatewayAdminController extends Controller
         private readonly AuditLogService $auditLog,
     ) {}
 
-    public function index(): JsonResponse
+    public function index(Request $request, GatewayClientService $client): JsonResponse
     {
         $gateways = GatewayServer::query()
             ->withCount([
@@ -39,6 +39,44 @@ class GatewayAdminController extends Controller
             ->orderBy('priority')
             ->orderBy('id')
             ->get();
+
+        if ($request->boolean('live')) {
+            foreach ($gateways as $gateway) {
+                if (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret) {
+                    continue;
+                }
+                if ($gateway->status === GatewayServer::STATUS_PASSIVE) {
+                    continue;
+                }
+                try {
+                    $status = $client->status($gateway);
+                    $metrics = is_array($status['metrics'] ?? null) ? $status['metrics'] : [];
+                    $topLevel = array_filter([
+                        'uptime_seconds' => isset($status['uptime_seconds']) ? (int) $status['uptime_seconds'] : null,
+                        'active_downloads' => isset($status['active_downloads']) ? (int) $status['active_downloads'] : null,
+                        'active_connections' => isset($status['active_connections']) ? (int) $status['active_connections'] : null,
+                        'zip_active' => isset($status['zip_active']) ? (int) $status['zip_active'] : null,
+                        'analysis_active' => isset($status['analysis_active']) ? (int) $status['analysis_active'] : null,
+                    ], static fn ($v): bool => $v !== null);
+
+                    $mergedMetrics = array_merge(
+                        is_array($gateway->metrics_snapshot) ? $gateway->metrics_snapshot : [],
+                        $metrics,
+                        $topLevel,
+                        ['reported_at' => now()->toIso8601String()],
+                    );
+
+                    $gateway->update([
+                        'last_heartbeat_at' => now(),
+                        'version' => isset($status['version']) ? (string) $status['version'] : $gateway->version,
+                        'uptime_seconds' => isset($status['uptime_seconds']) ? (int) $status['uptime_seconds'] : $gateway->uptime_seconds,
+                        'metrics_snapshot' => $mergedMetrics,
+                    ]);
+                } catch (Throwable) {
+                    // Keep last known snapshot when gateway is unreachable.
+                }
+            }
+        }
 
         $summary = [
             'total' => $gateways->count(),

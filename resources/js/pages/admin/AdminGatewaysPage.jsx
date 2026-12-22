@@ -207,7 +207,7 @@ export default function AdminGatewaysPage() {
         if (isManual) setRefreshing(true);
         try {
             const [gwRes, alertRes] = await Promise.all([
-                api.get('/admin/gateways'),
+                api.get('/admin/gateways?live=1'),
                 api.get('/admin/gateways/alerts').catch(() => ({ data: [] })),
             ]);
             setGateways(gwRes.data || []);
