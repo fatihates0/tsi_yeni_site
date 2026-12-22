@@ -935,6 +935,75 @@ class VipAccessService
     }
 
     /**
+     * Reset a user's active usage counters for the current plan & cycle without altering plan dates.
+     *
+     * @return array{plan: ?VipPlan, periods: array<string, mixed>, reset_types: list<string>}
+     */
+    public function resetUserQuotas(
+        User $user,
+        string $scope = 'all',
+        ?User $actor = null,
+        ?string $note = null
+    ): array {
+        $periodTypes = match ($scope) {
+            'daily', 'weekly', 'monthly' => [$scope],
+            default => ['daily', 'weekly', 'monthly'],
+        };
+
+        return DB::transaction(function () use ($user, $scope, $periodTypes, $actor, $note) {
+            $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+            $plan = $this->resolveEffectivePlan($locked);
+            $periods = $this->getPeriods($locked, $plan);
+
+            $resetKeys = [];
+            foreach ($periodTypes as $periodType) {
+                $key = $periods[$periodType]['key'];
+                $resetKeys[$periodType] = $key;
+
+                VipUsageCounter::where('user_id', $locked->id)
+                    ->where('period_type', $periodType)
+                    ->where('period_key', $key)
+                    ->update([
+                        'convert_used' => 0,
+                        'request_used' => 0,
+                        'download_used' => 0,
+                        'zip_used' => 0,
+                        'zip_download_used' => 0,
+                    ]);
+            }
+
+            $scopeLabel = match ($scope) {
+                'daily' => 'Günlük',
+                'weekly' => 'Haftalık',
+                'monthly' => 'Aylık',
+                default => 'Tüm dönem (günlük/haftalık/aylık)',
+            };
+
+            VipSubscriptionHistory::create([
+                'user_id' => $locked->id,
+                'vip_plan_id' => $locked->vip_plan_id,
+                'previous_plan_id' => $locked->vip_plan_id,
+                'actor_id' => $actor?->id,
+                'action' => 'quotas_reset',
+                'note' => $note ?: "{$scopeLabel} kotaları sıfırlandı.",
+                'meta' => [
+                    'scope' => $scope,
+                    'plan_id' => $plan?->id,
+                    'plan_name' => $plan?->name,
+                    'billing_cycle' => $locked->vip_billing_cycle,
+                    'period_keys' => $resetKeys,
+                ],
+            ]);
+
+            return [
+                'plan' => $plan,
+                'periods' => $periods,
+                'reset_types' => $periodTypes,
+            ];
+        });
+    }
+
+    /**
      * Record one or more manual installment payments, extending VIP expiration by +N months
      * and transitioning to the target plan when remaining installments reach 0.
      */

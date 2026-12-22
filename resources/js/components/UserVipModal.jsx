@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Trash2, Sparkles, Sliders, CalendarDays } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Trash2, Sparkles, Sliders, CalendarDays, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -82,6 +82,7 @@ const HISTORY_ACTION_LABELS = {
     override_updated: 'Özel Limit / Bonus',
     installment_paid: 'Taksit Ödendi',
     installment_completed: 'Taksit Tamamlandı',
+    quotas_reset: 'Kotalar Sıfırlandı',
 };
 
 const QUOTA_LIMIT_GROUPS = [
@@ -244,6 +245,8 @@ export default function UserVipModal({ user, plans: externalPlans = null, preset
         vip_notes: '',
     });
     const [saving, setSaving] = useState(false);
+    const [resetScope, setResetScope] = useState('all');
+    const [confirmResetQuotas, setConfirmResetQuotas] = useState(false);
 
     useEffect(() => {
         if (externalPlans !== null) return;
@@ -312,6 +315,8 @@ export default function UserVipModal({ user, plans: externalPlans = null, preset
         setVipDetail(null);
         setVipTab('plan');
         setConfirmRemoveVip(false);
+        setConfirmResetQuotas(false);
+        setResetScope('all');
         setPresetBanner(null);
         presetAppliedRef.current = false;
 
@@ -375,6 +380,23 @@ export default function UserVipModal({ user, plans: externalPlans = null, preset
             await refreshModal(selectedUser.id);
         } catch (err) {
             notify(err.message, 'error');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleResetQuotas = async () => {
+        if (!selectedUser) return;
+        setSaving(true);
+        try {
+            const res = await api.post(`/admin/users/${selectedUser.id}/vip/reset-quotas`, {
+                scope: resetScope,
+            });
+            notify(res.message);
+            setConfirmResetQuotas(false);
+            await refreshModal(selectedUser.id);
+        } catch (err) {
+            notify(err.message || 'Kotalar sıfırlanamadı.', 'error');
         } finally {
             setSaving(false);
         }
@@ -755,6 +777,65 @@ export default function UserVipModal({ user, plans: externalPlans = null, preset
                                         ZIP Dosya İndirme: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip_download?.monthly)}</strong>
                                     </div>
                                 </div>
+                            </div>
+
+                            {/* Quota Reset Bar */}
+                            <div className="bg-[#0e1518]/80 border border-[#2a343c] rounded-[14px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                                <div className="flex flex-col gap-0.5">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">
+                                        Paket Kotalarını Sıfırla
+                                    </span>
+                                    <span className="text-[11px] text-[#959ca3]">
+                                        Mevcut paket ({activePlanName || 'Standart Üye'}) ve döngü korunarak kullanım sayaçları sıfırlanır.
+                                    </span>
+                                </div>
+
+                                {!confirmResetQuotas ? (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <select
+                                            value={resetScope}
+                                            onChange={(e) => setResetScope(e.target.value)}
+                                            disabled={saving}
+                                            className="bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                        >
+                                            <option value="all">Tüm Dönemler (Günlük / Haftalık / Aylık)</option>
+                                            <option value="daily">Sadece Günlük</option>
+                                            <option value="weekly">Sadece Haftalık</option>
+                                            <option value="monthly">Sadece Aylık</option>
+                                        </select>
+                                        <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => setConfirmResetQuotas(true)}
+                                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#f5c518]/35 text-[#f5c518] text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                                        >
+                                            <RotateCcw className="size-3.5" />
+                                            Kotaları Sıfırla
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-[11px] text-amber-300 font-medium">
+                                            Seçili dönem kotaları sıfırlansın mı?
+                                        </span>
+                                        <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={() => setConfirmResetQuotas(false)}
+                                            className="px-3 py-1.5 rounded-[8px] bg-[#1f2830] text-[#f9f8ff] text-[11px] font-semibold cursor-pointer"
+                                        >
+                                            Vazgeç
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={saving}
+                                            onClick={handleResetQuotas}
+                                            className="px-3 py-1.5 rounded-[8px] bg-[#f5c518] text-[#0e1518] text-[11px] font-bold hover:brightness-105 cursor-pointer disabled:opacity-50"
+                                        >
+                                            {saving ? 'Sıfırlanıyor...' : 'Evet, Sıfırla'}
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
                             {/* 4-Tab Switcher */}

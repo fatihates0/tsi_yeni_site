@@ -368,6 +368,46 @@ class AdminVipController extends Controller
         ]);
     }
 
+    public function resetUserQuotas(Request $request, int $userId, VipAccessService $vip): JsonResponse
+    {
+        $user = User::findOrFail($userId);
+
+        $validated = $request->validate([
+            'scope' => ['nullable', 'in:all,daily,weekly,monthly'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $scope = $validated['scope'] ?? 'all';
+        $result = $vip->resetUserQuotas($user, $scope, $request->user(), $validated['note'] ?? null);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.vip_quotas_reset',
+            module: 'vip',
+            targetType: User::class,
+            targetId: $user->id,
+            newValues: [
+                'scope' => $scope,
+                'plan_name' => $result['plan']?->name,
+                'billing_cycle' => $user->vip_billing_cycle,
+                'note' => $validated['note'] ?? null,
+            ],
+            request: $request,
+        );
+
+        $scopeLabel = match ($scope) {
+            'daily' => 'günlük',
+            'weekly' => 'haftalık',
+            'monthly' => 'aylık',
+            default => 'tüm dönem',
+        };
+
+        return response()->json([
+            'message' => "{$user->name} kullanıcısının {$scopeLabel} kotaları ({$result['plan']?->name}) sıfırlandı.",
+            'vip_summary' => $vip->buildUserSummary($user->fresh()),
+        ]);
+    }
+
     public function payUserInstallment(Request $request, int $userId, VipAccessService $vip): JsonResponse
     {
         $user = User::findOrFail($userId);

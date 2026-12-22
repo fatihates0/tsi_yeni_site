@@ -156,6 +156,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail'])->middleware('permission:vip.view|users.view');
     Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip'])->middleware('permission:vip.users.assign');
     Route::post('/users/{id}/vip/extend', [AdminVipController::class, 'extendUserVip'])->middleware('permission:vip.users.assign');
+    Route::post('/users/{id}/vip/reset-quotas', [AdminVipController::class, 'resetUserQuotas'])->middleware('permission:vip.users.assign|vip.users.overrides');
     Route::put('/users/{id}/vip/overrides', [AdminVipController::class, 'updateUserOverrides'])->middleware('permission:vip.users.overrides');
     Route::post('/users/{id}/vip/installment/pay', [AdminVipController::class, 'payUserInstallment'])->middleware('permission:vip.installments.manage');
     Route::put('/users/{id}/vip/installment', [AdminVipController::class, 'updateUserInstallment'])->middleware('permission:vip.installments.manage');
