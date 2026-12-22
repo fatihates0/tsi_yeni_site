@@ -695,13 +695,29 @@ class GatewayAdminController extends Controller
                 ->selectRaw('COALESCE(SUM(bytes_sent), 0) as bytes_sent, COALESCE(SUM(bytes_received), 0) as bytes_received, COALESCE(SUM(downloads_count), 0) as downloads_count, COALESCE(SUM(zip_streams_count), 0) as zip_streams_count, COALESCE(SUM(errors_count), 0) as errors_count, COALESCE(MAX(peak_bps), 0) as peak_bps')
                 ->first();
 
+            $bytesSent = (int) ($row->bytes_sent ?? 0);
+            $downloadsCount = (int) ($row->downloads_count ?? 0);
+            $zipStreamsCount = (int) ($row->zip_streams_count ?? 0);
+            $peakBps = (int) ($row->peak_bps ?? 0);
+
+            if ($bytesSent === 0 && $downloadsCount === 0 && $zipStreamsCount === 0) {
+                $dlAgg = GatewayActiveDownload::where('last_seen_at', '>=', $since)
+                    ->selectRaw("COALESCE(SUM(bytes_sent), 0) as bytes_sent, COUNT(*) as total_count, COALESCE(SUM(CASE WHEN kind LIKE 'zip%' THEN 1 ELSE 0 END), 0) as zip_count, COALESCE(MAX(current_bps), 0) as peak_bps")
+                    ->first();
+
+                $bytesSent = (int) ($dlAgg->bytes_sent ?? 0);
+                $downloadsCount = (int) ($dlAgg->total_count ?? 0);
+                $zipStreamsCount = (int) ($dlAgg->zip_count ?? 0);
+                $peakBps = (int) ($dlAgg->peak_bps ?? 0);
+            }
+
             return [
-                'bytes_sent' => (int) ($row->bytes_sent ?? 0),
+                'bytes_sent' => $bytesSent,
                 'bytes_received' => (int) ($row->bytes_received ?? 0),
-                'downloads_count' => (int) ($row->downloads_count ?? 0),
-                'zip_streams_count' => (int) ($row->zip_streams_count ?? 0),
+                'downloads_count' => $downloadsCount,
+                'zip_streams_count' => $zipStreamsCount,
                 'errors_count' => (int) ($row->errors_count ?? 0),
-                'peak_bps' => (int) ($row->peak_bps ?? 0),
+                'peak_bps' => $peakBps,
             ];
         };
 
