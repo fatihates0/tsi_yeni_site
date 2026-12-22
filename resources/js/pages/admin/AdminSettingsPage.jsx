@@ -1,9 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, AlertTriangle, Download, Upload, Loader2, RefreshCw, Copy, Terminal, Archive, LayoutPanelTop, FileAudio, Plus, X, RotateCcw, Trash2, Lock, EyeOff } from 'lucide-react';
+import {
+    CheckCircle2,
+    AlertTriangle,
+    Download,
+    Upload,
+    Loader2,
+    RefreshCw,
+    Copy,
+    Terminal,
+    Archive,
+    LayoutPanelTop,
+    FileAudio,
+    Plus,
+    X,
+    RotateCcw,
+    Trash2,
+    Lock,
+    EyeOff,
+    Globe,
+    SlidersHorizontal,
+    Save,
+    Sparkles,
+} from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { DEFAULT_SEO_SETTINGS, formatSeoTitle, applySeoMeta } from '../../lib/seo';
 
 const DEFAULT_AUDIO_EXTENSION_GROUPS = [
     {
@@ -28,16 +51,84 @@ const SOURCE_LABELS = {
     missing: 'Kurulu Değil',
 };
 
+const SEO_TITLE_FIELDS = [
+    {
+        key: 'home',
+        label: 'Ana Sayfa (Dashboard)',
+        route: '/',
+        hint: 'Kullanılabilir: {site_name}, {brand_title}',
+    },
+    {
+        key: 'movies',
+        label: 'Filmler',
+        route: '/movies',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'series',
+        label: 'Diziler',
+        route: '/series',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'documentaries',
+        label: 'Belgeseller',
+        route: '/documentaries',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'coming_soon',
+        label: 'Yakında Eklenecekler',
+        route: '/coming-soon',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'comments',
+        label: 'Son Yorumlar',
+        route: '/comments',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'audio_requests',
+        label: 'Ses İstekleri',
+        route: '/audio-requests',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'vip',
+        label: 'VIP Planlar',
+        route: '/vip',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+    {
+        key: 'media_detail',
+        label: 'Film / Dizi Detay Sayfası',
+        route: '/movie/{slug} • /series/{slug}',
+        hint: 'Kullanılabilir: {title}, {year}, {site_name}',
+    },
+    {
+        key: 'actor',
+        label: 'Oyuncu Profili',
+        route: '/actor/{name}',
+        hint: 'Kullanılabilir: {actor}, {site_name}',
+    },
+    {
+        key: 'not_found',
+        label: '404 Sayfa Bulunamadı',
+        route: 'Bilinmeyen rotalar',
+        hint: 'Kullanılabilir: {site_name}',
+    },
+];
+
 export default function AdminSettingsPage() {
     const { notify } = useApp();
     const { hasPermission } = usePermission();
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
-    const [status, setStatus] = useState(null);
-    const [loading, setLoading] = useState(false);
-    const [installing, setInstalling] = useState(false);
-    const [importing, setImporting] = useState(false);
-    const [importResult, setImportResult] = useState(null);
+
+    const [activeTab, setActiveTab] = useState('site');
+
+    // Site Settings state
     const [carouselVersion, setCarouselVersion] = useState('v1');
     const [savingCarousel, setSavingCarousel] = useState(false);
     const [homeItemsLimit, setHomeItemsLimit] = useState('16');
@@ -45,38 +136,62 @@ export default function AdminSettingsPage() {
     const [extensionGroups, setExtensionGroups] = useState(DEFAULT_AUDIO_EXTENSION_GROUPS);
     const [groupExtInputs, setGroupExtInputs] = useState({});
     const [savingExtensions, setSavingExtensions] = useState(false);
+
+    // System Tools state
+    const [status, setStatus] = useState(null);
+    const [loadingStatus, setLoadingStatus] = useState(false);
+    const [installing, setInstalling] = useState(false);
+    const [importing, setImporting] = useState(false);
+    const [importResult, setImportResult] = useState(null);
+
+    // SEO Settings state
     const [sitePrivacyMode, setSitePrivacyMode] = useState(false);
     const [savingPrivacyMode, setSavingPrivacyMode] = useState(false);
-
-    const loadStatus = () => {
-        setLoading(true);
-        api.get('/admin/system/status')
-            .then((res) => setStatus(res.data))
-            .catch((err) => notify(err.message, 'error'))
-            .finally(() => setLoading(false));
-    };
+    const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
+    const [savingSeo, setSavingSeo] = useState(false);
 
     useEffect(() => {
         api.get('/settings/site')
             .then((res) => {
-                if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
-                    setCarouselVersion(res.data.carousel_version);
+                const data = res.data || {};
+                if (data.carousel_version === 'v2' || data.carousel_version === 'v1') {
+                    setCarouselVersion(data.carousel_version);
                 }
-                if (Number.isInteger(res.data?.home_items_limit)) {
-                    setHomeItemsLimit(String(res.data.home_items_limit));
+                if (Number.isInteger(data.home_items_limit)) {
+                    setHomeItemsLimit(String(data.home_items_limit));
                 }
-                if (Array.isArray(res.data?.audio_extension_groups) && res.data.audio_extension_groups.length > 0) {
-                    setExtensionGroups(res.data.audio_extension_groups);
+                if (Array.isArray(data.audio_extension_groups) && data.audio_extension_groups.length > 0) {
+                    setExtensionGroups(data.audio_extension_groups);
                 }
-                if (typeof res.data?.site_privacy_mode === 'boolean') {
-                    setSitePrivacyMode(res.data.site_privacy_mode);
-                    window.__SITE_PRIVACY_MODE__ = res.data.site_privacy_mode;
+                if (typeof data.site_privacy_mode === 'boolean') {
+                    setSitePrivacyMode(data.site_privacy_mode);
+                    window.__SITE_PRIVACY_MODE__ = data.site_privacy_mode;
+                }
+                if (data.seo_settings && typeof data.seo_settings === 'object') {
+                    setSeoSettings({
+                        site_name: data.seo_settings.site_name || DEFAULT_SEO_SETTINGS.site_name,
+                        brand_title: data.seo_settings.brand_title || DEFAULT_SEO_SETTINGS.brand_title,
+                        default_description: data.seo_settings.default_description || DEFAULT_SEO_SETTINGS.default_description,
+                        default_keywords: data.seo_settings.default_keywords || DEFAULT_SEO_SETTINGS.default_keywords,
+                        titles: {
+                            ...DEFAULT_SEO_SETTINGS.titles,
+                            ...(data.seo_settings.titles || {}),
+                        },
+                    });
                 }
             })
             .catch((err) => {
                 notify(err.message || 'Site ayarları yüklenemedi.', 'error');
             });
     }, []);
+
+    const loadStatus = () => {
+        setLoadingStatus(true);
+        api.get('/admin/system/status')
+            .then((res) => setStatus(res.data))
+            .catch((err) => notify(err.message, 'error'))
+            .finally(() => setLoadingStatus(false));
+    };
 
     const handleCarouselChange = async (version) => {
         if (version === carouselVersion || savingCarousel) return;
@@ -89,27 +204,6 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Ayar kaydedilemedi.', 'error');
         } finally {
             setSavingCarousel(false);
-        }
-    };
-
-    const handlePrivacyModeToggle = async () => {
-        if (!canEditSettings || savingPrivacyMode) return;
-        const nextValue = !sitePrivacyMode;
-        setSavingPrivacyMode(true);
-        try {
-            const res = await api.put('/admin/system/site-settings', { site_privacy_mode: nextValue });
-            const saved = Boolean(res.data?.site_privacy_mode ?? nextValue);
-            setSitePrivacyMode(saved);
-            window.__SITE_PRIVACY_MODE__ = saved;
-            notify(
-                saved
-                    ? 'Tam gizlilik modu aktifleştirildi. Arama motorları artık yalnızca ana sayfayı görebilir.'
-                    : 'Tam gizlilik modu kapatıldı. SEO ve site haritaları yeniden aktif.'
-            );
-        } catch (err) {
-            notify(err.message || 'Gizlilik ayarı kaydedilemedi.', 'error');
-        } finally {
-            setSavingPrivacyMode(false);
         }
     };
 
@@ -224,7 +318,7 @@ export default function AdminSettingsPage() {
             if (Array.isArray(res.data?.audio_extension_groups)) {
                 setExtensionGroups(res.data.audio_extension_groups);
             }
-            notify(res.message || 'Uzantı grupları ve ffprobe ayarları güncellendi.');
+            notify(res.message || 'Uzantı grupları güncellendi.');
         } catch (err) {
             notify(err.message || 'Uzantı grupları kaydedilemedi.', 'error');
         } finally {
@@ -270,537 +364,742 @@ export default function AdminSettingsPage() {
         notify('Komut kopyalandı.');
     };
 
+    const handlePrivacyModeToggle = async () => {
+        if (!canEditSettings || savingPrivacyMode) return;
+        const nextValue = !sitePrivacyMode;
+        setSavingPrivacyMode(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', { site_privacy_mode: nextValue });
+            const saved = Boolean(res.data?.site_privacy_mode ?? nextValue);
+            setSitePrivacyMode(saved);
+            window.__SITE_PRIVACY_MODE__ = saved;
+            notify(
+                saved
+                    ? 'Tam gizlilik modu aktifleştirildi. Arama motorları artık yalnızca ana sayfayı görebilir.'
+                    : 'Tam gizlilik modu kapatıldı. SEO ve site haritaları yeniden aktif.'
+            );
+        } catch (err) {
+            notify(err.message || 'Gizlilik ayarı kaydedilemedi.', 'error');
+        } finally {
+            setSavingPrivacyMode(false);
+        }
+    };
+
+    const handleSeoFieldChange = (field, value) => {
+        setSeoSettings((prev) => ({
+            ...prev,
+            [field]: value,
+        }));
+    };
+
+    const handleSeoTitleChange = (key, value) => {
+        setSeoSettings((prev) => ({
+            ...prev,
+            titles: {
+                ...prev.titles,
+                [key]: value,
+            },
+        }));
+    };
+
+    const handleSaveSeo = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingSeo) return;
+        setSavingSeo(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', {
+                seo_settings: seoSettings,
+            });
+            const saved = res.data?.seo_settings || seoSettings;
+            setSeoSettings(saved);
+            window.__SEO_SETTINGS__ = saved;
+            applySeoMeta({
+                title: saved.brand_title,
+                description: saved.default_description,
+                robots: 'noindex, nofollow',
+            });
+            notify('SEO ve başlık ayarları kaydedildi.');
+        } catch (err) {
+            notify(err.message || 'SEO ayarları kaydedilemedi.', 'error');
+        } finally {
+            setSavingSeo(false);
+        }
+    };
+
+    const handleResetSeoDefaults = () => {
+        setSeoSettings(DEFAULT_SEO_SETTINGS);
+        notify('Varsayılan SEO şablonları forma yüklendi. Kaydetmek için "SEO Ayarlarını Kaydet" butonuna basın.');
+    };
+
     const commands = [
         { label: 'Proje İçi Otomatik Kurulum (Önerilen, root gerekmez)', cmd: 'php artisan system:install-ffprobe' },
         { label: 'Ubuntu / Debian (apt)', cmd: 'sudo apt update && sudo apt install -y ffmpeg' },
         { label: 'AlmaLinux / Rocky / CentOS (dnf)', cmd: 'sudo dnf install -y epel-release && sudo dnf install -y ffmpeg' },
     ];
 
+    const previewTitle = (key) => {
+        if (key === 'media_detail') {
+            return formatSeoTitle(key, { title: 'Inception', year: ' (2010)' }, seoSettings);
+        }
+        if (key === 'actor') {
+            return formatSeoTitle(key, { actor: 'Leonardo DiCaprio' }, seoSettings);
+        }
+        return formatSeoTitle(key, {}, seoSettings);
+    };
+
     return (
         <AdminLayout
             title="Sistem Ayarları"
-            subtitle="ffprobe, ffmpeg, PHP eklentileri ve sıfır sunucu gereksinimlerini kontrol edin ve tek tıkla kurun"
+            subtitle="Site görünümü, dosya uzantıları, SEO başlık şablonları ve sunucu araçlarını yönetin"
         >
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-                {status ? (
-                    <div
-                        className={`flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-semibold border ${
-                            status.healthy
-                                ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
-                                : 'bg-[#f59e0b]/10 border-[#f59e0b]/35 text-[#fbbf24]'
-                        }`}
-                    >
-                        {status.healthy ? (
-                            <>
-                                <CheckCircle2 className="size-4" />
-                                Sistem Sağlıklı — Tüm kritik bileşenler hazır
-                            </>
-                        ) : (
-                            <>
-                                <AlertTriangle className="size-4" />
-                                Eksik bileşen tespit edildi — Aşağıdan otomatik kurulum yapabilirsiniz
-                            </>
-                        )}
-                    </div>
-                ) : (
-                    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-medium border bg-[#161e24] border-[#2a343c] text-[#959ca3]">
-                        <Terminal className="size-4 text-[#f5c518]" />
-                        Sistem bileşenleri henüz kontrol edilmedi — Kontrol etmek için sağdaki butona tıklayın
-                    </div>
-                )}
-
+            {/* Clean Tab Bar */}
+            <div className="flex items-center gap-2 border-b border-[#2a343c] pb-3">
                 <button
-                    onClick={loadStatus}
-                    disabled={loading}
-                    className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] text-[13px] font-medium px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                    type="button"
+                    onClick={() => setActiveTab('site')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
+                        activeTab === 'site'
+                            ? 'bg-[#f5c518] text-[#0e1518]'
+                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff] border border-[#2a343c]'
+                    }`}
                 >
-                    <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-                    {loading ? 'Kontrol Ediliyor...' : status ? 'Yeniden Kontrol Et' : 'Bileşenleri Kontrol Et'}
+                    <SlidersHorizontal className="size-4" />
+                    Site Ayarları
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('seo')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
+                        activeTab === 'seo'
+                            ? 'bg-[#f5c518] text-[#0e1518]'
+                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff] border border-[#2a343c]'
+                    }`}
+                >
+                    <Globe className="size-4" />
+                    SEO Ayarları
                 </button>
             </div>
 
-            {/* Site Privacy Mode (Hide Entire Site from Search Engines) */}
-            <div
-                className={`border rounded-[18px] p-6 flex flex-col gap-4 transition-colors ${
-                    sitePrivacyMode
-                        ? 'bg-[#2a161b]/60 border-[#ef4444]/45'
-                        : 'bg-[#161e24] border-[#2a343c]'
-                }`}
-            >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="max-w-2xl">
-                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
-                            <EyeOff className={`size-4 ${sitePrivacyMode ? 'text-[#f87171]' : 'text-[#f5c518]'}`} />
-                            Siteyi Komple Gizle (Tam Arama Motoru Gizliliği)
-                        </h2>
-                        <p className="text-[13px] text-[#959ca3] mt-1 leading-relaxed">
-                            Aktif edildiğinde arama motoru örümcekleri yalnızca ana sayfaya (<code className="text-[#f5c518]">/</code>) uğrayabilir;
-                            diğer tüm sayfalar, API uçları ve site haritaları (<code className="text-[#f5c518]">sitemap.xml</code>) arama motorlarına
-                            tamamen kapatılır ve <code className="text-[#f5c518]">noindex, nofollow</code> koruması uygulanır.
-                        </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        role="switch"
-                        aria-checked={sitePrivacyMode}
-                        disabled={!canEditSettings || savingPrivacyMode}
-                        onClick={handlePrivacyModeToggle}
-                        className={`relative inline-flex items-center gap-2.5 px-4 py-2.5 rounded-[12px] font-bold text-[13px] border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0 ${
-                            sitePrivacyMode
-                                ? 'bg-[#ef4444] hover:bg-[#dc2626] border-[#ef4444] text-white'
-                                : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#f9f8ff]'
-                        }`}
-                    >
-                        {savingPrivacyMode ? (
-                            <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                            <span
-                                className={`size-2.5 rounded-full ${
-                                    sitePrivacyMode ? 'bg-white' : 'bg-[#6b7280]'
-                                }`}
-                            />
-                        )}
-                        {sitePrivacyMode ? 'Gizlilik Modu Aktif (Kapat)' : 'Siteyi Komple Gizle'}
-                    </button>
-                </div>
-
-                <div
-                    className={`rounded-[12px] px-4 py-3 text-[12px] border flex flex-wrap items-center justify-between gap-2 ${
-                        sitePrivacyMode
-                            ? 'bg-[#ef4444]/10 border-[#ef4444]/30 text-[#fca5a5]'
-                            : 'bg-[#1f2830]/70 border-[#2a343c] text-[#959ca3]'
-                    }`}
-                >
-                    <span>
-                        {sitePrivacyMode
-                            ? 'Durum: %100 Gizli — robots.txt yalnızca ana sayfaya izin veriyor, tüm alt sayfalar botlara 403 ile engelli.'
-                            : 'Durum: Herkese Açık (SEO Aktif) — Arama motorları tüm halka açık sayfaları ve sitemap.xml haritasını tarayabilir.'}
-                    </span>
-                </div>
-            </div>
-
-            {/* Home Carousel Design Selector */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
-                <div>
-                    <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
-                        <LayoutPanelTop className="size-4 text-[#f5c518]" />
-                        Ana Sayfa Carousel Tasarımı
-                    </h2>
-                    <p className="text-[13px] text-[#959ca3] mt-1">
-                        Ana sayfanın üst kısmındaki öne çıkan içerik vitrininin görünümünü seçin.
-                    </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                        {
-                            id: 'v1',
-                            title: 'Carousel v1 (Klasik)',
-                            desc: 'Geniş ana kart ve sağda tek dikey "Sıradaki" poster önizlemesi.',
-                        },
-                        {
-                            id: 'v2',
-                            title: 'Carousel v2 (Katmanlı)',
-                            desc: 'Figma Home v2 tasarımı: üst üste binen 3 kart ve sağ üstte sayfa noktaları.',
-                        },
-                    ].map((opt) => {
-                        const active = carouselVersion === opt.id;
-                        return (
-                            <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() => handleCarouselChange(opt.id)}
-                                disabled={savingCarousel || !canEditSettings}
-                                className={`text-left p-4 rounded-[14px] border transition-all disabled:opacity-60 ${canEditSettings ? 'cursor-pointer' : 'cursor-not-allowed'} ${
-                                    active
-                                        ? 'bg-[#f5c518]/10 border-[#f5c518] text-[#f9f8ff]'
-                                        : 'bg-[#1f2830] border-[#2a343c] text-[#d5dbe0] hover:border-[#3c4a55]'
-                                }`}
-                            >
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="font-semibold text-[14px]">{opt.title}</span>
-                                    {active && (
-                                        <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-full">
-                                            Aktif
-                                        </span>
-                                    )}
-                                </div>
-                                <p className="text-[12px] text-[#959ca3] mt-1">{opt.desc}</p>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                <form
-                    onSubmit={handleHomeLimitSave}
-                    className="border-t border-[#2a343c] pt-4 flex flex-wrap items-center justify-between gap-3"
-                >
-                    <div>
-                        <label htmlFor="home-items-limit" className="font-semibold text-[14px] text-[#f9f8ff] block">
-                            Ana Sayfa İçerik Sayısı
-                        </label>
-                        <p className="text-[12px] text-[#959ca3] mt-0.5">
-                            Ana sayfa listesinde gösterilecek maksimum içerik adedi (1–100). En büyük ekranda her satırda 8 poster yer alır.
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                        <input
-                            id="home-items-limit"
-                            type="number"
-                            min={1}
-                            max={100}
-                            value={homeItemsLimit}
-                            disabled={!canEditSettings}
-                            onChange={(e) => setHomeItemsLimit(e.target.value)}
-                            className="w-24 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[12px] px-3 py-2 text-[14px] text-[#f9f8ff] outline-none disabled:opacity-60"
-                        />
-                        {canEditSettings && (
-                            <button
-                                type="submit"
-                                disabled={savingHomeLimit}
-                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
-                            >
-                                {savingHomeLimit ? 'Kaydediliyor...' : 'Kaydet'}
-                            </button>
-                        )}
-                    </div>
-                </form>
-            </div>
-
-            {/* Accepted Audio Extension Groups Card */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
-                            <FileAudio className="size-4 text-[#f5c518]" />
-                            Uzantı Grupları
-                        </h2>
-                        <p className="text-[13px] text-[#959ca3] mt-1">
-                            Yüklenebilecek dosya uzantılarını yönetin. Yalnızca <strong className="text-[#f9f8ff]">Ses Uzantıları</strong> grubundaki dosyalarda <code className="text-[#f5c518]">ffprobe</code> analizi yapılır; diğer tüm gruplarda analiz yapılmaz.
-                        </p>
-                    </div>
-                    {canEditSettings && (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <button
-                                type="button"
-                                onClick={handleAddGroup}
-                                disabled={savingExtensions}
-                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                            >
-                                <Plus className="size-3.5 text-[#f5c518]" />
-                                Yeni Grup Ekle
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setExtensionGroups(DEFAULT_AUDIO_EXTENSION_GROUPS)}
-                                disabled={savingExtensions}
-                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                            >
-                                <RotateCcw className="size-3.5" />
-                                Varsayılanlara Sıfırla
-                            </button>
+            {activeTab === 'site' && (
+                <div className="flex flex-col gap-5">
+                    {/* Görünüm & Ana Sayfa */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div>
+                            <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                <LayoutPanelTop className="size-4 text-[#f5c518]" />
+                                Ana Sayfa Görünümü
+                            </h2>
+                            <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                Vitrin tasarımını ve ana sayfada listelenecek maksimum içerik sayısını belirleyin.
+                            </p>
                         </div>
-                    )}
-                </div>
 
-                <div className="flex flex-col gap-3">
-                    {extensionGroups.map((group) => {
-                        const isLocked = Boolean(group.locked) || group.id === 'ses-uzantilari' || group.id === 'altyazi-uzantilari';
-                        const isAudioGroup = group.id === 'ses-uzantilari';
-
-                        return (
-                        <div
-                            key={group.id}
-                            className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-4 flex flex-col gap-3"
-                        >
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                                {isLocked ? (
-                                    <div className="flex items-center gap-2">
-                                        <Lock className="size-3.5 text-[#959ca3]" />
-                                        <span className="text-[14px] font-semibold text-[#f9f8ff]">
-                                            {group.name}
-                                        </span>
-                                    </div>
-                                ) : (
-                                    <input
-                                        type="text"
-                                        value={group.name}
-                                        onChange={(e) => handleGroupNameChange(group.id, e.target.value)}
-                                        placeholder="Grup adı"
-                                        className="bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[14px] font-semibold text-[#f9f8ff] outline-none min-w-[200px] flex-1 max-w-xs"
-                                    />
-                                )}
-
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <span
-                                        className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
-                                            isAudioGroup
-                                                ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
-                                                : 'bg-[#161e24] border-[#2a343c] text-[#959ca3]'
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {[
+                                {
+                                    id: 'v1',
+                                    title: 'Carousel v1 (Klasik)',
+                                    desc: 'Geniş ana kart ve sağda tek dikey "Sıradaki" poster önizlemesi.',
+                                },
+                                {
+                                    id: 'v2',
+                                    title: 'Carousel v2 (Katmanlı)',
+                                    desc: 'Üst üste binen 3 kart ve sağ üstte sayfa noktaları.',
+                                },
+                            ].map((opt) => {
+                                const active = carouselVersion === opt.id;
+                                return (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        onClick={() => handleCarouselChange(opt.id)}
+                                        disabled={savingCarousel || !canEditSettings}
+                                        className={`text-left p-4 rounded-[14px] border transition-all disabled:opacity-60 ${canEditSettings ? 'cursor-pointer' : 'cursor-not-allowed'} ${
+                                            active
+                                                ? 'bg-[#f5c518]/10 border-[#f5c518] text-[#f9f8ff]'
+                                                : 'bg-[#1f2830] border-[#2a343c] text-[#d5dbe0] hover:border-[#3c4a55]'
                                         }`}
                                     >
-                                        {isAudioGroup ? 'ffprobe Analizi Yapılır' : 'ffprobe Analizi Yapılmaz'}
-                                    </span>
-                                    {!isLocked && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleRemoveGroup(group.id)}
-                                            aria-label={`${group.name} grubunu sil`}
-                                            className="p-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#959ca3] hover:text-[#ef4444] hover:border-[#ef4444]/40 cursor-pointer"
-                                        >
-                                            <Trash2 className="size-4" />
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="flex flex-wrap gap-2">
-                                {group.extensions.length === 0 ? (
-                                    <span className="text-[12px] text-[#959ca3] italic">
-                                        Bu grupta henüz uzantı yok. Aşağıdan ekleyin.
-                                    </span>
-                                ) : (
-                                    group.extensions.map((ext) => (
-                                        <span
-                                            key={ext}
-                                            className="inline-flex items-center gap-1.5 bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] text-[12.5px] font-mono px-2.5 py-1 rounded-[10px]"
-                                        >
-                                            .{ext}
-                                            <button
-                                                type="button"
-                                                onClick={() => handleRemoveExtensionFromGroup(group.id, ext)}
-                                                aria-label={`${ext} uzantısını kaldır`}
-                                                className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer"
-                                            >
-                                                <X className="size-3.5" />
-                                            </button>
-                                        </span>
-                                    ))
-                                )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2">
-                                <input
-                                    type="text"
-                                    value={groupExtInputs[group.id] || ''}
-                                    onChange={(e) =>
-                                        setGroupExtInputs((prev) => ({ ...prev, [group.id]: e.target.value }))
-                                    }
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                            e.preventDefault();
-                                            handleAddExtensionsToGroup(group.id);
-                                        }
-                                    }}
-                                    placeholder="Bu gruba uzantı ekle (ör. srt, ass, vtt)"
-                                    className="flex-1 min-w-[200px] max-w-sm bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[13px] text-[#f9f8ff] placeholder-[#68737d] outline-none"
-                                />
-                                <button
-                                    type="button"
-                                    onClick={() => handleAddExtensionsToGroup(group.id)}
-                                    className="bg-[#161e24] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[12.5px] px-3 py-1.5 rounded-[10px] flex items-center gap-1 cursor-pointer"
-                                >
-                                    <Plus className="size-3.5 text-[#f5c518]" />
-                                    Ekle
-                                </button>
-                            </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-[14px]">{opt.title}</span>
+                                            {active && (
+                                                <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                                    Aktif
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[12px] text-[#959ca3] mt-1">{opt.desc}</p>
+                                    </button>
+                                );
+                            })}
                         </div>
-                        );
-                    })}
-                </div>
 
-                {canEditSettings && (
-                    <div className="border-t border-[#2a343c] pt-4 flex items-center justify-end">
-                        <button
-                            type="button"
-                            onClick={handleSaveExtensionGroups}
-                            disabled={savingExtensions}
-                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                        <form
+                            onSubmit={handleHomeLimitSave}
+                            className="border-t border-[#2a343c] pt-4 flex flex-wrap items-center justify-between gap-3"
                         >
-                            {savingExtensions ? 'Kaydediliyor...' : 'Grupları ve Uzantıları Kaydet'}
-                        </button>
-                    </div>
-                )}
-            </div>
-
-            {/* Export / Import Settings Card */}
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                        <h2 className="font-bold text-[17px] text-[#f9f8ff] flex items-center gap-2">
-                            <Archive className="size-4 text-[#f5c518]" />
-                            Ayarları Dışa / İçe Aktar (ZIP)
-                        </h2>
-                        <p className="text-[12px] text-[#959ca3] mt-1 max-w-2xl">
-                            Ses kaynakları (görselleriyle), FPS değerleri (görselleriyle), sürüm/kurgu etiketleri (görselleriyle) ve VIP planlarını
-                            tek bir <code className="text-[#f5c518]">.zip</code> dosyası olarak yedekleyip başka bir sunucuya aktarabilirsiniz.
-                        </p>
-                    </div>
-                    {canUseSystemTools && (
-                        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                            <a
-                                href="/api/admin/system/export"
-                                download
-                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2"
-                            >
-                                <Download className="size-4" />
-                                Dışa Aktar (.zip)
-                            </a>
-                            <label
-                                className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer ${
-                                    importing ? 'opacity-60 pointer-events-none' : ''
-                                }`}
-                            >
-                                {importing ? (
-                                    <>
-                                        <Loader2 className="size-4 animate-spin text-[#f5c518]" />
-                                        İçe Aktarılıyor...
-                                    </>
-                                ) : (
-                                    <>
-                                        <Upload className="size-4 text-[#f5c518]" />
-                                        İçe Aktar (.zip)
-                                    </>
-                                )}
-                                <input
-                                    type="file"
-                                    accept=".zip,application/zip"
-                                    onChange={handleImport}
-                                    className="hidden"
-                                />
-                            </label>
-                        </div>
-                    )}
-                </div>
-                {importResult && (
-                    <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-[12px] px-4 py-2.5 text-[12px] text-[#4ade80]">
-                        Son içe aktarım: {importResult.audio_sources} ses kaynağı, {importResult.fps_profiles} FPS değeri, {importResult.audio_editions ?? 0} sürüm,{' '}
-                        {importResult.vip_plans} VIP plan,{' '}
-                        {importResult.images} görsel geri yüklendi.
-                    </div>
-                )}
-            </div>
-
-            {status && (
-                <>
-                    {/* ffprobe / ffmpeg Installer Card */}
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-6 flex flex-col gap-5">
-                        <div className="flex flex-wrap items-start justify-between gap-4">
                             <div>
-                                <h2 className="font-bold text-[17px] text-[#f9f8ff]">ffprobe & ffmpeg (Otomatik Kurulum)</h2>
-                                <p className="text-[12px] text-[#959ca3] mt-1 max-w-xl">
-                                    Sıfır sunucuda ffprobe kurulu değilse root/sudo gerekmeden statik derlemeyi doğrudan
-                                    proje içindeki <code className="text-[#f5c518]">storage/app/bin/</code> klasörüne indirip etkinleştirir.
-                                    ({status.os} • {status.arch})
+                                <label htmlFor="home-items-limit" className="font-semibold text-[13.5px] text-[#f9f8ff] block">
+                                    Ana Sayfa İçerik Sayısı
+                                </label>
+                                <p className="text-[12px] text-[#959ca3]">
+                                    Listede gösterilecek maksimum içerik adedi (1–100).
                                 </p>
                             </div>
-                            {canUseSystemTools && (
-                                <button
-                                    onClick={handleInstall}
-                                    disabled={installing || !status.can_auto_install}
-                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer shrink-0"
-                                >
-                                    {installing ? (
-                                        <>
-                                            <Loader2 className="size-4 animate-spin" />
-                                            İndiriliyor ve Kuruluyor...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Download className="size-4" />
-                                            {status.ffprobe.installed ? 'ffprobe / ffmpeg Güncelle' : 'ffprobe & ffmpeg Otomatik Kur'}
-                                        </>
-                                    )}
-                                </button>
+                            <div className="flex items-center gap-2">
+                                <input
+                                    id="home-items-limit"
+                                    type="number"
+                                    min={1}
+                                    max={100}
+                                    value={homeItemsLimit}
+                                    disabled={!canEditSettings}
+                                    onChange={(e) => setHomeItemsLimit(e.target.value)}
+                                    className="w-24 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13.5px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                />
+                                {canEditSettings && (
+                                    <button
+                                        type="submit"
+                                        disabled={savingHomeLimit}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[10px] cursor-pointer disabled:opacity-60"
+                                    >
+                                        {savingHomeLimit ? 'Kaydediliyor...' : 'Kaydet'}
+                                    </button>
+                                )}
+                            </div>
+                        </form>
+                    </div>
+
+                    {/* Uzantı Grupları */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <FileAudio className="size-4 text-[#f5c518]" />
+                                    Dosya Uzantı Grupları
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Yalnızca <strong className="text-[#f9f8ff]">Ses Uzantıları</strong> grubunda <code className="text-[#f5c518]">ffprobe</code> analizi yapılır.
+                                </p>
+                            </div>
+                            {canEditSettings && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleAddGroup}
+                                        disabled={savingExtensions}
+                                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-1.5 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                    >
+                                        <Plus className="size-3.5 text-[#f5c518]" />
+                                        Yeni Grup
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setExtensionGroups(DEFAULT_AUDIO_EXTENSION_GROUPS)}
+                                        disabled={savingExtensions}
+                                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-1.5 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                    >
+                                        <RotateCcw className="size-3.5" />
+                                        Sıfırla
+                                    </button>
+                                </div>
                             )}
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {[
-                                { label: 'ffprobe', info: status.ffprobe },
-                                { label: 'ffmpeg', info: status.ffmpeg },
-                            ].map(({ label, info }) => (
-                                <div key={label} className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-4 flex flex-col gap-1.5 text-[12px]">
-                                    <div className="flex items-center justify-between">
-                                        <span className="font-bold text-[14px] text-[#f9f8ff]">{label}</span>
-                                        <span
-                                            className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
-                                                info.installed
-                                                    ? 'bg-[#22c55e]/15 text-[#4ade80]'
-                                                    : 'bg-[#ef4444]/15 text-[#f87171]'
+                        <div className="flex flex-col gap-3">
+                            {extensionGroups.map((group) => {
+                                const isLocked = Boolean(group.locked) || group.id === 'ses-uzantilari' || group.id === 'altyazi-uzantilari';
+                                const isAudioGroup = group.id === 'ses-uzantilari';
+
+                                return (
+                                    <div
+                                        key={group.id}
+                                        className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-4 flex flex-col gap-3"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-3">
+                                            {isLocked ? (
+                                                <div className="flex items-center gap-2">
+                                                    <Lock className="size-3.5 text-[#959ca3]" />
+                                                    <span className="text-[14px] font-semibold text-[#f9f8ff]">
+                                                        {group.name}
+                                                    </span>
+                                                </div>
+                                            ) : (
+                                                <input
+                                                    type="text"
+                                                    value={group.name}
+                                                    onChange={(e) => handleGroupNameChange(group.id, e.target.value)}
+                                                    placeholder="Grup adı"
+                                                    className="bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[14px] font-semibold text-[#f9f8ff] outline-none min-w-[200px] flex-1 max-w-xs"
+                                                />
+                                            )}
+
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                    className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                                        isAudioGroup
+                                                            ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
+                                                            : 'bg-[#161e24] border-[#2a343c] text-[#959ca3]'
+                                                    }`}
+                                                >
+                                                    {isAudioGroup ? 'ffprobe Analizi Yapılır' : 'ffprobe Analizi Yapılmaz'}
+                                                </span>
+                                                {!isLocked && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveGroup(group.id)}
+                                                        aria-label={`${group.name} grubunu sil`}
+                                                        className="p-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#959ca3] hover:text-[#ef4444] hover:border-[#ef4444]/40 cursor-pointer"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {group.extensions.length === 0 ? (
+                                                <span className="text-[12px] text-[#959ca3] italic">
+                                                    Henüz uzantı yok.
+                                                </span>
+                                            ) : (
+                                                group.extensions.map((ext) => (
+                                                    <span
+                                                        key={ext}
+                                                        className="inline-flex items-center gap-1.5 bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-mono px-2.5 py-1 rounded-[8px]"
+                                                    >
+                                                        .{ext}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveExtensionFromGroup(group.id, ext)}
+                                                            aria-label={`${ext} uzantısını kaldır`}
+                                                            className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer"
+                                                        >
+                                                            <X className="size-3" />
+                                                        </button>
+                                                    </span>
+                                                ))
+                                            )}
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <input
+                                                type="text"
+                                                value={groupExtInputs[group.id] || ''}
+                                                onChange={(e) =>
+                                                    setGroupExtInputs((prev) => ({ ...prev, [group.id]: e.target.value }))
+                                                }
+                                                onKeyDown={(e) => {
+                                                    if (e.key === 'Enter') {
+                                                        e.preventDefault();
+                                                        handleAddExtensionsToGroup(group.id);
+                                                    }
+                                                }}
+                                                placeholder="Uzantı ekle (ör. srt, ass, vtt)"
+                                                className="flex-1 min-w-[200px] max-w-sm bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-1.5 text-[12.5px] text-[#f9f8ff] placeholder-[#68737d] outline-none"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAddExtensionsToGroup(group.id)}
+                                                className="bg-[#161e24] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[12.5px] px-3 py-1.5 rounded-[10px] flex items-center gap-1 cursor-pointer"
+                                            >
+                                                <Plus className="size-3.5 text-[#f5c518]" />
+                                                Ekle
+                                            </button>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {canEditSettings && (
+                            <div className="border-t border-[#2a343c] pt-3 flex items-center justify-end">
+                                <button
+                                    type="button"
+                                    onClick={handleSaveExtensionGroups}
+                                    disabled={savingExtensions}
+                                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[10px] cursor-pointer disabled:opacity-60"
+                                >
+                                    {savingExtensions ? 'Kaydediliyor...' : 'Uzantıları Kaydet'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Yedekleme & Sunucu Araçları */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Archive className="size-4 text-[#f5c518]" />
+                                    Yedekleme & Sunucu Araçları
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Taksonomi ve VIP planlarını yedekleyin veya sunucu bileşenlerini (<code className="text-[#f5c518]">ffprobe</code> / <code className="text-[#f5c518]">ffmpeg</code>) kontrol edin.
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                                {canUseSystemTools && (
+                                    <>
+                                        <a
+                                            href="/api/admin/system/export"
+                                            download
+                                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[12.5px] px-3.5 py-2 rounded-[10px] flex items-center gap-1.5"
+                                        >
+                                            <Download className="size-3.5 text-[#f5c518]" />
+                                            Dışa Aktar (.zip)
+                                        </a>
+                                        <label
+                                            className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[12.5px] px-3.5 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer ${
+                                                importing ? 'opacity-60 pointer-events-none' : ''
                                             }`}
                                         >
-                                            {SOURCE_LABELS[info.source] || info.source}
-                                        </span>
-                                    </div>
-                                    <p className="text-[#959ca3] truncate">{info.path || 'Bulunamadı'}</p>
-                                    {info.version && <p className="text-[#d1d5db] text-[11px] truncate">{info.version}</p>}
-                                </div>
-                            ))}
+                                            {importing ? (
+                                                <Loader2 className="size-3.5 animate-spin text-[#f5c518]" />
+                                            ) : (
+                                                <Upload className="size-3.5 text-[#f5c518]" />
+                                            )}
+                                            {importing ? 'Aktarılıyor...' : 'İçe Aktar (.zip)'}
+                                            <input
+                                                type="file"
+                                                accept=".zip,application/zip"
+                                                onChange={handleImport}
+                                                className="hidden"
+                                            />
+                                        </label>
+                                    </>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={loadStatus}
+                                    disabled={loadingStatus}
+                                    className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12.5px] font-semibold px-3.5 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                >
+                                    <RefreshCw className={`size-3.5 text-[#f5c518] ${loadingStatus ? 'animate-spin' : ''}`} />
+                                    {loadingStatus ? 'Kontrol Ediliyor...' : status ? 'Yeniden Kontrol Et' : 'Bileşenleri Kontrol Et'}
+                                </button>
+                            </div>
                         </div>
 
-                        {/* Copyable SSH fallback commands */}
-                        <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2">
-                            <span className="text-[12px] font-semibold text-[#959ca3] flex items-center gap-1.5">
-                                <Terminal className="size-3.5 text-[#f5c518]" />
-                                Alternatif SSH Komutları (sunucu dış indirmeyi engelliyorsa)
-                            </span>
-                            {commands.map((c) => (
-                                <div key={c.cmd} className="bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2 flex items-center justify-between gap-3">
-                                    <div className="min-w-0">
-                                        <p className="text-[10px] text-[#959ca3]">{c.label}</p>
-                                        <code className="text-[12px] text-[#f5c518] break-all">{c.cmd}</code>
-                                    </div>
-                                    <button
-                                        onClick={() => copyCmd(c.cmd)}
-                                        title="Kopyala"
-                                        className="text-[#959ca3] hover:text-[#f9f8ff] p-1.5 cursor-pointer shrink-0"
+                        {importResult && (
+                            <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 rounded-[12px] px-4 py-2.5 text-[12px] text-[#4ade80]">
+                                Son içe aktarım: {importResult.audio_sources} ses kaynağı, {importResult.fps_profiles} FPS değeri, {importResult.audio_editions ?? 0} sürüm,{' '}
+                                {importResult.vip_plans} VIP plan, {importResult.images} görsel geri yüklendi.
+                            </div>
+                        )}
+
+                        {status && (
+                            <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-4">
+                                <div className="flex flex-wrap items-center justify-between gap-3">
+                                    <div
+                                        className={`flex items-center gap-2 px-3.5 py-2 rounded-[12px] text-[12.5px] font-semibold border ${
+                                            status.healthy
+                                                ? 'bg-[#22c55e]/10 border-[#22c55e]/30 text-[#4ade80]'
+                                                : 'bg-[#f59e0b]/10 border-[#f59e0b]/35 text-[#fbbf24]'
+                                        }`}
                                     >
-                                        <Copy className="size-4" />
+                                        {status.healthy ? (
+                                            <>
+                                                <CheckCircle2 className="size-4" />
+                                                Sistem Sağlıklı — Tüm kritik bileşenler hazır ({status.os} • {status.arch})
+                                            </>
+                                        ) : (
+                                            <>
+                                                <AlertTriangle className="size-4" />
+                                                Eksik bileşen tespit edildi ({status.os} • {status.arch})
+                                            </>
+                                        )}
+                                    </div>
+                                    {canUseSystemTools && (
+                                        <button
+                                            type="button"
+                                            onClick={handleInstall}
+                                            disabled={installing || !status.can_auto_install}
+                                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                        >
+                                            {installing ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                                            {installing
+                                                ? 'Kuruluyor...'
+                                                : status.ffprobe.installed
+                                                  ? 'ffprobe / ffmpeg Güncelle'
+                                                  : 'ffprobe & ffmpeg Otomatik Kur'}
+                                        </button>
+                                    )}
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    {[
+                                        { label: 'ffprobe', info: status.ffprobe },
+                                        { label: 'ffmpeg', info: status.ffmpeg },
+                                    ].map(({ label, info }) => (
+                                        <div key={label} className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] p-3.5 flex flex-col gap-1 text-[12px]">
+                                            <div className="flex items-center justify-between">
+                                                <span className="font-bold text-[13.5px] text-[#f9f8ff]">{label}</span>
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                                                        info.installed ? 'bg-[#22c55e]/15 text-[#4ade80]' : 'bg-[#ef4444]/15 text-[#f87171]'
+                                                    }`}
+                                                >
+                                                    {SOURCE_LABELS[info.source] || info.source}
+                                                </span>
+                                            </div>
+                                            <p className="text-[#959ca3] truncate">{info.path || 'Bulunamadı'}</p>
+                                            {info.version && <p className="text-[#d1d5db] text-[11px] truncate">{info.version}</p>}
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                                    <div className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[12px] p-4 flex flex-col gap-2">
+                                        <h3 className="font-bold text-[13.5px] text-[#f9f8ff]">Sistem Kontrolleri</h3>
+                                        {status.checks.map((c) => (
+                                            <div key={c.key} className="flex items-center justify-between gap-2 text-[12px]">
+                                                <div className="min-w-0">
+                                                    <span className="font-medium text-[#f9f8ff]">{c.label}</span>
+                                                    <span className="text-[#959ca3] ml-2 text-[11px]">{c.value}</span>
+                                                </div>
+                                                {c.ok ? (
+                                                    <CheckCircle2 className="size-3.5 text-[#4ade80] shrink-0" />
+                                                ) : (
+                                                    <AlertTriangle className={`size-3.5 shrink-0 ${c.critical ? 'text-[#f87171]' : 'text-[#fbbf24]'}`} />
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <div className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[12px] p-4 flex flex-col gap-2">
+                                        <h3 className="font-bold text-[13.5px] text-[#f9f8ff]">PHP Eklentileri</h3>
+                                        <div className="grid grid-cols-2 gap-1.5">
+                                            {status.extensions.map((ext) => (
+                                                <div key={ext.name} className="flex items-center justify-between bg-[#161e24] rounded-[8px] px-2.5 py-1.5 text-[11.5px]">
+                                                    <code className="text-[#f9f8ff]">{ext.name}</code>
+                                                    {ext.ok ? (
+                                                        <CheckCircle2 className="size-3.5 text-[#4ade80]" />
+                                                    ) : (
+                                                        <AlertTriangle className="size-3.5 text-[#f87171]" />
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col gap-1.5">
+                                    <span className="text-[11.5px] font-semibold text-[#959ca3] flex items-center gap-1.5">
+                                        <Terminal className="size-3.5 text-[#f5c518]" />
+                                        Alternatif SSH Komutları
+                                    </span>
+                                    {commands.map((c) => (
+                                        <div key={c.cmd} className="bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2 flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="text-[10px] text-[#959ca3]">{c.label}</p>
+                                                <code className="text-[11.5px] text-[#f5c518] break-all">{c.cmd}</code>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => copyCmd(c.cmd)}
+                                                title="Kopyala"
+                                                className="text-[#959ca3] hover:text-[#f9f8ff] p-1 cursor-pointer shrink-0"
+                                            >
+                                                <Copy className="size-3.5" />
+                                            </button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {activeTab === 'seo' && (
+                <div className="flex flex-col gap-5">
+                    {/* Arama Motoru Gizliliği */}
+                    <div
+                        className={`border rounded-[18px] p-5 flex flex-wrap items-center justify-between gap-4 transition-colors ${
+                            sitePrivacyMode
+                                ? 'bg-[#2a161b]/60 border-[#ef4444]/45'
+                                : 'bg-[#161e24] border-[#2a343c]'
+                        }`}
+                    >
+                        <div className="max-w-2xl">
+                            <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                <EyeOff className={`size-4 ${sitePrivacyMode ? 'text-[#f87171]' : 'text-[#f5c518]'}`} />
+                                Siteyi Komple Gizle (Tam Arama Motoru Gizliliği)
+                            </h2>
+                            <p className="text-[12.5px] text-[#959ca3] mt-0.5 leading-relaxed">
+                                {sitePrivacyMode
+                                    ? 'Aktif: Arama motorları yalnızca ana sayfayı görebilir; tüm alt sayfalar ve sitemap.xml engellidir.'
+                                    : 'Kapalı: Arama motorları halka açık tüm sayfaları ve sitemap.xml haritasını normal şekilde tarayabilir.'}
+                            </p>
+                        </div>
+
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={sitePrivacyMode}
+                            disabled={!canEditSettings || savingPrivacyMode}
+                            onClick={handlePrivacyModeToggle}
+                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-[12px] font-bold text-[13px] border transition-all cursor-pointer disabled:opacity-50 shrink-0 ${
+                                sitePrivacyMode
+                                    ? 'bg-[#ef4444] hover:bg-[#dc2626] border-[#ef4444] text-white'
+                                    : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#f9f8ff]'
+                            }`}
+                        >
+                            {savingPrivacyMode ? (
+                                <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                                <span className={`size-2 rounded-full ${sitePrivacyMode ? 'bg-white' : 'bg-[#6b7280]'}`} />
+                            )}
+                            {sitePrivacyMode ? 'Gizlilik Modu Aktif (Kapat)' : 'Gizlilik Modunu Aç'}
+                        </button>
+                    </div>
+
+                    {/* SEO & Başlık Şablonları Formu */}
+                    <form onSubmit={handleSaveSeo} className="flex flex-col gap-5">
+                        {/* Genel Marka & Meta Bilgileri */}
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Globe className="size-4 text-[#f5c518]" />
+                                    Genel Site & Meta Bilgileri
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Tüm sayfa başlıklarında kullanılan marka adı ve varsayılan arama motoru açıklamaları.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12.5px] font-semibold text-[#d5dbe0]">
+                                        Site Adı (<code className="text-[#f5c518]">{'{site_name}'}</code>)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={seoSettings.site_name}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => handleSeoFieldChange('site_name', e.target.value)}
+                                        placeholder="TürkçeSesİndir"
+                                        className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3.5 py-2 text-[13.5px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                    />
+                                </div>
+
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12.5px] font-semibold text-[#d5dbe0]">
+                                        Panel / Kısa Marka Başlığı (<code className="text-[#f5c518]">{'{brand_title}'}</code>)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={seoSettings.brand_title}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => handleSeoFieldChange('brand_title', e.target.value)}
+                                        placeholder="TSI — TürkçeSesİndir.com"
+                                        className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3.5 py-2 text-[13.5px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">
+                                        Giriş, ayarlar, admin paneli ve gizlilik modunda kullanılır.
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-semibold text-[#d5dbe0]">
+                                    Varsayılan Meta Açıklama (Description)
+                                </label>
+                                <textarea
+                                    rows={2}
+                                    value={seoSettings.default_description}
+                                    disabled={!canEditSettings}
+                                    onChange={(e) => handleSeoFieldChange('default_description', e.target.value)}
+                                    className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3.5 py-2 text-[13px] text-[#f9f8ff] outline-none resize-y disabled:opacity-60"
+                                />
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-semibold text-[#d5dbe0]">
+                                    Varsayılan Anahtar Kelimeler (Keywords)
+                                </label>
+                                <input
+                                    type="text"
+                                    value={seoSettings.default_keywords}
+                                    disabled={!canEditSettings}
+                                    onChange={(e) => handleSeoFieldChange('default_keywords', e.target.value)}
+                                    className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3.5 py-2 text-[13px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                />
+                            </div>
+                        </div>
+
+                        {/* Sayfa Başlık Şablonları */}
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                    <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                        <Sparkles className="size-4 text-[#f5c518]" />
+                                        Sayfa Başlık Şablonları (&lt;title&gt;)
+                                    </h2>
+                                    <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                        Her sayfanın tarayıcı sekmesi ve arama sonuçlarındaki başlık yapısını özelleştirin.
+                                    </p>
+                                </div>
+                                {canEditSettings && (
+                                    <button
+                                        type="button"
+                                        onClick={handleResetSeoDefaults}
+                                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] text-[12px] font-medium px-3 py-1.5 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                    >
+                                        <RotateCcw className="size-3.5" />
+                                        Varsayılanlara Sıfırla
+                                    </button>
+                                )}
+                            </div>
+
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                                {SEO_TITLE_FIELDS.map((item) => (
+                                    <div
+                                        key={item.key}
+                                        className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-3.5 flex flex-col gap-2"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[13.5px] font-semibold text-[#f9f8ff]">
+                                                {item.label}
+                                            </span>
+                                            <code className="text-[11px] text-[#f5c518] bg-[#161e24] px-2 py-0.5 rounded-[6px] border border-[#2a343c]">
+                                                {item.route}
+                                            </code>
+                                        </div>
+
+                                        <input
+                                            type="text"
+                                            value={seoSettings.titles?.[item.key] ?? ''}
+                                            disabled={!canEditSettings}
+                                            onChange={(e) => handleSeoTitleChange(item.key, e.target.value)}
+                                            className="bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                        />
+
+                                        <div className="flex flex-col gap-0.5 text-[11px] text-[#959ca3]">
+                                            <span>{item.hint}</span>
+                                            <span className="text-[#d5dbe0] truncate">
+                                                Önizleme: <strong className="font-medium text-[#f9f8ff]">{previewTitle(item.key)}</strong>
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {canEditSettings && (
+                                <div className="border-t border-[#2a343c] pt-4 flex items-center justify-end">
+                                    <button
+                                        type="submit"
+                                        disabled={savingSeo}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13.5px] px-5 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                    >
+                                        {savingSeo ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                                        {savingSeo ? 'Kaydediliyor...' : 'SEO Ayarlarını Kaydet'}
                                     </button>
                                 </div>
-                            ))}
+                            )}
                         </div>
-                    </div>
-
-                    {/* System Checks */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3">
-                            <h3 className="font-bold text-[15px] text-[#f9f8ff]">Sistem Kontrolleri</h3>
-                            <div className="flex flex-col gap-2">
-                                {status.checks.map((c) => (
-                                    <div key={c.key} className="bg-[#1f2830] rounded-[10px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-[12px]">
-                                        <div className="min-w-0">
-                                            <p className="font-medium text-[#f9f8ff]">{c.label}</p>
-                                            <p className="text-[11px] text-[#959ca3] truncate">{c.value}</p>
-                                        </div>
-                                        {c.ok ? (
-                                            <CheckCircle2 className="size-4 text-[#4ade80] shrink-0" />
-                                        ) : (
-                                            <AlertTriangle className={`size-4 shrink-0 ${c.critical ? 'text-[#f87171]' : 'text-[#fbbf24]'}`} />
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3">
-                            <h3 className="font-bold text-[15px] text-[#f9f8ff]">PHP Eklentileri</h3>
-                            <div className="grid grid-cols-2 gap-2">
-                                {status.extensions.map((ext) => (
-                                    <div key={ext.name} className="bg-[#1f2830] rounded-[10px] px-3.5 py-2.5 flex items-center justify-between text-[12px]">
-                                        <code className="text-[#f9f8ff]">{ext.name}</code>
-                                        {ext.ok ? (
-                                            <CheckCircle2 className="size-4 text-[#4ade80]" />
-                                        ) : (
-                                            <AlertTriangle className="size-4 text-[#f87171]" />
-                                        )}
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </>
+                    </form>
+                </div>
             )}
         </AdminLayout>
     );

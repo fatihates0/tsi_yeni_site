@@ -8,7 +8,7 @@ import MediaListPickerModal from '../components/MediaListPickerModal';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { api } from '../lib/api';
-import { applySeoMeta } from '../lib/seo';
+import { applySeoMeta, formatSeoTitle } from '../lib/seo';
 import { usePolling } from '../lib/usePolling';
 import NotFoundPage from './NotFoundPage';
 
@@ -153,7 +153,7 @@ export default function MediaDetailPage() {
             : `${media.title}${yearPart} ${typeLabel} için senkronize Türkçe dublaj ses dosyalarını ve altyazıları indirin.`;
 
         applySeoMeta({
-            title: `${media.title}${yearPart} Türkçe Dublaj Ses Dosyası İndir — TürkçeSesİndir`,
+            title: formatSeoTitle('media_detail', { title: media.title, year: yearPart }),
             description,
             canonical,
             ogType: media.type === 'series' ? 'video.tv_show' : 'video.movie',

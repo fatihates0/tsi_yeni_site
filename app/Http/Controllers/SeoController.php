@@ -186,7 +186,10 @@ class SeoController extends Controller
         $privacyMode = $siteSettings->isPrivacyModeEnabled();
         $seo = $seoService->resolveForRequest($request, $privacyMode);
 
-        $response = response()->view('app', ['seo' => $seo], $seo['status']);
+        $response = response()->view('app', [
+            'seo' => $seo,
+            'seoSettings' => $siteSettings->seoSettings(),
+        ], $seo['status']);
 
         if ($privacyMode) {
             $response->headers->set('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');

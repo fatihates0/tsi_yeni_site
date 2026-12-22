@@ -75,6 +75,7 @@
     <script>
         window.__INITIAL_AUTH__ = @json(['user' => auth()->user()]);
         window.__SITE_PRIVACY_MODE__ = @json((bool) ($seo['privacy_mode'] ?? false));
+        window.__SEO_SETTINGS__ = @json($seoSettings ?? null);
     </script>
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.jsx'])

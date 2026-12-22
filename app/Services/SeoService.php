@@ -16,6 +16,28 @@ class SeoService
 
     public const string DEFAULT_KEYWORDS = 'türkçe ses dosyası, türkçe dublaj indir, film ses dosyası, dizi ses dosyası, senkronize ses, ac3, eac3, dts, truehd, altyazı';
 
+    public function __construct(
+        private readonly SiteSettingsService $siteSettings,
+    ) {}
+
+    /**
+     * @param  array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>}  $seo
+     * @param  array<string, string>  $vars
+     */
+    private function formatTitle(string $key, array $seo, array $vars = []): string
+    {
+        $template = $seo['titles'][$key] ?? SiteSettingsService::DEFAULT_SEO_SETTINGS['titles'][$key] ?? $seo['brand_title'];
+        $replacements = [
+            '{site_name}' => $seo['site_name'],
+            '{brand_title}' => $seo['brand_title'],
+        ];
+        foreach ($vars as $varKey => $varValue) {
+            $replacements['{'.$varKey.'}'] = $varValue;
+        }
+
+        return strtr($template, $replacements);
+    }
+
     /**
      * Resolve full SEO metadata and HTTP status code for a web request.
      *
@@ -45,20 +67,21 @@ class SeoService
 
         $baseUrl = rtrim($request->getSchemeAndHttpHost(), '/');
         $defaultImage = $this->absoluteUrl('/assets/figma/84c0ec94d6e945da.png', $baseUrl);
+        $seo = $this->siteSettings->seoSettings();
 
         if ($privacyMode) {
             $isHome = $path === '/';
 
             return [
                 'status' => 200,
-                'title' => self::BRAND_TITLE,
-                'description' => $isHome ? self::DEFAULT_DESCRIPTION : '',
+                'title' => $seo['brand_title'],
+                'description' => $isHome ? $seo['default_description'] : '',
                 'keywords' => '',
                 'robots' => 'noindex, nofollow, noarchive, nosnippet',
                 'canonical' => $isHome ? $baseUrl.'/' : null,
                 'og_type' => 'website',
                 'og_image' => $defaultImage,
-                'og_site_name' => self::SITE_NAME,
+                'og_site_name' => $seo['site_name'],
                 'og_locale' => 'tr_TR',
                 'twitter_card' => 'summary',
                 'json_ld' => [],
@@ -67,7 +90,7 @@ class SeoService
             ];
         }
 
-        $meta = $this->resolvePublicRoute($request, $path, $baseUrl, $defaultImage);
+        $meta = $this->resolvePublicRoute($request, $path, $baseUrl, $defaultImage, $seo);
 
         return array_merge($meta, [
             'privacy_mode' => false,
@@ -91,11 +114,11 @@ class SeoService
      *     is_indexable: bool
      * }
      */
-    private function resolvePublicRoute(Request $request, string $path, string $baseUrl, string $defaultImage): array
+    private function resolvePublicRoute(Request $request, string $path, string $baseUrl, string $defaultImage, array $seo): array
     {
         // Media detail routes: /movie/{slug} or /series/{slug}
         if (preg_match('#^/(movie|series)/([^/]+)$#', $path, $matches) === 1) {
-            return $this->resolveMediaDetail($matches[1], urldecode($matches[2]), $baseUrl, $defaultImage);
+            return $this->resolveMediaDetail($matches[1], urldecode($matches[2]), $baseUrl, $defaultImage, $seo);
         }
 
         // Actor profile route: /actor/{name}
@@ -105,14 +128,14 @@ class SeoService
 
             return [
                 'status' => 200,
-                'title' => "{$actorName} Filmleri ve Dizileri — Türkçe Ses Dosyaları | ".self::SITE_NAME,
+                'title' => $this->formatTitle('actor', $seo, ['actor' => $actorName]),
                 'description' => "{$actorName} oyuncusunun yer aldığı filmler ve diziler için yüksek kaliteli Türkçe dublaj ses dosyalarını keşfedin ve indirin.",
-                'keywords' => "{$actorName}, {$actorName} filmleri, {$actorName} türkçe dublaj, ".self::DEFAULT_KEYWORDS,
+                'keywords' => "{$actorName}, {$actorName} filmleri, {$actorName} türkçe dublaj, ".$seo['default_keywords'],
                 'robots' => 'index, follow, max-image-preview:large, max-snippet:-1',
                 'canonical' => $canonical,
                 'og_type' => 'profile',
                 'og_image' => $defaultImage,
-                'og_site_name' => self::SITE_NAME,
+                'og_site_name' => $seo['site_name'],
                 'og_locale' => 'tr_TR',
                 'twitter_card' => 'summary_large_image',
                 'json_ld' => [
@@ -136,19 +159,19 @@ class SeoService
 
         $routes = [
             '/' => [
-                'title' => 'TSI — TürkçeSesİndir.com | Türkçe Dublaj Ses Dosyası Arşivi',
-                'description' => self::DEFAULT_DESCRIPTION,
-                'keywords' => self::DEFAULT_KEYWORDS,
+                'title' => $this->formatTitle('home', $seo),
+                'description' => $seo['default_description'],
+                'keywords' => $seo['default_keywords'],
                 'indexable' => true,
                 'json_ld' => [
-                    $this->websiteSchema($baseUrl),
-                    $this->organizationSchema($baseUrl, $defaultImage),
+                    $this->websiteSchema($baseUrl, $seo),
+                    $this->organizationSchema($baseUrl, $defaultImage, $seo),
                 ],
             ],
             '/movies' => [
-                'title' => 'Filmler — Türkçe Dublaj Ses Dosyaları | '.self::SITE_NAME,
+                'title' => $this->formatTitle('movies', $seo),
                 'description' => 'En yeni ve popüler filmler için senkronize Türkçe dublaj ses dosyaları, AC3, EAC3, DTS ve TrueHD ses paketleri.',
-                'keywords' => 'film ses dosyası indir, türkçe dublaj filmler, senkronize film sesi, '.self::DEFAULT_KEYWORDS,
+                'keywords' => 'film ses dosyası indir, türkçe dublaj filmler, senkronize film sesi, '.$seo['default_keywords'],
                 'indexable' => ! $hasFilterQuery,
                 'json_ld' => [
                     $this->collectionSchema('Filmler', $baseUrl.'/movies', 'Türkçe dublaj film ses dosyaları arşivi.'),
@@ -159,9 +182,9 @@ class SeoService
                 ],
             ],
             '/series' => [
-                'title' => 'Diziler — Türkçe Dublaj Ses Dosyaları | '.self::SITE_NAME,
+                'title' => $this->formatTitle('series', $seo),
                 'description' => 'Popüler yabancı dizilerin tüm sezon ve bölümleri için senkronize Türkçe dublaj ses dosyaları ve sezon paketleri.',
-                'keywords' => 'dizi ses dosyası indir, türkçe dublaj diziler, sezon ses paketi, '.self::DEFAULT_KEYWORDS,
+                'keywords' => 'dizi ses dosyası indir, türkçe dublaj diziler, sezon ses paketi, '.$seo['default_keywords'],
                 'indexable' => ! $hasFilterQuery,
                 'json_ld' => [
                     $this->collectionSchema('Diziler', $baseUrl.'/series', 'Türkçe dublaj dizi ses dosyaları arşivi.'),
@@ -172,9 +195,9 @@ class SeoService
                 ],
             ],
             '/documentaries' => [
-                'title' => 'Belgeseller — Türkçe Dublaj Ses Dosyaları | '.self::SITE_NAME,
+                'title' => $this->formatTitle('documentaries', $seo),
                 'description' => 'Doğa, tarih, bilim ve teknoloji belgeselleri için yüksek kaliteli Türkçe dublaj ses dosyaları.',
-                'keywords' => 'belgesel ses dosyası, türkçe dublaj belgesel, '.self::DEFAULT_KEYWORDS,
+                'keywords' => 'belgesel ses dosyası, türkçe dublaj belgesel, '.$seo['default_keywords'],
                 'indexable' => ! $hasFilterQuery,
                 'json_ld' => [
                     $this->collectionSchema('Belgeseller', $baseUrl.'/documentaries', 'Türkçe dublaj belgesel ses dosyaları arşivi.'),
@@ -185,9 +208,9 @@ class SeoService
                 ],
             ],
             '/coming-soon' => [
-                'title' => 'Yakında Eklenecekler — '.self::SITE_NAME,
+                'title' => $this->formatTitle('coming_soon', $seo),
                 'description' => 'TürkçeSesİndir arşivine yakında eklenecek film, dizi ve belgesel Türkçe ses dosyalarını takip edin.',
-                'keywords' => 'yakında eklenecek filmler, gelecek türkçe dublajlar, '.self::DEFAULT_KEYWORDS,
+                'keywords' => 'yakında eklenecek filmler, gelecek türkçe dublajlar, '.$seo['default_keywords'],
                 'indexable' => true,
                 'json_ld' => [
                     $this->breadcrumbSchema([
@@ -197,21 +220,21 @@ class SeoService
                 ],
             ],
             '/comments' => [
-                'title' => 'Son Yorumlar — '.self::SITE_NAME,
+                'title' => $this->formatTitle('comments', $seo),
                 'description' => 'Topluluk üyelerinin film ve dizi ses dosyaları hakkındaki son yorumları ve değerlendirmeleri.',
-                'keywords' => self::DEFAULT_KEYWORDS,
+                'keywords' => $seo['default_keywords'],
                 'indexable' => true,
                 'json_ld' => [],
             ],
             '/audio-requests' => [
-                'title' => 'Ses İstekleri — '.self::SITE_NAME,
+                'title' => $this->formatTitle('audio_requests', $seo),
                 'description' => 'Arşivde bulunmasını istediğiniz film veya dizi Türkçe dublaj ses dosyaları için istek oluşturun.',
-                'keywords' => 'türkçe ses isteği, dublaj isteği, '.self::DEFAULT_KEYWORDS,
+                'keywords' => 'türkçe ses isteği, dublaj isteği, '.$seo['default_keywords'],
                 'indexable' => true,
                 'json_ld' => [],
             ],
             '/vip' => [
-                'title' => 'VIP Üyelik Planları — '.self::SITE_NAME,
+                'title' => $this->formatTitle('vip', $seo),
                 'description' => 'Yüksek hızlı indirme, gelişmiş ses kodekleri, yüksek kota ve reklamsız deneyim için TürkçeSesİndir VIP üyelik planları.',
                 'keywords' => 'vip üyelik, türkçe ses indir vip, yüksek hızlı ses indirme',
                 'indexable' => true,
@@ -239,7 +262,7 @@ class SeoService
                 'canonical' => $canonical,
                 'og_type' => 'website',
                 'og_image' => $defaultImage,
-                'og_site_name' => self::SITE_NAME,
+                'og_site_name' => $seo['site_name'],
                 'og_locale' => 'tr_TR',
                 'twitter_card' => 'summary_large_image',
                 'json_ld' => $cfg['json_ld'],
@@ -266,14 +289,14 @@ class SeoService
             if ($path === $prefix || str_starts_with($path, $prefix.'/')) {
                 return [
                     'status' => 200,
-                    'title' => self::BRAND_TITLE,
-                    'description' => self::DEFAULT_DESCRIPTION,
+                    'title' => $seo['brand_title'],
+                    'description' => $seo['default_description'],
                     'keywords' => '',
                     'robots' => 'noindex, nofollow',
                     'canonical' => null,
                     'og_type' => 'website',
                     'og_image' => $defaultImage,
-                    'og_site_name' => self::SITE_NAME,
+                    'og_site_name' => $seo['site_name'],
                     'og_locale' => 'tr_TR',
                     'twitter_card' => 'summary',
                     'json_ld' => [],
@@ -285,14 +308,14 @@ class SeoService
         // Unknown route -> 404 HTTP status (prevents Soft 404s in search engines)
         return [
             'status' => 404,
-            'title' => 'Sayfa Bulunamadı (404) — '.self::SITE_NAME,
+            'title' => $this->formatTitle('not_found', $seo),
             'description' => 'Aradığınız sayfa bulunamadı veya kaldırılmış olabilir.',
             'keywords' => '',
             'robots' => 'noindex, nofollow',
             'canonical' => null,
             'og_type' => 'website',
             'og_image' => $defaultImage,
-            'og_site_name' => self::SITE_NAME,
+            'og_site_name' => $seo['site_name'],
             'og_locale' => 'tr_TR',
             'twitter_card' => 'summary',
             'json_ld' => [],
@@ -317,7 +340,7 @@ class SeoService
      *     is_indexable: bool
      * }
      */
-    private function resolveMediaDetail(string $routeType, string $slug, string $baseUrl, string $defaultImage): array
+    private function resolveMediaDetail(string $routeType, string $slug, string $baseUrl, string $defaultImage, array $seo): array
     {
         $media = MediaItem::where('slug', $slug)
             ->where('status', 'published')
@@ -326,14 +349,14 @@ class SeoService
         if (! $media) {
             return [
                 'status' => 404,
-                'title' => 'İçerik Bulunamadı (404) — '.self::SITE_NAME,
+                'title' => 'İçerik Bulunamadı (404) — '.$seo['site_name'],
                 'description' => 'Aradığınız içerik bulunamadı veya yayından kaldırılmış olabilir.',
                 'keywords' => '',
                 'robots' => 'noindex, nofollow',
                 'canonical' => null,
                 'og_type' => 'website',
                 'og_image' => $defaultImage,
-                'og_site_name' => self::SITE_NAME,
+                'og_site_name' => $seo['site_name'],
                 'og_locale' => 'tr_TR',
                 'twitter_card' => 'summary',
                 'json_ld' => [],
@@ -361,7 +384,10 @@ class SeoService
             default => '/movies',
         };
 
-        $title = "{$media->title}{$yearPart} Türkçe Dublaj Ses Dosyası İndir — ".self::SITE_NAME;
+        $title = $this->formatTitle('media_detail', $seo, [
+            'title' => $media->title,
+            'year' => $yearPart,
+        ]);
 
         $rawDesc = trim(strip_tags((string) ($media->description ?? '')));
         if ($rawDesc !== '') {
@@ -380,7 +406,7 @@ class SeoService
             "{$media->title} türkçe dublaj indir",
             "{$media->title} türkçe ses dosyası",
             ...$genres,
-            self::DEFAULT_KEYWORDS,
+            $seo['default_keywords'],
         ]));
 
         $ogImage = $this->absoluteUrl($media->poster_url ?: $media->backdrop_url ?: '', $baseUrl) ?: $defaultImage;
@@ -438,7 +464,7 @@ class SeoService
             'canonical' => $canonical,
             'og_type' => $media->type === 'series' ? 'video.tv_show' : 'video.movie',
             'og_image' => $ogImage,
-            'og_site_name' => self::SITE_NAME,
+            'og_site_name' => $seo['site_name'],
             'og_locale' => 'tr_TR',
             'twitter_card' => 'summary_large_image',
             'json_ld' => [
@@ -456,12 +482,12 @@ class SeoService
     /**
      * @return array<string, mixed>
      */
-    private function websiteSchema(string $baseUrl): array
+    private function websiteSchema(string $baseUrl, array $seo): array
     {
         return [
             '@context' => 'https://schema.org',
             '@type' => 'WebSite',
-            'name' => self::SITE_NAME,
+            'name' => $seo['site_name'],
             'alternateName' => 'TSI',
             'url' => $baseUrl.'/',
             'inLanguage' => 'tr-TR',
@@ -479,12 +505,12 @@ class SeoService
     /**
      * @return array<string, mixed>
      */
-    private function organizationSchema(string $baseUrl, string $logoUrl): array
+    private function organizationSchema(string $baseUrl, string $logoUrl, array $seo): array
     {
         return [
             '@context' => 'https://schema.org',
             '@type' => 'Organization',
-            'name' => self::SITE_NAME,
+            'name' => $seo['site_name'],
             'url' => $baseUrl.'/',
             'logo' => $logoUrl,
         ];

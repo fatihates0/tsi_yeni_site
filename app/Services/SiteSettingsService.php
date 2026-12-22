@@ -9,6 +9,27 @@ class SiteSettingsService
 {
     public const string SETTINGS_PATH = 'site_settings.json';
 
+    /** @var array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>} */
+    public const array DEFAULT_SEO_SETTINGS = [
+        'site_name' => 'TürkçeSesİndir',
+        'brand_title' => 'TSI — TürkçeSesİndir.com',
+        'default_description' => 'Filmler, diziler ve belgeseller için yüksek kaliteli Türkçe dublaj ses dosyaları, senkronize ses paketleri, altyazılar ve online ses dönüştürücü platformu.',
+        'default_keywords' => 'türkçe ses dosyası, türkçe dublaj indir, film ses dosyası, dizi ses dosyası, senkronize ses, ac3, eac3, dts, truehd, altyazı',
+        'titles' => [
+            'home' => 'TSI — TürkçeSesİndir.com | Türkçe Dublaj Ses Dosyası Arşivi',
+            'movies' => 'Filmler — Türkçe Dublaj Ses Dosyaları | {site_name}',
+            'series' => 'Diziler — Türkçe Dublaj Ses Dosyaları | {site_name}',
+            'documentaries' => 'Belgeseller — Türkçe Dublaj Ses Dosyaları | {site_name}',
+            'coming_soon' => 'Yakında Eklenecekler — {site_name}',
+            'comments' => 'Son Yorumlar — {site_name}',
+            'audio_requests' => 'Ses İstekleri — {site_name}',
+            'vip' => 'VIP Üyelik Planları — {site_name}',
+            'media_detail' => '{title}{year} Türkçe Dublaj Ses Dosyası İndir — {site_name}',
+            'actor' => '{actor} Filmleri ve Dizileri — Türkçe Ses Dosyaları | {site_name}',
+            'not_found' => 'Sayfa Bulunamadı (404) — {site_name}',
+        ],
+    ];
+
     public const string AUDIO_GROUP_ID = 'ses-uzantilari';
 
     public const string SUBTITLE_GROUP_ID = 'altyazi-uzantilari';
@@ -154,6 +175,14 @@ class SiteSettingsService
     public function isPrivacyModeEnabled(): bool
     {
         return (bool) ($this->get()['site_privacy_mode'] ?? false);
+    }
+
+    /**
+     * @return array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>}
+     */
+    public function seoSettings(): array
+    {
+        return $this->get()['seo_settings'];
     }
 
     /**
@@ -424,6 +453,39 @@ class SiteSettingsService
             'site_privacy_mode' => (bool) ($raw['site_privacy_mode'] ?? false),
             'allowed_audio_extensions' => $extensions,
             'audio_extension_groups' => $groups,
+            'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
+        ];
+    }
+
+    /**
+     * @return array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>}
+     */
+    private function normalizeSeoSettings(mixed $raw): array
+    {
+        $input = is_array($raw) ? $raw : [];
+        $defaults = self::DEFAULT_SEO_SETTINGS;
+
+        $pick = static function (mixed $val, string $fallback, int $maxLen): string {
+            if (! is_string($val)) {
+                return $fallback;
+            }
+            $trimmed = trim($val);
+
+            return $trimmed !== '' ? mb_substr($trimmed, 0, $maxLen) : $fallback;
+        };
+
+        $rawTitles = is_array($input['titles'] ?? null) ? $input['titles'] : [];
+        $titles = [];
+        foreach ($defaults['titles'] as $key => $defaultTitle) {
+            $titles[$key] = $pick($rawTitles[$key] ?? null, $defaultTitle, 200);
+        }
+
+        return [
+            'site_name' => $pick($input['site_name'] ?? null, $defaults['site_name'], 120),
+            'brand_title' => $pick($input['brand_title'] ?? null, $defaults['brand_title'], 160),
+            'default_description' => $pick($input['default_description'] ?? null, $defaults['default_description'], 500),
+            'default_keywords' => $pick($input['default_keywords'] ?? null, $defaults['default_keywords'], 500),
+            'titles' => $titles,
         ];
     }
 }

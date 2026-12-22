@@ -1,7 +1,62 @@
-const SITE_NAME = 'TürkçeSesİndir';
-const BRAND_TITLE = 'TSI — TürkçeSesİndir.com';
-const DEFAULT_DESCRIPTION =
-    'Filmler, diziler ve belgeseller için yüksek kaliteli Türkçe dublaj ses dosyaları, senkronize ses paketleri, altyazılar ve online ses dönüştürücü platformu.';
+export const DEFAULT_SEO_SETTINGS = {
+    site_name: 'TürkçeSesİndir',
+    brand_title: 'TSI — TürkçeSesİndir.com',
+    default_description:
+        'Filmler, diziler ve belgeseller için yüksek kaliteli Türkçe dublaj ses dosyaları, senkronize ses paketleri, altyazılar ve online ses dönüştürücü platformu.',
+    default_keywords:
+        'türkçe ses dosyası, türkçe dublaj indir, film ses dosyası, dizi ses dosyası, senkronize ses, ac3, eac3, dts, truehd, altyazı',
+    titles: {
+        home: 'TSI — TürkçeSesİndir.com | Türkçe Dublaj Ses Dosyası Arşivi',
+        movies: 'Filmler — Türkçe Dublaj Ses Dosyaları | {site_name}',
+        series: 'Diziler — Türkçe Dublaj Ses Dosyaları | {site_name}',
+        documentaries: 'Belgeseller — Türkçe Dublaj Ses Dosyaları | {site_name}',
+        coming_soon: 'Yakında Eklenecekler — {site_name}',
+        comments: 'Son Yorumlar — {site_name}',
+        audio_requests: 'Ses İstekleri — {site_name}',
+        vip: 'VIP Üyelik Planları — {site_name}',
+        media_detail: '{title}{year} Türkçe Dublaj Ses Dosyası İndir — {site_name}',
+        actor: '{actor} Filmleri ve Dizileri — Türkçe Ses Dosyaları | {site_name}',
+        not_found: 'Sayfa Bulunamadı (404) — {site_name}',
+    },
+};
+
+export function getSeoSettings() {
+    const raw = typeof window !== 'undefined' ? window.__SEO_SETTINGS__ : null;
+    if (!raw || typeof raw !== 'object') {
+        return DEFAULT_SEO_SETTINGS;
+    }
+
+    const pick = (val, fallback) => (typeof val === 'string' && val.trim() !== '' ? val.trim() : fallback);
+    const rawTitles = raw.titles && typeof raw.titles === 'object' ? raw.titles : {};
+    const titles = {};
+    for (const [key, defaultTitle] of Object.entries(DEFAULT_SEO_SETTINGS.titles)) {
+        titles[key] = pick(rawTitles[key], defaultTitle);
+    }
+
+    return {
+        site_name: pick(raw.site_name, DEFAULT_SEO_SETTINGS.site_name),
+        brand_title: pick(raw.brand_title, DEFAULT_SEO_SETTINGS.brand_title),
+        default_description: pick(raw.default_description, DEFAULT_SEO_SETTINGS.default_description),
+        default_keywords: pick(raw.default_keywords, DEFAULT_SEO_SETTINGS.default_keywords),
+        titles,
+    };
+}
+
+export function formatSeoTitle(key, vars = {}, customSettings = null) {
+    const seo = customSettings || getSeoSettings();
+    const template = seo.titles?.[key] || DEFAULT_SEO_SETTINGS.titles[key] || seo.brand_title;
+    const replacements = {
+        '{site_name}': seo.site_name,
+        '{brand_title}': seo.brand_title,
+        ...Object.fromEntries(Object.entries(vars).map(([k, v]) => [`{${k}}`, v ?? ''])),
+    };
+
+    let result = template;
+    for (const [token, value] of Object.entries(replacements)) {
+        result = result.split(token).join(String(value));
+    }
+    return result;
+}
 
 function isPrivacyMode() {
     if (typeof window === 'undefined') return false;
@@ -63,8 +118,8 @@ function setJsonLd(schemas) {
 }
 
 export function applySeoMeta({
-    title = BRAND_TITLE,
-    description = DEFAULT_DESCRIPTION,
+    title,
+    description,
     robots = 'index, follow, max-image-preview:large, max-snippet:-1',
     canonical = null,
     ogType = 'website',
@@ -73,6 +128,9 @@ export function applySeoMeta({
 } = {}) {
     if (typeof document === 'undefined') return;
 
+    const seo = getSeoSettings();
+    const resolvedTitle = title || seo.brand_title;
+    const resolvedDescription = description ?? seo.default_description;
     const origin = window.location.origin;
     const defaultImage = `${origin}/assets/figma/84c0ec94d6e945da.png`;
     const resolvedImage = ogImage
@@ -83,37 +141,37 @@ export function applySeoMeta({
 
     if (isPrivacyMode()) {
         const isHome = window.location.pathname === '/';
-        document.title = BRAND_TITLE;
-        setMetaTag('name', 'description', isHome ? DEFAULT_DESCRIPTION : '');
+        document.title = seo.brand_title;
+        setMetaTag('name', 'description', isHome ? seo.default_description : '');
         setMetaTag('name', 'robots', 'noindex, nofollow, noarchive, nosnippet');
         setCanonical(isHome ? `${origin}/` : null);
         setMetaTag('property', 'og:type', 'website');
-        setMetaTag('property', 'og:title', BRAND_TITLE);
-        setMetaTag('property', 'og:description', isHome ? DEFAULT_DESCRIPTION : '');
+        setMetaTag('property', 'og:title', seo.brand_title);
+        setMetaTag('property', 'og:description', isHome ? seo.default_description : '');
         setMetaTag('property', 'og:url', isHome ? `${origin}/` : '');
         setMetaTag('property', 'og:image', defaultImage);
         setMetaTag('name', 'twitter:card', 'summary');
-        setMetaTag('name', 'twitter:title', BRAND_TITLE);
-        setMetaTag('name', 'twitter:description', isHome ? DEFAULT_DESCRIPTION : '');
+        setMetaTag('name', 'twitter:title', seo.brand_title);
+        setMetaTag('name', 'twitter:description', isHome ? seo.default_description : '');
         setMetaTag('name', 'twitter:image', defaultImage);
         setJsonLd([]);
         return;
     }
 
-    document.title = title;
-    setMetaTag('name', 'description', description);
+    document.title = resolvedTitle;
+    setMetaTag('name', 'description', resolvedDescription);
     setMetaTag('name', 'robots', robots);
     setCanonical(canonical);
     setMetaTag('property', 'og:type', ogType);
-    setMetaTag('property', 'og:title', title);
-    setMetaTag('property', 'og:description', description);
+    setMetaTag('property', 'og:title', resolvedTitle);
+    setMetaTag('property', 'og:description', resolvedDescription);
     setMetaTag('property', 'og:url', canonical || window.location.href);
     setMetaTag('property', 'og:image', resolvedImage);
-    setMetaTag('property', 'og:site_name', SITE_NAME);
+    setMetaTag('property', 'og:site_name', seo.site_name);
     setMetaTag('property', 'og:locale', 'tr_TR');
     setMetaTag('name', 'twitter:card', 'summary_large_image');
-    setMetaTag('name', 'twitter:title', title);
-    setMetaTag('name', 'twitter:description', description);
+    setMetaTag('name', 'twitter:title', resolvedTitle);
+    setMetaTag('name', 'twitter:description', resolvedDescription);
     setMetaTag('name', 'twitter:image', resolvedImage);
     setJsonLd(jsonLd);
 }
@@ -121,18 +179,19 @@ export function applySeoMeta({
 export function resolveStaticRouteSeo(pathname, search = '') {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     const hasQuery = Boolean(search && search !== '?');
+    const seo = getSeoSettings();
 
     if (pathname === '/') {
         return {
-            title: 'TSI — TürkçeSesİndir.com | Türkçe Dublaj Ses Dosyası Arşivi',
-            description: DEFAULT_DESCRIPTION,
+            title: formatSeoTitle('home', {}, seo),
+            description: seo.default_description,
             canonical: `${origin}/`,
         };
     }
 
     if (pathname === '/movies') {
         return {
-            title: `Filmler — Türkçe Dublaj Ses Dosyaları | ${SITE_NAME}`,
+            title: formatSeoTitle('movies', {}, seo),
             description: 'En yeni ve popüler filmler için senkronize Türkçe dublaj ses dosyaları, AC3, EAC3, DTS ve TrueHD ses paketleri.',
             robots: hasQuery ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1',
             canonical: `${origin}/movies`,
@@ -141,7 +200,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/series') {
         return {
-            title: `Diziler — Türkçe Dublaj Ses Dosyaları | ${SITE_NAME}`,
+            title: formatSeoTitle('series', {}, seo),
             description: 'Popüler yabancı dizilerin tüm sezon ve bölümleri için senkronize Türkçe dublaj ses dosyaları ve sezon paketleri.',
             robots: hasQuery ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1',
             canonical: `${origin}/series`,
@@ -150,7 +209,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/documentaries') {
         return {
-            title: `Belgeseller — Türkçe Dublaj Ses Dosyaları | ${SITE_NAME}`,
+            title: formatSeoTitle('documentaries', {}, seo),
             description: 'Doğa, tarih, bilim ve teknoloji belgeselleri için yüksek kaliteli Türkçe dublaj ses dosyaları.',
             robots: hasQuery ? 'noindex, follow' : 'index, follow, max-image-preview:large, max-snippet:-1',
             canonical: `${origin}/documentaries`,
@@ -159,7 +218,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/coming-soon') {
         return {
-            title: `Yakında Eklenecekler — ${SITE_NAME}`,
+            title: formatSeoTitle('coming_soon', {}, seo),
             description: 'TürkçeSesİndir arşivine yakında eklenecek film, dizi ve belgesel Türkçe ses dosyalarını takip edin.',
             canonical: `${origin}/coming-soon`,
         };
@@ -167,7 +226,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/comments') {
         return {
-            title: `Son Yorumlar — ${SITE_NAME}`,
+            title: formatSeoTitle('comments', {}, seo),
             description: 'Topluluk üyelerinin film ve dizi ses dosyaları hakkındaki son yorumları ve değerlendirmeleri.',
             canonical: `${origin}/comments`,
         };
@@ -175,7 +234,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/audio-requests') {
         return {
-            title: `Ses İstekleri — ${SITE_NAME}`,
+            title: formatSeoTitle('audio_requests', {}, seo),
             description: 'Arşivde bulunmasını istediğiniz film veya dizi Türkçe dublaj ses dosyaları için istek oluşturun.',
             canonical: `${origin}/audio-requests`,
         };
@@ -183,7 +242,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
 
     if (pathname === '/vip') {
         return {
-            title: `VIP Üyelik Planları — ${SITE_NAME}`,
+            title: formatSeoTitle('vip', {}, seo),
             description: 'Yüksek hızlı indirme, gelişmiş ses kodekleri, yüksek kota ve reklamsız deneyim için TürkçeSesİndir VIP üyelik planları.',
             canonical: `${origin}/vip`,
         };
@@ -193,7 +252,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
     if (actorMatch) {
         const actorName = decodeURIComponent(actorMatch[1]);
         return {
-            title: `${actorName} Filmleri ve Dizileri — Türkçe Ses Dosyaları | ${SITE_NAME}`,
+            title: formatSeoTitle('actor', { actor: actorName }, seo),
             description: `${actorName} oyuncusunun yer aldığı filmler ve diziler için yüksek kaliteli Türkçe dublaj ses dosyalarını keşfedin ve indirin.`,
             canonical: `${origin}/actor/${encodeURIComponent(actorName)}`,
             ogType: 'profile',
@@ -215,8 +274,8 @@ export function resolveStaticRouteSeo(pathname, search = '') {
     ];
     if (noIndexPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))) {
         return {
-            title: BRAND_TITLE,
-            description: DEFAULT_DESCRIPTION,
+            title: seo.brand_title,
+            description: seo.default_description,
             robots: 'noindex, nofollow',
             canonical: null,
         };

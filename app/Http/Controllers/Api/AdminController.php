@@ -2657,6 +2657,13 @@ class AdminController extends Controller
             'audio_extension_groups.*.extensions' => ['present', 'array'],
             'audio_extension_groups.*.extensions.*' => ['string', 'max:20'],
             'audio_extension_groups.*.ffprobe_enabled' => ['sometimes', 'boolean'],
+            'seo_settings' => ['sometimes', 'array'],
+            'seo_settings.site_name' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'seo_settings.brand_title' => ['sometimes', 'nullable', 'string', 'max:160'],
+            'seo_settings.default_description' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'seo_settings.default_keywords' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'seo_settings.titles' => ['sometimes', 'array'],
+            'seo_settings.titles.*' => ['nullable', 'string', 'max:200'],
         ]);
 
         if (array_key_exists('allowed_audio_extensions', $validated)) {
