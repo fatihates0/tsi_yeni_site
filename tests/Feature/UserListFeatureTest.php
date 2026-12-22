@@ -318,5 +318,16 @@ class UserListFeatureTest extends TestCase
         $coalesced = $user->unreadNotifications()->first();
         $this->assertSame(12, $coalesced->data['new_tracks_count']);
         $this->assertSame('Listenizdeki ‘The Boys’ içeriğine 12 yeni ses dosyası eklendi.', $coalesced->data['message']);
+
+        // List endpoints expose the new audio indicator for UI badges
+        $this->actingAs($user)
+            ->getJson('/api/lists')
+            ->assertOk()
+            ->assertJsonPath('data.0.new_audio_count', 1);
+
+        $this->actingAs($user)
+            ->getJson("/api/lists/{$list->id}")
+            ->assertOk()
+            ->assertJsonPath('items.0.unread_new_tracks_count', 12);
     }
 }

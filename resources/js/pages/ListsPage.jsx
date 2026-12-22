@@ -9,6 +9,7 @@ import {
     ListChecks,
     Plus,
     Trash2,
+    Volume2,
     X,
 } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
@@ -323,8 +324,20 @@ export default function ListsPage() {
                                 >
                                     <div className="min-w-0 flex-1">
                                         <div className="text-[13px] font-semibold truncate">{list.name}</div>
-                                        <div className={`text-[11px] ${selected ? 'text-[#0e1518]/75' : 'text-[#959ca3]'}`}>
-                                            {list.items_count} içerik
+                                        <div className={`text-[11px] flex items-center gap-1.5 ${selected ? 'text-[#0e1518]/75' : 'text-[#959ca3]'}`}>
+                                            <span>{list.items_count} içerik</span>
+                                            {list.new_audio_count > 0 && (
+                                                <span
+                                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[6px] text-[10px] font-bold ${
+                                                        selected
+                                                            ? 'bg-[#0e1518]/15 text-[#0e1518]'
+                                                            : 'bg-emerald-500/20 text-emerald-300'
+                                                    }`}
+                                                >
+                                                    <Volume2 className="size-2.5" />
+                                                    {list.new_audio_count} yeni ses
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                     <span
@@ -502,6 +515,15 @@ export default function ListsPage() {
                                     {filteredItems.map((item) => (
                                         <div key={item.id} className="relative group">
                                             <AudioPackCard item={item} />
+                                            {item.unread_new_tracks_count > 0 && (
+                                                <div
+                                                    className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[9px] bg-emerald-500 text-[#0e1518] text-[11px] font-bold shadow-lg"
+                                                    title={`${item.unread_new_tracks_count} yeni ses dosyası eklendi`}
+                                                >
+                                                    <Volume2 className="size-3 shrink-0" />
+                                                    <span>+{item.unread_new_tracks_count} Yeni Ses</span>
+                                                </div>
+                                            )}
                                             <button
                                                 type="button"
                                                 disabled={removingMediaId === item.id}

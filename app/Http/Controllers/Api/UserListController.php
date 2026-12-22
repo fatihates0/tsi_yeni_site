@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\MediaItem;
+use App\Models\User;
 use App\Models\UserList;
 use App\Models\UserListItem;
+use App\Notifications\ListMediaAudioAddedNotification;
 use App\Services\UserListAudioWatcherService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,12 +37,25 @@ class UserListController extends Controller
                 ->all();
         }
 
-        $data = $lists->map(function (UserList $list) use ($mediaItemId, $containingListIds): array {
+        $unreadByMedia = $this->unreadNewAudioByMedia($user);
+        $listNewAudioCounts = [];
+        if ($unreadByMedia !== [] && $lists->isNotEmpty()) {
+            $listNewAudioCounts = UserListItem::query()
+                ->whereIn('user_list_id', $lists->pluck('id'))
+                ->whereIn('media_item_id', array_keys($unreadByMedia))
+                ->selectRaw('user_list_id, COUNT(*) as aggregate')
+                ->groupBy('user_list_id')
+                ->pluck('aggregate', 'user_list_id')
+                ->all();
+        }
+
+        $data = $lists->map(function (UserList $list) use ($mediaItemId, $containingListIds, $listNewAudioCounts): array {
             $row = [
                 'id' => $list->id,
                 'name' => $list->name,
                 'notifications_enabled' => (bool) $list->notifications_enabled,
                 'items_count' => (int) ($list->items_count ?? 0),
+                'new_audio_count' => (int) ($listNewAudioCounts[$list->id] ?? 0),
                 'created_at' => $list->created_at?->toISOString(),
                 'updated_at' => $list->updated_at?->toISOString(),
             ];
@@ -77,9 +92,12 @@ class UserListController extends Controller
             ->filter(fn (UserListItem $item): bool => $item->mediaItem !== null)
             ->values();
 
-        $media = $listItems->map(function (UserListItem $item): array {
+        $unreadByMedia = $this->unreadNewAudioByMedia($user);
+
+        $media = $listItems->map(function (UserListItem $item) use ($unreadByMedia): array {
             $mediaData = $item->mediaItem->toArray();
             $mediaData['known_audio_track_count'] = $item->known_audio_track_count;
+            $mediaData['unread_new_tracks_count'] = (int) ($unreadByMedia[$item->media_item_id] ?? 0);
             $mediaData['added_to_list_at'] = $item->created_at?->toISOString();
 
             return $mediaData;
@@ -356,5 +374,29 @@ class UserListController extends Controller
             'message' => 'Liste tercihleriniz güncellendi.',
             'list_ids' => $requestedIds,
         ]);
+    }
+
+    /**
+     * Map media_item_id => unread new audio tracks count from the user's unread notifications.
+     *
+     * @return array<int, int>
+     */
+    private function unreadNewAudioByMedia(User $user): array
+    {
+        $map = [];
+
+        $notifications = $user->unreadNotifications()
+            ->where('type', ListMediaAudioAddedNotification::class)
+            ->get(['data']);
+
+        foreach ($notifications as $notification) {
+            $mediaId = (int) ($notification->data['media_item_id'] ?? 0);
+            $count = (int) ($notification->data['new_tracks_count'] ?? 0);
+            if ($mediaId > 0 && $count > 0) {
+                $map[$mediaId] = ($map[$mediaId] ?? 0) + $count;
+            }
+        }
+
+        return $map;
     }
 }
