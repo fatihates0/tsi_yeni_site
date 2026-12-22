@@ -246,11 +246,13 @@ export default function AdminComingSoonPage() {
 
     const handleDelete = async (item) => {
         if (!window.confirm(`"${item.title}" içeriğini silmek istiyor musunuz?`)) return;
+        const previousItems = items;
+        setItems((prev) => prev.filter((i) => i.id !== item.id));
         try {
             await api.delete(`/admin/media/${item.id}`);
             notify('İçerik silindi.');
-            setItems((prev) => prev.filter((i) => i.id !== item.id));
         } catch (err) {
+            setItems(previousItems);
             notify(err.message, 'error');
         }
     };

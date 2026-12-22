@@ -530,11 +530,13 @@ export default function AdminMediaPage() {
 
     const handleDelete = async (id) => {
         if (!confirm('Bu içeriği silmek istediğinize emin misiniz?')) return;
+        const previousItems = items;
+        setItems((prev) => prev.filter((item) => item.id !== id));
         try {
             await api.delete(`/admin/media/${id}`);
             notify('İçerik silindi.');
-            loadMedia();
         } catch (err) {
+            setItems(previousItems);
             notify(err.message, 'error');
         }
     };
