@@ -11,6 +11,8 @@ use App\Models\VipAccessLog;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
+use App\Notifications\Vip\VipInstallmentNotification;
+use App\Notifications\Vip\VipMembershipNotification;
 use App\Services\AuditLogService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -293,6 +295,16 @@ class AdminVipController extends Controller
 
         $updated = $vip->assignPlan($user, $plan, $validated, $request->user());
 
+        try {
+            $updated->notify(new VipMembershipNotification(
+                event: $plan ? 'assigned' : 'revoked',
+                planName: $plan?->name,
+                expiresAtFormatted: $updated->vip_expires_at?->format('d.m.Y H:i'),
+            ));
+        } catch (\Throwable) {
+            // Do not fail VIP assignment if mail queue dispatch fails.
+        }
+
         $this->auditLog->log(
             actor: $request->user(),
             action: $plan ? 'admin.user.vip_assigned' : 'admin.user.vip_revoked',
@@ -324,6 +336,18 @@ class AdminVipController extends Controller
         ]);
 
         $updated = $vip->extendVip($user, (int) $validated['days'], $request->user(), $validated['note'] ?? null);
+
+        try {
+            $updated->loadMissing('vipPlanRef:id,name');
+            $updated->notify(new VipMembershipNotification(
+                event: 'extended',
+                planName: $updated->vipPlanRef?->name ?? $updated->vip_plan,
+                expiresAtFormatted: $updated->vip_expires_at?->format('d.m.Y H:i'),
+                daysDelta: (int) $validated['days'],
+            ));
+        } catch (\Throwable) {
+            // Do not fail VIP extension if mail queue dispatch fails.
+        }
 
         $this->auditLog->log(
             actor: $request->user(),
@@ -375,6 +399,25 @@ class AdminVipController extends Controller
             return response()->json([
                 'message' => $e->getMessage(),
             ], 422);
+        }
+
+        try {
+            $updated->loadMissing('vipPlanRef:id,name');
+            $paidInstallment = $installmentId
+                ? $updated->vipInstallments()->find($installmentId)
+                : $updated->vipInstallments()->where('status', 'paid')->latest('paid_at')->first();
+
+            $updated->notify(new VipInstallmentNotification(
+                event: 'paid',
+                installmentNumber: (int) ($paidInstallment?->installment_number ?? 1),
+                amount: $paidInstallment?->amount,
+                currency: $paidInstallment?->currency ?? 'TRY',
+                dueDateFormatted: $paidInstallment?->due_date?->format('d.m.Y'),
+                remainingCount: (int) $updated->vip_installment_remaining,
+                planName: $updated->vipPlanRef?->name ?? $updated->vip_plan,
+            ));
+        } catch (\Throwable) {
+            // Do not fail installment payment if mail queue dispatch fails.
         }
 
         return response()->json([

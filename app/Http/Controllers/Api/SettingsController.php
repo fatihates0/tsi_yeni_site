@@ -7,6 +7,7 @@ use App\Models\AudioCodec;
 use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\User;
+use App\Notifications\Auth\AccountSecurityUpdatedNotification;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Services\SiteSettingsService;
@@ -106,10 +107,21 @@ class SettingsController extends Controller
             ], 422);
         }
 
+        $oldEmail = strtolower(trim((string) $user->email));
+        $newEmail = strtolower(trim($validated['email']));
+
         $user->update([
             'name' => $name,
-            'email' => strtolower(trim($validated['email'])),
+            'email' => $newEmail,
         ]);
+
+        if ($oldEmail !== $newEmail) {
+            try {
+                $user->notify(new AccountSecurityUpdatedNotification('email', $newEmail));
+            } catch (\Throwable) {
+                // Do not fail profile update if mail queue dispatch fails.
+            }
+        }
 
         return response()->json([
             'message' => 'Profil bilgileriniz güncellendi.',
@@ -159,6 +171,12 @@ class SettingsController extends Controller
         ]);
 
         $user->update(['password' => Hash::make($validated['password'])]);
+
+        try {
+            $user->notify(new AccountSecurityUpdatedNotification('password'));
+        } catch (\Throwable) {
+            // Do not fail password update if mail queue dispatch fails.
+        }
 
         return response()->json(['message' => 'Şifreniz başarıyla güncellendi.']);
     }

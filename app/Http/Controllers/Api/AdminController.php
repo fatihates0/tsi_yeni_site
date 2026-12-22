@@ -23,6 +23,8 @@ use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Notifications\Account\AccountStatusChangedNotification;
+use App\Notifications\Support\SupportRequestUpdatedNotification;
 use App\Models\VipPlan;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
@@ -1800,6 +1802,16 @@ class AdminController extends Controller
             'banned_until' => $validated['banned_until'] ?? null,
         ]);
 
+        try {
+            $user->notify(new AccountStatusChangedNotification(
+                event: 'banned',
+                reason: $user->ban_reason,
+                untilFormatted: $user->banned_until?->format('d.m.Y H:i'),
+            ));
+        } catch (\Throwable) {
+            // Do not fail ban action if mail queue dispatch fails.
+        }
+
         if (Schema::hasTable('sessions')) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
@@ -1840,6 +1852,12 @@ class AdminController extends Controller
             'ban_reason' => null,
             'banned_until' => null,
         ]);
+
+        try {
+            $user->notify(new AccountStatusChangedNotification('unbanned'));
+        } catch (\Throwable) {
+            // Do not fail unban action if mail queue dispatch fails.
+        }
 
         $this->auditLog->log(
             actor: request()->user(),
@@ -2007,7 +2025,21 @@ class AdminController extends Controller
                 : null;
         }
 
+        $previousStatus = $req->status;
         $req->update($validated);
+
+        if (isset($validated['status']) && $validated['status'] !== $previousStatus) {
+            try {
+                $req->user?->notify(new SupportRequestUpdatedNotification(
+                    event: 'status_changed',
+                    requestUuid: $req->uuid,
+                    requestTitle: $req->title,
+                    status: $req->status,
+                ));
+            } catch (\Throwable) {
+                // Do not fail support update if mail queue dispatch fails.
+            }
+        }
 
         return response()->json([
             'message' => 'Talep durumu güncellendi.',
@@ -2067,6 +2099,21 @@ class AdminController extends Controller
             }
         }
         $record->update($updates);
+
+        if (! $isInternal) {
+            try {
+                $excerpt = $body !== '' ? mb_strimwidth($body, 0, 180, '...') : null;
+                $record->user?->notify(new SupportRequestUpdatedNotification(
+                    event: 'replied',
+                    requestUuid: $record->uuid,
+                    requestTitle: $record->title,
+                    status: $record->status,
+                    replyExcerpt: $excerpt,
+                ));
+            } catch (\Throwable) {
+                // Do not fail support reply if mail queue dispatch fails.
+            }
+        }
 
         $message->load('user:id,name,role,avatar_url');
 

@@ -10,6 +10,7 @@ use App\Models\InvitationRedemption;
 use App\Models\InvitationSetting;
 use App\Models\InvitationTransaction;
 use App\Models\User;
+use App\Notifications\Account\AccountStatusChangedNotification;
 use App\Services\Invitation\InvitationAuditService;
 use App\Services\Invitation\InvitationBalanceService;
 use App\Services\Invitation\InvitationService;
@@ -481,6 +482,12 @@ class AdminInvitationController extends Controller
         $user = User::findOrFail($userId);
         $user->forceFill(['account_status' => 'active'])->save();
 
+        try {
+            $user->notify(new AccountStatusChangedNotification('approved'));
+        } catch (\Throwable) {
+            // Do not fail approval if mail queue dispatch fails.
+        }
+
         $this->audit->log(
             actor: $request->user(),
             action: 'user.approved',
@@ -502,6 +509,15 @@ class AdminInvitationController extends Controller
 
         $user = User::findOrFail($userId);
         $user->forceFill(['account_status' => 'rejected'])->save();
+
+        try {
+            $user->notify(new AccountStatusChangedNotification(
+                event: 'rejected',
+                reason: $validated['reason'] ?? null,
+            ));
+        } catch (\Throwable) {
+            // Do not fail rejection if mail queue dispatch fails.
+        }
 
         $this->audit->log(
             actor: $request->user(),

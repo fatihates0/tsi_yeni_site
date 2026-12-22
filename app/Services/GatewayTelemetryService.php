@@ -6,8 +6,11 @@ use App\Models\GatewayActiveDownload;
 use App\Models\GatewayAlert;
 use App\Models\GatewayServer;
 use App\Models\GatewayTrafficStat;
+use App\Models\User;
+use App\Notifications\System\GatewayAlertNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 class GatewayTelemetryService
 {
@@ -259,7 +262,7 @@ class GatewayTelemetryService
 
             if ($check['value'] >= $check['limit']) {
                 if (! $existing) {
-                    GatewayAlert::create([
+                    $alert = GatewayAlert::create([
                         'gateway_server_id' => $gateway->id,
                         'type' => $type,
                         'severity' => $check['value'] >= 95 ? 'critical' : 'warning',
@@ -270,6 +273,26 @@ class GatewayTelemetryService
                             'threshold' => $check['limit'],
                         ],
                     ]);
+
+                    if ($alert->severity === 'critical') {
+                        try {
+                            $admins = User::where('role', 'admin')
+                                ->whereNull('banned_at')
+                                ->whereNotNull('email')
+                                ->get();
+                            if ($admins->isNotEmpty()) {
+                                Notification::send($admins, new GatewayAlertNotification(
+                                    alertTitle: $alert->title,
+                                    alertMessage: $alert->message,
+                                    severity: $alert->severity,
+                                    gatewayName: $gateway->name,
+                                    alertType: $type,
+                                ));
+                            }
+                        } catch (\Throwable) {
+                            // Do not fail telemetry ingestion if alert mail queue dispatch fails.
+                        }
+                    }
                 }
             } elseif ($existing) {
                 $existing->update(['resolved_at' => now()]);

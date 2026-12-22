@@ -5,8 +5,10 @@ namespace App\Services\Invitation;
 use App\Models\Invitation;
 use App\Models\InvitationTransaction;
 use App\Models\User;
+use App\Notifications\Invitation\TargetedInvitationNotification;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 class InvitationService
@@ -124,10 +126,27 @@ class InvitationService
                 'created_at' => now(),
             ]);
 
-            return [
+            $result = [
                 'invitation' => $invitation,
                 'raw_code' => $generated['raw'],
             ];
+
+            if ($invitation->email_constraint !== null && $this->settingsService->isNotificationEnabled('on_create')) {
+                DB::afterCommit(function () use ($invitation, $generated, $user): void {
+                    try {
+                        Notification::route('mail', $invitation->email_constraint)
+                            ->notify(new TargetedInvitationNotification(
+                                inviteCode: $generated['raw'],
+                                inviterName: $user->name,
+                                expiresAtFormatted: $invitation->expires_at?->format('d.m.Y H:i'),
+                            ));
+                    } catch (\Throwable) {
+                        // Do not fail invitation creation if mail queue dispatch fails.
+                    }
+                });
+            }
+
+            return $result;
         }, 3);
     }
 
@@ -186,6 +205,19 @@ class InvitationService
             ],
             reason: $options['note'] ?? 'Yönetici davetiyesi oluşturuldu',
         );
+
+        if ($invitation->email_constraint !== null && $this->settingsService->isNotificationEnabled('on_create')) {
+            try {
+                Notification::route('mail', $invitation->email_constraint)
+                    ->notify(new TargetedInvitationNotification(
+                        inviteCode: $generated['raw'],
+                        inviterName: $actor->name,
+                        expiresAtFormatted: $invitation->expires_at?->format('d.m.Y H:i'),
+                    ));
+            } catch (\Throwable) {
+                // Do not fail admin invitation creation if mail queue dispatch fails.
+            }
+        }
 
         return [
             'invitation' => $invitation,

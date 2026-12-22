@@ -11,6 +11,7 @@ use App\Models\VipInstallment;
 use App\Models\VipPlan;
 use App\Models\VipSubscriptionHistory;
 use App\Models\VipUsageCounter;
+use App\Notifications\Vip\VipMembershipNotification;
 use App\Services\Invitation\InvitationVipService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -1237,6 +1238,16 @@ class VipAccessService
                 DB::afterCommit(function () use ($locked, $expiredPlan): void {
                     try {
                         app(InvitationVipService::class)->handlePlanExpired($locked, $expiredPlan);
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+
+                    try {
+                        $locked->notify(new VipMembershipNotification(
+                            event: 'expired',
+                            planName: $expiredPlan?->name ?? $locked->vip_plan,
+                            expiresAtFormatted: $locked->vip_expires_at?->format('d.m.Y H:i'),
+                        ));
                     } catch (\Throwable $e) {
                         report($e);
                     }

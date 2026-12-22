@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\InvitationSetting;
 use App\Models\User;
+use App\Notifications\Auth\AccountSecurityUpdatedNotification;
 use App\Services\Invitation\InvitationRegistrationService;
 use App\Services\Invitation\InvitationSettingsService;
 use App\Services\Invitation\InvitationValidationService;
@@ -256,6 +257,12 @@ class AuthController extends Controller
                 ])->save();
 
                 event(new PasswordReset($user));
+
+                try {
+                    $user->notify(new AccountSecurityUpdatedNotification('password'));
+                } catch (\Throwable) {
+                    // Do not fail password reset if mail queue dispatch fails.
+                }
             }
         );
 

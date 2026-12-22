@@ -2,25 +2,25 @@
 
 namespace App\Notifications;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Notification;
+use Illuminate\Notifications\Messages\MailMessage;
 
-class InvitationRedeemedNotification extends Notification implements ShouldQueue
+class InvitationRedeemedNotification extends BaseQueuedMailNotification
 {
-    use Queueable;
-
     public function __construct(
         public readonly string $invitedUserName,
         public readonly string $codeMasked,
-    ) {}
+    ) {
+        parent::__construct();
+    }
 
     /**
      * @return list<string>
      */
     public function via(object $notifiable): array
     {
-        return ['database'];
+        return $this->hasMailRecipient($notifiable)
+            ? ['database', 'mail']
+            : ['database'];
     }
 
     /**
@@ -35,5 +35,25 @@ class InvitationRedeemedNotification extends Notification implements ShouldQueue
             'code_masked' => $this->codeMasked,
             'invited_user_name' => $this->invitedUserName,
         ];
+    }
+
+    public function toMail(object $notifiable): MailMessage
+    {
+        return $this->buildMailMessage(
+            subject: 'Davetiyeniz Kullanıldı — TSI',
+            heading: 'Davetiyeniz ile Yeni Üyelik Oluşturuldu',
+            greeting: "Merhaba {$this->recipientName($notifiable)},",
+            category: 'Davetiye',
+            tone: 'success',
+            introLines: [
+                'Oluşturduğunuz davetiye kodu kullanılarak platforma yeni bir üye katıldı.',
+            ],
+            details: [
+                'Katılan Üye' => $this->invitedUserName,
+                'Davetiye Kodu' => $this->codeMasked,
+            ],
+            actionText: 'Davetiyelerimi Gör',
+            actionUrl: url('/settings/invitations'),
+        );
     }
 }

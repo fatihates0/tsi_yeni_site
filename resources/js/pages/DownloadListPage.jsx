@@ -459,7 +459,7 @@ export default function DownloadListPage() {
                         <div className="bg-[#1f2830] border border-[#f5c518]/30 rounded-[12px] p-4 text-[13px] text-[#f9f8ff] leading-relaxed">
                             “İndirme listenizde bulunan içerikler için toplam{' '}
                             <strong className="text-[#f5c518]">{summary.required_quota}</strong> adet indirme kotanız
-                            kullanılacaktır. İndirme işlemini başlatmak istediğinizden emin misiniz?”
+                            kullanılacaktır. İndirme başlatılır başlatılmaz indirme kotanızdan düşülecektir. İndirme işlemini başlatmak istediğinizden emin misiniz?”
                         </div>
 
                         <div className="grid grid-cols-2 gap-2.5 text-[12px]">

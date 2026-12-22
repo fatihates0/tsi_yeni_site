@@ -35,6 +35,11 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->everyMinute()
         ->withoutOverlapping(15)
         ->runInBackground();
+
+    Schedule::command('queue:work --queue=mail_gonderimi --stop-when-empty --max-time=600 --timeout=120 --tries=3')
+        ->everyMinute()
+        ->withoutOverlapping(15)
+        ->runInBackground();
 }
 
 // Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
@@ -53,6 +58,12 @@ Schedule::call([AuditMediaStorage::class, 'start'])->name('audit-media-storage')
 Schedule::command('vip:process-lifecycle')
     ->hourly()
     ->withoutOverlapping(10);
+
+// Daily VIP expiry & installment reminder emails.
+Schedule::command('vip:send-reminders')
+    ->dailyAt('09:00')
+    ->withoutOverlapping(15)
+    ->onOneServer();
 
 // Hourly sweep of Gateway files whose parent MediaItem was deleted > 48h ago and not re-added.
 Schedule::command('gateway:clean-pending-deletions')
