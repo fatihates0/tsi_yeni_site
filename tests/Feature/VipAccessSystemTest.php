@@ -41,7 +41,6 @@ class VipAccessSystemTest extends TestCase
             'monthly_convert_limit' => 20,
             'monthly_request_limit' => 10,
             'monthly_download_limit' => 50,
-            'monthly_zip_limit' => 5,
             'daily_zip_download_limit' => 3,
             'monthly_zip_download_limit' => 10,
             'concurrent_convert_limit' => 2,
@@ -96,7 +95,7 @@ class VipAccessSystemTest extends TestCase
             $this->assertSame(0, $limits['monthly_convert_limit'], "{$label}: monthly_convert_limit should be 0");
             $this->assertSame(0, $limits['monthly_request_limit'], "{$label}: monthly_request_limit should be 0");
             $this->assertSame(0, $limits['monthly_download_limit'], "{$label}: monthly_download_limit should be 0");
-            $this->assertSame(0, $limits['monthly_zip_limit'], "{$label}: monthly_zip_limit should be 0");
+            $this->assertSame(0, $limits['monthly_zip_download_limit'], "{$label}: monthly_zip_download_limit should be 0");
             $this->assertSame(0, $limits['concurrent_convert_limit'], "{$label}: concurrent_convert_limit should be 0");
             $this->assertSame([], $limits['allowed_channels'], "{$label}: allowed_channels should be []");
             $this->assertFalse($limits['all_codecs_allowed'], "{$label}: all_codecs_allowed should be false");
@@ -105,7 +104,6 @@ class VipAccessSystemTest extends TestCase
             $this->assertNotNull($vip->checkCanConvert($user, $track, ['target_codec' => 'AC3', 'channels' => '5.1', 'bitrate_kbps' => 448]));
             $this->assertNotNull($vip->checkCanRequest($user));
             $this->assertNotNull($vip->checkCanDownload($user, $track));
-            $this->assertNotNull($vip->checkCanCreateSeasonArchive($user));
             $this->assertNotNull($vip->checkCanDownloadSeasonArchive($user));
         }
 
@@ -127,7 +125,6 @@ class VipAccessSystemTest extends TestCase
             'monthly_request_limit' => 4,
             'daily_download_limit' => 3,
             'monthly_download_limit' => 15,
-            'monthly_zip_limit' => 0,
             'daily_zip_download_limit' => 0,
             'monthly_zip_download_limit' => 0,
             'concurrent_convert_limit' => 1,
@@ -142,7 +139,7 @@ class VipAccessSystemTest extends TestCase
         $this->assertSame(4, $fallbackLimits['monthly_request_limit']);
         $this->assertSame([$codec->id], $vip->allowedCodecIds($revokedUser));
         $this->assertNull($vip->checkCanConvert($revokedUser, $track, ['target_codec' => 'AC3', 'channels' => '5.1', 'bitrate_kbps' => 448]));
-        $this->assertNotNull($vip->checkCanCreateSeasonArchive($revokedUser));
+        $this->assertNotNull($vip->checkCanDownloadSeasonArchive($revokedUser));
     }
 
     public function test_allow_rollover_persists_unused_credits_via_lifecycle_command(): void
@@ -1253,5 +1250,206 @@ class VipAccessSystemTest extends TestCase
             'slug' => 'standart-uye',
             'is_active' => true,
         ]);
+    }
+
+    public function test_plan_limit_updates_apply_dynamically_to_existing_standard_and_vip_users(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $standartPlan = VipPlan::create([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'pricing_options' => [
+                '1' => null,
+                '3' => null,
+                '6' => null,
+                '12' => null,
+                'lifetime' => 0,
+            ],
+            'is_lifetime' => true,
+            'daily_download_limit' => 3,
+            'description' => 'Varsayılan standart üye planı.',
+            'features' => [],
+            'is_active' => true,
+        ]);
+
+        $standardUser = User::factory()->create([
+            'role' => 'user',
+            'vip_plan' => $standartPlan->name,
+            'vip_plan_id' => $standartPlan->id,
+            'vip_status' => 'active',
+            'vip_billing_cycle' => null,
+        ]);
+
+        $vip = app(VipAccessService::class);
+        $this->assertSame(3, $vip->effectiveLimits($standardUser)['daily_download_limit']);
+
+        // Updating base daily_download_limit updates existing standard user immediately.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/vip-plans/{$standartPlan->id}", [
+                'name' => 'Standart Üye',
+                'slug' => 'standart-uye',
+                'pricing_options' => ['lifetime' => 0],
+                'is_lifetime' => true,
+                'daily_download_limit' => 5,
+            ])
+            ->assertOk();
+
+        $this->assertSame(5, $vip->effectiveLimits($standardUser->fresh())['daily_download_limit']);
+
+        // Single-cycle override (e.g. lifetime) also applies when user's vip_billing_cycle is null.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/vip-plans/{$standartPlan->id}", [
+                'name' => 'Standart Üye',
+                'slug' => 'standart-uye',
+                'pricing_options' => ['lifetime' => 0],
+                'is_lifetime' => true,
+                'daily_download_limit' => 3,
+                'cycle_overrides' => [
+                    'lifetime' => [
+                        'daily_download_limit' => 7,
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame(7, $vip->effectiveLimits($standardUser->fresh())['daily_download_limit']);
+
+        // Single-cycle VIP plan also applies to VIP users assigned without vip_billing_cycle.
+        $goldPlan = VipPlan::create([
+            'name' => 'V.I.P Altın',
+            'slug' => 'vip-altin-test',
+            'monthly_price' => 0,
+            'yearly_price' => 1500,
+            'pricing_options' => ['12' => 1500],
+            'daily_download_limit' => 5,
+            'description' => 'Altın paket',
+            'features' => [],
+            'is_active' => true,
+        ]);
+
+        $vipUser = User::factory()->create([
+            'role' => 'user',
+            'vip_plan' => $goldPlan->name,
+            'vip_plan_id' => $goldPlan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addDays(30),
+            'vip_billing_cycle' => null,
+        ]);
+
+        $this->assertSame(5, $vip->effectiveLimits($vipUser)['daily_download_limit']);
+
+        $this->actingAs($admin)
+            ->putJson("/api/admin/vip-plans/{$goldPlan->id}", [
+                'name' => 'V.I.P Altın',
+                'slug' => 'vip-altin-test',
+                'pricing_options' => ['12' => 1500],
+                'daily_download_limit' => 5,
+                'cycle_overrides' => [
+                    '12' => [
+                        'daily_download_limit' => 12,
+                    ],
+                ],
+            ])
+            ->assertOk();
+
+        $this->assertSame(12, $vip->effectiveLimits($vipUser->fresh())['daily_download_limit']);
+    }
+
+    public function test_standart_uye_cannot_be_assigned_as_vip_and_acts_as_baseline(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $standartPlan = VipPlan::create([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'daily_download_limit' => 4,
+            'description' => 'Varsayılan standart üye limitleri.',
+            'features' => [],
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create([
+            'role' => 'user',
+            'vip_plan' => 'Standart Üye',
+            'vip_plan_id' => null,
+            'vip_status' => 'none',
+        ]);
+
+        // Assigning standart-uye via admin VIP assign endpoint is rejected with 422.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/users/{$user->id}/vip/assign", [
+                'vip_plan_id' => $standartPlan->id,
+            ])
+            ->assertStatus(422);
+
+        // Even if a legacy user row still points to standart-uye, resolveActivePlan treats it as non-VIP baseline.
+        $user->update(['vip_plan_id' => $standartPlan->id, 'vip_status' => 'active']);
+        $vip = app(VipAccessService::class);
+        $this->assertNull($vip->resolveActivePlan($user->fresh()));
+        $this->assertSame(4, $vip->effectiveLimits($user->fresh())['daily_download_limit']);
+        $this->assertSame('none', $vip->buildUserSummary($user->fresh())['status']);
+    }
+
+    public function test_weekly_download_and_zip_limits_are_enforced_and_reflected_in_snapshot(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $codec = AudioCodec::firstOrCreate(['name' => 'AC3'], ['is_active' => true]);
+
+        $plan = VipPlan::create([
+            'name' => 'Haftalık Limit Paketi',
+            'slug' => 'haftalik-limit-paketi',
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'all_codecs_allowed' => true,
+            'weekly_download_limit' => 2,
+            'weekly_zip_download_limit' => 2,
+            'description' => 'Haftalık limit testi',
+            'features' => [],
+            'is_active' => true,
+        ]);
+
+        // Admin can update weekly download & zip limits via API.
+        $this->actingAs($admin)
+            ->putJson("/api/admin/vip-plans/{$plan->id}", [
+                'name' => 'Haftalık Limit Paketi',
+                'slug' => 'haftalik-limit-paketi',
+                'monthly_price' => 100,
+                'yearly_price' => 1000,
+                'all_codecs_allowed' => true,
+                'weekly_download_limit' => 2,
+                'weekly_zip_download_limit' => 2,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.weekly_download_limit', 2)
+            ->assertJsonPath('data.weekly_zip_download_limit', 2);
+
+        $user = User::factory()->create([
+            'role' => 'user',
+            'vip_plan' => $plan->name,
+            'vip_plan_id' => $plan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addDays(30),
+        ]);
+
+        $vip = app(VipAccessService::class);
+        $track = new AudioTrack([
+            'audio_codec_id' => $codec->id,
+            'codec' => 'AC3',
+        ]);
+
+        // Download: 2 allowed, 3rd blocked by weekly_download_limit.
+        $this->assertNull($vip->checkCanDownload($user, $track));
+        $vip->incrementUsageAtomic($user, 'download');
+        $vip->incrementUsageAtomic($user, 'download');
+        $this->assertNotNull($vip->checkCanDownload($user, $track));
+
+        // Season ZIP download: 2 allowed, 3rd blocked by weekly_zip_download_limit.
+        $this->assertNull($vip->checkCanDownloadSeasonArchive($user));
+        $vip->incrementUsageAtomic($user, 'zip_download');
+        $vip->incrementUsageAtomic($user, 'zip_download');
+        $this->assertNotNull($vip->checkCanDownloadSeasonArchive($user));
     }
 }

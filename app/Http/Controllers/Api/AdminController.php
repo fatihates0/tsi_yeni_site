@@ -50,6 +50,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminController extends Controller
@@ -1615,6 +1616,54 @@ class AdminController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
+    public function userShow(int $id): JsonResponse
+    {
+        $user = User::query()
+            ->with([
+                'vipPlanRef:id,name,badge,is_active',
+                'roles:id,name,slug',
+                'invitationBalance:user_id,available,reserved,consumed,is_blocked',
+                'invitationRedemption.inviter:id,name,email,account_status',
+                'invitationRedemption.invitation:id,code_masked,source',
+            ])
+            ->withCount('invitedRedemptions')
+            ->findOrFail($id);
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'avatar_url' => $user->avatar_url,
+                'role' => $user->role,
+                'roles' => $user->roles->map(fn ($r) => ['id' => $r->id, 'name' => $r->name, 'slug' => $r->slug])->values(),
+                'account_status' => $user->account_status,
+                'is_super_admin' => (bool) $user->is_super_admin,
+                'admin_status' => $user->admin_status,
+                'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+                'created_at' => $user->created_at?->toIso8601String(),
+                'last_admin_login_at' => $user->last_admin_login_at?->toIso8601String(),
+                'vip_plan' => $user->vip_plan,
+                'vip_plan_ref' => $user->vipPlanRef,
+                'vip_status' => $user->vip_status,
+                'vip_starts_at' => $user->vip_starts_at?->toIso8601String(),
+                'vip_expires_at' => $user->vip_expires_at?->toIso8601String(),
+                'vip_billing_cycle' => $user->vip_billing_cycle,
+                'vip_is_installment' => (bool) $user->vip_is_installment,
+                'vip_installment_total' => $user->vip_installment_total,
+                'vip_installment_remaining' => $user->vip_installment_remaining,
+                'banned_at' => $user->banned_at?->toIso8601String(),
+                'banned_until' => $user->banned_until?->toIso8601String(),
+                'ban_reason' => $user->ban_reason,
+                'invited_by' => $user->invitationRedemption?->inviter,
+                'used_invitation' => $user->invitationRedemption?->invitation,
+                'redeemed_at' => $user->invitationRedemption?->redeemed_at?->toIso8601String(),
+                'invitation_balance' => $user->invitationBalance,
+                'invited_count' => $user->invited_redemptions_count,
+            ],
+        ]);
+    }
+
     public function userUpdate(Request $request, int $id, VipAccessService $vip): JsonResponse
     {
         $user = User::findOrFail($id);
@@ -1630,36 +1679,85 @@ class AdminController extends Controller
         }
 
         $oldValues = [
+            'name' => $user->name,
+            'email' => $user->email,
+            'account_status' => $user->account_status,
+            'email_verified_at' => $user->email_verified_at?->toIso8601String(),
             'role' => $user->role,
             'vip_plan' => $user->vip_plan,
         ];
 
         $validated = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'min:2', 'max:255'],
+            'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'account_status' => ['sometimes', 'required', Rule::in(['active', 'pending_approval', 'rejected'])],
+            'email_verified' => ['sometimes', 'boolean'],
+            'password' => ['nullable', 'string', 'min:6', 'max:255'],
             'vip_plan' => ['sometimes', 'string', 'max:60'],
         ]);
+
+        $passwordChanged = false;
+        if (array_key_exists('password', $validated)) {
+            $rawPassword = (string) ($validated['password'] ?? '');
+            unset($validated['password']);
+            if ($rawPassword !== '') {
+                $user->password = $rawPassword;
+                $passwordChanged = true;
+            }
+        }
+
+        if (array_key_exists('email_verified', $validated)) {
+            $verified = (bool) $validated['email_verified'];
+            unset($validated['email_verified']);
+            if ($verified && $user->email_verified_at === null) {
+                $user->email_verified_at = now();
+            } elseif (! $verified && $user->email_verified_at !== null) {
+                $user->email_verified_at = null;
+            }
+        }
 
         if (array_key_exists('vip_plan', $validated)) {
             $planName = trim($validated['vip_plan']);
             unset($validated['vip_plan']);
 
-            $matchedPlan = VipPlan::where('name', $planName)
-                ->orWhere('slug', $planName)
-                ->first();
+            if (mb_strtolower($planName) === 'standart üye' || $planName === 'standart-uye') {
+                $user = $vip->assignPlan($user, null, [], $request->user());
+            } else {
+                $matchedPlan = VipPlan::where('name', $planName)
+                    ->orWhere('slug', $planName)
+                    ->first();
 
-            if (! $matchedPlan) {
-                return response()->json([
-                    'message' => 'Geçersiz VIP paketi. Lütfen VIP yönetim ekranından paket atayın.',
-                ], 422);
+                if (! $matchedPlan) {
+                    return response()->json([
+                        'message' => 'Geçersiz VIP paketi. Lütfen VIP yönetim ekranından paket atayın.',
+                    ], 422);
+                }
+
+                $user = $vip->assignPlan($user, $matchedPlan, [], $request->user());
             }
-
-            $user = $vip->assignPlan($user, $matchedPlan, [], $request->user());
         }
 
         if (! empty($validated)) {
-            $user->update($validated);
+            $user->fill($validated);
+        }
+
+        if ($user->isDirty()) {
+            $user->save();
         }
 
         $fresh = $user->fresh();
+        $newValues = [
+            'name' => $fresh->name,
+            'email' => $fresh->email,
+            'account_status' => $fresh->account_status,
+            'email_verified_at' => $fresh->email_verified_at?->toIso8601String(),
+            'role' => $fresh->role,
+            'vip_plan' => $fresh->vip_plan,
+        ];
+        if ($passwordChanged) {
+            $newValues['password_changed'] = true;
+        }
+
         $this->auditLog->log(
             actor: $request->user(),
             action: 'admin.user.updated',
@@ -1667,10 +1765,7 @@ class AdminController extends Controller
             targetType: User::class,
             targetId: $user->id,
             oldValues: $oldValues,
-            newValues: [
-                'role' => $fresh->role,
-                'vip_plan' => $fresh->vip_plan,
-            ],
+            newValues: $newValues,
             request: $request,
         );
 

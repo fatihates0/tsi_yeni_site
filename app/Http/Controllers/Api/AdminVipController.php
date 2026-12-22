@@ -276,6 +276,21 @@ class AdminVipController extends Controller
             ? VipPlan::findOrFail($validated['vip_plan_id'])
             : null;
 
+        if ($plan !== null && $plan->slug === 'standart-uye') {
+            return response()->json([
+                'message' => 'Standart Üye varsayılan temel pakettir, VIP paketi olarak atanamaz.',
+            ], 422);
+        }
+
+        if (! empty($validated['installment_target_plan_id'])) {
+            $targetPlan = VipPlan::find($validated['installment_target_plan_id']);
+            if ($targetPlan && $targetPlan->slug === 'standart-uye') {
+                return response()->json([
+                    'message' => 'Standart Üye taksit hedef paketi olarak seçilemez.',
+                ], 422);
+            }
+        }
+
         $updated = $vip->assignPlan($user, $plan, $validated, $request->user());
 
         $this->auditLog->log(
@@ -502,6 +517,8 @@ class AdminVipController extends Controller
         $vip->expireDueSubscriptions();
 
         $activeUsersCount = User::where('vip_status', 'active')
+            ->whereNotNull('vip_plan_id')
+            ->whereHas('vipPlanRef', fn ($q) => $q->where('slug', '!=', 'standart-uye'))
             ->where(fn ($q) => $q->whereNull('vip_expires_at')->orWhere('vip_expires_at', '>', now()))
             ->count();
 
@@ -763,9 +780,10 @@ class AdminVipController extends Controller
             'weekly_request_limit' => ['nullable', 'integer', 'min:0'],
             'monthly_request_limit' => ['nullable', 'integer', 'min:0'],
             'daily_download_limit' => ['nullable', 'integer', 'min:0'],
+            'weekly_download_limit' => ['nullable', 'integer', 'min:0'],
             'monthly_download_limit' => ['nullable', 'integer', 'min:0'],
-            'monthly_zip_limit' => ['nullable', 'integer', 'min:0'],
             'daily_zip_download_limit' => ['nullable', 'integer', 'min:0'],
+            'weekly_zip_download_limit' => ['nullable', 'integer', 'min:0'],
             'monthly_zip_download_limit' => ['nullable', 'integer', 'min:0'],
             'concurrent_convert_limit' => ['nullable', 'integer', 'min:1', 'max:100'],
             'max_file_size_mb' => ['nullable', 'integer', 'min:1', 'max:100000'],
@@ -796,9 +814,10 @@ class AdminVipController extends Controller
             $rules["{$prefix}.weekly_request_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.monthly_request_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.daily_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.weekly_download_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.monthly_download_limit"] = ['nullable', 'integer', 'min:0'];
-            $rules["{$prefix}.monthly_zip_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.daily_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.weekly_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.monthly_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.concurrent_convert_limit"] = ['nullable', 'integer', 'min:1', 'max:100'];
             $rules["{$prefix}.max_file_size_mb"] = ['nullable', 'integer', 'min:1', 'max:100000'];

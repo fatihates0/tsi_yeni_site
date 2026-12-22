@@ -218,52 +218,6 @@ class AdminInvitationController extends Controller
         ]);
     }
 
-    public function tree(Request $request): JsonResponse
-    {
-        $search = trim((string) $request->query('search', ''));
-
-        if ($search !== '') {
-            $users = User::query()
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('email', 'like', "%{$search}%")
-                ->orWhere('id', is_numeric($search) ? (int) $search : -1)
-                ->with(['invitationRedemption.inviter:id,name', 'invitationBalance'])
-                ->withCount('invitedRedemptions')
-                ->paginate(20);
-
-            return response()->json([
-                'mode' => 'search',
-                'users' => $users,
-            ]);
-        }
-
-        $inviterIds = InvitationRedemption::query()
-            ->whereNotNull('inviter_id')
-            ->select('inviter_id')
-            ->distinct()
-            ->pluck('inviter_id');
-
-        $roots = User::query()
-            ->where(function ($q) use ($inviterIds): void {
-                $q->where(function ($sub) use ($inviterIds): void {
-                    $sub->whereIn('id', $inviterIds)
-                        ->whereDoesntHave('invitationRedemption');
-                })->orWhereHas('invitationRedemption', function ($sub): void {
-                    $sub->whereNull('inviter_id');
-                });
-            })
-            ->with(['invitationBalance', 'invitationRedemption'])
-            ->withCount('invitedRedemptions')
-            ->paginate(15);
-
-        $roots->getCollection()->transform(fn (User $u) => $this->buildTreeNode($u, 0, 3));
-
-        return response()->json([
-            'mode' => 'tree',
-            'roots' => $roots,
-        ]);
-    }
-
     public function userProfile(int $userId): JsonResponse
     {
         $user = User::query()
@@ -560,35 +514,6 @@ class AdminInvitationController extends Controller
         );
 
         return response()->json(['message' => 'Kullanıcı hesabı reddedildi.']);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function buildTreeNode(User $user, int $depth, int $maxDepth): array
-    {
-        $children = [];
-        if ($depth < $maxDepth) {
-            $redemptions = InvitationRedemption::query()
-                ->where('inviter_id', $user->id)
-                ->with(['invitedUser.invitationBalance'])
-                ->get();
-
-            foreach ($redemptions as $r) {
-                if ($r->invitedUser !== null) {
-                    $children[] = $this->buildTreeNode($r->invitedUser, $depth + 1, $maxDepth);
-                }
-            }
-        }
-
-        return [
-            'id' => $user->id,
-            'name' => $user->name,
-            'account_status' => $user->account_status,
-            'vip_plan' => $user->vip_plan,
-            'invited_count' => count($children),
-            'children' => $children,
-        ];
     }
 
     /**

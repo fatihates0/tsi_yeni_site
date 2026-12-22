@@ -64,24 +64,16 @@ class InvitationRegistrationService
                 }
             }
 
-            $defaultPlan = VipPlan::where('slug', 'standart-uye')
-                ->where('is_active', true)
-                ->first()
-                ?? VipPlan::where('is_active', true)
-                    ->where('monthly_price', 0)
-                    ->orderBy('sort_order')
-                    ->first();
-
             $newUser = User::create([
                 'name' => trim($userData['name']),
                 'email' => $email,
                 'password' => Hash::make($userData['password']),
                 'role' => 'user',
                 'account_status' => $settings->require_admin_approval ? 'pending_approval' : 'active',
-                'vip_plan' => $defaultPlan?->name ?? 'Standart Üye',
-                'vip_plan_id' => $defaultPlan?->id,
-                'vip_status' => $defaultPlan ? 'active' : 'none',
-                'vip_starts_at' => $defaultPlan ? now() : null,
+                'vip_plan' => 'Standart Üye',
+                'vip_plan_id' => null,
+                'vip_status' => 'none',
+                'vip_starts_at' => null,
                 'vip_expires_at' => null,
                 'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
             ]);

@@ -319,4 +319,60 @@ class InvitationSystemTest extends TestCase
         $this->assertGreaterThan(0, InvitationAuditLog::count());
         $this->assertSame(0, InvitationRedemption::count());
     }
+
+    public function test_admin_user_detail_shows_inviter_and_tree_endpoint_is_removed(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $inviter = $this->createUser(['name' => 'InviterUser', 'email' => 'inviter@example.com']);
+
+        app(InvitationSettingsService::class)->update([
+            'generation_enabled' => true,
+            'registration_mode' => InvitationSetting::MODE_INVITE_ONLY,
+        ], $admin, 'enable');
+
+        app(InvitationBalanceService::class)->grant($inviter, 1, $admin, 'Grant 1');
+        $inv = app(InvitationService::class)->createForUser($inviter);
+
+        $registerRes = $this->postJson('/api/auth/register', [
+            'name' => 'InvitedMember',
+            'email' => 'invited@example.com',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+            'terms' => true,
+            'invite_code' => $inv['raw_code'],
+        ])->assertStatus(201)->json();
+
+        $invitedUserId = $registerRes['user']['id'];
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/invitations/tree')
+            ->assertStatus(404);
+
+        $detail = $this->actingAs($admin)
+            ->getJson("/api/admin/users/{$invitedUserId}")
+            ->assertStatus(200)
+            ->json('user');
+
+        $this->assertSame('InvitedMember', $detail['name']);
+        $this->assertSame($inviter->id, $detail['invited_by']['id']);
+        $this->assertSame('InviterUser', $detail['invited_by']['name']);
+        $this->assertSame($inv['invitation']->code_masked, $detail['used_invitation']['code_masked']);
+
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$invitedUserId}", [
+                'name' => 'UpdatedMember',
+                'email' => 'updated@example.com',
+                'account_status' => 'pending_approval',
+                'email_verified' => true,
+                'password' => 'newpass123',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.name', 'UpdatedMember')
+            ->assertJsonPath('data.email', 'updated@example.com')
+            ->assertJsonPath('data.account_status', 'pending_approval');
+
+        $updatedUser = User::findOrFail($invitedUserId);
+        $this->assertNotNull($updatedUser->email_verified_at);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('newpass123', $updatedUser->password));
+    }
 }

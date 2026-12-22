@@ -35,9 +35,10 @@ class VipPlan extends Model
         'weekly_request_limit' => 'integer',
         'monthly_request_limit' => 'integer',
         'daily_download_limit' => 'integer',
+        'weekly_download_limit' => 'integer',
         'monthly_download_limit' => 'integer',
-        'monthly_zip_limit' => 'integer',
         'daily_zip_download_limit' => 'integer',
+        'weekly_zip_download_limit' => 'integer',
         'monthly_zip_download_limit' => 'integer',
         'concurrent_convert_limit' => 'integer',
         'max_file_size_mb' => 'integer',
@@ -119,8 +120,21 @@ class VipPlan extends Model
     public function effectiveConfigForCycle(?string $cycle): array
     {
         $overrides = is_array($this->cycle_overrides) ? $this->cycle_overrides : [];
-        $cycleOverride = ($cycle !== null && isset($overrides[$cycle]) && is_array($overrides[$cycle]))
-            ? $overrides[$cycle]
+        $resolvedCycle = $cycle;
+        if ($resolvedCycle === null) {
+            $enabledCycles = array_keys(array_filter(
+                $this->resolvedPricingOptions(),
+                fn (?int $price): bool => $price !== null
+            ));
+            if (count($enabledCycles) === 1) {
+                $resolvedCycle = $enabledCycles[0];
+            } elseif ($this->is_lifetime && isset($overrides['lifetime'])) {
+                $resolvedCycle = 'lifetime';
+            }
+        }
+
+        $cycleOverride = ($resolvedCycle !== null && isset($overrides[$resolvedCycle]) && is_array($overrides[$resolvedCycle]))
+            ? $overrides[$resolvedCycle]
             : [];
 
         $config = [];
@@ -210,18 +224,12 @@ class VipPlan extends Model
             $items[] = "{$requestQuota['period']} {$requestQuota['limit']} ses talebi hakkı";
         }
 
-        $downloadQuota = $resolvePeriodQuota($cfg['daily_download_limit'], null, $cfg['monthly_download_limit']);
+        $downloadQuota = $resolvePeriodQuota($cfg['daily_download_limit'], $cfg['weekly_download_limit'], $cfg['monthly_download_limit']);
         if ($downloadQuota['limit'] !== null && $downloadQuota['limit'] > 0) {
             $items[] = "{$downloadQuota['period']} {$downloadQuota['limit']} ses indirme hakkı";
         }
 
-        if ($cfg['monthly_zip_limit'] === null) {
-            $items[] = 'Sınırsız aylık ZIP paketleme';
-        } elseif ($cfg['monthly_zip_limit'] > 0) {
-            $items[] = "Aylık {$cfg['monthly_zip_limit']} ZIP paketleme hakkı";
-        }
-
-        $zipDownloadQuota = $resolvePeriodQuota($cfg['daily_zip_download_limit'], null, $cfg['monthly_zip_download_limit']);
+        $zipDownloadQuota = $resolvePeriodQuota($cfg['daily_zip_download_limit'], $cfg['weekly_zip_download_limit'], $cfg['monthly_zip_download_limit']);
         if ($zipDownloadQuota['limit'] === null) {
             $items[] = 'Sınırsız aylık paketli ZIP indirme';
         } elseif ($zipDownloadQuota['limit'] > 0) {

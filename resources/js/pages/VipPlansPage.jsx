@@ -37,6 +37,7 @@ const getEffectivePlanConfig = (plan, cycleKey) => {
 
     return {
         daily_download_limit: pick('daily_download_limit'),
+        weekly_download_limit: pick('weekly_download_limit'),
         monthly_download_limit: pick('monthly_download_limit'),
         daily_convert_limit: pick('daily_convert_limit'),
         weekly_convert_limit: pick('weekly_convert_limit'),
@@ -44,8 +45,8 @@ const getEffectivePlanConfig = (plan, cycleKey) => {
         daily_request_limit: pick('daily_request_limit'),
         weekly_request_limit: pick('weekly_request_limit'),
         monthly_request_limit: pick('monthly_request_limit'),
-        monthly_zip_limit: pick('monthly_zip_limit'),
         daily_zip_download_limit: pick('daily_zip_download_limit'),
+        weekly_zip_download_limit: pick('weekly_zip_download_limit'),
         monthly_zip_download_limit: pick('monthly_zip_download_limit'),
         concurrent_convert_limit: pick('concurrent_convert_limit'),
         queue_name: pick('queue_name') || 'convert',
@@ -375,7 +376,11 @@ export default function VipPlansPage() {
                 const comparisonRows = [
                     {
                         label: 'Ses İndirme',
-                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_download_limit, monthly: cfg.monthly_download_limit }),
+                        render: (cfg) => formatQuotaCell({
+                            daily: cfg.daily_download_limit,
+                            weekly: cfg.weekly_download_limit,
+                            monthly: cfg.monthly_download_limit,
+                        }),
                     },
                     {
                         label: 'Ses Dönüştürme',
@@ -394,12 +399,12 @@ export default function VipPlansPage() {
                         }),
                     },
                     {
-                        label: 'ZIP Paketleme',
-                        render: (cfg) => formatQuotaCell({ monthly: cfg.monthly_zip_limit }),
-                    },
-                    {
-                        label: 'Paketli ZIP İndirme',
-                        render: (cfg) => formatQuotaCell({ daily: cfg.daily_zip_download_limit, monthly: cfg.monthly_zip_download_limit }),
+                        label: 'Sezon ZIP İndirme',
+                        render: (cfg) => formatQuotaCell({
+                            daily: cfg.daily_zip_download_limit,
+                            weekly: cfg.weekly_zip_download_limit,
+                            monthly: cfg.monthly_zip_download_limit,
+                        }),
                     },
                     {
                         label: 'Kuyruk Önceliği',

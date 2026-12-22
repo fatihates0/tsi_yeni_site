@@ -7,9 +7,8 @@ import { api } from '../lib/api';
 const USAGE_GROUPS = [
     { key: 'convert', label: 'Ses Dönüştürme', periods: ['daily', 'weekly', 'monthly', 'concurrent'] },
     { key: 'request', label: 'Ses Talebi', periods: ['daily', 'weekly', 'monthly'] },
-    { key: 'download', label: 'İndirme', periods: ['daily', 'monthly'] },
-    { key: 'zip', label: 'ZIP Paketleme', periods: ['monthly'] },
-    { key: 'zip_download', label: 'Paketli ZIP İndirme', periods: ['daily', 'monthly'] },
+    { key: 'download', label: 'İndirme', periods: ['daily', 'weekly', 'monthly'] },
+    { key: 'zip_download', label: 'Sezon ZIP İndirme', periods: ['daily', 'weekly', 'monthly'] },
 ];
 
 const PERIOD_LABELS = {

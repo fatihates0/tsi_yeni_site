@@ -137,6 +137,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes'])->middleware('permission:media.view|jobs.view');
 
     Route::get('/users', [AdminController::class, 'usersIndex'])->middleware('permission:users.view|rbac.admins.create');
+    Route::get('/users/{id}', [AdminController::class, 'userShow'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
     Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');
     Route::post('/users/{id}/unban', [AdminController::class, 'userUnban'])->middleware('permission:users.ban');
@@ -257,8 +258,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/invitations', [AdminInvitationController::class, 'index'])->middleware('permission:invitations.view');
     Route::get('/invitations/reports', [AdminInvitationController::class, 'reports'])->middleware('permission:invitations.view');
     Route::get('/invitations/export', [AdminInvitationController::class, 'export'])->middleware('permission:invitations.export');
-    Route::get('/invitations/tree', [AdminInvitationController::class, 'tree'])->middleware('permission:invitations.tree.view');
-    Route::get('/invitations/users/{userId}/profile', [AdminInvitationController::class, 'userProfile'])->whereNumber('userId')->middleware('permission:invitations.tree.view');
+    Route::get('/invitations/users/{userId}/profile', [AdminInvitationController::class, 'userProfile'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|invitations.view|invitations.tree.view');
     Route::get('/invitations/settings', [AdminInvitationController::class, 'settings'])->middleware('permission:invitations.settings.manage');
     Route::put('/invitations/settings', [AdminInvitationController::class, 'updateSettings'])->middleware('permission:invitations.settings.manage');
     Route::get('/invitations/rules', [AdminInvitationController::class, 'rulesIndex'])->middleware('permission:invitations.settings.manage');

@@ -6,7 +6,6 @@ import {
     Ban,
     ShieldAlert,
     Users,
-    GitBranch,
     Crown,
     Settings,
     ScrollText,
@@ -16,6 +15,8 @@ import {
     Trash2,
     UserCheck,
     UserX,
+    Pencil,
+    X,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
@@ -25,7 +26,6 @@ import { usePermission } from '../../hooks/usePermission';
 const TABS = [
     { id: 'list', label: 'Davetiyeler & Raporlar', icon: Ticket },
     { id: 'balances', label: 'Hak & Toplu Dağıtım', icon: Users },
-    { id: 'tree', label: 'Davet Ağacı', icon: GitBranch },
     { id: 'rules', label: 'VIP & Grup Kuralları', icon: Crown },
     { id: 'settings', label: 'Ayarlar & Denetim', icon: Settings },
 ];
@@ -57,14 +57,8 @@ export default function AdminInvitationsPage() {
     const [bulkForm, setBulkForm] = useState({ target_type: 'vip_plan', vip_plan_id: '', role_id: '', amount: 1, reason: '' });
     const [bulkPreview, setBulkPreview] = useState(null);
 
-    // Tree
-    const [treeSearch, setTreeSearch] = useState('');
-    const [treeData, setTreeData] = useState(null);
-    const [profileDetail, setProfileDetail] = useState(null);
-
     // Rules
-    const [rules, setRules] = useState([]);
-    const [ruleForm, setRuleForm] = useState({
+    const INITIAL_RULE_FORM = {
         name: '',
         target_type: 'vip_plan',
         vip_plan_id: '',
@@ -77,7 +71,12 @@ export default function AdminInvitationsPage() {
         active_limit: '',
         reclaim_on_expire: false,
         enabled: true,
-    });
+    };
+    const [rules, setRules] = useState([]);
+    const [showRuleModal, setShowRuleModal] = useState(false);
+    const [editingRule, setEditingRule] = useState(null);
+    const [savingRule, setSavingRule] = useState(false);
+    const [ruleForm, setRuleForm] = useState(INITIAL_RULE_FORM);
 
     // Settings & Logs
     const [settingsForm, setSettingsForm] = useState(null);
@@ -122,15 +121,6 @@ export default function AdminInvitationsPage() {
         loadMeta();
     }, [loadListAndReports, loadMeta]);
 
-    const loadTree = useCallback(async (q = '') => {
-        try {
-            const res = await api.get(`/admin/invitations/tree${q ? `?search=${encodeURIComponent(q)}` : ''}`);
-            setTreeData(res);
-        } catch (err) {
-            notify(err.message || 'Davet ağacı yüklenemedi.', 'error');
-        }
-    }, [notify]);
-
     const loadRules = useCallback(async () => {
         try {
             const res = await api.get('/admin/invitations/rules');
@@ -157,10 +147,9 @@ export default function AdminInvitationsPage() {
     }, [notify]);
 
     useEffect(() => {
-        if (tab === 'tree') loadTree(treeSearch);
         if (tab === 'rules') loadRules();
         if (tab === 'settings') loadSettingsAndLogs();
-    }, [tab, treeSearch, loadTree, loadRules, loadSettingsAndLogs]);
+    }, [tab, loadRules, loadSettingsAndLogs]);
 
     const handleCreateAdminInvite = async (e) => {
         e.preventDefault();
@@ -215,7 +204,6 @@ export default function AdminInvitationsPage() {
         try {
             const res = await api.get(`/admin/invitations/users/${userId}/profile`);
             setSelectedUser(res.user);
-            setProfileDetail(res.user);
         } catch (err) {
             notify(err.message || 'Kullanıcı detayı alınamadı.', 'error');
         }
@@ -259,20 +247,68 @@ export default function AdminInvitationsPage() {
         }
     };
 
-    const handleRuleCreate = async (e) => {
+    const openCreateRuleModal = () => {
+        setEditingRule(null);
+        setRuleForm(INITIAL_RULE_FORM);
+        setShowRuleModal(true);
+    };
+
+    const openEditRuleModal = (rule) => {
+        setEditingRule(rule);
+        setRuleForm({
+            name: rule.name || '',
+            target_type: rule.target_type || 'vip_plan',
+            vip_plan_id: rule.vip_plan_id ? String(rule.vip_plan_id) : '',
+            role_id: rule.role_id ? String(rule.role_id) : '',
+            priority: rule.priority ?? 10,
+            initial_grant: rule.initial_grant ?? 0,
+            periodic_grant: rule.periodic_grant ?? 0,
+            period_days: rule.period_days ?? 30,
+            balance_cap: rule.balance_cap !== null && rule.balance_cap !== undefined ? String(rule.balance_cap) : '',
+            active_limit: rule.active_limit !== null && rule.active_limit !== undefined ? String(rule.active_limit) : '',
+            reclaim_on_expire: Boolean(rule.reclaim_on_expire),
+            enabled: rule.enabled !== undefined ? Boolean(rule.enabled) : true,
+        });
+        setShowRuleModal(true);
+    };
+
+    const handleRuleSubmit = async (e) => {
         e.preventDefault();
+        setSavingRule(true);
         try {
-            const res = await api.post('/admin/invitations/rules', {
+            const payload = {
                 ...ruleForm,
+                priority: Number(ruleForm.priority) || 0,
+                initial_grant: Number(ruleForm.initial_grant) || 0,
+                periodic_grant: Number(ruleForm.periodic_grant) || 0,
+                period_days: Math.max(1, Number(ruleForm.period_days) || 30),
                 vip_plan_id: ruleForm.target_type === 'vip_plan' ? Number(ruleForm.vip_plan_id) : null,
                 role_id: ruleForm.target_type === 'role' ? Number(ruleForm.role_id) : null,
                 balance_cap: ruleForm.balance_cap === '' ? null : Number(ruleForm.balance_cap),
                 active_limit: ruleForm.active_limit === '' ? null : Number(ruleForm.active_limit),
-            });
+            };
+            const res = editingRule
+                ? await api.put(`/admin/invitations/rules/${editingRule.id}`, payload)
+                : await api.post('/admin/invitations/rules', payload);
             notify(res.message);
+            setShowRuleModal(false);
+            setEditingRule(null);
             loadRules();
         } catch (err) {
-            notify(err.message || 'Kural eklenemedi.', 'error');
+            notify(err.message || 'Kural kaydedilemedi.', 'error');
+        } finally {
+            setSavingRule(false);
+        }
+    };
+
+    const handleRuleDelete = async (rule) => {
+        if (!window.confirm(`"${rule.name}" kuralını silmek istiyor musunuz?`)) return;
+        try {
+            const res = await api.delete(`/admin/invitations/rules/${rule.id}`);
+            notify(res.message || 'Kural silindi.');
+            loadRules();
+        } catch (err) {
+            notify(err.message || 'Kural silinemedi.', 'error');
         }
     };
 
@@ -659,93 +695,25 @@ export default function AdminInvitationsPage() {
                     </div>
                 )}
 
-                {/* TAB 3: TREE */}
-                {tab === 'tree' && (
-                    <div className="flex flex-col gap-4">
-                        <div className="flex gap-2">
-                            <input
-                                type="text"
-                                value={treeSearch}
-                                onChange={(e) => setTreeSearch(e.target.value)}
-                                placeholder="Üye adı, e-posta veya kalıcı ID ile davet zinciri ara..."
-                                className="flex-1 bg-[#141d21] border border-[#243038] rounded-[10px] px-3.5 py-2 text-[13px]"
-                            />
-                        </div>
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                            <div className="rounded-[14px] bg-[#141d21] border border-[#243038] p-4 flex flex-col gap-2">
-                                <h3 className="text-[15px] font-semibold">Davet Zinciri</h3>
-                                {treeData?.mode === 'search' ? (
-                                    (treeData.users?.data || []).length === 0 ? (
-                                        <p className="text-[13px] text-[#959ca3]">Aramanızla eşleşen üye bulunamadı.</p>
-                                    ) : (
-                                        (treeData.users?.data || []).map((u) => (
-                                            <button key={u.id} type="button" onClick={() => selectUserProfile(u.id)} className="text-left px-3 py-2 rounded bg-[#1b262c] text-[13px] cursor-pointer">
-                                                #{u.id} {u.name} — Davet ettiği: {u.invited_redemptions_count}
-                                            </button>
-                                        ))
-                                    )
-                                ) : (treeData?.roots?.data || []).length === 0 ? (
-                                    <p className="text-[13px] text-[#959ca3]">
-                                        Henüz davetiye ile kayıt olmuş üye bulunmuyor. Bir üye davetiye koduyla kayıt olduğunda davet zinciri burada görüntülenecektir.
-                                    </p>
-                                ) : (
-                                    (treeData?.roots?.data || []).map((node) => (
-                                        <TreeNode key={node.id} node={node} onSelect={selectUserProfile} />
-                                    ))
-                                )}
-                            </div>
-                            <div className="rounded-[14px] bg-[#141d21] border border-[#243038] p-4">
-                                <h3 className="text-[15px] font-semibold mb-3">Üye Davet Profili</h3>
-                                {!profileDetail ? (
-                                    <p className="text-[13px] text-[#959ca3]">Detay görmek için soldan bir üye seçin.</p>
-                                ) : (
-                                    <div className="flex flex-col gap-2 text-[13px]">
-                                        <div><strong>Üye:</strong> #{profileDetail.id} {profileDetail.name} ({profileDetail.account_status})</div>
-                                        <div><strong>Davet Eden:</strong> {profileDetail.invited_by ? `#${profileDetail.invited_by.id} ${profileDetail.invited_by.name}` : 'Doğrudan / Sistem'}</div>
-                                        <div><strong>Kullanılan Davetiye:</strong> {profileDetail.used_invitation?.code_masked || '-'}</div>
-                                        <div><strong>Doğrudan Davet Ettikleri ({profileDetail.direct_invitees?.length || 0}):</strong></div>
-                                        <div className="flex flex-col gap-1 pl-3">
-                                            {(profileDetail.direct_invitees || []).map((d) => (
-                                                <div key={d.id} className="text-[12px] text-[#959ca3]">
-                                                    • #{d.id} {d.name} ({d.account_status})
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </div>
-                )}
-
                 {/* TAB 4: VIP & GROUP RULES */}
                 {tab === 'rules' && (
                     <div className="flex flex-col gap-5">
-                        <form onSubmit={handleRuleCreate} className="rounded-[14px] bg-[#141d21] border border-[#243038] p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
-                            <input type="text" required value={ruleForm.name} onChange={(e) => setRuleForm((f) => ({ ...f, name: e.target.value }))} placeholder="Kural Adı" className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]" />
-                            <select value={ruleForm.target_type} onChange={(e) => setRuleForm((f) => ({ ...f, target_type: e.target.value }))} className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]">
-                                <option value="vip_plan">VIP Paketi</option>
-                                <option value="role">RBAC Rolü</option>
-                            </select>
-                            {ruleForm.target_type === 'vip_plan' ? (
-                                <select required value={ruleForm.vip_plan_id} onChange={(e) => setRuleForm((f) => ({ ...f, vip_plan_id: e.target.value }))} className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]">
-                                    <option value="">VIP Paketi Seçin</option>
-                                    {vipPlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                                </select>
-                            ) : (
-                                <select required value={ruleForm.role_id} onChange={(e) => setRuleForm((f) => ({ ...f, role_id: e.target.value }))} className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]">
-                                    <option value="">Rol Seçin</option>
-                                    {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-                                </select>
-                            )}
-                            <input type="number" value={ruleForm.priority} onChange={(e) => setRuleForm((f) => ({ ...f, priority: Number(e.target.value) }))} placeholder="Öncelik" className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]" />
-                            <input type="number" min={0} value={ruleForm.initial_grant} onChange={(e) => setRuleForm((f) => ({ ...f, initial_grant: Number(e.target.value) }))} placeholder="Başlangıç Hakkı" className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]" />
-                            <input type="number" min={0} value={ruleForm.periodic_grant} onChange={(e) => setRuleForm((f) => ({ ...f, periodic_grant: Number(e.target.value) }))} placeholder="Dönemsel Hak" className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]" />
-                            <input type="number" min={1} value={ruleForm.balance_cap} onChange={(e) => setRuleForm((f) => ({ ...f, balance_cap: e.target.value }))} placeholder="Maks. Bakiye (ops.)" className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]" />
-                            <button type="submit" className="bg-[#f5c518] text-[#0e1518] font-bold rounded-[8px] px-4 py-2 text-[13px] cursor-pointer">
-                                Kural Ekle
+                        <div className="rounded-[14px] bg-[#141d21] border border-[#243038] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 className="text-[16px] font-semibold text-[#f9f8ff]">VIP & Grup Kuralları</h3>
+                                <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                    Kullanıcılara VIP paketi veya RBAC rolü atandığında otomatik tanımlanacak başlangıç ve dönemsel davetiye haklarını buradan yönetin.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={openCreateRuleModal}
+                                className="inline-flex items-center gap-2 bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[10px] cursor-pointer hover:brightness-105 shrink-0"
+                            >
+                                <Plus className="size-4" /> Yeni Kural Oluştur
                             </button>
-                        </form>
+                        </div>
+
                         <div className="rounded-[14px] bg-[#141d21] border border-[#243038] overflow-x-auto">
                             <table className="w-full text-left text-[13px]">
                                 <thead className="bg-[#11191d] text-[#959ca3] text-[12px]">
@@ -753,27 +721,280 @@ export default function AdminInvitationsPage() {
                                         <th className="px-4 py-3">Kural</th>
                                         <th className="px-4 py-3">Hedef</th>
                                         <th className="px-4 py-3">Öncelik</th>
-                                        <th className="px-4 py-3">Başlangıç / Dönemsel</th>
-                                        <th className="px-4 py-3 text-right">Sil</th>
+                                        <th className="px-4 py-3">Başlangıç Hakkı</th>
+                                        <th className="px-4 py-3">Dönemsel Hak</th>
+                                        <th className="px-4 py-3">Limitler</th>
+                                        <th className="px-4 py-3 text-right">İşlem</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-[#1f2a31]">
-                                    {rules.map((r) => (
-                                        <tr key={r.id}>
-                                            <td className="px-4 py-3">{r.name}</td>
-                                            <td className="px-4 py-3">{r.vip_plan?.name || r.role?.name || r.target_type}</td>
+                                    {rules.length === 0 ? (
+                                        <tr>
+                                            <td colSpan={7} className="px-4 py-8 text-center text-[#959ca3]">
+                                                Henüz tanımlanmış bir kural bulunmuyor. Başlamak için "Yeni Kural Oluştur" butonunu kullanın.
+                                            </td>
+                                        </tr>
+                                    ) : rules.map((r) => (
+                                        <tr key={r.id} className="hover:bg-[#1b262c]/40">
+                                            <td className="px-4 py-3">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-semibold text-[#f9f8ff]">{r.name}</span>
+                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${
+                                                        r.enabled ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[#1f2830] text-[#959ca3]'
+                                                    }`}>
+                                                        {r.enabled ? 'Aktif' : 'Pasif'}
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td className="px-4 py-3">
+                                                <span className="text-[11px] text-[#959ca3] mr-1.5">
+                                                    {r.target_type === 'vip_plan' ? 'VIP:' : 'Rol:'}
+                                                </span>
+                                                <span className="text-[#f9f8ff]">
+                                                    {r.vip_plan?.name || r.role?.name || r.target_type}
+                                                </span>
+                                            </td>
                                             <td className="px-4 py-3">{r.priority}</td>
-                                            <td className="px-4 py-3">{r.initial_grant} / {r.periodic_grant} ({r.period_days}g)</td>
+                                            <td className="px-4 py-3">{r.initial_grant} hak</td>
+                                            <td className="px-4 py-3">
+                                                {r.periodic_grant > 0 ? `${r.periodic_grant} hak / ${r.period_days} gün` : 'Yok'}
+                                            </td>
+                                            <td className="px-4 py-3 text-[12px] text-[#959ca3]">
+                                                <div>Maks. Bakiye: {r.balance_cap ?? 'Sınırsız'}</div>
+                                                <div>Aktif Kod: {r.active_limit ?? 'Varsayılan'}</div>
+                                            </td>
                                             <td className="px-4 py-3 text-right">
-                                                <button type="button" onClick={() => api.delete(`/admin/invitations/rules/${r.id}`).then(loadRules)} className="text-rose-400 cursor-pointer">
-                                                    <Trash2 className="size-4" />
-                                                </button>
+                                                <div className="inline-flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditRuleModal(r)}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[8px] bg-[#1b262c] border border-[#2a343c] hover:border-[#f5c518] text-[#f9f8ff] text-[12px] cursor-pointer"
+                                                    >
+                                                        <Pencil className="size-3.5" /> Düzenle
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRuleDelete(r)}
+                                                        className="p-1.5 rounded-[8px] bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
+                                                        title="Kuralı Sil"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
                                             </td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                )}
+
+                {showRuleModal && (
+                    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+                        <form
+                            onSubmit={handleRuleSubmit}
+                            className="bg-[#141d21] border border-[#243038] rounded-[18px] w-full max-w-2xl p-6 flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+                        >
+                            <div className="flex items-start justify-between gap-4 border-b border-[#243038] pb-3">
+                                <div>
+                                    <h3 className="text-[17px] font-bold text-[#f9f8ff]">
+                                        {editingRule ? 'Davetiye Kuralını Düzenle' : 'Yeni Davetiye Kuralı Oluştur'}
+                                    </h3>
+                                    <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                        Seçtiğiniz VIP paketine veya role sahip üyelere otomatik uygulanacak davetiye hakkı kurallarını belirleyin.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => { setShowRuleModal(false); setEditingRule(null); }}
+                                    className="text-[#959ca3] hover:text-white cursor-pointer"
+                                >
+                                    <X className="size-5" />
+                                </button>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <label className="flex flex-col gap-1 sm:col-span-2">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Kural Adı</span>
+                                    <input
+                                        type="text"
+                                        required
+                                        maxLength={120}
+                                        value={ruleForm.name}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, name: e.target.value }))}
+                                        placeholder="Örn: Altın VIP Aylık Davetiye Hakkı"
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Yönetim panelinde kuralı kolayca ayırt etmeniz için açıklayıcı bir ad girin.</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Hedef Türü (Neye Göre?)</span>
+                                    <select
+                                        value={ruleForm.target_type}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, target_type: e.target.value, vip_plan_id: '', role_id: '' }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    >
+                                        <option value="vip_plan">VIP Paketi</option>
+                                        <option value="role">RBAC Rolü</option>
+                                    </select>
+                                    <span className="text-[11px] text-[#959ca3]">Kuralın VIP paketine mi yoksa yönetici/grup rolüne mi bağlanacağını seçin.</span>
+                                </label>
+
+                                {ruleForm.target_type === 'vip_plan' ? (
+                                    <label className="flex flex-col gap-1">
+                                        <span className="text-[12px] font-semibold text-[#f9f8ff]">Hedef VIP Paketi</span>
+                                        <select
+                                            required
+                                            value={ruleForm.vip_plan_id}
+                                            onChange={(e) => setRuleForm((f) => ({ ...f, vip_plan_id: e.target.value }))}
+                                            className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                        >
+                                            <option value="">VIP Paketi Seçin</option>
+                                            {vipPlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                        </select>
+                                        <span className="text-[11px] text-[#959ca3]">Bu pakete geçen üyelere aşağıdaki haklar tanımlanır.</span>
+                                    </label>
+                                ) : (
+                                    <label className="flex flex-col gap-1">
+                                        <span className="text-[12px] font-semibold text-[#f9f8ff]">Hedef RBAC Rolü</span>
+                                        <select
+                                            required
+                                            value={ruleForm.role_id}
+                                            onChange={(e) => setRuleForm((f) => ({ ...f, role_id: e.target.value }))}
+                                            className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                        >
+                                            <option value="">Rol Seçin</option>
+                                            {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                        </select>
+                                        <span className="text-[11px] text-[#959ca3]">Bu role sahip üyelere aşağıdaki haklar tanımlanır.</span>
+                                    </label>
+                                )}
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Başlangıç Hakkı (Adet)</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={1000}
+                                        value={ruleForm.initial_grant}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, initial_grant: Number(e.target.value) }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Paket veya rol ilk atandığında tek seferde verilecek davetiye hakkı.</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Dönemsel Hak (Adet)</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={1000}
+                                        value={ruleForm.periodic_grant}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, periodic_grant: Number(e.target.value) }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Her yenileme döneminde otomatik eklenecek hak (0 = dönemsel ekleme yok).</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Yenileme Periyodu (Gün)</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={365}
+                                        value={ruleForm.period_days}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, period_days: Number(e.target.value) }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Dönemsel hakkın kaç günde bir tekrar tanımlanacağı (varsayılan: 30).</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Kural Önceliği</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={1000}
+                                        value={ruleForm.priority}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, priority: Number(e.target.value) }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Üye birden fazla kurala uyarsa daha yüksek öncelikli kural uygulanır.</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Maks. Bakiye Sınırı (Opsiyonel)</span>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={10000}
+                                        value={ruleForm.balance_cap}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, balance_cap: e.target.value }))}
+                                        placeholder="Sınırsız"
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Üyenin biriktirebileceği en fazla kullanılabilir hak (boş = sınırsız).</span>
+                                </label>
+
+                                <label className="flex flex-col gap-1">
+                                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Aktif Davetiye Limiti (Opsiyonel)</span>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={1000}
+                                        value={ruleForm.active_limit}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, active_limit: e.target.value }))}
+                                        placeholder="Sistem varsayılanı"
+                                        className="bg-[#1b262c] border border-[#2a343c] focus:border-[#f5c518] outline-none rounded-[10px] px-3 py-2 text-[13px]"
+                                    />
+                                    <span className="text-[11px] text-[#959ca3]">Üyenin aynı anda açık tutabileceği maksimum davetiye kodu sayısı.</span>
+                                </label>
+                            </div>
+
+                            <div className="flex flex-col gap-2 rounded-[12px] bg-[#1b262c]/60 border border-[#243038] p-3.5 text-[12px]">
+                                <label className="flex items-center gap-2 cursor-pointer text-[#f9f8ff]">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(ruleForm.enabled)}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, enabled: e.target.checked }))}
+                                        className="accent-[#f5c518]"
+                                    />
+                                    <span>
+                                        <strong>Kural Aktif</strong> — Pasif kurallar otomatik dağıtımlarda uygulanmaz.
+                                    </span>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer text-[#f9f8ff]">
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(ruleForm.reclaim_on_expire)}
+                                        onChange={(e) => setRuleForm((f) => ({ ...f, reclaim_on_expire: e.target.checked }))}
+                                        className="accent-[#f5c518]"
+                                    />
+                                    <span>
+                                        <strong>Süre Dolunca Kullanılmamış Hakları Geri Al</strong> — VIP veya rol süresi bittiğinde kalan kullanılmamış hakları geri çeker.
+                                    </span>
+                                </label>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#243038]">
+                                <button
+                                    type="button"
+                                    onClick={() => { setShowRuleModal(false); setEditingRule(null); }}
+                                    className="px-4 py-2 rounded-[10px] bg-[#1b262c] border border-[#2a343c] text-[#f9f8ff] text-[13px] font-semibold cursor-pointer"
+                                >
+                                    İptal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingRule}
+                                    className="px-5 py-2 rounded-[10px] bg-[#f5c518] text-[#0e1518] text-[13px] font-bold cursor-pointer hover:brightness-105 disabled:opacity-50"
+                                >
+                                    {savingRule ? 'Kaydediliyor...' : (editingRule ? 'Değişiklikleri Kaydet' : 'Kuralı Oluştur')}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 )}
 
@@ -849,23 +1070,5 @@ export default function AdminInvitationsPage() {
                 )}
             </div>
         </AdminLayout>
-    );
-}
-
-function TreeNode({ node, onSelect, depth = 0 }) {
-    return (
-        <div className="flex flex-col gap-1" style={{ paddingLeft: depth * 16 }}>
-            <button
-                type="button"
-                onClick={() => onSelect(node.id)}
-                className="text-left px-3 py-1.5 rounded bg-[#1b262c] hover:bg-[#223038] text-[12px] flex items-center justify-between cursor-pointer"
-            >
-                <span>#{node.id} {node.name}</span>
-                <span className="text-[#959ca3]">{node.invited_count} davetli</span>
-            </button>
-            {(node.children || []).map((child) => (
-                <TreeNode key={child.id} node={child} onSelect={onSelect} depth={depth + 1} />
-            ))}
-        </div>
     );
 }

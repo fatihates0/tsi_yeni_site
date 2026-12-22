@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -90,14 +90,15 @@ const QUOTA_LIMIT_GROUPS = [
         title: 'İndirme',
         fields: [
             { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0 },
+            { key: 'weekly_download_limit', label: 'Haftalık İndirme', min: 0 },
             { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0 },
         ],
     },
     {
-        title: 'Sezon ZIP',
+        title: 'Sezon ZIP İndirme',
         fields: [
-            { key: 'monthly_zip_limit', label: 'Aylık Sezon ZIP', min: 0 },
             { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0 },
+            { key: 'weekly_zip_download_limit', label: 'Haftalık ZIP İndirme', min: 0 },
             { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0 },
         ],
     },
@@ -124,6 +125,7 @@ export default function AdminUsersPage() {
     const { user: currentUser, notify } = useApp();
     const { hasPermission, hasAnyPermission } = usePermission();
     const canManageVip = hasAnyPermission(['vip.users.assign', 'vip.users.overrides', 'vip.installments.manage']);
+    const canEditUsers = hasPermission('users.edit');
     const canBanUsers = hasPermission('users.ban');
     const canDeleteUsers = hasPermission('users.delete');
     const [users, setUsers] = useState([]);
@@ -166,6 +168,75 @@ export default function AdminUsersPage() {
     const [saving, setSaving] = useState(false);
     const [banTarget, setBanTarget] = useState(null);
     const [banForm, setBanForm] = useState({ reason: '', permanent: true, banned_until: '' });
+    const [detailTarget, setDetailTarget] = useState(null);
+    const [detailData, setDetailData] = useState(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [detailForm, setDetailForm] = useState({
+        name: '',
+        email: '',
+        account_status: 'active',
+        email_verified: false,
+        password: '',
+    });
+    const [showDetailPassword, setShowDetailPassword] = useState(false);
+    const [savingDetail, setSavingDetail] = useState(false);
+
+    const openDetailModal = async (u) => {
+        setDetailTarget(u);
+        setDetailData(null);
+        setDetailLoading(true);
+        setShowDetailPassword(false);
+        try {
+            const res = await api.get(`/admin/users/${u.id}`);
+            setDetailData(res.user);
+            setDetailForm({
+                name: res.user.name || '',
+                email: res.user.email || '',
+                account_status: res.user.account_status || 'active',
+                email_verified: Boolean(res.user.email_verified_at),
+                password: '',
+            });
+        } catch (err) {
+            notify(err.message || 'Üye detayı yüklenemedi.', 'error');
+            setDetailTarget(null);
+        } finally {
+            setDetailLoading(false);
+        }
+    };
+
+    const handleUpdateDetail = async (e) => {
+        e.preventDefault();
+        if (!detailData) return;
+        setSavingDetail(true);
+        try {
+            const payload = {
+                name: detailForm.name.trim(),
+                email: detailForm.email.trim(),
+                account_status: detailForm.account_status,
+                email_verified: Boolean(detailForm.email_verified),
+            };
+            if (detailForm.password !== '') {
+                payload.password = detailForm.password;
+            }
+            const res = await api.put(`/admin/users/${detailData.id}`, payload);
+            notify(res.message || 'Kullanıcı güncellendi.');
+            setUsers((prev) => prev.map((row) => (row.id === detailData.id ? { ...row, ...res.data } : row)));
+            const refreshed = await api.get(`/admin/users/${detailData.id}`);
+            setDetailData(refreshed.user);
+            setDetailForm({
+                name: refreshed.user.name || '',
+                email: refreshed.user.email || '',
+                account_status: refreshed.user.account_status || 'active',
+                email_verified: Boolean(refreshed.user.email_verified_at),
+                password: '',
+            });
+            setShowDetailPassword(false);
+        } catch (err) {
+            notify(err.message || 'Kullanıcı güncellenemedi.', 'error');
+        } finally {
+            setSavingDetail(false);
+        }
+    };
 
     const isUserBanned = (u) => {
         if (!u?.banned_at) return false;
@@ -243,7 +314,9 @@ export default function AdminUsersPage() {
     };
 
     useEffect(() => {
-        api.get('/admin/vip-plans').then((pRes) => setPlans(pRes.data || [])).catch(() => {});
+        api.get('/admin/vip-plans')
+            .then((pRes) => setPlans((pRes.data || []).filter((p) => p.slug !== 'standart-uye')))
+            .catch(() => {});
     }, []);
 
     useEffect(() => {
@@ -273,8 +346,9 @@ export default function AdminUsersPage() {
         const custom = usr.vip_custom_limits || {};
         const inst = res.vip_summary?.installment;
         const firstAmount = inst?.schedule?.find((s) => s.amount !== null && s.amount !== undefined)?.amount;
+        const isStandartBaseline = usr.vip_plan_ref?.slug === 'standart-uye';
         setAssignForm({
-            vip_plan_id: usr.vip_plan_id || '',
+            vip_plan_id: isStandartBaseline ? '' : (usr.vip_plan_id || ''),
             billing_cycle: res.vip_summary?.billing_cycle || usr.vip_billing_cycle || '',
             starts_at: usr.vip_starts_at ? usr.vip_starts_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
             expires_at: usr.vip_expires_at ? usr.vip_expires_at.slice(0, 10) : '',
@@ -573,7 +647,11 @@ export default function AdminUsersPage() {
                             return (
                                 <tr key={u.id} className="hover:bg-[#1f2830]/50">
                                     <td className="py-3 px-4">
-                                        <div className="flex items-center gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => openDetailModal(u)}
+                                            className="flex items-center gap-3 text-left group cursor-pointer"
+                                        >
                                             <img
                                                 src={u.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
                                                 alt=""
@@ -581,7 +659,7 @@ export default function AdminUsersPage() {
                                             />
                                             <div className="flex flex-col">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="font-semibold text-[#f9f8ff]">{u.name}</span>
+                                                    <span className="font-semibold text-[#f9f8ff] group-hover:text-[#f5c518] transition-colors">{u.name}</span>
                                                     {isUserBanned(u) && (
                                                         <span
                                                             className="bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]"
@@ -598,7 +676,7 @@ export default function AdminUsersPage() {
                                                     </span>
                                                 )}
                                             </div>
-                                        </div>
+                                        </button>
                                     </td>
                                     <td className="py-3 px-4 text-[#959ca3]">{u.email}</td>
                                     <td className="py-3 px-4">
@@ -630,6 +708,13 @@ export default function AdminUsersPage() {
                                     </td>
                                     <td className="py-3 px-4 text-right">
                                         <div className="inline-flex items-center justify-end gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => openDetailModal(u)}
+                                                className="inline-flex items-center gap-1.5 bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518] text-[#f9f8ff] font-semibold text-[12px] px-3 py-1.5 rounded-[10px] cursor-pointer"
+                                            >
+                                                <Eye className="size-3.5" /> Detay
+                                            </button>
                                             {canManageVip && (
                                                 <button
                                                     onClick={() => openVipModal(u)}
@@ -732,10 +817,11 @@ export default function AdminUsersPage() {
             )}
 
             {selectedUser && (() => {
-                const modalStatusKey = selectedUser.vip_status || 'none';
+                const isStandartBaseline = selectedUser.vip_plan_ref?.slug === 'standart-uye';
+                const modalStatusKey = isStandartBaseline ? 'none' : (selectedUser.vip_status || 'none');
                 const modalStatus = STATUS_BADGE[modalStatusKey] || STATUS_BADGE.none;
-                const activePlanName = vipDetail?.vip_summary?.plan?.name || selectedUser.vip_plan_ref?.name || null;
-                const hasAssignedVip = Boolean(selectedUser.vip_plan_id) || modalStatusKey === 'active';
+                const activePlanName = vipDetail?.vip_summary?.plan?.name || (!isStandartBaseline ? selectedUser.vip_plan_ref?.name : null) || null;
+                const hasAssignedVip = Boolean(vipDetail?.vip_summary?.plan) || (Boolean(selectedUser.vip_plan_id) && !isStandartBaseline && modalStatusKey === 'active');
                 const activeOverrideCount = LIMIT_FIELDS.filter((f) => {
                     const m = overrideForm.limits?.[f.key]?.mode;
                     return m === 'unlimited' || m === 'custom';
@@ -947,7 +1033,7 @@ export default function AdminUsersPage() {
                                                             : '—'}
                                                 </div>
                                                 <div className="text-[11px] text-[#959ca3] mt-0.5">
-                                                    Sezon ZIP: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip?.monthly)}</strong>
+                                                    Sezon ZIP İndirme: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip_download?.monthly)}</strong>
                                                 </div>
                                             </div>
                                         </div>
@@ -1306,7 +1392,7 @@ export default function AdminUsersPage() {
                                                                 onChange={(e) => handlePlanChange(e.target.value)}
                                                                 className={inputCls}
                                                             >
-                                                                <option value="">Paketsiz / Sonlandır</option>
+                                                                <option value="">VIP Paket Yok (Standart Üye)</option>
                                                                 {plans.map((p) => (
                                                                     <option key={p.id} value={p.id}>
                                                                         {p.name} {!p.is_active ? '(Pasif)' : ''}
@@ -1907,6 +1993,283 @@ export default function AdminUsersPage() {
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {detailTarget && (
+                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-2xl p-6 flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
+                        <div className="flex items-start justify-between gap-4">
+                            <div className="flex items-center gap-3.5">
+                                <img
+                                    src={(detailData || detailTarget).avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                    alt=""
+                                    className="size-12 rounded-full object-cover border border-[#2a343c]"
+                                />
+                                <div>
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <h2 className="font-bold text-[18px] text-[#f9f8ff]">
+                                            {(detailData || detailTarget).name}
+                                        </h2>
+                                        <span className="text-[12px] font-mono text-[#959ca3]">
+                                            #{(detailData || detailTarget).id}
+                                        </span>
+                                        {isUserBanned(detailData || detailTarget) && (
+                                            <span className="bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
+                                                Banlı
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-[12px] text-[#959ca3]">{(detailData || detailTarget).email}</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => { setDetailTarget(null); setDetailData(null); }}
+                                className="text-[#959ca3] hover:text-white cursor-pointer"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        {detailLoading ? (
+                            <div className="py-10 text-center text-[13px] text-[#959ca3]">
+                                Üye bilgileri yükleniyor...
+                            </div>
+                        ) : detailData && (
+                            <>
+                                {canEditUsers ? (
+                                    <form onSubmit={handleUpdateDetail} className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                        <div className="text-[14px] font-semibold text-[#f9f8ff]">Hesap Bilgilerini Düzenle</div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <label className="flex flex-col gap-1 text-[12px]">
+                                                <span className="text-[#959ca3]">Ad Soyad</span>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    minLength={2}
+                                                    maxLength={255}
+                                                    value={detailForm.name}
+                                                    onChange={(e) => setDetailForm((f) => ({ ...f, name: e.target.value }))}
+                                                    className={inputCls}
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1 text-[12px]">
+                                                <span className="text-[#959ca3]">E-posta</span>
+                                                <input
+                                                    type="email"
+                                                    required
+                                                    maxLength={255}
+                                                    value={detailForm.email}
+                                                    onChange={(e) => setDetailForm((f) => ({ ...f, email: e.target.value }))}
+                                                    className={inputCls}
+                                                />
+                                            </label>
+                                            <label className="flex flex-col gap-1 text-[12px]">
+                                                <span className="text-[#959ca3]">Hesap Durumu</span>
+                                                <select
+                                                    value={detailForm.account_status}
+                                                    onChange={(e) => setDetailForm((f) => ({ ...f, account_status: e.target.value }))}
+                                                    className={inputCls}
+                                                >
+                                                    <option value="active">Aktif</option>
+                                                    <option value="pending_approval">Onay Bekliyor</option>
+                                                    <option value="rejected">Reddedildi</option>
+                                                </select>
+                                            </label>
+                                            <label className="flex flex-col gap-1 text-[12px]">
+                                                <span className="text-[#959ca3]">Yeni Şifre (opsiyonel)</span>
+                                                <div className="relative">
+                                                    <input
+                                                        type={showDetailPassword ? 'text' : 'password'}
+                                                        minLength={6}
+                                                        maxLength={255}
+                                                        autoComplete="new-password"
+                                                        value={detailForm.password}
+                                                        onChange={(e) => setDetailForm((f) => ({ ...f, password: e.target.value }))}
+                                                        placeholder="Değiştirmek istemiyorsanız boş bırakın"
+                                                        className={`${inputCls} pr-9`}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowDetailPassword((v) => !v)}
+                                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                                        aria-label={showDetailPassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                                                    >
+                                                        {showDetailPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                                                    </button>
+                                                </div>
+                                            </label>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
+                                            <label className="flex items-center gap-2 text-[12px] text-[#f9f8ff] cursor-pointer">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={detailForm.email_verified}
+                                                    onChange={(e) => setDetailForm((f) => ({ ...f, email_verified: e.target.checked }))}
+                                                    className="accent-[#f5c518]"
+                                                />
+                                                E-posta doğrulandı
+                                            </label>
+                                            <button
+                                                type="submit"
+                                                disabled={savingDetail}
+                                                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#f5c518] text-[#0e1518] text-[12px] font-bold cursor-pointer hover:brightness-105 disabled:opacity-50"
+                                            >
+                                                <Save className="size-3.5" />
+                                                {savingDetail ? 'Kaydediliyor...' : 'Bilgileri Güncelle'}
+                                            </button>
+                                        </div>
+                                    </form>
+                                ) : null}
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                                    <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1">
+                                        <span className="text-[11px] text-[#959ca3]">Hesap Durumu</span>
+                                        <span className="font-semibold text-[#f9f8ff]">
+                                            {detailData.account_status === 'active'
+                                                ? 'Aktif'
+                                                : detailData.account_status === 'pending_approval'
+                                                    ? 'Onay Bekliyor'
+                                                    : detailData.account_status === 'rejected'
+                                                        ? 'Reddedildi'
+                                                        : (detailData.account_status || 'Aktif')}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1">
+                                        <span className="text-[11px] text-[#959ca3]">Kayıt Tarihi</span>
+                                        <span className="font-semibold text-[#f9f8ff]">
+                                            {detailData.created_at ? new Date(detailData.created_at).toLocaleString('tr-TR') : '—'}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1">
+                                        <span className="text-[11px] text-[#959ca3]">E-posta Doğrulaması</span>
+                                        <span className={`font-semibold ${detailData.email_verified_at ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                            {detailData.email_verified_at
+                                                ? `Doğrulandı (${new Date(detailData.email_verified_at).toLocaleDateString('tr-TR')})`
+                                                : 'Doğrulanmadı'}
+                                        </span>
+                                    </div>
+                                    <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1">
+                                        <span className="text-[11px] text-[#959ca3]">Rol & Yetki</span>
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            <span className="font-semibold text-[#f9f8ff]">
+                                                {detailData.role === 'admin' ? 'Yönetici' : 'Üye'}
+                                            </span>
+                                            {detailData.is_super_admin && (
+                                                <span className="bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
+                                                    Süper Admin
+                                                </span>
+                                            )}
+                                            {(detailData.roles || []).map((r) => (
+                                                <span key={r.id} className="bg-[#1f2830] text-[#959ca3] text-[10px] px-2 py-0.5 rounded-[6px]">
+                                                    {r.name}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1 sm:col-span-2">
+                                        <span className="text-[11px] text-[#959ca3]">VIP Paketi</span>
+                                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                                            <span className="font-semibold text-[#f5c518]">
+                                                {detailData.vip_plan_ref?.name || detailData.vip_plan || 'Standart Üye'}
+                                            </span>
+                                            <div className="flex items-center gap-2 text-[12px]">
+                                                <span className={`font-bold px-2 py-0.5 rounded-[6px] ${(STATUS_BADGE[detailData.vip_status || 'none'] || STATUS_BADGE.none).cls}`}>
+                                                    {(STATUS_BADGE[detailData.vip_status || 'none'] || STATUS_BADGE.none).label}
+                                                </span>
+                                                {detailData.vip_expires_at && (
+                                                    <span className="text-[#959ca3]">
+                                                        Bitiş: {new Date(detailData.vip_expires_at).toLocaleDateString('tr-TR')}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                    {isUserBanned(detailData) && (
+                                        <div className="rounded-[12px] bg-red-500/10 border border-red-500/30 p-3.5 flex flex-col gap-1 sm:col-span-2">
+                                            <span className="text-[11px] text-red-300 font-semibold">Ban Bilgisi</span>
+                                            <span className="text-[12px] text-red-200">
+                                                Süre: {detailData.banned_until ? new Date(detailData.banned_until).toLocaleString('tr-TR') : 'Süresiz'}
+                                                {detailData.ban_reason ? ` • Gerekçe: ${detailData.ban_reason}` : ''}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
+                                        <Ticket className="size-4 text-[#f5c518]" />
+                                        Davet Bilgileri
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                                        <div>
+                                            <div className="text-[11px] text-[#959ca3] mb-0.5">Davet Eden</div>
+                                            {detailData.invited_by ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => openDetailModal(detailData.invited_by)}
+                                                    className="inline-flex items-center gap-1.5 font-semibold text-[#f5c518] hover:underline cursor-pointer text-left"
+                                                >
+                                                    <UserCheck className="size-3.5 shrink-0" />
+                                                    #{detailData.invited_by.id} {detailData.invited_by.name} ({detailData.invited_by.email})
+                                                </button>
+                                            ) : (
+                                                <span className="text-[#959ca3]">Doğrudan Kayıt / Sistem</span>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <div className="text-[11px] text-[#959ca3] mb-0.5">Kullanılan Davetiye Kodu</div>
+                                            <span className="font-mono text-[#f9f8ff]">
+                                                {detailData.used_invitation?.code_masked || '—'}
+                                            </span>
+                                            {detailData.used_invitation?.source && (
+                                                <span className="ml-2 text-[11px] text-[#959ca3]">
+                                                    ({detailData.used_invitation.source})
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <div className="text-[11px] text-[#959ca3] mb-0.5">Davet Kullanım Tarihi</div>
+                                            <span className="text-[#f9f8ff]">
+                                                {detailData.redeemed_at ? new Date(detailData.redeemed_at).toLocaleString('tr-TR') : '—'}
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <div className="text-[11px] text-[#959ca3] mb-0.5">Davet Hakkı & Davet Ettikleri</div>
+                                            <span className="text-[#f9f8ff]">
+                                                Kalan Hak: <strong>{detailData.invitation_balance?.available ?? 0}</strong> • Davet Ettiği: <strong>{detailData.invited_count ?? 0}</strong> üye
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+
+                        <div className="flex items-center justify-end gap-2 pt-1">
+                            {canManageVip && detailData && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const target = detailData;
+                                        setDetailTarget(null);
+                                        setDetailData(null);
+                                        openVipModal(target);
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#f5c518] text-[#0e1518] text-[12px] font-bold cursor-pointer hover:brightness-105"
+                                >
+                                    <Crown className="size-3.5" /> VIP Yönet
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => { setDetailTarget(null); setDetailData(null); }}
+                                className="px-4 py-2 rounded-[10px] bg-[#1f2830] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer"
+                            >
+                                Kapat
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </AdminLayout>

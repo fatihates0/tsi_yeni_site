@@ -17,14 +17,15 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'monthly_request_limit', label: 'Aylık Talep', min: 0, placeholder: 'Sınırsız' },
     { key: 'max_file_size_mb', label: 'Maks. Boyut (MB)', min: 1, placeholder: 'Sınırsız' },
     { key: 'daily_download_limit', label: 'Günlük İndirme', min: 0, placeholder: 'Sınırsız' },
+    { key: 'weekly_download_limit', label: 'Haftalık İndirme', min: 0, placeholder: 'Sınırsız' },
     { key: 'monthly_download_limit', label: 'Aylık İndirme', min: 0, placeholder: 'Sınırsız' },
     { key: 'max_download_speed_kbps', label: 'Maksimum İndirme Hızı (KB/s)', min: 0, placeholder: 'Sınırsız (0=Limitsiz)' },
     { key: 'max_concurrent_downloads', label: 'Eş Zamanlı İndirme', min: 1, placeholder: 'Sınırsız' },
     { key: 'max_connections_per_download', label: 'İndirme Başına Bağlantı (IDM)', min: 1, placeholder: 'Sınırsız' },
     { key: 'download_priority', label: 'İndirme Önceliği', min: 0, placeholder: '0 (Normal)' },
-    { key: 'monthly_zip_limit', label: 'Aylık ZIP Paketleme', min: 0, placeholder: 'Sınırsız' },
-    { key: 'daily_zip_download_limit', label: 'Günlük Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
-    { key: 'monthly_zip_download_limit', label: 'Aylık Paketli ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'daily_zip_download_limit', label: 'Günlük Sezon ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'weekly_zip_download_limit', label: 'Haftalık Sezon ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
+    { key: 'monthly_zip_download_limit', label: 'Aylık Sezon ZIP İndirme', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'max_zip_size_mb', label: 'Maks. ZIP Boyutu (MB)', min: 1, placeholder: 'Sınırsız' },
     { key: 'max_zip_file_count', label: 'Maks. ZIP Dosya Sayısı', min: 1, placeholder: 'Sınırsız' },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
@@ -52,14 +53,14 @@ const FEATURE_GROUPS = [
         id: 'download',
         title: 'Ses İndirme',
         offHint: 'Kapalı — kullanıcılar bu pakette tekil ses dosyası indiremez.',
-        quotaKeys: ['daily_download_limit', 'monthly_download_limit'],
+        quotaKeys: ['daily_download_limit', 'weekly_download_limit', 'monthly_download_limit'],
         extraKeys: ['max_download_speed_kbps', 'max_concurrent_downloads', 'max_connections_per_download', 'download_priority'],
     },
     {
         id: 'zip',
-        title: 'ZIP Paketleme & Paketli ZIP İndirme',
-        offHint: 'Kapalı — kullanıcılar bu pakette ZIP paketleme ve paketli ZIP indirme yapamaz.',
-        quotaKeys: ['monthly_zip_limit', 'daily_zip_download_limit', 'monthly_zip_download_limit'],
+        title: 'Sezon ZIP İndirme',
+        offHint: 'Kapalı — kullanıcılar bu pakette sezon ZIP indirme yapamaz.',
+        quotaKeys: ['daily_zip_download_limit', 'weekly_zip_download_limit', 'monthly_zip_download_limit'],
         extraKeys: ['max_zip_size_mb', 'max_zip_file_count'],
     },
 ];
@@ -123,13 +124,14 @@ const EMPTY_PLAN = {
     weekly_request_limit: '',
     monthly_request_limit: '',
     daily_download_limit: '',
+    weekly_download_limit: '',
     monthly_download_limit: '',
     max_download_speed_kbps: '',
     max_concurrent_downloads: '',
     max_connections_per_download: '',
     download_priority: '',
-    monthly_zip_limit: '',
     daily_zip_download_limit: '',
+    weekly_zip_download_limit: '',
     monthly_zip_download_limit: '',
     max_zip_size_mb: '',
     max_zip_file_count: '',
@@ -258,7 +260,7 @@ export default function AdminVipPage() {
         setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS }, cycle_overrides: {} });
         setSlugTouched(false);
         setCodecFilter('');
-        setActiveCycle(firstEnabledCycleKey(EMPTY_PRICING_OPTIONS));
+        setActiveCycle('base');
         setModalOpen(true);
     };
 
@@ -286,7 +288,7 @@ export default function AdminVipPage() {
         setEditingId(plan.id);
         setSlugTouched(false);
         const resolvedPricing = resolvePlanPricingOptions(plan);
-        setActiveCycle(firstEnabledCycleKey(resolvedPricing));
+        setActiveCycle('base');
         setForm({
             name: plan.name || '',
             slug: plan.slug || '',
@@ -308,13 +310,14 @@ export default function AdminVipPage() {
             weekly_request_limit: plan.weekly_request_limit ?? '',
             monthly_request_limit: plan.monthly_request_limit ?? '',
             daily_download_limit: plan.daily_download_limit ?? '',
+            weekly_download_limit: plan.weekly_download_limit ?? '',
             monthly_download_limit: plan.monthly_download_limit ?? '',
             max_download_speed_kbps: plan.max_download_speed_kbps ?? '',
             max_concurrent_downloads: plan.max_concurrent_downloads ?? '',
             max_connections_per_download: plan.max_connections_per_download ?? '',
             download_priority: plan.download_priority ?? '',
-            monthly_zip_limit: plan.monthly_zip_limit ?? '',
             daily_zip_download_limit: plan.daily_zip_download_limit ?? '',
+            weekly_zip_download_limit: plan.weekly_zip_download_limit ?? '',
             monthly_zip_download_limit: plan.monthly_zip_download_limit ?? '',
             max_zip_size_mb: plan.max_zip_size_mb ?? '',
             max_zip_file_count: plan.max_zip_file_count ?? '',
@@ -441,13 +444,14 @@ export default function AdminVipPage() {
                 weekly_request_limit: nullIfEmpty(form.weekly_request_limit),
                 monthly_request_limit: nullIfEmpty(form.monthly_request_limit),
                 daily_download_limit: nullIfEmpty(form.daily_download_limit),
+                weekly_download_limit: nullIfEmpty(form.weekly_download_limit),
                 monthly_download_limit: nullIfEmpty(form.monthly_download_limit),
                 max_download_speed_kbps: nullIfEmpty(form.max_download_speed_kbps),
                 max_concurrent_downloads: nullIfEmpty(form.max_concurrent_downloads),
                 max_connections_per_download: nullIfEmpty(form.max_connections_per_download),
                 download_priority: nullIfEmpty(form.download_priority),
-                monthly_zip_limit: nullIfEmpty(form.monthly_zip_limit),
                 daily_zip_download_limit: nullIfEmpty(form.daily_zip_download_limit),
+                weekly_zip_download_limit: nullIfEmpty(form.weekly_zip_download_limit),
                 monthly_zip_download_limit: nullIfEmpty(form.monthly_zip_download_limit),
                 max_zip_size_mb: nullIfEmpty(form.max_zip_size_mb),
                 max_zip_file_count: nullIfEmpty(form.max_zip_file_count),
@@ -600,122 +604,6 @@ export default function AdminVipPage() {
         c.name.toLowerCase().includes(codecFilter.trim().toLowerCase())
     );
 
-    const effectiveFormForPreview = (() => {
-        if (isBaseCycle) return form;
-        const merged = { ...form };
-        for (const lf of CYCLE_LIMIT_FIELDS) {
-            if (hasOwn(activeOverride, lf.key)) {
-                merged[lf.key] = activeOverride[lf.key] === null ? '' : String(activeOverride[lf.key]);
-            }
-        }
-        if (hasOwn(activeOverride, 'allowed_channels')) {
-            merged.allowed_channels = activeOverride.allowed_channels || [];
-        }
-        if (hasOwn(activeOverride, 'all_codecs_allowed')) {
-            merged.all_codecs_allowed = !!activeOverride.all_codecs_allowed;
-        }
-        if (hasOwn(activeOverride, 'audio_codec_ids')) {
-            merged.audio_codec_ids = activeOverride.audio_codec_ids || [];
-        }
-        if (hasOwn(activeOverride, 'queue_name')) {
-            merged.queue_name = activeOverride.queue_name;
-        }
-        if (hasOwn(activeOverride, 'allow_rollover')) {
-            merged.allow_rollover = !!activeOverride.allow_rollover;
-        }
-        return merged;
-    })();
-
-    const previewFeatures = (() => {
-        const pf = effectiveFormForPreview;
-        const items = [];
-        if (pf.pricing_options?.lifetime !== null && pf.pricing_options?.lifetime !== undefined) {
-            items.push('Süresiz (Lifetime) üyelik seçeneği');
-        }
-        const hasConvertAccess = pf.monthly_convert_limit === '' || Number(pf.monthly_convert_limit) > 0;
-        if (pf.monthly_convert_limit === '') {
-            items.push('Sınırsız aylık ses dönüştürme');
-        } else if (Number(pf.monthly_convert_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_convert_limit} ses dönüştürme hakkı`);
-        }
-        if (hasConvertAccess && pf.daily_convert_limit !== '' && Number(pf.daily_convert_limit) > 0) {
-            items.push(`Günlük maks. ${pf.daily_convert_limit} dönüştürme`);
-        }
-        if (hasConvertAccess && pf.weekly_convert_limit !== '' && Number(pf.weekly_convert_limit) > 0) {
-            items.push(`Haftalık maks. ${pf.weekly_convert_limit} dönüştürme`);
-        }
-        if (pf.monthly_request_limit === '') {
-            items.push('Sınırsız aylık ses talebi');
-        } else if (Number(pf.monthly_request_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_request_limit} ses talebi hakkı`);
-        }
-        if (pf.monthly_download_limit !== '' && Number(pf.monthly_download_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_download_limit} ses indirme hakkı`);
-        }
-        if (pf.max_download_speed_kbps !== '' && Number(pf.max_download_speed_kbps) > 0) {
-            const kbps = Number(pf.max_download_speed_kbps);
-            items.push(`Maks. indirme hızı: ${kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${kbps} KB/s`}`);
-        } else if (pf.max_download_speed_kbps === '0') {
-            items.push('Sınırsız indirme hızı');
-        }
-        if (pf.max_concurrent_downloads !== '' && Number(pf.max_concurrent_downloads) > 0) {
-            items.push(`Eş zamanlı ${pf.max_concurrent_downloads} indirme`);
-        }
-        if (pf.max_connections_per_download !== '' && Number(pf.max_connections_per_download) > 0) {
-            items.push(`İndirme başına maks. ${pf.max_connections_per_download} bağlantı (IDM)`);
-        }
-        if (pf.max_zip_size_mb !== '' && Number(pf.max_zip_size_mb) > 0) {
-            items.push(`Maks. ${pf.max_zip_size_mb} MB ZIP boyutu`);
-        }
-        if (pf.max_zip_file_count !== '' && Number(pf.max_zip_file_count) > 0) {
-            items.push(`ZIP başına maks. ${pf.max_zip_file_count} dosya`);
-        }
-        if (pf.download_priority !== '' && Number(pf.download_priority) > 0) {
-            items.push(`İndirme önceliği: ${pf.download_priority}`);
-        }
-        if (pf.monthly_zip_limit === '') {
-            items.push('Sınırsız aylık ZIP paketleme');
-        } else if (Number(pf.monthly_zip_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_zip_limit} ZIP paketleme hakkı`);
-        }
-        if (pf.monthly_zip_download_limit === '') {
-            items.push('Sınırsız aylık paketli ZIP indirme');
-        } else if (Number(pf.monthly_zip_download_limit) > 0) {
-            items.push(`Aylık ${pf.monthly_zip_download_limit} paketli ZIP indirme hakkı`);
-        }
-        if (pf.daily_zip_download_limit !== '' && Number(pf.daily_zip_download_limit) > 0 && pf.monthly_zip_download_limit !== '0') {
-            items.push(`Günlük maks. ${pf.daily_zip_download_limit} paketli ZIP indirme`);
-        }
-        if (hasConvertAccess && pf.concurrent_convert_limit !== '' && Number(pf.concurrent_convert_limit) > 0) {
-            items.push(`Eşzamanlı ${pf.concurrent_convert_limit} dönüştürme işlemi`);
-        }
-        if (hasConvertAccess) {
-            items.push(pf.queue_name === 'vip_convert' ? 'VIP öncelikli dönüştürme kuyruğu' : 'Standart dönüştürme kuyruğu');
-        }
-        if (pf.max_file_size_mb !== '' && Number(pf.max_file_size_mb) > 0) {
-            items.push(`Maks. ${pf.max_file_size_mb} MB dosya boyutu`);
-        }
-        if (pf.min_bitrate_kbps !== '' && pf.max_bitrate_kbps !== '') {
-            items.push(`${pf.min_bitrate_kbps}–${pf.max_bitrate_kbps} kbps bitrate aralığı`);
-        } else if (pf.max_bitrate_kbps !== '') {
-            items.push(`Maks. ${pf.max_bitrate_kbps} kbps bitrate desteği`);
-        } else if (pf.min_bitrate_kbps !== '') {
-            items.push(`Min. ${pf.min_bitrate_kbps} kbps bitrate desteği`);
-        }
-        if (pf.allowed_channels.length > 0) items.push(`İzinli kanallar: ${pf.allowed_channels.join(', ')}`);
-        if (pf.all_codecs_allowed) {
-            items.push('Tüm ses codec formatlarına tam erişim');
-        } else if (pf.audio_codec_ids.length > 0) {
-            const names = codecs.filter((c) => pf.audio_codec_ids.includes(c.id)).map((c) => c.name);
-            const preview = names.slice(0, 5).join(', ');
-            const extra = names.length > 5 ? ` +${names.length - 5} format` : '';
-            items.push(`Codec erişimi: ${preview}${extra}`);
-        }
-        items.push(pf.billing_cycle_mode === 'calendar' ? 'Takvim ayına göre aylık kota yenileme' : 'VIP başlangıç tarihine göre aylık yenileme');
-        if (pf.allow_rollover) items.push('Kullanılmayan aylık haklar sonraki aya devreder');
-        return items;
-    })();
-
     const fmtLimit = (v) => (v === null || v === undefined ? 'Sınırsız' : v);
 
     return (
@@ -777,6 +665,11 @@ export default function AdminVipPage() {
                                 <div>
                                     <div className="flex items-center gap-2 flex-wrap">
                                         <h3 className="font-bold text-[18px] text-[#f9f8ff]">{p.name}</h3>
+                                        {p.slug === 'standart-uye' && (
+                                            <span className="bg-sky-500/15 text-sky-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
+                                                Varsayılan Limitler (VIP Olmayanlar)
+                                            </span>
+                                        )}
                                         {p.badge && (
                                             <span className="bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
                                                 {p.badge}
@@ -838,7 +731,6 @@ export default function AdminVipPage() {
                             <div className="grid grid-cols-2 gap-2 text-[12px] bg-[#0e1518]/70 rounded-[12px] p-3">
                                 <div><span className="text-[#959ca3]">Aylık Dönüştürme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Aylık Talep:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_request_limit)}</strong></div>
-                                <div><span className="text-[#959ca3]">Aylık ZIP:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">ZIP İndirme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_download_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Eşzamanlı İş:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.concurrent_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Maks. Boyut:</span> <strong className="text-[#f9f8ff]">{p.max_file_size_mb ? `${p.max_file_size_mb} MB` : 'Sınırsız'}</strong></div>
@@ -1292,9 +1184,7 @@ export default function AdminVipPage() {
                                                             [opt.key]: checked ? (form.pricing_options?.[opt.key] ?? '0') : null,
                                                         };
                                                         if (!checked && activeCycle === opt.key) {
-                                                            setActiveCycle(firstEnabledCycleKey(nextPricing));
-                                                        } else if (checked && (form.pricing_options?.[activeCycle] === null || form.pricing_options?.[activeCycle] === undefined)) {
-                                                            setActiveCycle(opt.key);
+                                                            setActiveCycle('base');
                                                         }
                                                         setForm((prev) => ({
                                                             ...prev,
@@ -1466,26 +1356,28 @@ export default function AdminVipPage() {
                             const enabledPricingCycles = PRICING_CYCLE_OPTIONS.filter(
                                 (opt) => form.pricing_options?.[opt.key] !== null && form.pricing_options?.[opt.key] !== undefined
                             );
-                            const currentCycleKey = enabledPricingCycles.some((o) => o.key === activeCycle)
-                                ? activeCycle
-                                : (enabledPricingCycles[0]?.key || null);
-                            const activeCycleLabel = currentCycleKey
-                                ? (PRICING_CYCLE_OPTIONS.find((o) => o.key === currentCycleKey)?.label || currentCycleKey)
-                                : 'Döngü Seçilmedi';
-                            const activeOverrideCount = currentCycleKey && activeOverride ? Object.keys(activeOverride).length : 0;
+                            const currentCycleKey = activeCycle === 'base'
+                                ? 'base'
+                                : (enabledPricingCycles.some((o) => o.key === activeCycle)
+                                    ? activeCycle
+                                    : 'base');
+                            const activeCycleLabel = currentCycleKey === 'base'
+                                ? 'Genel (Varsayılan)'
+                                : (PRICING_CYCLE_OPTIONS.find((o) => o.key === currentCycleKey)?.label || currentCycleKey);
+                            const activeOverrideCount = currentCycleKey !== 'base' && activeOverride ? Object.keys(activeOverride).length : 0;
 
                             return (
                                 <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2.5">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
-                                            <h3 className="font-bold text-[14px] text-[#f5c518]">Döngü Bazlı Limit & Codec Ayarları</h3>
+                                            <h3 className="font-bold text-[14px] text-[#f5c518]">Paket &amp; Döngü Bazlı Limit Ayarları</h3>
                                             <p className="text-[11px] text-[#959ca3]">
-                                                {currentCycleKey
-                                                    ? `${activeCycleLabel} döngüsü için limit, özellik yetkisi ve codec ayarlarını düzenliyorsunuz.`
-                                                    : 'Lütfen yukarıdan en az bir fiyatlandırma döngüsü seçin.'}
+                                                {currentCycleKey === 'base'
+                                                    ? 'Tüm döngüler ve mevcut üyeler için varsayılan limit, özellik yetkisi ve codec ayarlarını düzenliyorsunuz.'
+                                                    : `${activeCycleLabel} döngüsü için özel limit, özellik yetkisi ve codec istisnalarını düzenliyorsunuz.`}
                                             </p>
                                         </div>
-                                        {currentCycleKey && activeOverrideCount > 0 && (
+                                        {currentCycleKey !== 'base' && activeOverrideCount > 0 && (
                                             <button
                                                 type="button"
                                                 onClick={() => clearCycleOverrides(currentCycleKey)}
@@ -1496,12 +1388,18 @@ export default function AdminVipPage() {
                                         )}
                                     </div>
                                     <div className="flex flex-wrap gap-1.5 bg-[#0e1518] border border-[#2a343c] p-1.5 rounded-[12px]">
-                                        {enabledPricingCycles.length === 0 ? (
-                                            <span className="px-3 py-1.5 text-[12px] text-[#959ca3]">
-                                                Aktif döngü yok — yukarıdan bir süre işaretleyin.
-                                            </span>
-                                        ) : (
-                                            enabledPricingCycles.map((opt) => {
+                                        <button
+                                            type="button"
+                                            onClick={() => setActiveCycle('base')}
+                                            className={`px-3 py-1.5 rounded-[9px] text-[12px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                                                currentCycleKey === 'base'
+                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                    : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                            }`}
+                                        >
+                                            <span>Genel (Varsayılan)</span>
+                                        </button>
+                                        {enabledPricingCycles.map((opt) => {
                                                 const active = currentCycleKey === opt.key;
                                                 const ovCount = form.cycle_overrides?.[opt.key]
                                                     ? Object.keys(form.cycle_overrides[opt.key]).length
@@ -1531,8 +1429,7 @@ export default function AdminVipPage() {
                                                         )}
                                                     </button>
                                                 );
-                                            })
-                                        )}
+                                            })}
                                     </div>
                                 </div>
                             );
@@ -1779,23 +1676,6 @@ export default function AdminVipPage() {
                                     </div>
                                 </>
                             )}
-                        </div>
-
-                        <div className="border-t border-[#2a343c] pt-4 flex flex-col gap-2">
-                            <div className="flex items-center justify-between">
-                                <h3 className="font-bold text-[13px] text-[#f5c518]">
-                                    Vitrin Özellikleri (Otomatik Önizleme — {PRICING_CYCLE_OPTIONS.find((o) => o.key === activeCycle)?.label || activeCycle})
-                                </h3>
-                                <span className="text-[11px] text-[#959ca3]">Limit ve codec ayarlarından canlı üretilir</span>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 text-[12px] text-[#f9f8ff]">
-                                {previewFeatures.map((feat, i) => (
-                                    <div key={i} className="flex items-center gap-2">
-                                        <Check className="size-3.5 text-[#f5c518] shrink-0" />
-                                        <span>{feat}</span>
-                                    </div>
-                                ))}
-                            </div>
                         </div>
 
                         <div className="flex justify-end gap-3 pt-2 border-t border-[#2a343c]">

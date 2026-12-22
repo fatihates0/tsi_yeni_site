@@ -264,7 +264,12 @@ export default function LimitsPage() {
 
     const downloadQuota = buildActiveQuota(
         usage.download,
-        { daily: 'Günlük İndirme', monthly: 'Aylık İndirme', unlimited: 'Sınırsız İndirme' },
+        {
+            daily: 'Günlük İndirme',
+            weekly: 'Haftalık İndirme',
+            monthly: 'Aylık İndirme',
+            unlimited: 'Sınırsız İndirme',
+        },
         isAdmin
     );
 
@@ -290,18 +295,13 @@ export default function LimitsPage() {
         isAdmin
     );
 
-    const zipQuota = buildActiveQuota(
-        usage.zip,
-        { monthly: 'Aylık ZIP Paketleme', unlimited: 'Sınırsız ZIP Paketleme' },
-        isAdmin
-    );
-
     const zipDownloadQuota = buildActiveQuota(
         usage.zip_download,
         {
-            daily: 'Günlük Paketli ZIP İndirme',
-            monthly: 'Aylık Paketli ZIP İndirme',
-            unlimited: 'Sınırsız Paketli ZIP İndirme',
+            daily: 'Günlük Sezon ZIP İndirme',
+            weekly: 'Haftalık Sezon ZIP İndirme',
+            monthly: 'Aylık Sezon ZIP İndirme',
+            unlimited: 'Sınırsız Sezon ZIP İndirme',
         },
         isAdmin
     );
@@ -443,8 +443,7 @@ export default function LimitsPage() {
                         extraConcurrent={concurrentExtra}
                     />
                     <FeatureLimitCard title="Ses Talebi" icon={MessageSquare} row={requestQuota} />
-                    <FeatureLimitCard title="ZIP Paketleme" icon={Archive} row={zipQuota} />
-                    <FeatureLimitCard title="Paketli ZIP İndirme" icon={FolderDown} row={zipDownloadQuota} />
+                    <FeatureLimitCard title="Sezon ZIP İndirme" icon={FolderDown} row={zipDownloadQuota} />
                 </div>
             )}
         </div>

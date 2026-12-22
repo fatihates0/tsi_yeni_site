@@ -32,9 +32,10 @@ class VipAccessService
         'weekly_request_limit',
         'monthly_request_limit',
         'daily_download_limit',
+        'weekly_download_limit',
         'monthly_download_limit',
-        'monthly_zip_limit',
         'daily_zip_download_limit',
+        'weekly_zip_download_limit',
         'monthly_zip_download_limit',
         'concurrent_convert_limit',
         'max_file_size_mb',
@@ -77,7 +78,7 @@ class VipAccessService
             ? $user->vipPlanRef
             : VipPlan::with('audioCodecs')->find($user->vip_plan_id);
 
-        if (! $plan || ! $plan->is_active) {
+        if (! $plan || ! $plan->is_active || $plan->slug === 'standart-uye') {
             return null;
         }
 
@@ -428,13 +429,12 @@ class VipAccessService
             ],
             'download' => [
                 'daily' => $buildMetric('daily', 'download_used', 'daily_download_limit'),
+                'weekly' => $buildMetric('weekly', 'download_used', 'weekly_download_limit'),
                 'monthly' => $buildMetric('monthly', 'download_used', 'monthly_download_limit', (int) $user->vip_bonus_download),
-            ],
-            'zip' => [
-                'monthly' => $buildMetric('monthly', 'zip_used', 'monthly_zip_limit'),
             ],
             'zip_download' => [
                 'daily' => $buildMetric('daily', 'zip_download_used', 'daily_zip_download_limit'),
+                'weekly' => $buildMetric('weekly', 'zip_download_used', 'weekly_zip_download_limit'),
                 'monthly' => $buildMetric('monthly', 'zip_download_used', 'monthly_zip_download_limit'),
             ],
         ];
@@ -596,7 +596,7 @@ class VipAccessService
         }
 
         $usage = $this->getUsageSnapshot($user)['download'];
-        foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
+        foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
             if ($usage[$p]['effective_limit'] !== null) {
                 if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
                     $this->logDenied($user, $plan, 'download', "{$p}_download_limit_reached", $usage[$p], $ip);
@@ -605,36 +605,6 @@ class VipAccessService
                 }
                 break;
             }
-        }
-
-        return null;
-    }
-
-    public function checkCanCreateSeasonArchive(User $user, ?string $ip = null): ?string
-    {
-        if ($user->role === 'admin') {
-            return null;
-        }
-
-        $plan = $this->resolveEffectivePlan($user);
-        if (! $plan) {
-            $this->logDenied($user, null, 'zip', 'no_active_plan', [], $ip);
-
-            return 'Aktif bir üyelik paketiniz bulunmadığı için sezon ZIP oluşturamazsınız.';
-        }
-
-        $monthly = $this->getUsageSnapshot($user)['zip']['monthly'];
-
-        if ($monthly['effective_limit'] !== null && $monthly['effective_limit'] <= 0) {
-            $this->logDenied($user, $plan, 'zip', 'zip_disabled_for_plan', $monthly, $ip);
-
-            return 'Mevcut paketinizde sezon ZIP oluşturma hakkı bulunmuyor.';
-        }
-
-        if ($monthly['remaining'] !== null && $monthly['remaining'] <= 0) {
-            $this->logDenied($user, $plan, 'zip', 'monthly_zip_limit_reached', $monthly, $ip);
-
-            return "Bu aylık dönemdeki sezon ZIP oluşturma limitiniz ({$monthly['effective_limit']}) dolmuştur.";
         }
 
         return null;
@@ -655,7 +625,7 @@ class VipAccessService
 
         $usage = $this->getUsageSnapshot($user)['zip_download'];
 
-        foreach (['daily' => 'günlük', 'monthly' => 'aylık'] as $p => $label) {
+        foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
             if ($usage[$p]['effective_limit'] !== null) {
                 if ($usage[$p]['effective_limit'] <= 0) {
                     $this->logDenied($user, $plan, 'zip_download', 'zip_download_disabled_for_plan', $usage[$p], $ip);
@@ -685,7 +655,6 @@ class VipAccessService
             'convert' => 'convert_used',
             'request' => 'request_used',
             'download' => 'download_used',
-            'zip' => 'zip_used',
             'zip_download' => 'zip_download_used',
             default => throw new RuntimeException("Unknown VIP usage metric: {$metric}"),
         };
@@ -729,6 +698,10 @@ class VipAccessService
      */
     public function assignPlan(User $user, ?VipPlan $plan, array $options = [], ?User $actor = null): User
     {
+        if ($plan !== null && $plan->slug === 'standart-uye') {
+            throw new RuntimeException('Standart Üye varsayılan temel pakettir, VIP paketi olarak atanamaz.');
+        }
+
         return DB::transaction(function () use ($user, $plan, $options, $actor) {
             $locked = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
             $previousPlanId = $locked->vip_plan_id;
@@ -1380,8 +1353,12 @@ class VipAccessService
         $plan = $this->resolveActivePlan($user);
         $allowedIds = $this->allowedCodecIds($user);
 
+        $status = $user->role === 'admin'
+            ? 'admin'
+            : ($plan === null && $user->vip_status === 'active' ? 'none' : ($user->vip_status ?: 'none'));
+
         return [
-            'status' => $user->role === 'admin' ? 'admin' : ($user->vip_status ?: 'none'),
+            'status' => $status,
             'plan' => $plan ? [
                 'id' => $plan->id,
                 'name' => $plan->name,
