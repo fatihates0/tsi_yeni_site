@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\AuditLogService;
 use App\Services\GatewayClientService;
 use App\Services\GatewaySelectorService;
+use App\Services\GatewayTelemetryService;
 use App\Services\GatewayTokenService;
 use Carbon\CarbonInterface;
 use Illuminate\Http\JsonResponse;
