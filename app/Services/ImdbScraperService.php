@@ -26,10 +26,13 @@ class ImdbScraperService
             $data = $this->fetchFromImdbSuggestion($imdbId);
         }
 
-        // 3. Enrich exact IMDb rating, plot, runtime, genres, director, writers from Cinemeta
+        // 3. Enrich missing fields from OMDb API (if OMDB_API_KEY is configured)
+        $data = $this->enrichFromOmdb($imdbId, $data);
+
+        // 4. Enrich missing fields (rating, plot, runtime, genres, trailer, backdrop) from Cinemeta
         $data = $this->enrichFromCinemeta($imdbId, $data);
 
-        // 4. Enrich full cast (and any missing fields) from Wikidata (movies) or TVMaze (series)
+        // 5. Enrich full cast (and any missing fields) from Wikidata (movies) or TVMaze (series)
         if ($data['type'] === 'series') {
             $data = $this->enrichSeriesFromTvMaze($imdbId, $data);
         } else {
@@ -37,6 +40,10 @@ class ImdbScraperService
         }
 
         unset($data['_has_cinemeta']);
+
+        if (empty($data['duration_text'])) {
+            $data['duration_text'] = $data['type'] === 'series' ? 'Dizi' : '2s 00dk';
+        }
 
         // 5. Translate plot summary to Turkish if it is not already Turkish
         if (! empty($data['description'])) {
@@ -431,13 +438,16 @@ class ImdbScraperService
 
         $poster = $item['i']['imageUrl'] ?? '/assets/figma/84c0ec94d6e945da.png';
 
+        $title = (string) ($item['l'] ?? $imdbId);
+
         return [
             'imdb_id' => $imdbId,
-            'title' => (string) ($item['l'] ?? $imdbId),
+            'title' => $title,
+            'original_title' => $title,
             'type' => $isSeries ? 'series' : 'movie',
             'release_year' => $year,
-            'duration_text' => $isSeries ? 'Dizi' : '2s 00dk',
-            'runtime_minutes' => $isSeries ? 45 : 120,
+            'duration_text' => '',
+            'runtime_minutes' => null,
             'imdb_rating' => null,
             'genres' => [],
             'description' => '',
@@ -447,6 +457,102 @@ class ImdbScraperService
             'poster_url' => $poster,
             'backdrop_url' => $poster,
         ];
+    }
+
+    private function enrichFromOmdb(string $imdbId, array $base): array
+    {
+        $apiKey = trim((string) config('services.omdb.key', ''));
+        if ($apiKey === '') {
+            return $base;
+        }
+
+        try {
+            $res = Http::timeout(8)->get('https://www.omdbapi.com/', [
+                'i' => $imdbId,
+                'plot' => 'full',
+                'apikey' => $apiKey,
+            ]);
+
+            if (! $res->successful()) {
+                return $base;
+            }
+
+            $json = $res->json();
+            if (! is_array($json) || ($json['Response'] ?? '') !== 'True') {
+                return $base;
+            }
+
+            // Reject mismatched OMDb responses
+            if (strtolower((string) ($json['imdbID'] ?? '')) !== $imdbId) {
+                return $base;
+            }
+
+            $clean = static function (mixed $val): ?string {
+                if (! is_string($val) && ! is_numeric($val)) {
+                    return null;
+                }
+                $str = trim((string) $val);
+
+                return ($str === '' || strtoupper($str) === 'N/A') ? null : $str;
+            };
+
+            if ((empty($base['title']) || $base['title'] === $imdbId) && ($title = $clean($json['Title'] ?? null))) {
+                $base['title'] = $title;
+            }
+            if (empty($base['original_title']) && ($title = $clean($json['Title'] ?? null))) {
+                $base['original_title'] = $title;
+            }
+            if (empty($base['release_year']) && ($year = $clean($json['Year'] ?? null))) {
+                $base['release_year'] = $year;
+            }
+            if (empty($base['imdb_rating']) && ($rating = $clean($json['imdbRating'] ?? null)) && is_numeric($rating) && (float) $rating > 0) {
+                $base['imdb_rating'] = round((float) $rating, 1);
+            }
+            if (empty($base['runtime_minutes']) && ($runtime = $clean($json['Runtime'] ?? null)) && preg_match('/(\d+)/', $runtime, $rm)) {
+                $mins = (int) $rm[1];
+                if ($mins > 0) {
+                    $base['runtime_minutes'] = $mins;
+                    $h = intdiv($mins, 60);
+                    $m = $mins % 60;
+                    $base['duration_text'] = $h > 0 ? "{$h}s {$m}dk" : "{$m}dk";
+                }
+            }
+            if (empty($base['genres']) && ($genreRaw = $clean($json['Genre'] ?? null))) {
+                $base['genres'] = $this->mapGenres(array_map('trim', explode(',', $genreRaw)));
+            }
+            if (empty($base['description']) && ($plot = $clean($json['Plot'] ?? null))) {
+                $base['description'] = $plot;
+            }
+            if (empty($base['director_or_creators']) && ($director = $clean($json['Director'] ?? null))) {
+                $base['director_or_creators'] = implode(', ', array_slice(array_map('trim', explode(',', $director)), 0, 3));
+            }
+            if (empty($base['writers']) && ($writer = $clean($json['Writer'] ?? null))) {
+                $base['writers'] = implode(', ', array_slice(array_map('trim', explode(',', $writer)), 0, 3));
+            }
+            if (empty($base['cast_list']) && ($actors = $clean($json['Actors'] ?? null))) {
+                $castList = [];
+                foreach (array_map('trim', explode(',', $actors)) as $actorName) {
+                    if ($actorName !== '') {
+                        $castList[] = [
+                            'name' => $actorName,
+                            'character' => 'Oyuncu',
+                            'photo' => null,
+                        ];
+                    }
+                }
+                if (! empty($castList)) {
+                    $base['cast_list'] = $castList;
+                }
+            }
+            $placeholder = '/assets/figma/84c0ec94d6e945da.png';
+            if ((empty($base['poster_url']) || $base['poster_url'] === $placeholder) && ($poster = $clean($json['Poster'] ?? null)) && str_starts_with($poster, 'http')) {
+                $base['poster_url'] = $poster;
+            }
+        } catch (\Throwable) {
+            // Fall through to Cinemeta / Wikidata / TVMaze
+        }
+
+        return $base;
     }
 
     public function fetchSupplementalMetadata(string $imdbId, string $type = 'movie'): array
@@ -481,20 +587,27 @@ class ImdbScraperService
                 return $base;
             }
 
+            $metaImdbId = strtolower((string) ($meta['imdb_id'] ?? $meta['id'] ?? ''));
+            if ($metaImdbId !== '' && $metaImdbId !== $imdbId) {
+                return $base;
+            }
+
             $base['_has_cinemeta'] = true;
-            $base['title'] = $meta['name'];
+            if (empty($base['title']) || $base['title'] === $imdbId) {
+                $base['title'] = $meta['name'];
+            }
             $base['original_title'] = ($base['original_title'] ?? null) ?: $meta['name'];
 
-            if (! empty($meta['releaseInfo'])) {
+            if (empty($base['release_year']) && ! empty($meta['releaseInfo'])) {
                 $base['release_year'] = (string) $meta['releaseInfo'];
             }
-            if (isset($meta['imdbRating']) && is_numeric($meta['imdbRating'])) {
+            if (empty($base['imdb_rating']) && isset($meta['imdbRating']) && is_numeric($meta['imdbRating'])) {
                 $base['imdb_rating'] = round((float) $meta['imdbRating'], 1);
             }
-            if (! empty($meta['description'])) {
+            if (empty($base['description']) && ! empty($meta['description'])) {
                 $base['description'] = trim((string) $meta['description']);
             }
-            if (! empty($meta['runtime']) && preg_match('/(\d+)/', (string) $meta['runtime'], $rm)) {
+            if (empty($base['runtime_minutes']) && ! empty($meta['runtime']) && preg_match('/(\d+)/', (string) $meta['runtime'], $rm)) {
                 $mins = (int) $rm[1];
                 if ($mins > 0) {
                     $base['runtime_minutes'] = $mins;
@@ -503,13 +616,13 @@ class ImdbScraperService
                     $base['duration_text'] = $h > 0 ? "{$h}s {$m}dk" : "{$m}dk";
                 }
             }
-            if (! empty($meta['genres']) && is_array($meta['genres'])) {
+            if (empty($base['genres']) && ! empty($meta['genres']) && is_array($meta['genres'])) {
                 $base['genres'] = $this->mapGenres($meta['genres']);
             }
-            if (! empty($meta['director']) && is_array($meta['director'])) {
+            if (empty($base['director_or_creators']) && ! empty($meta['director']) && is_array($meta['director'])) {
                 $base['director_or_creators'] = implode(', ', array_slice($meta['director'], 0, 3));
             }
-            if (! empty($meta['writer']) && is_array($meta['writer'])) {
+            if (empty($base['writers']) && ! empty($meta['writer']) && is_array($meta['writer'])) {
                 $base['writers'] = implode(', ', array_slice($meta['writer'], 0, 3));
             }
             if (empty($base['poster_url']) && ! empty($meta['poster'])) {
@@ -676,7 +789,7 @@ SPARQL;
                 return $base;
             }
 
-            if (! empty($show['name'])) {
+            if ((empty($base['title']) || $base['title'] === $imdbId) && ! empty($show['name'])) {
                 $base['title'] = $show['name'];
             }
             if (empty($base['imdb_rating']) && ! empty($show['rating']['average'])) {
