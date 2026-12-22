@@ -21,7 +21,9 @@ use App\Notifications\Vip\VipInstallmentNotification;
 use App\Notifications\Vip\VipMembershipNotification;
 use App\Services\Invitation\InvitationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Transport\ResendTransport;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -236,5 +238,15 @@ class MailAutomationSystemTest extends TestCase
         $this->assertStringContainsString('Matrix (1999)', $mediaMail);
         $this->assertStringContainsString('YeniUye', $redeemMail);
         $this->assertStringContainsString('GW-1', $gatewayMail);
+    }
+
+    public function test_resend_mailer_transport_resolves_when_api_key_is_configured(): void
+    {
+        config(['services.resend.key' => 're_test_123456789']);
+
+        $mailer = Mail::mailer('resend');
+        $transport = $mailer->getSymfonyTransport();
+
+        $this->assertInstanceOf(ResendTransport::class, $transport);
     }
 }
