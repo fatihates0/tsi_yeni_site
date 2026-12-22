@@ -437,10 +437,25 @@ class GatewayAdminController extends Controller
             $status = $client->status($gateway);
             $latencyMs = (int) round((microtime(true) - $startedAt) * 1000);
 
+            $metrics = is_array($status['metrics'] ?? null) ? $status['metrics'] : [];
+            $topLevel = array_filter([
+                'uptime_seconds' => isset($status['uptime_seconds']) ? (int) $status['uptime_seconds'] : null,
+                'active_downloads' => isset($status['active_downloads']) ? (int) $status['active_downloads'] : null,
+                'active_connections' => isset($status['active_connections']) ? (int) $status['active_connections'] : null,
+                'zip_active' => isset($status['zip_active']) ? (int) $status['zip_active'] : null,
+                'analysis_active' => isset($status['analysis_active']) ? (int) $status['analysis_active'] : null,
+            ], static fn ($v): bool => $v !== null);
+
             $gateway->update([
                 'last_heartbeat_at' => now(),
                 'version' => isset($status['version']) ? (string) $status['version'] : $gateway->version,
                 'uptime_seconds' => isset($status['uptime_seconds']) ? (int) $status['uptime_seconds'] : $gateway->uptime_seconds,
+                'metrics_snapshot' => array_merge(
+                    is_array($gateway->metrics_snapshot) ? $gateway->metrics_snapshot : [],
+                    $metrics,
+                    $topLevel,
+                    ['reported_at' => now()->toIso8601String()],
+                ),
             ]);
 
             return response()->json([
