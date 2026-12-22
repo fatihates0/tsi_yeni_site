@@ -374,13 +374,101 @@ class AdminController extends Controller
 
     private function deleteMediaFiles(MediaItem $media): void
     {
+        $mediaDir = app(AudioFileNamer::class)->filesDir($media);
+        $trackIds = $media->tracks->pluck('id')->all();
+
+        $gateways = collect();
         foreach ($media->tracks as $track) {
-            $this->deleteTrackFiles($track);
+            if ($track->gatewayServer) {
+                $gateways->push($track->gatewayServer);
+            }
+            foreach ($track->subtitles as $subtitle) {
+                if ($subtitle->gatewayServer) {
+                    $gateways->push($subtitle->gatewayServer);
+                }
+            }
+        }
+        foreach ($media->pendingSubtitles as $subtitle) {
+            if ($subtitle->gatewayServer) {
+                $gateways->push($subtitle->gatewayServer);
+            }
+        }
+
+        if ($trackIds !== []) {
+            $replicas = GatewayFileReplica::with('gatewayServer')
+                ->where('fileable_type', AudioTrack::class)
+                ->whereIn('fileable_id', $trackIds)
+                ->get();
+            foreach ($replicas as $replica) {
+                if ($replica->gatewayServer) {
+                    $gateways->push($replica->gatewayServer);
+                }
+            }
+        }
+
+        foreach (GatewayServer::where('is_enabled', true)->get() as $enabledGateway) {
+            $gateways->push($enabledGateway);
+        }
+
+        $client = app(GatewayClientService::class);
+        $dirDeletedOnGatewayIds = [];
+
+        foreach ($gateways->unique('id') as $gateway) {
+            if (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret) {
+                continue;
+            }
+            try {
+                $client->deleteDirectory($gateway, $mediaDir);
+                $dirDeletedOnGatewayIds[$gateway->id] = true;
+            } catch (\Throwable $e) {
+                if (! str_contains($e->getMessage(), 'HTTP 404')) {
+                    report($e);
+                }
+                // Fallback for older Gateways without /files/delete-dir: delete every file under $mediaDir/.
+                try {
+                    $listed = $client->listFiles($gateway, $mediaDir.'/', 5000);
+                    foreach ($listed['files'] ?? [] as $file) {
+                        $path = is_array($file) ? ($file['path'] ?? null) : null;
+                        if (is_string($path) && $path !== '') {
+                            try {
+                                $client->deleteFile($gateway, ['path' => $path]);
+                            } catch (\Throwable $inner) {
+                                report($inner);
+                            }
+                        }
+                    }
+                } catch (\Throwable $listErr) {
+                    if (! str_contains($listErr->getMessage(), 'HTTP 404')) {
+                        report($listErr);
+                    }
+                }
+            }
+        }
+
+        foreach ($media->tracks as $track) {
+            foreach ($track->subtitles as $subtitle) {
+                if (! $subtitle->gateway_server_id || ! isset($dirDeletedOnGatewayIds[$subtitle->gateway_server_id])) {
+                    $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
+                }
+            }
+            if (! $track->gateway_server_id || ! isset($dirDeletedOnGatewayIds[$track->gateway_server_id])) {
+                $this->deleteStoredFile($track->gatewayServer, $track->file_path);
+            }
         }
 
         foreach ($media->pendingSubtitles as $subtitle) {
-            $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
+            if (! $subtitle->gateway_server_id || ! isset($dirDeletedOnGatewayIds[$subtitle->gateway_server_id])) {
+                $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
+            }
         }
+
+        if ($trackIds !== []) {
+            GatewayFileReplica::where('fileable_type', AudioTrack::class)
+                ->whereIn('fileable_id', $trackIds)
+                ->delete();
+        }
+
+        Storage::disk('local')->deleteDirectory($mediaDir);
     }
 
     public function mediaScanDisk(int $mediaId, MediaDiskScanner $scanner): JsonResponse

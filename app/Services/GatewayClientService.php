@@ -130,6 +130,14 @@ class GatewayClientService
     }
 
     /**
+     * @return array<string, mixed>
+     */
+    public function deleteDirectory(GatewayServer $gateway, string $path): array
+    {
+        return $this->post($gateway, '/internal/v1/files/delete-dir', ['path' => $path]);
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */

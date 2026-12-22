@@ -1182,6 +1182,7 @@ class GatewayIntegrationTest extends TestCase
         ]);
 
         Http::fake([
+            '127.0.0.1:18080/internal/v1/files/delete-dir' => Http::response(['ok' => true], 200),
             '127.0.0.1:18080/internal/v1/files/delete' => Http::response(['ok' => true], 200),
         ]);
 
@@ -1197,12 +1198,8 @@ class GatewayIntegrationTest extends TestCase
         ]);
         $this->assertDatabaseCount('gateway_pending_deletions', 0);
 
-        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
-            && $req['path'] === 'files/tt1112223/delete-me.ac3');
-        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
-            && $req['path'] === 'files/tt1112223/delete-me.srt');
-        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
-            && $req['path'] === 'files/tt1112223/pending.srt');
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete-dir')
+            && $req['path'] === 'files/tt1112223');
     }
 
     public function test_convert_job_dispatches_to_gateway_and_completes_via_callback(): void
