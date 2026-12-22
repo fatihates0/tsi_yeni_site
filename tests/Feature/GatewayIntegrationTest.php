@@ -14,6 +14,7 @@ use App\Models\GatewayPendingDeletion;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SeasonArchive;
+use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Models\VipPlan;
 use App\Services\AudioConversionRules;
@@ -1130,20 +1131,20 @@ class GatewayIntegrationTest extends TestCase
         $this->assertStringStartsWith('https://gw1.example.com/dl/v1.', (string) $zipGet->headers->get('Location'));
     }
 
-    public function test_media_destroy_queues_48h_delayed_gateway_deletion_and_cancels_if_readded(): void
+    public function test_media_destroy_immediately_deletes_gateway_files_subtitles_and_replicas(): void
     {
         $admin = $this->createAdmin();
         $gw = $this->createActiveGateway();
 
-        $media1 = MediaItem::create([
+        $media = MediaItem::create([
             'title' => 'Delete Me',
             'slug' => 'delete-me',
-            'type' => 'movie',
+            'type' => 'series',
             'imdb_id' => 'tt1112223',
             'status' => 'published',
         ]);
-        AudioTrack::create([
-            'media_item_id' => $media1->id,
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
             'gateway_server_id' => $gw->id,
             'title' => '5.1 AC3',
             'codec' => 'AC3',
@@ -1154,72 +1155,54 @@ class GatewayIntegrationTest extends TestCase
             'probe_status' => 'done',
             'probe_progress' => 100,
         ]);
-
-        $media2 = MediaItem::create([
-            'title' => 'Readd Me',
-            'slug' => 'readd-me',
-            'type' => 'movie',
-            'imdb_id' => 'tt4445556',
-            'status' => 'published',
-        ]);
-        AudioTrack::create([
-            'media_item_id' => $media2->id,
+        $trackSub = TrackSubtitle::create([
+            'audio_track_id' => $track->id,
+            'media_item_id' => $media->id,
             'gateway_server_id' => $gw->id,
-            'title' => '5.1 AC3',
-            'codec' => 'AC3',
-            'channels' => '5.1',
-            'bitrate' => '640 kbps',
-            'file_name' => 'readd-me.ac3',
-            'file_path' => 'files/tt4445556/readd-me.ac3',
-            'probe_status' => 'done',
-            'probe_progress' => 100,
+            'file_name' => 'delete-me.srt',
+            'original_file_name' => 'delete-me.srt',
+            'file_path' => 'files/tt1112223/delete-me.srt',
+            'extension' => 'srt',
+        ]);
+        $pendingSub = TrackSubtitle::create([
+            'audio_track_id' => null,
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gw->id,
+            'file_name' => 'pending.srt',
+            'original_file_name' => 'pending.srt',
+            'file_path' => 'files/tt1112223/pending.srt',
+            'extension' => 'srt',
+        ]);
+        GatewayFileReplica::create([
+            'gateway_server_id' => $gw->id,
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
+            'file_path' => 'files/tt1112223/delete-me.ac3',
+            'status' => 'ready',
         ]);
 
         Http::fake([
             '127.0.0.1:18080/internal/v1/files/delete' => Http::response(['ok' => true], 200),
         ]);
 
-        $this->actingAs($admin)->deleteJson("/api/admin/media/{$media1->id}")->assertOk();
-        $this->actingAs($admin)->deleteJson("/api/admin/media/{$media2->id}")->assertOk();
+        $this->actingAs($admin)->deleteJson("/api/admin/media/{$media->id}")->assertOk();
 
-        $this->assertDatabaseHas('gateway_pending_deletions', [
-            'file_path' => 'files/tt1112223/delete-me.ac3',
-            'status' => 'pending',
+        $this->assertDatabaseMissing('media_items', ['id' => $media->id]);
+        $this->assertDatabaseMissing('audio_tracks', ['id' => $track->id]);
+        $this->assertDatabaseMissing('track_subtitles', ['id' => $trackSub->id]);
+        $this->assertDatabaseMissing('track_subtitles', ['id' => $pendingSub->id]);
+        $this->assertDatabaseMissing('gateway_file_replicas', [
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
         ]);
-
-        // Before 48h: running command must not delete anything.
-        $this->artisan('gateway:clean-pending-deletions')->assertSuccessful();
-        Http::assertNothingSent();
-
-        // Re-add media2 (same imdb_id) within 48h.
-        MediaItem::create([
-            'title' => 'Readd Me',
-            'slug' => 'readd-me-v2',
-            'type' => 'movie',
-            'imdb_id' => 'tt4445556',
-            'status' => 'published',
-        ]);
-
-        // Fast-forward delete_after past 48h.
-        GatewayPendingDeletion::query()->update([
-            'delete_after' => now()->subMinute(),
-        ]);
-
-        $this->artisan('gateway:clean-pending-deletions')->assertSuccessful();
+        $this->assertDatabaseCount('gateway_pending_deletions', 0);
 
         Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
             && $req['path'] === 'files/tt1112223/delete-me.ac3');
-        Http::assertNotSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
-            && $req['path'] === 'files/tt4445556/readd-me.ac3');
-
-        $this->assertDatabaseHas('gateway_pending_deletions', [
-            'file_path' => 'files/tt1112223/delete-me.ac3',
-            'status' => 'deleted',
-        ]);
-        $this->assertDatabaseHas('gateway_pending_deletions', [
-            'file_path' => 'files/tt4445556/readd-me.ac3',
-            'status' => 'cancelled',
-        ]);
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && $req['path'] === 'files/tt1112223/delete-me.srt');
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && $req['path'] === 'files/tt1112223/pending.srt');
     }
 
     public function test_convert_job_dispatches_to_gateway_and_completes_via_callback(): void

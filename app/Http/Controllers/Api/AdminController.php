@@ -17,7 +17,6 @@ use App\Models\ConversionJob;
 use App\Models\DownloadLog;
 use App\Models\FpsProfile;
 use App\Models\GatewayFileReplica;
-use App\Models\GatewayPendingDeletion;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\SupportMessage;
@@ -351,10 +350,14 @@ class AdminController extends Controller
 
     public function mediaDestroy(int $id): JsonResponse
     {
-        $media = MediaItem::with(['tracks.subtitles'])->findOrFail($id);
+        $media = MediaItem::with([
+            'tracks.gatewayServer',
+            'tracks.subtitles.gatewayServer',
+            'pendingSubtitles.gatewayServer',
+        ])->findOrFail($id);
         $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
 
-        $this->queuePendingGatewayDeletions($media);
+        $this->deleteMediaFiles($media);
         $media->delete();
 
         $this->auditLog->log(
@@ -366,49 +369,17 @@ class AdminController extends Controller
             oldValues: $oldValues,
         );
 
-        return response()->json(['message' => 'Ses paketi silindi. Gateway dosyaları 48 saat içinde tekrar eklenmezse silinecektir.']);
+        return response()->json(['message' => 'Ses paketi ve ilgili dosyalar silindi.']);
     }
 
-    private function queuePendingGatewayDeletions(MediaItem $media): void
+    private function deleteMediaFiles(MediaItem $media): void
     {
-        $deleteAfter = now()->addHours(48);
-        $seen = [];
-        $push = function (?int $gatewayId, ?string $path) use (&$seen, $media, $deleteAfter): void {
-            if (! $gatewayId || ! $path) {
-                return;
-            }
-            $key = $gatewayId.'|'.$path;
-            if (isset($seen[$key])) {
-                return;
-            }
-            $seen[$key] = true;
-            GatewayPendingDeletion::create([
-                'gateway_server_id' => $gatewayId,
-                'media_item_id' => $media->id,
-                'imdb_id' => $media->imdb_id ?: null,
-                'slug' => $media->slug ?: null,
-                'file_path' => $path,
-                'status' => 'pending',
-                'delete_after' => $deleteAfter,
-            ]);
-        };
-
-        $trackMap = $media->tracks->keyBy('id');
         foreach ($media->tracks as $track) {
-            $push($track->gateway_server_id, $track->file_path);
-            foreach ($track->subtitles as $subtitle) {
-                $push($subtitle->gateway_server_id, $subtitle->file_path);
-            }
+            $this->deleteTrackFiles($track);
         }
 
-        if ($trackMap->isNotEmpty()) {
-            $replicas = GatewayFileReplica::where('fileable_type', AudioTrack::class)
-                ->whereIn('fileable_id', $trackMap->keys())
-                ->get();
-            foreach ($replicas as $replica) {
-                $track = $trackMap->get($replica->fileable_id);
-                $push($replica->gateway_server_id, $replica->file_path ?: $track?->file_path);
-            }
+        foreach ($media->pendingSubtitles as $subtitle) {
+            $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
         }
     }
 
@@ -1483,33 +1454,52 @@ class AdminController extends Controller
     private function deleteTrackFiles(AudioTrack $track): void
     {
         foreach ($track->subtitles as $subtitle) {
-            if ($subtitle->file_path) {
-                if ($subtitle->gatewayServer && $subtitle->gatewayServer->effectiveBaseUrl() && $subtitle->gatewayServer->api_secret) {
-                    try {
-                        app(GatewayClientService::class)->deleteFile($subtitle->gatewayServer, ['path' => $subtitle->file_path]);
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-                } else {
-                    Storage::disk('local')->delete($subtitle->file_path);
-                }
-            }
+            $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
         }
+
+        $deletedTargets = [];
         if ($track->file_path) {
             if ($track->gatewayServer && $track->gatewayServer->effectiveBaseUrl() && $track->gatewayServer->api_secret) {
-                try {
-                    app(GatewayClientService::class)->deleteFile($track->gatewayServer, [
-                        'path' => $track->file_path,
-                    ]);
-                } catch (\Throwable $e) {
-                    report($e);
-                }
-                GatewayFileReplica::where('fileable_type', $track->getMorphClass())
-                    ->where('fileable_id', $track->id)
-                    ->delete();
-            } else {
-                Storage::disk('local')->delete($track->file_path);
+                $deletedTargets[$track->gatewayServer->id.'|'.$track->file_path] = true;
             }
+            $this->deleteStoredFile($track->gatewayServer, $track->file_path);
+        }
+
+        $replicas = GatewayFileReplica::with('gatewayServer')
+            ->where('fileable_type', $track->getMorphClass())
+            ->where('fileable_id', $track->id)
+            ->get();
+
+        foreach ($replicas as $replica) {
+            $replicaPath = $replica->file_path ?: $track->file_path;
+            $key = $replica->gateway_server_id.'|'.$replicaPath;
+            if ($replicaPath && $replica->gatewayServer && ! isset($deletedTargets[$key])) {
+                $deletedTargets[$key] = true;
+                $this->deleteStoredFile($replica->gatewayServer, $replicaPath);
+            }
+        }
+
+        if ($replicas->isNotEmpty()) {
+            GatewayFileReplica::where('fileable_type', $track->getMorphClass())
+                ->where('fileable_id', $track->id)
+                ->delete();
+        }
+    }
+
+    private function deleteStoredFile(?GatewayServer $gateway, ?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+
+        if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
+            try {
+                app(GatewayClientService::class)->deleteFile($gateway, ['path' => $path]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        } else {
+            Storage::disk('local')->delete($path);
         }
     }
 
