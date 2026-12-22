@@ -20,13 +20,18 @@ class ListMediaAudioAddedNotification extends BaseQueuedMailNotification
         parent::__construct();
 
         $this->title = 'Yeni Ses Dosyası Eklendi';
-        $this->message = $newTracksCount === 1
-            ? "Listenizdeki ‘{$media->title}’ içeriğine yeni ses dosyası eklendi."
-            : "Listenizdeki ‘{$media->title}’ içeriğine {$newTracksCount} yeni ses dosyası eklendi.";
+        $this->message = self::formatMessage($media->title, $newTracksCount);
 
         $prefix = $media->type === 'series' ? '/series/' : '/movie/';
         $this->url = $prefix.($media->slug ?: $media->id);
         $this->mediaItemId = $media->id;
+    }
+
+    public static function formatMessage(string $mediaTitle, int $count): string
+    {
+        return $count === 1
+            ? "Listenizdeki ‘{$mediaTitle}’ içeriğine yeni ses dosyası eklendi."
+            : "Listenizdeki ‘{$mediaTitle}’ içeriğine {$count} yeni ses dosyası eklendi.";
     }
 
     public readonly int $mediaItemId;

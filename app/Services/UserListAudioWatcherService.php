@@ -106,7 +106,33 @@ class UserListAudioWatcherService
         });
 
         foreach ($notificationsToSend as $entry) {
-            $entry['user']->notify(new ListMediaAudioAddedNotification($media, $entry['count']));
+            $this->sendOrCoalesceNotification($entry['user'], $media, $entry['count']);
         }
+    }
+
+    private function sendOrCoalesceNotification(User $user, MediaItem $media, int $newCount): void
+    {
+        $existingUnread = $user->unreadNotifications()
+            ->where('type', ListMediaAudioAddedNotification::class)
+            ->latest()
+            ->get()
+            ->first(fn ($notification): bool => (int) ($notification->data['media_item_id'] ?? 0) === $media->id);
+
+        if ($existingUnread) {
+            $previousCount = max(1, (int) ($existingUnread->data['new_tracks_count'] ?? 1));
+            $totalCount = $previousCount + $newCount;
+            $data = $existingUnread->data;
+            $data['new_tracks_count'] = $totalCount;
+            $data['message'] = ListMediaAudioAddedNotification::formatMessage($media->title, $totalCount);
+
+            $existingUnread->forceFill([
+                'data' => $data,
+                'created_at' => now(),
+            ])->save();
+
+            return;
+        }
+
+        $user->notify(new ListMediaAudioAddedNotification($media, $newCount));
     }
 }

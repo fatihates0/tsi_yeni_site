@@ -477,9 +477,6 @@ export default function ListsPage() {
                                             </button>
                                         ))}
                                     </div>
-                                    <span className="text-[11px] text-[#7b848c]">
-                                        İndirme kotanızı etkilemez · Yeni ses dosyalarında otomatik bildirim
-                                    </span>
                                 </div>
                             </div>
 

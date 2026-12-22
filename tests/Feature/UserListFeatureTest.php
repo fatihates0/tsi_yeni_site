@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\MediaAudioTracksUpdated;
-use App\Listeners\SyncAndNotifyListWatchers;
+use App\Jobs\ProcessListMediaAudioNotificationJob;
 use App\Models\AudioTrack;
 use App\Models\DownloadListItem;
 use App\Models\DownloadLog;
@@ -15,6 +15,7 @@ use App\Notifications\ListMediaAudioAddedNotification;
 use App\Services\UserListAudioWatcherService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -156,8 +157,8 @@ class UserListFeatureTest extends TestCase
             'known_audio_track_ids' => [$initialTrack->id],
         ]);
 
-        // Listener must be queued
-        $this->assertContains(ShouldQueue::class, class_implements(SyncAndNotifyListWatchers::class));
+        // Queued job must implement ShouldQueue
+        $this->assertContains(ShouldQueue::class, class_implements(ProcessListMediaAudioNotificationJob::class));
 
         // Add 1 new ready track (runs synchronously in testing queue)
         $newTrack = $this->createTrack($media, 'done', '2');
@@ -261,5 +262,61 @@ class UserListFeatureTest extends TestCase
         // Muted list still gets its snapshot synced so re-enabling notifications later won't trigger stale alerts
         $this->assertSame(2, UserListItem::where('user_list_id', $mutedList->id)->first()->known_audio_track_count);
         $this->assertSame([$track1->id, $track3->id], UserListItem::where('user_list_id', $mutedList->id)->first()->known_audio_track_ids);
+    }
+
+    public function test_debounced_job_ignores_stale_tokens_and_coalesces_unread_notifications(): void
+    {
+        $user = User::factory()->create(['mail_preferences' => ['media_ready' => false]]);
+        $media = $this->createMedia('The Boys', 'series');
+        $initialTracks = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $initialTracks[] = $this->createTrack($media, 'done', (string) $i);
+        }
+
+        $list = UserList::create([
+            'user_id' => $user->id,
+            'name' => 'Takip Ettiğim Diziler',
+            'notifications_enabled' => true,
+        ]);
+
+        UserListItem::create([
+            'user_list_id' => $list->id,
+            'media_item_id' => $media->id,
+            'known_audio_track_count' => 10,
+            'known_audio_track_ids' => array_map(fn (AudioTrack $t): int => $t->id, $initialTracks),
+        ]);
+
+        // Simulate 10 more episodes uploaded in a batch (events silenced to simulate delayed queue)
+        Event::fake([MediaAudioTracksUpdated::class]);
+        for ($i = 11; $i <= 20; $i++) {
+            $this->createTrack($media, 'done', (string) $i);
+        }
+
+        // Set debounce token to latest; stale job must be ignored
+        Cache::put(ProcessListMediaAudioNotificationJob::debounceCacheKey($media->id), 'latest-token', now()->addMinutes(5));
+
+        (new ProcessListMediaAudioNotificationJob($media->id, 'stale-token'))
+            ->handle(app(UserListAudioWatcherService::class));
+
+        $this->assertSame(0, $user->unreadNotifications()->count());
+
+        // Latest token processes all 10 new episodes in ONE notification
+        (new ProcessListMediaAudioNotificationJob($media->id, 'latest-token'))
+            ->handle(app(UserListAudioWatcherService::class));
+
+        $this->assertSame(1, $user->unreadNotifications()->count());
+        $firstNotif = $user->unreadNotifications()->first();
+        $this->assertSame(10, $firstNotif->data['new_tracks_count']);
+        $this->assertSame('Listenizdeki ‘The Boys’ içeriğine 10 yeni ses dosyası eklendi.', $firstNotif->data['message']);
+
+        // If 2 more episodes arrive before user reads the notification, it coalesces into the same unread row
+        $this->createTrack($media, 'done', '21');
+        $this->createTrack($media, 'done', '22');
+        app(UserListAudioWatcherService::class)->syncMediaAndNotify($media->id);
+
+        $this->assertSame(1, $user->unreadNotifications()->count());
+        $coalesced = $user->unreadNotifications()->first();
+        $this->assertSame(12, $coalesced->data['new_tracks_count']);
+        $this->assertSame('Listenizdeki ‘The Boys’ içeriğine 12 yeni ses dosyası eklendi.', $coalesced->data['message']);
     }
 }

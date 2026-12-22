@@ -3,20 +3,25 @@
 namespace App\Listeners;
 
 use App\Events\MediaAudioTracksUpdated;
-use App\Services\UserListAudioWatcherService;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Queue\InteractsWithQueue;
+use App\Jobs\ProcessListMediaAudioNotificationJob;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
-class SyncAndNotifyListWatchers implements ShouldQueue
+class SyncAndNotifyListWatchers
 {
-    use InteractsWithQueue;
-
-    public int $tries = 3;
-
-    public function __construct(private readonly UserListAudioWatcherService $watcherService) {}
+    public const int DEBOUNCE_SECONDS = 60;
 
     public function handle(MediaAudioTracksUpdated $event): void
     {
-        $this->watcherService->syncMediaAndNotify($event->mediaItemId);
+        $token = Str::uuid()->toString();
+
+        Cache::put(
+            ProcessListMediaAudioNotificationJob::debounceCacheKey($event->mediaItemId),
+            $token,
+            now()->addMinutes(15),
+        );
+
+        ProcessListMediaAudioNotificationJob::dispatch($event->mediaItemId, $token)
+            ->delay(now()->addSeconds(self::DEBOUNCE_SECONDS));
     }
 }
