@@ -399,7 +399,7 @@ export default function VipPlansPage() {
                         }),
                     },
                     {
-                        label: 'Sezon ZIP İndirme',
+                        label: 'ZIP Dosya İndirme',
                         render: (cfg) => formatQuotaCell({
                             daily: cfg.daily_zip_download_limit,
                             weekly: cfg.weekly_zip_download_limit,

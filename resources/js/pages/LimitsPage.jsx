@@ -298,10 +298,10 @@ export default function LimitsPage() {
     const zipDownloadQuota = buildActiveQuota(
         usage.zip_download,
         {
-            daily: 'Günlük Sezon ZIP İndirme',
-            weekly: 'Haftalık Sezon ZIP İndirme',
-            monthly: 'Aylık Sezon ZIP İndirme',
-            unlimited: 'Sınırsız Sezon ZIP İndirme',
+            daily: 'Günlük ZIP Dosya İndirme',
+            weekly: 'Haftalık ZIP Dosya İndirme',
+            monthly: 'Aylık ZIP Dosya İndirme',
+            unlimited: 'Sınırsız ZIP Dosya İndirme',
         },
         isAdmin
     );
@@ -443,7 +443,7 @@ export default function LimitsPage() {
                         extraConcurrent={concurrentExtra}
                     />
                     <FeatureLimitCard title="Ses Talebi" icon={MessageSquare} row={requestQuota} />
-                    <FeatureLimitCard title="Sezon ZIP İndirme" icon={FolderDown} row={zipDownloadQuota} />
+                    <FeatureLimitCard title="ZIP Dosya İndirme" icon={FolderDown} row={zipDownloadQuota} />
                 </div>
             )}
         </div>

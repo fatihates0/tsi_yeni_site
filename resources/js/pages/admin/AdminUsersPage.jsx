@@ -95,7 +95,7 @@ const QUOTA_LIMIT_GROUPS = [
         ],
     },
     {
-        title: 'Sezon ZIP İndirme',
+        title: 'ZIP Dosya İndirme',
         fields: [
             { key: 'daily_zip_download_limit', label: 'Günlük ZIP İndirme', min: 0 },
             { key: 'weekly_zip_download_limit', label: 'Haftalık ZIP İndirme', min: 0 },
@@ -1060,7 +1060,7 @@ export default function AdminUsersPage() {
                                                             : '—'}
                                                 </div>
                                                 <div className="text-[11px] text-[#959ca3] mt-0.5">
-                                                    Sezon ZIP İndirme: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip_download?.monthly)}</strong>
+                                                    ZIP Dosya İndirme: <strong className="text-[#f9f8ff]">{fmtUsage(vipDetail.vip_summary.usage.zip_download?.monthly)}</strong>
                                                 </div>
                                             </div>
                                         </div>
