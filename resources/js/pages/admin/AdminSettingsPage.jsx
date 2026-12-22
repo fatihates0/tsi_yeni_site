@@ -34,7 +34,7 @@ export default function AdminSettingsPage() {
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
     const [status, setStatus] = useState(null);
-    const [loading, setLoading] = useState(true);
+    const [loading, setLoading] = useState(false);
     const [installing, setInstalling] = useState(false);
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState(null);
@@ -57,7 +57,6 @@ export default function AdminSettingsPage() {
     };
 
     useEffect(() => {
-        loadStatus();
         api.get('/settings/site')
             .then((res) => {
                 if (res.data?.carousel_version === 'v2' || res.data?.carousel_version === 'v1') {
@@ -283,7 +282,7 @@ export default function AdminSettingsPage() {
             subtitle="ffprobe, ffmpeg, PHP eklentileri ve sıfır sunucu gereksinimlerini kontrol edin ve tek tıkla kurun"
         >
             <div className="flex items-center justify-between gap-3 flex-wrap">
-                {status && (
+                {status ? (
                     <div
                         className={`flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-semibold border ${
                             status.healthy
@@ -303,15 +302,20 @@ export default function AdminSettingsPage() {
                             </>
                         )}
                     </div>
+                ) : (
+                    <div className="flex items-center gap-2.5 px-4 py-2.5 rounded-[14px] text-[13px] font-medium border bg-[#161e24] border-[#2a343c] text-[#959ca3]">
+                        <Terminal className="size-4 text-[#f5c518]" />
+                        Sistem bileşenleri henüz kontrol edilmedi — Kontrol etmek için sağdaki butona tıklayın
+                    </div>
                 )}
 
                 <button
                     onClick={loadStatus}
                     disabled={loading}
-                    className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] text-[13px] font-medium px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer"
+                    className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] text-[13px] font-medium px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                     <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
-                    Yeniden Kontrol Et
+                    {loading ? 'Kontrol Ediliyor...' : status ? 'Yeniden Kontrol Et' : 'Bileşenleri Kontrol Et'}
                 </button>
             </div>
 
