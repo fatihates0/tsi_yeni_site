@@ -682,8 +682,12 @@ class GatewayAdminController extends Controller
         ]);
     }
 
-    public function trafficSummary(): JsonResponse
+    public function trafficSummary(Request $request, GatewayClientService $client, GatewayTelemetryService $telemetry): JsonResponse
     {
+        if ($request->boolean('live')) {
+            $this->syncLiveDownloads($client, $telemetry);
+        }
+
         $aggregate = static function (CarbonInterface $since): array {
             $row = GatewayTrafficStat::whereNull('user_id')
                 ->where('stat_date', '>=', $since->toDateString())
@@ -740,8 +744,12 @@ class GatewayAdminController extends Controller
         ]);
     }
 
-    public function activeDownloads(Request $request): JsonResponse
+    public function activeDownloads(Request $request, GatewayClientService $client, GatewayTelemetryService $telemetry): JsonResponse
     {
+        if ($request->boolean('live')) {
+            $this->syncLiveDownloads($client, $telemetry);
+        }
+
         $query = GatewayActiveDownload::with([
             'gatewayServer:id,name,uuid,status',
             'user:id,name,email,vip_plan',
@@ -771,6 +779,30 @@ class GatewayAdminController extends Controller
         return response()->json([
             'data' => $query->limit(200)->get(),
         ]);
+    }
+
+    private function syncLiveDownloads(GatewayClientService $client, GatewayTelemetryService $telemetry): void
+    {
+        if (! Cache::add('gateway_live_downloads_sync', true, now()->addSeconds(2))) {
+            return;
+        }
+
+        $gateways = GatewayServer::query()
+            ->where('status', '!=', GatewayServer::STATUS_PASSIVE)
+            ->get();
+
+        foreach ($gateways as $gateway) {
+            if (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret) {
+                continue;
+            }
+            try {
+                $res = $client->activeDownloads($gateway);
+                $rows = is_array($res['data'] ?? null) ? $res['data'] : [];
+                $telemetry->recordTelemetry($gateway, ['active_downloads' => $rows]);
+            } catch (Throwable) {
+                // Keep last known rows when gateway is unreachable.
+            }
+        }
     }
 
     public function terminateDownload(Request $request, string $id, GatewayClientService $client): JsonResponse

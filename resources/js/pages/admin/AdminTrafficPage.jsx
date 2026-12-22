@@ -138,8 +138,8 @@ export default function AdminTrafficPage() {
             const qs = params.toString();
 
             const [sumRes, dlRes] = await Promise.all([
-                api.get('/admin/traffic/summary').catch(() => null),
-                api.get(`/admin/traffic/downloads${qs ? `?${qs}` : ''}`),
+                api.get('/admin/traffic/summary?live=1').catch(() => null),
+                api.get(`/admin/traffic/downloads?live=1${qs ? `&${qs}` : ''}`),
             ]);
             if (sumRes) setSummary(sumRes);
             setDownloads(dlRes.data || []);
