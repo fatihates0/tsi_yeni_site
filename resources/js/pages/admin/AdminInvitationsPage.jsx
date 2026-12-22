@@ -50,6 +50,7 @@ export default function AdminInvitationsPage() {
     // Balances & Bulk Grant
     const [userQuery, setUserQuery] = useState('');
     const [foundUsers, setFoundUsers] = useState([]);
+    const [userSearched, setUserSearched] = useState(false);
     const [selectedUser, setSelectedUser] = useState(null);
     const [balanceForm, setBalanceForm] = useState({ action: 'grant', amount: 1, reason: '' });
     const [vipPlans, setVipPlans] = useState([]);
@@ -195,6 +196,7 @@ export default function AdminInvitationsPage() {
         try {
             const res = await api.get(`/admin/users?search=${encodeURIComponent(userQuery.trim())}`);
             setFoundUsers(res.data || res.users?.data || []);
+            setUserSearched(true);
         } catch (err) {
             notify(err.message || 'Kullanıcı araması başarısız.', 'error');
         }
@@ -216,7 +218,7 @@ export default function AdminInvitationsPage() {
             const res = await api.post(`/admin/invitations/users/${selectedUser.id}/balance`, {
                 action: balanceForm.action,
                 amount: Number(balanceForm.amount) || 1,
-                reason: balanceForm.reason,
+                reason: balanceForm.reason.trim() || 'Yönetici tarafından güncellendi',
             });
             notify(res.message);
             setBalanceForm({ action: 'grant', amount: 1, reason: '' });
@@ -561,18 +563,30 @@ export default function AdminInvitationsPage() {
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         <div className="rounded-[14px] bg-[#141d21] border border-[#243038] p-5 flex flex-col gap-4">
                             <h3 className="text-[16px] font-semibold">Kullanıcı Bazlı Hak & Engel Yönetimi</h3>
-                            <div className="flex gap-2">
+                            <form
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    searchUsers();
+                                }}
+                                className="flex gap-2"
+                            >
                                 <input
                                     type="text"
                                     value={userQuery}
-                                    onChange={(e) => setUserQuery(e.target.value)}
+                                    onChange={(e) => {
+                                        setUserQuery(e.target.value);
+                                        setUserSearched(false);
+                                    }}
                                     placeholder="Kullanıcı adı veya e-posta ara..."
                                     className="flex-1 bg-[#1b262c] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[13px]"
                                 />
-                                <button type="button" onClick={searchUsers} className="px-3.5 py-2 rounded-[10px] bg-[#f5c518] text-[#0e1518] font-bold text-[13px] cursor-pointer">
+                                <button type="submit" className="px-3.5 py-2 rounded-[10px] bg-[#f5c518] text-[#0e1518] font-bold text-[13px] cursor-pointer">
                                     <Search className="size-4" />
                                 </button>
-                            </div>
+                            </form>
+                            {userSearched && foundUsers.length === 0 && (
+                                <div className="text-[12px] text-[#959ca3]">Eşleşen üye bulunamadı.</div>
+                            )}
                             {foundUsers.length > 0 && (
                                 <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
                                     {foundUsers.map((u) => (
@@ -618,11 +632,9 @@ export default function AdminInvitationsPage() {
                                     </div>
                                     <input
                                         type="text"
-                                        required
-                                        minLength={3}
                                         value={balanceForm.reason}
                                         onChange={(e) => setBalanceForm((f) => ({ ...f, reason: e.target.value }))}
-                                        placeholder="İşlem gerekçesi (zorunlu)..."
+                                        placeholder="İşlem gerekçesi (opsiyonel)..."
                                         className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]"
                                     />
                                     <button type="submit" className="px-4 py-2 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold text-[13px] cursor-pointer">

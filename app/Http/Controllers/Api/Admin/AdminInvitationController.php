@@ -134,29 +134,33 @@ class AdminInvitationController extends Controller
         $validated = $request->validate([
             'action' => ['required', 'in:grant,deduct,reset,block,unblock'],
             'amount' => ['nullable', 'integer', 'min:1', 'max:10000'],
-            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         $target = User::findOrFail($userId);
         $actor = $request->user();
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        if ($reason === '') {
+            $reason = 'Yönetici tarafından güncellendi';
+        }
 
         switch ($validated['action']) {
             case 'grant':
                 $amount = (int) ($validated['amount'] ?? 0);
-                $this->balanceService->grant($target, $amount, $actor, $validated['reason']);
+                $this->balanceService->grant($target, $amount, $actor, $reason);
                 break;
             case 'deduct':
                 $amount = (int) ($validated['amount'] ?? 0);
-                $this->balanceService->deduct($target, $amount, $actor, $validated['reason']);
+                $this->balanceService->deduct($target, $amount, $actor, $reason);
                 break;
             case 'reset':
-                $this->balanceService->reset($target, $actor, $validated['reason']);
+                $this->balanceService->reset($target, $actor, $reason);
                 break;
             case 'block':
-                $this->balanceService->setUserBlocked($target, true, $actor, $validated['reason']);
+                $this->balanceService->setUserBlocked($target, true, $actor, $reason);
                 break;
             case 'unblock':
-                $this->balanceService->setUserBlocked($target, false, $actor, $validated['reason']);
+                $this->balanceService->setUserBlocked($target, false, $actor, $reason);
                 break;
         }
 

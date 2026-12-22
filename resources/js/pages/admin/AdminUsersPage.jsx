@@ -125,6 +125,7 @@ export default function AdminUsersPage() {
     const { user: currentUser, notify } = useApp();
     const { hasPermission, hasAnyPermission } = usePermission();
     const canManageVip = hasAnyPermission(['vip.users.assign', 'vip.users.overrides', 'vip.installments.manage']);
+    const canManageInvitations = hasPermission('invitations.balance.manage');
     const canEditUsers = hasPermission('users.edit');
     const canBanUsers = hasPermission('users.ban');
     const canDeleteUsers = hasPermission('users.delete');
@@ -180,12 +181,15 @@ export default function AdminUsersPage() {
     });
     const [showDetailPassword, setShowDetailPassword] = useState(false);
     const [savingDetail, setSavingDetail] = useState(false);
+    const [inviteForm, setInviteForm] = useState({ action: 'grant', amount: 1, reason: '' });
+    const [savingInvite, setSavingInvite] = useState(false);
 
     const openDetailModal = async (u) => {
         setDetailTarget(u);
         setDetailData(null);
         setDetailLoading(true);
         setShowDetailPassword(false);
+        setInviteForm({ action: 'grant', amount: 1, reason: '' });
         try {
             const res = await api.get(`/admin/users/${u.id}`);
             setDetailData(res.user);
@@ -235,6 +239,29 @@ export default function AdminUsersPage() {
             notify(err.message || 'Kullanıcı güncellenemedi.', 'error');
         } finally {
             setSavingDetail(false);
+        }
+    };
+
+    const handleManageUserInvitationBalance = async (e) => {
+        e.preventDefault();
+        if (!detailData) return;
+        setSavingInvite(true);
+        try {
+            const payload = {
+                action: inviteForm.action,
+                reason: inviteForm.reason.trim() || 'Üye detayından yönetici işlemi',
+            };
+            if (['grant', 'deduct'].includes(inviteForm.action)) {
+                payload.amount = Math.max(1, Number(inviteForm.amount) || 1);
+            }
+            const res = await api.post(`/admin/invitations/users/${detailData.id}/balance`, payload);
+            notify(res.message || 'Davetiye bakiyesi güncellendi.');
+            setDetailData((prev) => (prev ? { ...prev, invitation_balance: res.balance } : prev));
+            setInviteForm({ action: 'grant', amount: 1, reason: '' });
+        } catch (err) {
+            notify(err.message || 'Davetiye bakiyesi güncellenemedi.', 'error');
+        } finally {
+            setSavingInvite(false);
         }
     };
 
@@ -2238,10 +2265,59 @@ export default function AdminUsersPage() {
                                         <div>
                                             <div className="text-[11px] text-[#959ca3] mb-0.5">Davet Hakkı & Davet Ettikleri</div>
                                             <span className="text-[#f9f8ff]">
-                                                Kalan Hak: <strong>{detailData.invitation_balance?.available ?? 0}</strong> • Davet Ettiği: <strong>{detailData.invited_count ?? 0}</strong> üye
+                                                Kalan Hak: <strong>{detailData.invitation_balance?.available ?? 0}</strong> • Rezerve: <strong>{detailData.invitation_balance?.reserved ?? 0}</strong> • Kullanılan: <strong>{detailData.invitation_balance?.consumed ?? 0}</strong> • Davet Ettiği: <strong>{detailData.invited_count ?? 0}</strong> üye
+                                                {detailData.invitation_balance?.is_blocked && (
+                                                    <span className="ml-2 text-[11px] font-bold text-red-400">(ENGELLİ)</span>
+                                                )}
                                             </span>
                                         </div>
                                     </div>
+                                    {canManageInvitations && (
+                                        <form onSubmit={handleManageUserInvitationBalance} className="border-t border-[#243038] pt-3 mt-1 flex flex-col gap-2.5">
+                                            <div className="text-[12px] font-semibold text-[#f9f8ff]">Davetiye Hakkı Yönetimi</div>
+                                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                                <select
+                                                    value={inviteForm.action}
+                                                    onChange={(e) => setInviteForm((f) => ({ ...f, action: e.target.value }))}
+                                                    className={inputCls}
+                                                >
+                                                    <option value="grant">Hak Ekle</option>
+                                                    <option value="deduct">Hak Azalt</option>
+                                                    <option value="reset">Hakkı Sıfırla</option>
+                                                    <option value="block">Üretimi Engelle</option>
+                                                    <option value="unblock">Engeli Kaldır</option>
+                                                </select>
+                                                {['grant', 'deduct'].includes(inviteForm.action) && (
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={10000}
+                                                        value={inviteForm.amount}
+                                                        onChange={(e) => setInviteForm((f) => ({ ...f, amount: e.target.value }))}
+                                                        placeholder="Adet"
+                                                        className={inputCls}
+                                                    />
+                                                )}
+                                                <input
+                                                    type="text"
+                                                    value={inviteForm.reason}
+                                                    onChange={(e) => setInviteForm((f) => ({ ...f, reason: e.target.value }))}
+                                                    placeholder="Gerekçe (opsiyonel)"
+                                                    className={inputCls}
+                                                />
+                                            </div>
+                                            <div className="flex justify-end">
+                                                <button
+                                                    type="submit"
+                                                    disabled={savingInvite}
+                                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-[8px] bg-[#f5c518] text-[#0e1518] text-[12px] font-bold cursor-pointer hover:brightness-105 disabled:opacity-50"
+                                                >
+                                                    <Ticket className="size-3.5" />
+                                                    {savingInvite ? 'Kaydediliyor...' : 'Davetiye Hakkını Uygula'}
+                                                </button>
+                                            </div>
+                                        </form>
+                                    )}
                                 </div>
                             </>
                         )}

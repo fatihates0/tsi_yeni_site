@@ -375,4 +375,66 @@ class InvitationSystemTest extends TestCase
         $this->assertNotNull($updatedUser->email_verified_at);
         $this->assertTrue(\Illuminate\Support\Facades\Hash::check('newpass123', $updatedUser->password));
     }
+
+    public function test_admin_can_grant_and_manage_single_user_invitation_balance(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $member = $this->createUser(['name' => 'SingleMember']);
+
+        // Regular user cannot manage invitation balance
+        $this->actingAs($member)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'grant',
+                'amount' => 1,
+            ])
+            ->assertStatus(403);
+
+        // Admin can grant 1 invitation to 1 member even without an explicit reason
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'grant',
+                'amount' => 1,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.available', 1);
+
+        // Admin can deduct, block, unblock, and reset
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'grant',
+                'amount' => 2,
+                'reason' => 'Ek davetiye hakkı',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.available', 3);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'deduct',
+                'amount' => 1,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.available', 2);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'block',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.is_blocked', true);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'unblock',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.is_blocked', false);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$member->id}/balance", [
+                'action' => 'reset',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('balance.available', 0);
+    }
 }
