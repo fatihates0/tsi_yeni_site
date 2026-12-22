@@ -16,7 +16,7 @@ export default function MediaDetailPage() {
     const { slug } = useParams();
     const navigate = useNavigate();
     const { user, authLoading, notify, refreshRecentDownloads } = useApp();
-    const { addTrack, addSeason, isTrackInList, isSeasonInList } = useDownloadList();
+    const { toggleTrack, toggleSeason, isTrackInList, isSeasonInList } = useDownloadList();
 
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
@@ -470,12 +470,12 @@ export default function MediaDetailPage() {
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
-                                onClick={() => addSeason(media.id, selectedSeason)}
-                                disabled={isSeasonInList(media.id, selectedSeason)}
-                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition ${
+                                onClick={() => toggleSeason(media.id, selectedSeason)}
+                                title={isSeasonInList(media.id, selectedSeason) ? 'İndirme listesinden çıkar' : 'Sezonu indirme listesine ekle'}
+                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer ${
                                     isSeasonInList(media.id, selectedSeason)
-                                        ? 'bg-[#22c55e]/20 text-[#22c55e] border border-[#22c55e]/40 cursor-default'
-                                        : 'bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 hover:bg-[#f5c518]/25 cursor-pointer'
+                                        ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/40'
+                                        : 'bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 hover:bg-[#f5c518]/25'
                                 }`}
                             >
                                 {isSeasonInList(media.id, selectedSeason) ? (
@@ -679,13 +679,12 @@ export default function MediaDetailPage() {
                                                 {user && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => addTrack(track.id)}
-                                                        disabled={isTrackInList(track.id)}
-                                                        title={isTrackInList(track.id) ? 'İndirme listesinde' : 'İndirme listesine ekle'}
-                                                        className={`px-[10px] py-[6px] rounded-[10px] font-medium text-[11px] shrink-0 transition-colors inline-flex items-center gap-1 ${
+                                                        onClick={() => toggleTrack(track.id)}
+                                                        title={isTrackInList(track.id) ? 'İndirme listesinden çıkar' : 'İndirme listesine ekle'}
+                                                        className={`px-[10px] py-[6px] rounded-[10px] font-medium text-[11px] shrink-0 transition-colors inline-flex items-center gap-1 cursor-pointer ${
                                                             isTrackInList(track.id)
-                                                                ? 'bg-[#22c55e]/20 text-[#22c55e] border border-[#22c55e]/30 cursor-default'
-                                                                : 'bg-[#2a343c] hover:bg-[#35424c] text-[#f9f8ff] cursor-pointer'
+                                                                ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/30'
+                                                                : 'bg-[#2a343c] hover:bg-[#35424c] text-[#f9f8ff]'
                                                         }`}
                                                     >
                                                         {isTrackInList(track.id) ? (

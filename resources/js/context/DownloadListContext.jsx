@@ -150,6 +150,35 @@ export function DownloadListProvider({ children }) {
         [items]
     );
 
+    const toggleTrack = useCallback(
+        async (trackId) => {
+            const existing = items.find(
+                (item) => item.item_type === 'track' && Number(item.audio_track_id) === Number(trackId)
+            );
+            if (existing) {
+                return removeItem(existing.id);
+            }
+            return addTrack(trackId);
+        },
+        [items, removeItem, addTrack]
+    );
+
+    const toggleSeason = useCallback(
+        async (mediaId, seasonNumber) => {
+            const existing = items.find(
+                (item) =>
+                    item.item_type === 'season' &&
+                    Number(item.media_item_id) === Number(mediaId) &&
+                    Number(item.season_number) === Number(seasonNumber)
+            );
+            if (existing) {
+                return removeItem(existing.id);
+            }
+            return addSeason(mediaId, seasonNumber);
+        },
+        [items, removeItem, addSeason]
+    );
+
     return (
         <DownloadListContext.Provider
             value={{
@@ -164,6 +193,8 @@ export function DownloadListProvider({ children }) {
                 checkout,
                 isTrackInList,
                 isSeasonInList,
+                toggleTrack,
+                toggleSeason,
             }}
         >
             {children}
