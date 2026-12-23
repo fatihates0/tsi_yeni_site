@@ -82,13 +82,17 @@ export function DownloadListProvider({ children }) {
     );
 
     const addSeason = useCallback(
-        async (mediaItemId, seasonNumber) => {
+        async (mediaItemId, seasonNumber, audioSource = '') => {
             try {
-                const res = await api.post('/download-list/items', {
+                const payload = {
                     item_type: 'season',
                     media_item_id: mediaItemId,
                     season_number: seasonNumber,
-                });
+                };
+                if (audioSource) {
+                    payload.audio_source = audioSource;
+                }
+                const res = await api.post('/download-list/items', payload);
                 applyPayload(res);
                 notify(res.message || `Sezon ${seasonNumber} indirme listesine eklendi.`);
                 return true;
@@ -140,13 +144,16 @@ export function DownloadListProvider({ children }) {
     );
 
     const isSeasonInList = useCallback(
-        (mediaId, seasonNumber) =>
-            items.some(
+        (mediaId, seasonNumber, audioSource = '') => {
+            const targetSource = String(audioSource || '').trim().toLowerCase();
+            return items.some(
                 (item) =>
                     item.item_type === 'season' &&
                     Number(item.media_item_id) === Number(mediaId) &&
-                    Number(item.season_number) === Number(seasonNumber)
-            ),
+                    Number(item.season_number) === Number(seasonNumber) &&
+                    String(item.audio_source || '').trim().toLowerCase() === targetSource
+            );
+        },
         [items]
     );
 
@@ -164,17 +171,19 @@ export function DownloadListProvider({ children }) {
     );
 
     const toggleSeason = useCallback(
-        async (mediaId, seasonNumber) => {
+        async (mediaId, seasonNumber, audioSource = '') => {
+            const targetSource = String(audioSource || '').trim().toLowerCase();
             const existing = items.find(
                 (item) =>
                     item.item_type === 'season' &&
                     Number(item.media_item_id) === Number(mediaId) &&
-                    Number(item.season_number) === Number(seasonNumber)
+                    Number(item.season_number) === Number(seasonNumber) &&
+                    String(item.audio_source || '').trim().toLowerCase() === targetSource
             );
             if (existing) {
                 return removeItem(existing.id);
             }
-            return addSeason(mediaId, seasonNumber);
+            return addSeason(mediaId, seasonNumber, audioSource);
         },
         [items, removeItem, addSeason]
     );

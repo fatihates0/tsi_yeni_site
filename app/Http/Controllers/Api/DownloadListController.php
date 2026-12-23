@@ -29,19 +29,23 @@ class DownloadListController extends Controller
             'audio_track_id' => ['required_if:item_type,track', 'nullable', 'integer', 'min:1'],
             'media_item_id' => ['required_if:item_type,season', 'nullable', 'integer', 'min:1'],
             'season_number' => ['required_if:item_type,season', 'nullable', 'integer', 'min:1'],
+            'audio_source' => ['sometimes', 'nullable', 'string', 'max:120'],
         ]);
 
         if ($validated['item_type'] === 'track') {
             $item = $service->addTrack($user, (int) $validated['audio_track_id'], $request->ip());
             $message = 'Ses dosyası indirme listesine eklendi.';
         } else {
+            $audioSource = isset($validated['audio_source']) ? trim((string) $validated['audio_source']) : '';
             $item = $service->addSeason(
                 $user,
                 (int) $validated['media_item_id'],
                 (int) $validated['season_number'],
-                $request->ip()
+                $request->ip(),
+                $audioSource
             );
-            $message = "Sezon {$validated['season_number']} indirme listesine eklendi.";
+            $sourceSuffix = $audioSource !== '' && $audioSource !== '__other__' ? " ({$audioSource})" : ($audioSource === '__other__' ? ' (Diğer)' : '');
+            $message = "Sezon {$validated['season_number']}{$sourceSuffix} indirme listesine eklendi.";
         }
 
         return response()->json(array_merge([

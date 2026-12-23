@@ -107,4 +107,68 @@ class SeasonZipSourceFilterTest extends TestCase
             ])
             ->assertStatus(422);
     }
+
+    public function test_download_list_season_filters_by_audio_source(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $media = MediaItem::create([
+            'title' => 'Dual Source List Series',
+            'slug' => 'dual-source-list-series',
+            'type' => 'series',
+            'status' => 'published',
+            'imdb_id' => 'tt7776665',
+        ]);
+
+        AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => '5.1 EAC3',
+            'codec' => 'EAC3',
+            'audio_source' => 'Netflix',
+            'file_name' => 'ep1_nf.eac3',
+            'file_path' => 'files/tt7776665/ep1_nf.eac3',
+            'season_number' => 1,
+            'episode_number' => 1,
+            'episode_code' => 'S01E01',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => '2.0 AAC',
+            'codec' => 'AAC',
+            'audio_source' => 'TV+',
+            'file_name' => 'ep1_tv.aac',
+            'file_path' => 'files/tt7776665/ep1_tv.aac',
+            'season_number' => 1,
+            'episode_number' => 1,
+            'episode_code' => 'S01E01',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $res = $this->actingAs($admin)->postJson('/api/download-list/items', [
+            'item_type' => 'season',
+            'media_item_id' => $media->id,
+            'season_number' => 1,
+            'audio_source' => 'Netflix',
+        ]);
+
+        $res->assertCreated()
+            ->assertJsonPath('summary.total_audio_files', 1)
+            ->assertJsonPath('items.0.audio_source', 'Netflix')
+            ->assertJsonPath('items.0.audio_count', 1);
+
+        // Adding TV+ of the same season is allowed as a separate entry.
+        $res2 = $this->actingAs($admin)->postJson('/api/download-list/items', [
+            'item_type' => 'season',
+            'media_item_id' => $media->id,
+            'season_number' => 1,
+            'audio_source' => 'TV+',
+        ]);
+
+        $res2->assertCreated()
+            ->assertJsonPath('summary.total_items', 2)
+            ->assertJsonPath('summary.total_audio_files', 2);
+    }
 }

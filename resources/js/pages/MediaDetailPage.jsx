@@ -555,31 +555,36 @@ export default function MediaDetailPage() {
                             );
                         })}
                     </div>
-                    {user && packageTrackIds.length > 0 && (
+                    {user && packageTrackIds.length > 0 && (() => {
+                        const activeSourceParam = effectiveSource !== 'all' && activeSourceObj
+                            ? (effectiveSource === '__other__' ? '__other__' : activeSourceObj.label)
+                            : '';
+                        const seasonInList = isSeasonInList(media.id, selectedSeason, activeSourceParam);
+                        return (
                         <div className="flex items-center gap-2">
                             <button
                                 type="button"
-                                onClick={() => toggleSeason(media.id, selectedSeason)}
-                                title={isSeasonInList(media.id, selectedSeason) ? 'İndirme listesinden çıkar' : 'Sezonu indirme listesine ekle'}
-                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer ${isSeasonInList(media.id, selectedSeason)
+                                onClick={() => toggleSeason(media.id, selectedSeason, activeSourceParam)}
+                                title={seasonInList ? 'İndirme listesinden çıkar' : 'Sezonu indirme listesine ekle'}
+                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer ${seasonInList
                                         ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/40'
                                         : 'bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 hover:bg-[#f5c518]/25'
                                     }`}
                             >
-                                {isSeasonInList(media.id, selectedSeason) ? (
+                                {seasonInList ? (
                                     <>
                                         <Check className="size-3.5" />
-                                        Sezon Listede
+                                        {activeSourceObj ? `${activeSourceObj.label} Sezon Listede` : 'Sezon Listede'}
                                     </>
                                 ) : (
                                     <>
                                         <ListPlus className="size-3.5" />
-                                        Sezonu İndirme Listesine Ekle
+                                        {activeSourceObj ? `${activeSourceObj.label} Sezonunu Listeye Ekle` : 'Sezonu İndirme Listesine Ekle'}
                                     </>
                                 )}
                             </button>
                             <a
-                                href={`/api/media/${media.id}/seasons/${selectedSeason}/zip${effectiveSource !== 'all' && activeSourceObj ? `?audio_source=${encodeURIComponent(effectiveSource === '__other__' ? '__other__' : activeSourceObj.label)}` : ''}`}
+                                href={`/api/media/${media.id}/seasons/${selectedSeason}/zip${activeSourceParam ? `?audio_source=${encodeURIComponent(activeSourceParam)}` : ''}`}
                                 onClick={(e) => {
                                     e.preventDefault();
                                     handleSeasonZipDownload();
@@ -590,7 +595,8 @@ export default function MediaDetailPage() {
                                 {activeSourceObj ? `${activeSourceObj.label} Sezon ZIP İndir` : 'Sezon ZIP İndir'}
                             </a>
                         </div>
-                    )}
+                        );
+                    })()}
                 </div>
             )}
 

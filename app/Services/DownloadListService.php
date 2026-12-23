@@ -58,20 +58,24 @@ class DownloadListService
     /**
      * Add an entire series season to the user's download list.
      */
-    public function addSeason(User $user, int $mediaId, int $seasonNumber, ?string $ip = null): DownloadListItem
+    public function addSeason(User $user, int $mediaId, int $seasonNumber, ?string $ip = null, ?string $audioSource = null): DownloadListItem
     {
         $media = MediaItem::where('status', 'published')->findOrFail($mediaId);
         if (! in_array($media->type, ['series', 'documentary'], true)) {
             $this->abortJson(422, 'Sezon bazlı ekleme yalnızca diziler ve sezonlu belgeseller için kullanılabilir.');
         }
 
-        $tracks = AudioTrack::with('subtitles')
+        $normalizedSource = $this->normalizeAudioSource($audioSource);
+
+        $tracks = AudioTrack::with(['subtitles', 'audioSourceRef:id,name'])
             ->where('media_item_id', $media->id)
             ->where('season_number', $seasonNumber)
             ->where('probe_status', 'done')
             ->orderBy('episode_number')
             ->orderBy('id')
             ->get();
+
+        $tracks = $this->filterTracksBySource($tracks, $normalizedSource);
 
         if ($tracks->isEmpty()) {
             $this->abortJson(404, 'Bu sezon için indirilebilir ses dosyası bulunamadı.');
@@ -82,17 +86,20 @@ class DownloadListService
             $this->downloads->authorize($user, $track, $ip, false);
         }
 
-        return DB::transaction(function () use ($user, $media, $seasonNumber): DownloadListItem {
+        return DB::transaction(function () use ($user, $media, $seasonNumber, $normalizedSource): DownloadListItem {
             $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             $exists = DownloadListItem::where('user_id', $account->id)
                 ->where('media_item_id', $media->id)
                 ->where('item_type', DownloadListItem::TYPE_SEASON)
                 ->where('season_number', $seasonNumber)
+                ->where('audio_source', $normalizedSource)
                 ->exists();
 
             if ($exists) {
-                $this->abortJson(409, "Sezon {$seasonNumber} zaten indirme listenizde.");
+                $label = $this->formatAudioSourceLabel($normalizedSource);
+                $suffix = $label !== '' ? " ({$label})" : '';
+                $this->abortJson(409, "Sezon {$seasonNumber}{$suffix} zaten indirme listenizde.");
             }
 
             $this->assertWithinListLimit($account);
@@ -103,6 +110,7 @@ class DownloadListService
                 'item_type' => DownloadListItem::TYPE_SEASON,
                 'audio_track_id' => null,
                 'season_number' => $seasonNumber,
+                'audio_source' => $normalizedSource,
             ]);
         }, 3);
     }
@@ -147,9 +155,10 @@ class DownloadListService
             }
 
             if ($entry->item_type === DownloadListItem::TYPE_SEASON) {
-                $tracks = $seasonTrackGroups->get($this->seasonGroupKey($media->id, (int) $entry->season_number), collect());
+                $tracks = $this->tracksForSeasonEntry($entry, $seasonTrackGroups);
                 $subCount = $tracks->sum(fn (AudioTrack $t): int => $t->subtitles->count());
                 $bytes = $this->sumTracksBytes($tracks);
+                $sourceLabel = $this->formatAudioSourceLabel((string) ($entry->audio_source ?? ''));
 
                 $formattedItems[] = [
                     'id' => $entry->id,
@@ -161,10 +170,15 @@ class DownloadListService
                     'poster_url' => $media->poster_url,
                     'release_year' => $media->release_year,
                     'season_number' => $entry->season_number,
+                    'audio_source' => $entry->audio_source ?: null,
                     'audio_track_id' => null,
-                    'track_title' => "Sezon {$entry->season_number} (Tüm Bölümler)",
+                    'track_title' => $sourceLabel !== ''
+                        ? "Sezon {$entry->season_number} ({$sourceLabel})"
+                        : "Sezon {$entry->season_number} (Tüm Bölümler)",
                     'episode_code' => null,
-                    'file_name' => sprintf('%s - Sezon %02d', $media->title, (int) $entry->season_number),
+                    'file_name' => $sourceLabel !== ''
+                        ? sprintf('%s - Sezon %02d (%s)', $media->title, (int) $entry->season_number, $sourceLabel)
+                        : sprintf('%s - Sezon %02d', $media->title, (int) $entry->season_number),
                     'codec' => null,
                     'audio_count' => $tracks->count(),
                     'subtitle_count' => $subCount,
@@ -451,7 +465,7 @@ class DownloadListService
         $mediaIds = $seasonEntries->pluck('media_item_id')->unique()->values()->all();
         $seasonNumbers = $seasonEntries->pluck('season_number')->filter(fn ($v) => $v !== null)->unique()->values()->all();
 
-        $tracks = AudioTrack::with(['mediaItem', 'subtitles.gatewayServer', 'gatewayServer', 'replicas.gatewayServer'])
+        $tracks = AudioTrack::with(['mediaItem', 'audioSourceRef:id,name', 'subtitles.gatewayServer', 'gatewayServer', 'replicas.gatewayServer'])
             ->whereIn('media_item_id', $mediaIds)
             ->whereIn('season_number', $seasonNumbers)
             ->where('probe_status', 'done')
@@ -460,6 +474,54 @@ class DownloadListService
             ->get();
 
         return $tracks->groupBy(fn (AudioTrack $t): string => $this->seasonGroupKey((int) $t->media_item_id, (int) $t->season_number));
+    }
+
+    private function normalizeAudioSource(?string $audioSource): string
+    {
+        return trim((string) ($audioSource ?? ''));
+    }
+
+    private function formatAudioSourceLabel(string $audioSource): string
+    {
+        if ($audioSource === '') {
+            return '';
+        }
+
+        return $audioSource === '__other__' ? 'Diğer' : $audioSource;
+    }
+
+    /**
+     * @param  Collection<int, AudioTrack>  $tracks
+     * @return Collection<int, AudioTrack>
+     */
+    private function filterTracksBySource(Collection $tracks, string $audioSource): Collection
+    {
+        if ($audioSource === '') {
+            return $tracks;
+        }
+
+        return $tracks->filter(function (AudioTrack $track) use ($audioSource): bool {
+            $label = trim((string) ($track->audioSourceRef?->name ?: $track->audio_source ?: ''));
+            if ($audioSource === '__other__') {
+                return $label === '';
+            }
+
+            return mb_strtolower($label) === mb_strtolower($audioSource);
+        })->values();
+    }
+
+    /**
+     * @param  Collection<string, Collection<int, AudioTrack>>  $seasonTrackGroups
+     * @return Collection<int, AudioTrack>
+     */
+    private function tracksForSeasonEntry(DownloadListItem $entry, Collection $seasonTrackGroups): Collection
+    {
+        $tracks = $seasonTrackGroups->get(
+            $this->seasonGroupKey((int) $entry->media_item_id, (int) $entry->season_number),
+            collect()
+        );
+
+        return $this->filterTracksBySource($tracks, $this->normalizeAudioSource($entry->audio_source));
     }
 
     /**
@@ -474,10 +536,7 @@ class DownloadListService
 
         foreach ($listItems as $entry) {
             if ($entry->item_type === DownloadListItem::TYPE_SEASON && $entry->mediaItem) {
-                $group = $seasonTrackGroups->get(
-                    $this->seasonGroupKey((int) $entry->media_item_id, (int) $entry->season_number),
-                    collect()
-                );
+                $group = $this->tracksForSeasonEntry($entry, $seasonTrackGroups);
                 foreach ($group as $track) {
                     if (! $uniqueTracks->has($track->id)) {
                         $uniqueTracks->put($track->id, $track);
