@@ -186,17 +186,28 @@ export default function HomePage() {
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
     const nextHero = featuredList.length > 1 ? featuredList[(heroIdx + 1) % featuredList.length] : null;
     const thirdHero = featuredList.length > 2 ? featuredList[(heroIdx + 2) % featuredList.length] : null;
-    const bestAudioSource = hero?.best_track_badge?.audio_source
-        ? String(hero.best_track_badge.audio_source).trim()
-        : '';
-    const bestAudioSourceImage = hero?.best_track_badge?.audio_source_image_url || null;
-    const bestAudioSourceBg = hero?.best_track_badge?.audio_source_bg_color || null;
+    const badge = hero?.best_track_badge;
+    const heroSources = badge
+        ? (badge.audio_sources?.length
+            ? badge.audio_sources
+            : (badge.audio_source_image_url || (badge.audio_source && badge.audio_source !== '-'))
+                ? [{
+                    audio_source: badge.audio_source,
+                    audio_source_image_url: badge.audio_source_image_url,
+                    audio_source_bg_color: badge.audio_source_bg_color,
+                }]
+                : [])
+        : [];
     const heroPills = hero
         ? [
             hero.release_year ? String(hero.release_year).trim() : null,
-            (bestAudioSourceImage || (bestAudioSource && bestAudioSource !== '-'))
-                ? { label: bestAudioSource, imageUrl: bestAudioSourceImage, bgColor: bestAudioSourceBg }
-                : null,
+            ...heroSources
+                .filter((src) => src.audio_source_image_url || (src.audio_source && String(src.audio_source).trim() !== '' && String(src.audio_source).trim() !== '-'))
+                .map((src) => ({
+                    label: src.audio_source ? String(src.audio_source).trim() : '',
+                    imageUrl: src.audio_source_image_url || null,
+                    bgColor: src.audio_source_bg_color || null,
+                })),
             hero.imdb_rating !== null && hero.imdb_rating !== undefined && Number(hero.imdb_rating) > 0
                 ? `IMDb ★ ${Number(hero.imdb_rating).toFixed(1)}`
                 : null,
