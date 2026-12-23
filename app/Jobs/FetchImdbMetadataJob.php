@@ -78,9 +78,19 @@ class FetchImdbMetadataJob implements ShouldQueue
             $placeholder = '/assets/figma/84c0ec94d6e945da.png';
             $updates = [];
 
-            foreach (['description', 'director_or_creators', 'writers', 'duration_text', 'original_title'] as $field) {
+            foreach (['director_or_creators', 'writers', 'duration_text', 'original_title'] as $field) {
                 if (empty($item->{$field}) && ! empty($meta[$field])) {
                     $updates[$field] = $meta[$field];
+                }
+            }
+            if (empty($item->description) && ! empty($meta['description'])) {
+                $updates['description'] = $meta['description'];
+            } elseif (! empty($item->description) && ! $imdb->isLikelyTurkish((string) $item->description)) {
+                $translated = ! empty($meta['description']) && $imdb->isLikelyTurkish((string) $meta['description'])
+                    ? $meta['description']
+                    : $imdb->translateToTurkish((string) $item->description);
+                if ($translated !== $item->description) {
+                    $updates['description'] = $translated;
                 }
             }
             if (empty($item->runtime_minutes) && ! empty($meta['runtime_minutes'])) {

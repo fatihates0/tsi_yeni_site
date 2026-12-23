@@ -5,6 +5,7 @@ namespace App\Services;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -429,7 +430,7 @@ class ImdbScraperService
                 if ($trimmed !== '') {
                     $castList[] = [
                         'name' => $trimmed,
-                        'character' => 'Başrol (IMDb)',
+                        'character' => 'Başrol',
                         'photo' => null,
                     ];
                 }
@@ -921,42 +922,140 @@ SPARQL;
         return null;
     }
 
-    private function isLikelyTurkish(string $text): bool
+    public function isLikelyTurkish(string $text): bool
     {
-        if (preg_match('/[ğĞşŞıİ]/u', $text)) {
+        $text = trim($text);
+        if ($text === '') {
+            return false;
+        }
+
+        $wordMatches = preg_match_all(
+            '/\b(bir|ve|veya|için|olarak|tarafından|ancak|fakat|hikayesi|dizi|belgesel|olan|ile|bu|hakkında|sonra|önce|kendi|üzerine|gibi|daha|çok)\b/iu',
+            $text
+        );
+
+        if ($wordMatches >= 2) {
             return true;
         }
 
-        return (bool) preg_match('/\b(bir|veya|için|olarak|tarafından|ancak|fakat|hikayesi|dizi)\b/iu', $text);
+        $charMatches = preg_match_all('/[ğĞşŞıİ]/u', $text);
+        $wordCount = count(preg_split('/\s+/u', $text) ?: []);
+
+        return $wordCount <= 4 && ($charMatches >= 1 && ($wordMatches >= 1 || $charMatches >= 2));
     }
 
-    private function translateToTurkish(string $text): string
+    public function translateToTurkish(string $text): string
     {
         $text = trim($text);
         if ($text === '' || $this->isLikelyTurkish($text)) {
             return $text;
         }
 
-        // shortcut: uses free MyMemory API (5000 chars/day limit, 500-byte query limit); switch to DeepL/Cloud Translate with API key if needed
+        foreach (['translateViaGoogleDict', 'translateViaGoogleGtx', 'translateViaMyMemory'] as $provider) {
+            $translated = $this->{$provider}($text);
+            if ($translated !== null && $translated !== '' && mb_strtolower($translated) !== mb_strtolower($text)) {
+                return $translated;
+            }
+        }
+
+        Log::warning('ImdbScraperService: Tüm çeviri sağlayıcıları başarısız oldu, orijinal metin korundu.', [
+            'length' => mb_strlen($text),
+            'preview' => mb_substr($text, 0, 80),
+        ]);
+
+        return $text;
+    }
+
+    private function translateViaGoogleDict(string $text): ?string
+    {
         try {
-            $chunks = mb_strlen($text) > 450
-                ? preg_split('/(?<=[.!?])\s+/', $text) ?: [$text]
-                : [$text];
+            $res = Http::withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            ])->timeout(8)->get('https://clients5.google.com/translate_a/t', [
+                'client' => 'dict-chrome-ex',
+                'sl' => 'auto',
+                'tl' => 'tr',
+                'q' => $text,
+            ]);
 
-            $translatedParts = [];
-            foreach ($chunks as $chunk) {
-                $chunk = trim($chunk);
-                if ($chunk === '') {
-                    continue;
+            if (! $res->successful()) {
+                return null;
+            }
+
+            $json = $res->json();
+            if (! is_array($json) || empty($json)) {
+                return null;
+            }
+
+            // Response shape can be [["translated", "en"]] or ["translated"]
+            $parts = [];
+            foreach ($json as $entry) {
+                if (is_array($entry) && isset($entry[0]) && is_string($entry[0])) {
+                    $parts[] = $entry[0];
+                } elseif (is_string($entry)) {
+                    $parts[] = $entry;
                 }
+            }
 
+            $result = trim(html_entity_decode(implode('', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+            return $result !== '' ? $result : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function translateViaGoogleGtx(string $text): ?string
+    {
+        try {
+            $res = Http::withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            ])->timeout(8)->get('https://translate.googleapis.com/translate_a/single', [
+                'client' => 'gtx',
+                'sl' => 'auto',
+                'tl' => 'tr',
+                'dt' => 't',
+                'q' => $text,
+            ]);
+
+            if (! $res->successful()) {
+                return null;
+            }
+
+            $sentences = $res->json()[0] ?? null;
+            if (! is_array($sentences)) {
+                return null;
+            }
+
+            $parts = [];
+            foreach ($sentences as $sentence) {
+                if (is_array($sentence) && isset($sentence[0]) && is_string($sentence[0])) {
+                    $parts[] = $sentence[0];
+                }
+            }
+
+            $result = trim(html_entity_decode(implode('', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+            return $result !== '' ? $result : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function translateViaMyMemory(string $text): ?string
+    {
+        try {
+            $chunks = $this->splitTextByByteLimit($text, 450);
+            $translatedParts = [];
+
+            foreach ($chunks as $chunk) {
                 $res = Http::timeout(8)->get('https://api.mymemory.translated.net/get', [
-                    'q' => mb_substr($chunk, 0, 480),
+                    'q' => $chunk,
                     'langpair' => 'en|tr',
                 ]);
 
                 if (! $res->successful()) {
-                    return $text;
+                    return null;
                 }
 
                 $translated = html_entity_decode(
@@ -965,17 +1064,62 @@ SPARQL;
                     'UTF-8'
                 );
 
-                if ($translated === '' || str_contains(strtoupper($translated), 'MYMEMORY WARNING')) {
-                    return $text;
+                $upper = strtoupper($translated);
+                if ($translated === '' || str_contains($upper, 'MYMEMORY WARNING') || str_contains($upper, 'QUERY LENGTH LIMIT')) {
+                    return null;
                 }
 
                 $translatedParts[] = trim($translated);
             }
 
-            return ! empty($translatedParts) ? implode(' ', $translatedParts) : $text;
+            return ! empty($translatedParts) ? implode(' ', $translatedParts) : null;
         } catch (\Throwable) {
-            return $text;
+            return null;
         }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function splitTextByByteLimit(string $text, int $maxBytes): array
+    {
+        if (strlen($text) <= $maxBytes) {
+            return [$text];
+        }
+
+        $sentences = preg_split('/(?<=[.!?])\s+/u', $text) ?: [$text];
+        $chunks = [];
+        $current = '';
+
+        foreach ($sentences as $sentence) {
+            $sentence = trim($sentence);
+            if ($sentence === '') {
+                continue;
+            }
+
+            if (strlen($sentence) > $maxBytes) {
+                if ($current !== '') {
+                    $chunks[] = $current;
+                    $current = '';
+                }
+                $chunks[] = mb_strcut($sentence, 0, $maxBytes, 'UTF-8');
+                continue;
+            }
+
+            $candidate = $current === '' ? $sentence : "{$current} {$sentence}";
+            if (strlen($candidate) <= $maxBytes) {
+                $current = $candidate;
+            } else {
+                $chunks[] = $current;
+                $current = $sentence;
+            }
+        }
+
+        if ($current !== '') {
+            $chunks[] = $current;
+        }
+
+        return $chunks ?: [mb_strcut($text, 0, $maxBytes, 'UTF-8')];
     }
 
     private function mapGenres(array $rawGenres): array
@@ -997,6 +1141,19 @@ SPARQL;
             'mystery' => 'Gizem',
             'romance' => 'Romantik',
             'documentary' => 'Belgesel',
+            'history' => 'Tarih',
+            'biography' => 'Biyografi',
+            'family' => 'Aile',
+            'music' => 'Müzik',
+            'musical' => 'Müzikal',
+            'sport' => 'Spor',
+            'sports' => 'Spor',
+            'war' => 'Savaş',
+            'western' => 'Western',
+            'news' => 'Haber',
+            'reality-tv' => 'Reality',
+            'talk-show' => 'Talk Show',
+            'short' => 'Kısa Film',
         ];
 
         $genres = [];
