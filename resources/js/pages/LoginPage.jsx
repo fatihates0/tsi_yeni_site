@@ -35,11 +35,6 @@ export default function LoginPage() {
         }
     };
 
-    const fillDemo = (email, pass) => {
-        setLogin(email);
-        setPassword(pass);
-    };
-
     return (
         <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col lg:flex-row">
             {/* Left: Brand Showcase (Figma 24:3 - %10 küçültülmüş) */}
@@ -164,27 +159,6 @@ export default function LoginPage() {
                     >
                         {submitting ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
                     </button>
-
-                    {/* Demo Role Quick Fill */}
-                    <div className="bg-[#1f2830]/70 border border-[#2a343c] rounded-[12px] p-3 flex flex-col gap-2">
-                        <span className="text-[11px] font-medium text-[#959ca3]">Hızlı Test Hesapları:</span>
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                onClick={() => fillDemo('yuki@turkcesesindir.com', 'password123')}
-                                className="flex-1 bg-[#263038] hover:bg-[#2f3b45] text-[#f9f8ff] text-[11px] font-semibold py-1.5 px-2.5 rounded-[8px] cursor-pointer"
-                            >
-                                Üye (user)
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => fillDemo('admin@turkcesesindir.com', 'admin123')}
-                                className="flex-1 bg-[#f5c518]/15 hover:bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/30 text-[11px] font-semibold py-1.5 px-2.5 rounded-[8px] cursor-pointer"
-                            >
-                                Yönetici (admin)
-                            </button>
-                        </div>
-                    </div>
 
                     <div className="flex items-center gap-[12px] w-full">
                         <div className="bg-[#2a343c] flex-1 h-px" />
