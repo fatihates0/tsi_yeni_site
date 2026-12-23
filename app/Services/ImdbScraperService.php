@@ -951,8 +951,9 @@ SPARQL;
             return $text;
         }
 
-        foreach (['translateViaGoogleDict', 'translateViaGoogleGtx', 'translateViaMyMemory'] as $provider) {
-            $translated = $this->{$provider}($text);
+        $errors = [];
+        foreach (['translateViaGoogleDict', 'translateViaGoogleGtx', 'translateViaGoogleMobile', 'translateViaMyMemory'] as $provider) {
+            $translated = $this->{$provider}($text, $errors);
             if ($translated !== null && $translated !== '' && mb_strtolower($translated) !== mb_strtolower($text)) {
                 return $translated;
             }
@@ -961,17 +962,18 @@ SPARQL;
         Log::warning('ImdbScraperService: Tüm çeviri sağlayıcıları başarısız oldu, orijinal metin korundu.', [
             'length' => mb_strlen($text),
             'preview' => mb_substr($text, 0, 80),
+            'errors' => $errors,
         ]);
 
         return $text;
     }
 
-    private function translateViaGoogleDict(string $text): ?string
+    private function translateViaGoogleDict(string $text, array &$errors = []): ?string
     {
         try {
             $res = Http::withHeaders([
                 'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            ])->timeout(8)->get('https://clients5.google.com/translate_a/t', [
+            ])->connectTimeout(5)->timeout(10)->get('https://clients5.google.com/translate_a/t', [
                 'client' => 'dict-chrome-ex',
                 'sl' => 'auto',
                 'tl' => 'tr',
@@ -979,11 +981,15 @@ SPARQL;
             ]);
 
             if (! $res->successful()) {
+                $errors['google_dict'] = "HTTP {$res->status()}";
+
                 return null;
             }
 
             $json = $res->json();
             if (! is_array($json) || empty($json)) {
+                $errors['google_dict'] = 'empty_json';
+
                 return null;
             }
 
@@ -1000,17 +1006,19 @@ SPARQL;
             $result = trim(html_entity_decode(implode('', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
             return $result !== '' ? $result : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $errors['google_dict'] = $e->getMessage();
+
             return null;
         }
     }
 
-    private function translateViaGoogleGtx(string $text): ?string
+    private function translateViaGoogleGtx(string $text, array &$errors = []): ?string
     {
         try {
             $res = Http::withHeaders([
                 'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-            ])->timeout(8)->get('https://translate.googleapis.com/translate_a/single', [
+            ])->connectTimeout(5)->timeout(10)->get('https://translate.googleapis.com/translate_a/single', [
                 'client' => 'gtx',
                 'sl' => 'auto',
                 'tl' => 'tr',
@@ -1019,11 +1027,15 @@ SPARQL;
             ]);
 
             if (! $res->successful()) {
+                $errors['google_gtx'] = "HTTP {$res->status()}";
+
                 return null;
             }
 
             $sentences = $res->json()[0] ?? null;
             if (! is_array($sentences)) {
+                $errors['google_gtx'] = 'invalid_json';
+
                 return null;
             }
 
@@ -1037,24 +1049,61 @@ SPARQL;
             $result = trim(html_entity_decode(implode('', $parts), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
             return $result !== '' ? $result : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $errors['google_gtx'] = $e->getMessage();
+
             return null;
         }
     }
 
-    private function translateViaMyMemory(string $text): ?string
+    private function translateViaGoogleMobile(string $text, array &$errors = []): ?string
+    {
+        try {
+            $res = Http::withHeaders([
+                'User-Agent' => 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+            ])->connectTimeout(5)->timeout(10)->get('https://translate.google.com/m', [
+                'sl' => 'auto',
+                'tl' => 'tr',
+                'q' => $text,
+            ]);
+
+            if (! $res->successful()) {
+                $errors['google_mobile'] = "HTTP {$res->status()}";
+
+                return null;
+            }
+
+            if (preg_match('/<div class="result-container">(.*?)<\/div>/s', $res->body(), $m)) {
+                $result = trim(html_entity_decode(strip_tags($m[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+                return $result !== '' ? $result : null;
+            }
+
+            $errors['google_mobile'] = 'result_container_not_found';
+
+            return null;
+        } catch (\Throwable $e) {
+            $errors['google_mobile'] = $e->getMessage();
+
+            return null;
+        }
+    }
+
+    private function translateViaMyMemory(string $text, array &$errors = []): ?string
     {
         try {
             $chunks = $this->splitTextByByteLimit($text, 450);
             $translatedParts = [];
 
             foreach ($chunks as $chunk) {
-                $res = Http::timeout(8)->get('https://api.mymemory.translated.net/get', [
+                $res = Http::connectTimeout(5)->timeout(10)->get('https://api.mymemory.translated.net/get', [
                     'q' => $chunk,
                     'langpair' => 'en|tr',
                 ]);
 
                 if (! $res->successful()) {
+                    $errors['mymemory'] = "HTTP {$res->status()}";
+
                     return null;
                 }
 
@@ -1066,6 +1115,8 @@ SPARQL;
 
                 $upper = strtoupper($translated);
                 if ($translated === '' || str_contains($upper, 'MYMEMORY WARNING') || str_contains($upper, 'QUERY LENGTH LIMIT')) {
+                    $errors['mymemory'] = mb_substr($translated ?: 'empty', 0, 120);
+
                     return null;
                 }
 
@@ -1073,7 +1124,9 @@ SPARQL;
             }
 
             return ! empty($translatedParts) ? implode(' ', $translatedParts) : null;
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $errors['mymemory'] = $e->getMessage();
+
             return null;
         }
     }
