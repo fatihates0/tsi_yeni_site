@@ -198,16 +198,17 @@ export default function HomePage() {
                 }]
                 : [])
         : [];
+    const validHeroSources = heroSources
+        .filter((src) => src.audio_source_image_url || (src.audio_source && String(src.audio_source).trim() !== '' && String(src.audio_source).trim() !== '-'))
+        .map((src) => ({
+            label: src.audio_source ? String(src.audio_source).trim() : '',
+            imageUrl: src.audio_source_image_url || null,
+            bgColor: src.audio_source_bg_color || null,
+        }));
     const heroPills = hero
         ? [
             hero.release_year ? String(hero.release_year).trim() : null,
-            ...heroSources
-                .filter((src) => src.audio_source_image_url || (src.audio_source && String(src.audio_source).trim() !== '' && String(src.audio_source).trim() !== '-'))
-                .map((src) => ({
-                    label: src.audio_source ? String(src.audio_source).trim() : '',
-                    imageUrl: src.audio_source_image_url || null,
-                    bgColor: src.audio_source_bg_color || null,
-                })),
+            validHeroSources.length > 0 ? { sources: validHeroSources } : null,
             hero.imdb_rating !== null && hero.imdb_rating !== undefined && Number(hero.imdb_rating) > 0
                 ? `IMDb ★ ${Number(hero.imdb_rating).toFixed(1)}`
                 : null,
@@ -217,22 +218,27 @@ export default function HomePage() {
         : [];
 
     const renderHeroPills = (pillClassName) => heroPills.map((pill, idx) => {
-        const isObj = typeof pill === 'object';
+        const sources = typeof pill === 'object' ? pill.sources : null;
         return (
             <span
                 key={idx}
-                style={isObj && pill.bgColor ? { backgroundColor: pill.bgColor } : undefined}
+                style={sources?.length === 1 && sources[0].bgColor ? { backgroundColor: sources[0].bgColor } : undefined}
                 className={`${pillClassName} inline-flex items-center`}
             >
-                {isObj && pill.imageUrl ? (
-                    <img
-                        src={pill.imageUrl}
-                        alt={pill.label || ''}
-                        className="h-3.5 sm:h-4 w-auto max-w-[56px] object-contain"
-                    />
-                ) : (
-                    isObj ? pill.label : pill
-                )}
+                {sources ? sources.map((src, sIdx) => (
+                    <React.Fragment key={sIdx}>
+                        {sIdx > 0 && <span className="text-[#f9f8ff]/70 ml-0.5 mr-1.5">,</span>}
+                        {src.imageUrl ? (
+                            <img
+                                src={src.imageUrl}
+                                alt={src.label || ''}
+                                className="h-3.5 sm:h-4 w-auto max-w-[56px] object-contain"
+                            />
+                        ) : (
+                            <span>{src.label}</span>
+                        )}
+                    </React.Fragment>
+                )) : pill}
             </span>
         );
     });
