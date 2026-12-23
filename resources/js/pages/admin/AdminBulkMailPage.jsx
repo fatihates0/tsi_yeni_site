@@ -81,6 +81,13 @@ export default function AdminBulkMailPage() {
     // Compose state
     const [form, setForm] = useState(INITIAL_FORM);
     const [preview, setPreview] = useState({ count: null, target_label: '', sample: [], loading: false });
+    const [previewModal, setPreviewModal] = useState({
+        open: false,
+        loading: false,
+        count: 0,
+        target_label: '',
+        recipients: { data: [], current_page: 1, last_page: 1, total: 0 },
+    });
     const [submitting, setSubmitting] = useState(false);
 
     // Queue state
@@ -230,7 +237,32 @@ export default function AdminBulkMailPage() {
         }
     }, [notify]);
 
-    const handleSubmit = async (e) => {
+    const loadPreviewModalRecipients = useCallback(async (page = 1) => {
+        setPreviewModal((prev) => ({
+            ...prev,
+            open: true,
+            loading: true,
+        }));
+        try {
+            const res = await api.post(`/admin/bulk-mail/preview?page=${page}&per_page=15`, {
+                target_type: form.target_type,
+                target_id: form.target_id ? Number(form.target_id) : null,
+                only_verified: form.only_verified,
+            });
+            setPreviewModal((prev) => ({
+                ...prev,
+                loading: false,
+                count: res.count ?? 0,
+                target_label: res.target_label || '',
+                recipients: res.recipients || { data: [], current_page: 1, last_page: 1, total: 0 },
+            }));
+        } catch (err) {
+            notify(err.message || 'Önizleme verileri yüklenemedi.', 'error');
+            setPreviewModal((prev) => ({ ...prev, open: false, loading: false }));
+        }
+    }, [form.target_type, form.target_id, form.only_verified, notify]);
+
+    const handleOpenPreview = async (e) => {
         e.preventDefault();
         if (!canSend || submitting) return;
 
@@ -239,15 +271,11 @@ export default function AdminBulkMailPage() {
             return;
         }
 
-        const countText = preview.count !== null ? `${preview.count} üyeye` : 'seçili üye grubuna';
-        const channelLabel = form.channel === 'notification'
-            ? 'toplu bildirim'
-            : form.channel === 'both'
-                ? 'toplu mail ve bildirim'
-                : 'toplu mail';
-        if (!window.confirm(`${countText} ${channelLabel} kuyruğa eklenecek. Onaylıyor musunuz?`)) {
-            return;
-        }
+        await loadPreviewModalRecipients(1);
+    };
+
+    const handleConfirmSend = async () => {
+        if (!canSend || submitting) return;
 
         setSubmitting(true);
         try {
@@ -264,6 +292,7 @@ export default function AdminBulkMailPage() {
                 action_url: form.action_url || null,
             });
             notify(res.message || 'Toplu gönderim kuyruğa eklendi.');
+            setPreviewModal((prev) => ({ ...prev, open: false }));
             setForm(INITIAL_FORM);
             setActiveTab('queue');
             loadMeta();
@@ -420,7 +449,7 @@ export default function AdminBulkMailPage() {
 
                 {/* COMPOSE TAB */}
                 {activeTab === 'compose' && canSend && (
-                    <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                    <form onSubmit={handleOpenPreview} className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                         <div className="lg:col-span-2 bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 space-y-4">
                             <h2 className="text-[15px] font-semibold text-[#f9f8ff] flex items-center gap-2">
                                 {form.channel === 'notification' ? (
@@ -641,8 +670,8 @@ export default function AdminBulkMailPage() {
                                 disabled={submitting || preview.count === 0}
                                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#f5c518] hover:bg-[#eab308] disabled:opacity-50 disabled:cursor-not-allowed text-[#0e1518] font-bold text-[13px] cursor-pointer transition-colors"
                             >
-                                {submitting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                                Kuyruğa Ekle ve Gönder
+                                <Eye className="size-4" />
+                                Önizle ve Gönder
                             </button>
                         </div>
                     </form>
@@ -861,6 +890,147 @@ export default function AdminBulkMailPage() {
                     </div>
                 )}
             </div>
+
+            {/* PREVIEW & CONFIRM MODAL */}
+            {previewModal.open && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a343c]">
+                            <div>
+                                <h3 className="text-[16px] font-bold text-[#f9f8ff]">
+                                    Gönderim Önizleme ve Onay
+                                </h3>
+                                <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                    Kuyruğa eklemeden önce gönderilecek içeriği ve alıcı listesini kontrol edin
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setPreviewModal((prev) => ({ ...prev, open: false }))}
+                                className="p-1.5 rounded-[10px] text-[#959ca3] hover:text-[#f9f8ff] hover:bg-[#1f2830] cursor-pointer"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-5">
+                            {/* What will be sent */}
+                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] p-4 space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2a343c] pb-2.5">
+                                    <span className="text-[12px] font-semibold text-[#959ca3]">Ne Gönderilecek?</span>
+                                    <div className="flex items-center gap-2">
+                                        {renderChannelBadge(form.channel)}
+                                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#161e24] border border-[#2a343c] text-[#f9f8ff]">
+                                            {previewModal.target_label || 'Seçili Grup'}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                    <div className="text-[11px] text-[#6c757d]">
+                                        {form.channel === 'notification' ? 'Bildirim Başlığı' : 'Konu / Başlık'}
+                                    </div>
+                                    <div className="text-[14px] font-bold text-[#f9f8ff]">
+                                        {form.subject}
+                                        {form.channel !== 'notification' && form.heading && form.heading !== form.subject && (
+                                            <span className="ml-2 text-[12px] font-normal text-[#959ca3]">({form.heading})</span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                    <div className="text-[11px] text-[#6c757d]">Mesaj İçeriği</div>
+                                    <div className="text-[13px] text-[#f9f8ff] whitespace-pre-line bg-[#141d21] border border-[#243038] rounded-[10px] p-3">
+                                        {form.body}
+                                    </div>
+                                </div>
+
+                                {form.action_url && (
+                                    <div className="text-[12px] text-[#959ca3]">
+                                        <span className="text-[#6c757d]">Bağlantı / Buton: </span>
+                                        {form.action_text ? <strong className="text-[#f5c518] mr-1.5">{form.action_text}</strong> : null}
+                                        <span className="font-mono text-[#f9f8ff]">{form.action_url}</span>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Who will receive it */}
+                            <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-[14px] font-semibold text-[#f9f8ff] flex items-center gap-2">
+                                        <Users className="size-4 text-[#f5c518]" />
+                                        Kimlere Gönderilecek? ({previewModal.count} üye)
+                                    </h4>
+                                    {form.only_verified && (
+                                        <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                            Yalnızca e-postası doğrulanmış üyeler
+                                        </span>
+                                    )}
+                                </div>
+
+                                {previewModal.loading ? (
+                                    <div className="py-8 flex justify-center">
+                                        <Loader2 className="size-6 animate-spin text-[#f5c518]" />
+                                    </div>
+                                ) : (previewModal.recipients?.data || []).length === 0 ? (
+                                    <div className="text-[13px] text-[#959ca3] py-6 text-center bg-[#0e1518] border border-[#2a343c] rounded-[12px]">
+                                        Seçilen kriterlere uygun alıcı bulunamadı.
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="overflow-x-auto border border-[#2a343c] rounded-[12px]">
+                                            <table className="w-full text-left text-[12px] border-collapse">
+                                                <thead>
+                                                    <tr className="border-b border-[#2a343c] text-[#959ca3] bg-[#141d21]">
+                                                        <th className="py-2.5 px-3 font-semibold">ID</th>
+                                                        <th className="py-2.5 px-3 font-semibold">Üye</th>
+                                                        <th className="py-2.5 px-3 font-semibold">E-posta</th>
+                                                        <th className="py-2.5 px-3 font-semibold">VIP / Plan</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-[#2a343c]/60">
+                                                    {previewModal.recipients.data.map((u) => (
+                                                        <tr key={u.id} className="hover:bg-[#1f2830]/50">
+                                                            <td className="py-2 px-3 font-mono text-[#959ca3]">#{u.id}</td>
+                                                            <td className="py-2 px-3 text-[#f9f8ff] font-medium">{u.name}</td>
+                                                            <td className="py-2 px-3 font-mono text-[#959ca3]">{u.email}</td>
+                                                            <td className="py-2 px-3 text-[#959ca3]">{u.vip_plan || 'Standart Üye'}</td>
+                                                        </tr>
+                                                    ))}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                        <Pagination
+                                            currentPage={previewModal.recipients.current_page}
+                                            lastPage={previewModal.recipients.last_page}
+                                            onPageChange={(p) => loadPreviewModalRecipients(p)}
+                                        />
+                                    </>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-3 px-5 py-4 border-t border-[#2a343c] bg-[#141d21]">
+                            <button
+                                type="button"
+                                onClick={() => setPreviewModal((prev) => ({ ...prev, open: false }))}
+                                className="px-4 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#2a343c] text-[13px] font-medium text-[#f9f8ff] cursor-pointer transition-colors"
+                            >
+                                Düzenlemeye Dön
+                            </button>
+                            <button
+                                type="button"
+                                disabled={submitting || previewModal.loading || previewModal.count === 0}
+                                onClick={handleConfirmSend}
+                                className="inline-flex items-center gap-2 px-4 py-2 rounded-[10px] bg-[#f5c518] hover:bg-[#eab308] disabled:opacity-50 disabled:cursor-not-allowed text-[#0e1518] font-bold text-[13px] cursor-pointer transition-colors"
+                            >
+                                {submitting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                                Onayla ve Kuyruğa Ekle ({previewModal.count} üye)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* CAMPAIGN DETAIL MODAL */}
             {detailModal.open && (

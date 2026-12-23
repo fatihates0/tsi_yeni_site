@@ -72,6 +72,8 @@ class AdminBulkMailController extends Controller
 
         $count = (clone $query)->count();
         $sample = (clone $query)->limit(5)->get(['id', 'name', 'email', 'vip_plan']);
+        $perPage = max(1, min(100, (int) $request->input('per_page', 20)));
+        $recipients = (clone $query)->paginate($perPage, ['id', 'name', 'email', 'vip_plan', 'vip_status', 'email_verified_at']);
 
         return response()->json([
             'count' => $count,
@@ -80,6 +82,7 @@ class AdminBulkMailController extends Controller
                 isset($validated['target_id']) ? (int) $validated['target_id'] : null,
             ),
             'sample' => $sample,
+            'recipients' => $recipients,
         ]);
     }
 
