@@ -1012,372 +1012,456 @@ export default function AdminMediaPage() {
 
             {/* Create / Edit Media Modal */}
             {modalOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+                <div
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setModalOpen(false);
+                    }}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+                >
                     <form
                         onSubmit={handleSave}
-                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col gap-4"
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
                     >
-                        <div className="flex items-center justify-between">
-                            <h3 className="font-bold text-[18px] text-[#f9f8ff]">
-                                {editingId ? 'İçeriği Düzenle' : 'Yeni İçerik Ekle'}
-                            </h3>
-                            <button type="button" onClick={() => setModalOpen(false)} className="text-[#959ca3] hover:text-[#f9f8ff]">
-                                <X className="size-5" />
-                            </button>
-                        </div>
-
-                        {/* Step 1: IMDb ID Fetch Bar */}
-                        <div className="bg-[#1f2830] border border-[#f5c518]/35 rounded-[16px] p-4 flex flex-col gap-2.5">
-                            <div className="flex items-center justify-between">
-                                <span className="font-semibold text-[13px] text-[#f5c518]">
-                                    1. Adım: IMDb.com'dan Verileri Çek
-                                </span>
-                                <span className="text-[11px] text-[#959ca3]">Örn: tt15239678 veya tt11126994</span>
-                            </div>
-                            <div className="flex gap-2">
-                                <input
-                                    type="text"
-                                    value={imdbInput}
-                                    onChange={(e) => setImdbInput(e.target.value)}
-                                    placeholder="IMDb ID girin (Örn: tt15239678)"
-                                    className="flex-1 bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
-                                />
+                        {/* Sticky Header + Quick IMDb Sync */}
+                        <div className="px-5 sm:px-6 py-4 border-b border-[#2a343c] bg-[#131a20] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <h3 className="font-bold text-[18px] text-[#f9f8ff] truncate">
+                                        {editingId ? 'İçeriği Düzenle' : 'Yeni İçerik Ekle'}
+                                    </h3>
+                                    {form.title && (
+                                        <span className="hidden md:inline-block text-[12px] text-[#959ca3] truncate max-w-[220px]">
+                                            — {form.title}
+                                        </span>
+                                    )}
+                                </div>
                                 <button
                                     type="button"
-                                    disabled={fetchingImdb}
-                                    onClick={handleFetchImdb}
-                                    className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer shrink-0"
+                                    onClick={() => setModalOpen(false)}
+                                    aria-label="Kapat"
+                                    className="sm:hidden text-[#959ca3] hover:text-[#f9f8ff] p-1 rounded-[8px] hover:bg-[#1f2830] cursor-pointer"
                                 >
-                                    {fetchingImdb ? (
-                                        <>
-                                            <Loader2 className="size-4 animate-spin" />
-                                            Çekiliyor...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <DownloadCloud className="size-4" />
-                                            Verileri Çek
-                                        </>
-                                    )}
+                                    <X className="size-5" />
                                 </button>
                             </div>
-                            {form.cast_list?.length > 0 && (
-                                <div className="flex flex-wrap gap-2 pt-1 max-h-28 overflow-y-auto">
-                                    {form.cast_list.map((c, idx) => (
-                                        <span
-                                            key={idx}
-                                            className="bg-[#263038] text-[#f9f8ff] text-[11px] pl-1.5 pr-2.5 py-1 rounded-[10px] flex items-center gap-1.5"
-                                        >
-                                            {c.photo && (
-                                                <img
-                                                    src={c.photo}
-                                                    alt={c.name}
-                                                    className="size-5 rounded-full object-cover shrink-0"
-                                                />
-                                            )}
-                                            <span>{c.name}</span>
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
 
-                        {/* IMDb Preview Summary when fetched */}
-                        {form.title && (
-                            <div className="bg-[#1b242c] border border-[#2a343c] rounded-[16px] p-3.5 flex gap-3.5 items-start">
-                                {form.poster_url && (
-                                    <img
-                                        src={form.poster_url}
-                                        alt={form.title}
-                                        className="w-14 h-20 rounded-[10px] object-cover border border-[#2a343c] shrink-0"
-                                    />
-                                )}
-                                <div className="min-w-0 flex-1 flex flex-col gap-1">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="font-bold text-[15px] text-[#f9f8ff] truncate">{form.title}</span>
-                                        {form.release_year && <span className="text-[12px] text-[#959ca3]">({form.release_year})</span>}
-                                        {form.imdb_rating !== '' && form.imdb_rating !== null && (
-                                            <span className="text-[11px] font-bold text-[#0e1518] bg-[#f5c518] px-2 py-0.5 rounded-[6px]">
-                                                IMDb {form.imdb_rating}
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="text-[12px] text-[#959ca3] flex flex-wrap gap-x-2 gap-y-0.5">
-                                        <span>{form.type === 'series' ? 'Dizi' : form.type === 'documentary' ? 'Belgesel' : 'Film'}</span>
-                                        {form.runtime_minutes && <span>• {form.runtime_minutes} dk</span>}
-                                        {form.imdb_id && <span>• {form.imdb_id}</span>}
-                                    </div>
-                                    {form.genres?.length > 0 && (
-                                        <div className="flex flex-wrap gap-1.5 pt-0.5">
-                                            {form.genres.map((g, idx) => (
-                                                <span key={idx} className="bg-[#263038] text-[#d1d5db] text-[11px] px-2 py-0.5 rounded-[6px]">
-                                                    {g}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-
-                        {/* 2. Adım: IMDb Künye Bilgileri */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Başlık *</span>
-                                <input
-                                    required
-                                    value={form.title}
-                                    onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                    placeholder="IMDb'den otomatik gelir"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Orijinal ad</span>
-                                <input value={form.original_title} maxLength={255}
-                                    onChange={(event) => setForm({ ...form, original_title: event.target.value })}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]" />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Tür</span>
-                                <select
-                                    value={form.type}
-                                    onChange={(e) => setForm({ ...form, type: e.target.value })}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                >
-                                    <option value="movie">Film</option>
-                                    <option value="series">Dizi</option>
-                                    <option value="documentary">Belgesel</option>
-                                </select>
-                            </label>
-                        </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[13px]">
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Yıl</span>
-                                <input
-                                    required
-                                    value={form.release_year}
-                                    onChange={(e) => setForm({ ...form, release_year: e.target.value })}
-                                    placeholder="2025"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">IMDb Puanı</span>
-                                <input
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    max="10"
-                                    value={form.imdb_rating}
-                                    onChange={(e) => setForm({ ...form, imdb_rating: e.target.value })}
-                                    placeholder="8.4"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Süre (dk)</span>
-                                <input
-                                    type="number"
-                                    min="1"
-                                    value={form.runtime_minutes}
-                                    onChange={(e) => setForm({ ...form, runtime_minutes: e.target.value })}
-                                    placeholder="120"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">IMDb ID</span>
-                                <input
-                                    value={form.imdb_id}
-                                    onChange={(e) => setForm({ ...form, imdb_id: e.target.value })}
-                                    placeholder="tt15239678"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Yönetmen / Yaratıcılar</span>
-                                <input
-                                    value={form.director_or_creators}
-                                    onChange={(e) => setForm({ ...form, director_or_creators: e.target.value })}
-                                    placeholder="IMDb'den otomatik gelir"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Senaryo</span>
-                                <input
-                                    value={form.writers}
-                                    onChange={(e) => setForm({ ...form, writers: e.target.value })}
-                                    placeholder="IMDb'den otomatik gelir"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <label className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Kategoriler (virgülle)</span>
-                                <input
-                                    value={Array.isArray(form.genres) ? form.genres.join(', ') : ''}
-                                    onChange={(e) =>
-                                        setForm({
-                                            ...form,
-                                            genres: e.target.value
-                                                .split(',')
-                                                .map((g) => g.trim())
-                                                .filter(Boolean),
-                                        })
-                                    }
-                                    placeholder="Aksiyon, Gerilim, Drama"
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                />
-                            </label>
-                            <div className="flex flex-col gap-1">
-                                <span className="text-[11px] font-medium text-[#959ca3]">Poster URL / Manuel Afiş</span>
-                                <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2">
+                                <div className="flex items-center flex-1 sm:flex-initial bg-[#161e24] border border-[#2a343c] focus-within:border-[#f5c518] rounded-[11px] overflow-hidden">
+                                    <span className="pl-3 pr-1.5 text-[11px] font-semibold text-[#f5c518] shrink-0">
+                                        IMDb
+                                    </span>
                                     <input
                                         type="text"
-                                        value={form.poster_url}
-                                        onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
-                                        placeholder="IMDb'den otomatik gelir veya yükleyin"
-                                        className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                        value={imdbInput}
+                                        onChange={(e) => setImdbInput(e.target.value)}
+                                        onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                                e.preventDefault();
+                                                handleFetchImdb();
+                                            }
+                                        }}
+                                        placeholder="tt15239678"
+                                        className="w-full sm:w-36 bg-transparent py-1.5 pr-2 text-[12px] text-[#f9f8ff] placeholder-[#6b747d] outline-none"
                                     />
-                                    <label
-                                        className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f5c518] font-semibold text-[12px] px-3 py-2 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0 ${uploadingPoster ? 'opacity-60 pointer-events-none' : ''
-                                            }`}
+                                    <button
+                                        type="button"
+                                        disabled={fetchingImdb}
+                                        onClick={handleFetchImdb}
+                                        className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[12px] px-3 py-1.5 flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
                                     >
-                                        {uploadingPoster ? (
-                                            <Loader2 className="size-3.5 animate-spin" />
+                                        {fetchingImdb ? (
+                                            <>
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                                Çekiliyor
+                                            </>
                                         ) : (
-                                            <Upload className="size-3.5" />
+                                            <>
+                                                <DownloadCloud className="size-3.5" />
+                                                Veri Çek
+                                            </>
                                         )}
-                                        {uploadingPoster ? '...' : 'Yükle'}
-                                        <input
-                                            type="file"
-                                            accept="image/png,image/jpeg,image/webp,image/gif"
-                                            className="hidden"
-                                            onChange={async (e) => {
-                                                const file = e.target.files?.[0];
-                                                e.target.value = '';
-                                                if (!file) return;
-                                                setUploadingPoster(true);
-                                                try {
-                                                    const fd = new FormData();
-                                                    fd.append('image', file);
-                                                    const res = await api.upload('/admin/media/upload-poster', fd);
-                                                    setForm((prev) => ({
-                                                        ...prev,
-                                                        poster_url: res.url,
-                                                        backdrop_url: res.url,
-                                                    }));
-                                                    notify('Afiş yüklendi. Kaydetmeyi unutmayın.');
-                                                } catch (err) {
-                                                    notify(err.message, 'error');
-                                                } finally {
-                                                    setUploadingPoster(false);
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(false)}
+                                    aria-label="Kapat"
+                                    className="hidden sm:flex text-[#959ca3] hover:text-[#f9f8ff] p-1.5 rounded-[10px] hover:bg-[#1f2830] cursor-pointer transition-colors"
+                                >
+                                    <X className="size-5" />
+                                </button>
+                            </div>
+                        </div>
+
+                        {/* Scrollable Two-Column Body */}
+                        <div className="flex-1 overflow-y-auto p-5 sm:p-6">
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                                {/* Left Column: Poster, Preview, Carousel Focal Point, Cast, Publish Check */}
+                                <div className="lg:col-span-5 flex flex-col gap-4">
+                                    {/* Live Summary Card */}
+                                    <div className="bg-[#1b242c] border border-[#2a343c] rounded-[16px] p-3.5 flex gap-3.5 items-start">
+                                        {form.poster_url ? (
+                                            <img
+                                                src={form.poster_url}
+                                                alt={form.title || 'Poster'}
+                                                className="w-20 h-28 rounded-[10px] object-cover border border-[#2a343c] bg-[#0e1518] shrink-0"
+                                            />
+                                        ) : (
+                                            <div className="w-20 h-28 rounded-[10px] bg-[#131a20] border border-dashed border-[#2a343c] flex items-center justify-center text-[11px] text-[#6b747d] text-center px-2 shrink-0">
+                                                Afiş Yok
+                                            </div>
+                                        )}
+                                        <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <span className="font-bold text-[15px] text-[#f9f8ff] leading-snug line-clamp-2">
+                                                    {form.title || 'İçerik Başlığı'}
+                                                </span>
+                                                {form.imdb_rating !== '' && form.imdb_rating !== null && (
+                                                    <span className="text-[11px] font-bold text-[#0e1518] bg-[#f5c518] px-2 py-0.5 rounded-[6px] shrink-0">
+                                                        IMDb {form.imdb_rating}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-[12px] text-[#959ca3] flex flex-wrap gap-x-2 gap-y-0.5">
+                                                <span>{form.type === 'series' ? 'Dizi' : form.type === 'documentary' ? 'Belgesel' : 'Film'}</span>
+                                                {form.release_year && <span>• {form.release_year}</span>}
+                                                {form.runtime_minutes && <span>• {form.runtime_minutes} dk</span>}
+                                            </div>
+                                            {form.genres?.length > 0 && (
+                                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                                    {form.genres.slice(0, 4).map((g, idx) => (
+                                                        <span key={idx} className="bg-[#263038] text-[#d1d5db] text-[10px] px-2 py-0.5 rounded-[6px]">
+                                                            {g}
+                                                        </span>
+                                                    ))}
+                                                    {form.genres.length > 4 && (
+                                                        <span className="text-[10px] text-[#959ca3] px-1 py-0.5">
+                                                            +{form.genres.length - 4}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Poster URL / Upload */}
+                                    <div className="flex flex-col gap-1.5 text-[13px]">
+                                        <span className="text-[11px] font-medium text-[#959ca3]">Poster URL / Manuel Afiş</span>
+                                        <div className="flex items-center gap-2">
+                                            <input
+                                                type="text"
+                                                value={form.poster_url}
+                                                onChange={(e) => setForm({ ...form, poster_url: e.target.value, backdrop_url: e.target.value })}
+                                                placeholder="https://... veya yükleyin"
+                                                className="flex-1 min-w-0 bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                            <label
+                                                className={`bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f5c518] font-semibold text-[12px] px-3 py-2 rounded-[12px] flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${uploadingPoster ? 'opacity-60 pointer-events-none' : ''}`}
+                                            >
+                                                {uploadingPoster ? (
+                                                    <Loader2 className="size-3.5 animate-spin" />
+                                                ) : (
+                                                    <Upload className="size-3.5" />
+                                                )}
+                                                {uploadingPoster ? '...' : 'Yükle'}
+                                                <input
+                                                    type="file"
+                                                    accept="image/png,image/jpeg,image/webp,image/gif"
+                                                    className="hidden"
+                                                    onChange={async (e) => {
+                                                        const file = e.target.files?.[0];
+                                                        e.target.value = '';
+                                                        if (!file) return;
+                                                        setUploadingPoster(true);
+                                                        try {
+                                                            const fd = new FormData();
+                                                            fd.append('image', file);
+                                                            const res = await api.upload('/admin/media/upload-poster', fd);
+                                                            setForm((prev) => ({
+                                                                ...prev,
+                                                                poster_url: res.url,
+                                                                backdrop_url: res.url,
+                                                            }));
+                                                            notify('Afiş yüklendi. Kaydetmeyi unutmayın.');
+                                                        } catch (err) {
+                                                            notify(err.message, 'error');
+                                                        } finally {
+                                                            setUploadingPoster(false);
+                                                        }
+                                                    }}
+                                                />
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    {/* Carousel Vertical Focal Point */}
+                                    {(form.backdrop_url || form.poster_url) && (
+                                        <div className="bg-[#1b242c] border border-[#2a343c] rounded-[14px] p-3 flex flex-col gap-2">
+                                            <div className="flex items-center justify-between gap-2 text-[12px]">
+                                                <span className="text-[#959ca3] font-medium">Carousel Dikey Odak Noktası</span>
+                                                <span className="text-[#f5c518] font-semibold tabular-nums">%{form.backdrop_position_y ?? 20}</span>
+                                            </div>
+                                            <div className="relative w-full h-[104px] rounded-[10px] overflow-hidden border border-[#2a343c] bg-[#0e1518]">
+                                                <img
+                                                    src={form.backdrop_url || form.poster_url}
+                                                    alt="Önizleme"
+                                                    style={{ objectPosition: `50% ${form.backdrop_position_y ?? 20}%` }}
+                                                    className="size-full object-cover"
+                                                />
+                                                <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#0a0f1499]" />
+                                                <span className="absolute left-3 bottom-2 text-[12px] font-semibold text-[#f9f8ff] truncate right-3">
+                                                    {form.title || 'Carousel Önizleme'}
+                                                </span>
+                                            </div>
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="text-[10px] text-[#6b747d] shrink-0">Üst</span>
+                                                <input
+                                                    type="range"
+                                                    min="0"
+                                                    max="100"
+                                                    step="1"
+                                                    value={form.backdrop_position_y ?? 20}
+                                                    onChange={(e) => setForm({ ...form, backdrop_position_y: Number(e.target.value) })}
+                                                    className="flex-1 accent-[#f5c518] cursor-pointer"
+                                                />
+                                                <span className="text-[10px] text-[#6b747d] shrink-0">Alt</span>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Cast List */}
+                                    {form.cast_list?.length > 0 && (
+                                        <div className="bg-[#1b242c] border border-[#2a343c] rounded-[14px] p-3 flex flex-col gap-2">
+                                            <div className="flex items-center justify-between text-[11px]">
+                                                <span className="font-medium text-[#959ca3]">Oyuncu Kadrosu</span>
+                                                <span className="text-[#6b747d]">{form.cast_list.length} kişi</span>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+                                                {form.cast_list.map((c, idx) => (
+                                                    <span
+                                                        key={idx}
+                                                        className="bg-[#263038] text-[#f9f8ff] text-[11px] pl-1 pr-2 py-0.5 rounded-[8px] flex items-center gap-1.5"
+                                                    >
+                                                        {c.photo && (
+                                                            <img
+                                                                src={c.photo}
+                                                                alt={c.name}
+                                                                className="size-4 rounded-full object-cover shrink-0"
+                                                            />
+                                                        )}
+                                                        <span>{c.name}</span>
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Pre-publish Check */}
+                                    {form.status === 'published' && (
+                                        <section className="bg-[#1b242c] border border-[#2a343c] rounded-[14px] p-3 text-[12px]">
+                                            <h4 className="font-semibold text-[#f9f8ff] mb-1">Yayın öncesi kontrol</h4>
+                                            {publishCheckError ? (
+                                                <p role="alert" className="text-red-300">{publishCheckError}</p>
+                                            ) : !publishCheck ? (
+                                                <p className="text-[#959ca3]">Kontrol ediliyor…</p>
+                                            ) : publishCheck.warnings.length === 0 ? (
+                                                <p className="text-emerald-300">Kontroller tamamlandı.</p>
+                                            ) : (
+                                                <ul className="text-amber-300 space-y-1">
+                                                    {publishCheck.warnings.map((warning, index) => (
+                                                        <li key={warning.code + index}>
+                                                            {warning.message}
+                                                            {warning.files?.length > 0 && (
+                                                                <p className="text-[#959ca3] break-words">{warning.files.join(' · ')}</p>
+                                                            )}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </section>
+                                    )}
+                                </div>
+
+                                {/* Right Column: Metadata Form Fields */}
+                                <div className="lg:col-span-7 flex flex-col gap-4 text-[13px]">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Başlık *</span>
+                                            <input
+                                                required
+                                                value={form.title}
+                                                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                                                placeholder="IMDb'den otomatik gelir"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Orijinal Ad</span>
+                                            <input
+                                                value={form.original_title}
+                                                maxLength={255}
+                                                onChange={(event) => setForm({ ...form, original_title: event.target.value })}
+                                                placeholder="Orijinal başlık"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Tür</span>
+                                            <select
+                                                value={form.type}
+                                                onChange={(e) => setForm({ ...form, type: e.target.value })}
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            >
+                                                <option value="movie">Film</option>
+                                                <option value="series">Dizi</option>
+                                                <option value="documentary">Belgesel</option>
+                                            </select>
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Yıl *</span>
+                                            <input
+                                                required
+                                                value={form.release_year}
+                                                onChange={(e) => setForm({ ...form, release_year: e.target.value })}
+                                                placeholder="2025"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">IMDb Puanı</span>
+                                            <input
+                                                type="number"
+                                                step="0.1"
+                                                min="0"
+                                                max="10"
+                                                value={form.imdb_rating}
+                                                onChange={(e) => setForm({ ...form, imdb_rating: e.target.value })}
+                                                placeholder="8.4"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Süre (dk)</span>
+                                            <input
+                                                type="number"
+                                                min="1"
+                                                value={form.runtime_minutes}
+                                                onChange={(e) => setForm({ ...form, runtime_minutes: e.target.value })}
+                                                placeholder="120"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">IMDb ID</span>
+                                            <input
+                                                value={form.imdb_id}
+                                                onChange={(e) => setForm({ ...form, imdb_id: e.target.value })}
+                                                placeholder="tt15239678"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Kategoriler (virgülle)</span>
+                                            <input
+                                                value={Array.isArray(form.genres) ? form.genres.join(', ') : ''}
+                                                onChange={(e) =>
+                                                    setForm({
+                                                        ...form,
+                                                        genres: e.target.value
+                                                            .split(',')
+                                                            .map((g) => g.trim())
+                                                            .filter(Boolean),
+                                                    })
                                                 }
-                                            }}
+                                                placeholder="Aksiyon, Gerilim, Drama"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Yönetmen / Yaratıcılar</span>
+                                            <input
+                                                value={form.director_or_creators}
+                                                onChange={(e) => setForm({ ...form, director_or_creators: e.target.value })}
+                                                placeholder="IMDb'den otomatik gelir"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                        <label className="flex flex-col gap-1">
+                                            <span className="text-[11px] font-medium text-[#959ca3]">Senaryo</span>
+                                            <input
+                                                value={form.writers}
+                                                onChange={(e) => setForm({ ...form, writers: e.target.value })}
+                                                placeholder="IMDb'den otomatik gelir"
+                                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </label>
+                                    </div>
+
+                                    <label className="flex flex-col gap-1 flex-1">
+                                        <span className="text-[11px] font-medium text-[#959ca3]">Özet / Açıklama</span>
+                                        <textarea
+                                            rows={6}
+                                            value={form.description}
+                                            onChange={(e) => setForm({ ...form, description: e.target.value })}
+                                            placeholder="IMDb'den çekilen film/dizi özeti..."
+                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
                                         />
                                     </label>
                                 </div>
                             </div>
                         </div>
 
-                        {(form.backdrop_url || form.poster_url) && (
-                            <div className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-3 flex flex-col gap-2.5">
-                                <div className="flex items-center justify-between gap-2 text-[12px]">
-                                    <span className="text-[#959ca3] font-medium">Carousel Dikey Odak Noktası</span>
-                                    <span className="text-[#f5c518] font-semibold">%{form.backdrop_position_y ?? 20}</span>
-                                </div>
-                                <div className="relative w-full h-[110px] rounded-[10px] overflow-hidden border border-[#2a343c] bg-[#0e1518]">
-                                    <img
-                                        src={form.backdrop_url || form.poster_url}
-                                        alt="Önizleme"
-                                        style={{ objectPosition: `50% ${form.backdrop_position_y ?? 20}%` }}
-                                        className="size-full object-cover"
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#0a0f1499]" />
-                                    <span className="absolute left-3 bottom-2 text-[12px] font-semibold text-[#f9f8ff] truncate right-3">
-                                        {form.title || 'Carousel Önizleme'}
-                                    </span>
-                                </div>
-                                <div className="flex items-center gap-3">
-                                    <span className="text-[10px] text-[#6b747d] shrink-0">Üst</span>
-                                    <input
-                                        type="range"
-                                        min="0"
-                                        max="100"
-                                        step="1"
-                                        value={form.backdrop_position_y ?? 20}
-                                        onChange={(e) => setForm({ ...form, backdrop_position_y: Number(e.target.value) })}
-                                        className="flex-1 accent-[#f5c518] cursor-pointer"
-                                    />
-                                    <span className="text-[10px] text-[#6b747d] shrink-0">Alt</span>
-                                </div>
-                            </div>
-                        )}
-
-                        <label className="flex flex-col gap-1 text-[13px]">
-                            <span className="text-[11px] font-medium text-[#959ca3]">Özet / Açıklama</span>
-                            <textarea
-                                rows={3}
-                                value={form.description}
-                                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                                placeholder="IMDb'den çekilen film/dizi özeti..."
-                                className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                            />
-                        </label>
-
-                        {form.status === 'published' && (
-                            <section className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] p-3 text-[13px]">
-                                <h3 className="font-semibold text-[#f9f8ff] mb-1">Yayın öncesi kontrol</h3>
-                                {publishCheckError ? <p role="alert" className="text-red-300">{publishCheckError}</p>
-                                    : !publishCheck ? <p className="text-[#959ca3]">Kontrol ediliyor…</p>
-                                    : publishCheck.warnings.length === 0 ? <p className="text-emerald-300">Kontroller tamamlandı.</p>
-                                    : <ul className="text-amber-300 space-y-1">
-                                        {publishCheck.warnings.map((warning, index) => (
-                                            <li key={warning.code + index}>
-                                                {warning.message}
-                                                {warning.files?.length > 0 && <p className="text-[#959ca3] break-words">{warning.files.join(' · ')}</p>}
-                                            </li>
-                                        ))}
-                                    </ul>}
-                            </section>
-                        )}
-                        <div className="flex flex-wrap items-center justify-between gap-4 pt-1 border-t border-[#2a343c] text-[13px]">
-                            <label className="flex items-center gap-2">
-                                <span className="text-[12px] text-[#959ca3]">Durum:</span>
-                                <select
-                                    value={form.status}
-                                    onChange={(e) => setForm({ ...form, status: e.target.value })}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none"
-                                >
-                                    <option value="published">Yayında</option>
-                                    <option value="coming_soon">Yakında</option>
-                                    <option value="draft">Taslak</option>
-                                </select>
-                            </label>
-                            <div className="flex gap-5">
-                                <label className="flex items-center gap-2 cursor-pointer">
+                        {/* Sticky Footer */}
+                        <div className="px-5 sm:px-6 py-3.5 border-t border-[#2a343c] bg-[#131a20] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                            <div className="flex flex-wrap items-center gap-4 text-[13px]">
+                                <label className="flex items-center gap-2">
+                                    <span className="text-[12px] text-[#959ca3]">Durum:</span>
+                                    <select
+                                        value={form.status}
+                                        onChange={(e) => setForm({ ...form, status: e.target.value })}
+                                        className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                    >
+                                        <option value="published">Yayında</option>
+                                        <option value="coming_soon">Yakında</option>
+                                        <option value="draft">Taslak</option>
+                                    </select>
+                                </label>
+                                <label className="flex items-center gap-2 cursor-pointer text-[12px] text-[#d1d5db] select-none">
                                     <input
                                         type="checkbox"
                                         checked={form.is_featured}
                                         onChange={(e) => setForm({ ...form, is_featured: e.target.checked })}
-                                        className="accent-[#f5c518]"
+                                        className="accent-[#f5c518] size-4 rounded cursor-pointer"
                                     />
                                     Öne Çıkan (Hero)
                                 </label>
                             </div>
-                        </div>
 
-                        <button
-                            type="submit"
-                            className="bg-[#f5c518] text-[#0e1518] font-bold text-[14px] py-3 rounded-[14px] hover:brightness-105 cursor-pointer"
-                        >
-                            {editingId ? 'Değişiklikleri Kaydet' : 'İçeriği Oluştur'}
-                        </button>
+                            <div className="flex items-center gap-2.5 ml-auto">
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(false)}
+                                    className="px-4 py-2 rounded-[12px] bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d1d5db] text-[13px] font-semibold cursor-pointer transition-colors"
+                                >
+                                    İptal
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2 rounded-[12px] cursor-pointer transition-all"
+                                >
+                                    {editingId ? 'Değişiklikleri Kaydet' : 'İçeriği Oluştur'}
+                                </button>
+                            </div>
+                        </div>
                     </form>
                 </div>
             )}

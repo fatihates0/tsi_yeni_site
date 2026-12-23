@@ -1,9 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, ChevronDown } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+
+const EDITION_POSITIONS = [
+    { value: 'after_title', label: 'Başlık sonrası', before: 'Titanic.', after: '.1997...' },
+    { value: 'after_year', label: 'Yıl / Bölüm sonrası', before: '...1997.', after: '.4239Kbps...' },
+    { value: 'after_bitrate', label: 'Bitrate sonrası', before: '...4239Kbps.', after: '.23Fps...' },
+    { value: 'after_fps', label: 'FPS sonrası', before: '...23Fps.', after: '.8Ch...' },
+    { value: 'after_channels', label: 'Kanal sonrası', before: '...8Ch.', after: '.TrueHD.Atmos...' },
+    { value: 'after_codec', label: 'Codec sonrası', before: '...TrueHD.Atmos.', after: '.TVPlus...' },
+    { value: 'after_source', label: 'Ses kaynağı sonrası', before: '...TVPlus.', after: '.TR.Audio.TSI...' },
+    { value: 'after_tsi', label: 'En sonda', before: '...TR.Audio.TSI.', after: '.thd' },
+    { value: 'none', label: 'Dosya isminde gösterme', before: null, after: null },
+];
 
 const EMPTY_FORM = {
     name: '',
@@ -31,6 +43,7 @@ export default function AdminSourcesPage() {
     const [modalOpen, setModalOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
+    const [posMenuOpen, setPosMenuOpen] = useState(false);
     const [saving, setSaving] = useState(false);
 
     const isSources = tab === 'audio_sources';
@@ -73,6 +86,7 @@ export default function AdminSourcesPage() {
     const openCreate = () => {
         setEditingItem(null);
         setForm({ ...EMPTY_FORM, sort_order: (rows.length + 1) * 10 });
+        setPosMenuOpen(false);
         setModalOpen(true);
     };
 
@@ -90,6 +104,7 @@ export default function AdminSourcesPage() {
             remove_image: false,
             bg_color: item.bg_color || '',
         });
+        setPosMenuOpen(false);
         setModalOpen(true);
     };
 
@@ -360,28 +375,60 @@ export default function AdminSourcesPage() {
                             />
                         </label>
 
-                        {isEditions && (
-                            <label className="flex flex-col gap-1 text-[13px]">
-                                <span className="text-[11px] font-medium text-[#959ca3]">
-                                    Dosya İsmindeki Konumu
+                        {isEditions && (() => {
+                            const selectedPos = EDITION_POSITIONS.find((p) => p.value === (form.filename_position || 'after_year')) || EDITION_POSITIONS[1];
+                            const renderPosLabel = (opt) => (
+                                <span className="truncate">
+                                    {opt.label}
+                                    {opt.before !== null && (
+                                        <>
+                                            {' '}(Örn: {opt.before}
+                                            <span className="text-[#f5c518] font-bold">SÜRÜM</span>
+                                            {opt.after})
+                                        </>
+                                    )}
                                 </span>
-                                <select
-                                    value={form.filename_position || 'after_year'}
-                                    onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                >
-                                    <option value="after_title">Başlık sonrası (Örn: Titanic.Sürüm.1997...)</option>
-                                    <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
-                                    <option value="after_bitrate">Bitrate sonrası (Örn: ...4239Kbps.Sürüm.23Fps...)</option>
-                                    <option value="after_fps">FPS sonrası (Örn: ...23Fps.Sürüm.8Ch...)</option>
-                                    <option value="after_channels">Kanal sonrası (Örn: ...8Ch.Sürüm.TrueHD.Atmos...)</option>
-                                    <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
-                                    <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
-                                    <option value="after_tsi">En sonda (Örn: ...TR.Audio.TSI.Sürüm.thd)</option>
-                                    <option value="none">Dosya isminde gösterme</option>
-                                </select>
-                            </label>
-                        )}
+                            );
+                            return (
+                                <div className="flex flex-col gap-1 text-[13px] relative">
+                                    <span className="text-[11px] font-medium text-[#959ca3]">
+                                        Dosya İsmindeki Konumu
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPosMenuOpen((v) => !v)}
+                                        className="bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518]/60 rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518] flex items-center justify-between gap-2 text-left cursor-pointer"
+                                    >
+                                        {renderPosLabel(selectedPos)}
+                                        <ChevronDown className={`size-4 text-[#959ca3] shrink-0 transition-transform ${posMenuOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+                                    {posMenuOpen && (
+                                        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#161e24] border border-[#2a343c] rounded-[12px] shadow-xl overflow-hidden max-h-64 overflow-y-auto">
+                                            {EDITION_POSITIONS.map((opt) => {
+                                                const active = opt.value === selectedPos.value;
+                                                return (
+                                                    <button
+                                                        key={opt.value}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setForm({ ...form, filename_position: opt.value });
+                                                            setPosMenuOpen(false);
+                                                        }}
+                                                        className={`w-full text-left px-3.5 py-2 text-[12.5px] flex items-center cursor-pointer transition-colors ${
+                                                            active
+                                                                ? 'bg-[#2a343c] text-[#f9f8ff]'
+                                                                : 'text-[#d1d5db] hover:bg-[#1f2830]'
+                                                        }`}
+                                                    >
+                                                        {renderPosLabel(opt)}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })()}
                         {isSources && (
                             <label className="flex flex-col gap-1 text-[13px]">
                                 <span className="text-[11px] font-medium text-[#959ca3]">
@@ -460,28 +507,60 @@ export default function AdminSourcesPage() {
                             </div>
                         </div>
 
-                        {isEditions && (
-                            <label className="flex flex-col gap-1 text-[13px]">
-                                <span className="text-[11px] font-medium text-[#959ca3]">
-                                    Dosya İsmindeki Konumu
+                        {isEditions && (() => {
+                            const selectedPos = EDITION_POSITIONS.find((p) => p.value === (form.filename_position || 'after_year')) || EDITION_POSITIONS[1];
+                            const renderPosLabel = (opt) => (
+                                <span className="truncate">
+                                    {opt.label}
+                                    {opt.before !== null && (
+                                        <>
+                                            {' '}(Örn: {opt.before}
+                                            <span className="text-[#f5c518] font-bold">SÜRÜM</span>
+                                            {opt.after})
+                                        </>
+                                    )}
                                 </span>
-                                <select
-                                    value={form.filename_position || 'after_year'}
-                                    onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
-                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                >
-                                    <option value="after_title">Başlık sonrası (Örn: Titanic.Sürüm.1997...)</option>
-                                    <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
-                                    <option value="after_bitrate">Bitrate sonrası (Örn: ...4239Kbps.Sürüm.23Fps...)</option>
-                                    <option value="after_fps">FPS sonrası (Örn: ...23Fps.Sürüm.8Ch...)</option>
-                                    <option value="after_channels">Kanal sonrası (Örn: ...8Ch.Sürüm.TrueHD.Atmos...)</option>
-                                    <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
-                                    <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
-                                    <option value="after_tsi">En sonda (Örn: ...TR.Audio.TSI.Sürüm.thd)</option>
-                                    <option value="none">Dosya isminde gösterme</option>
-                                </select>
-                            </label>
-                        )}
+                            );
+                            return (
+                                <div className="flex flex-col gap-1 text-[13px] relative">
+                                    <span className="text-[11px] font-medium text-[#959ca3]">
+                                        Dosya İsmindeki Konumu
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => setPosMenuOpen((v) => !v)}
+                                        className="bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518]/60 rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518] flex items-center justify-between gap-2 text-left cursor-pointer"
+                                    >
+                                        {renderPosLabel(selectedPos)}
+                                        <ChevronDown className={`size-4 text-[#959ca3] shrink-0 transition-transform ${posMenuOpen ? 'rotate-180' : ''}`} />
+                                    </button>
+                                    {posMenuOpen && (
+                                        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#161e24] border border-[#2a343c] rounded-[12px] shadow-xl overflow-hidden max-h-64 overflow-y-auto">
+                                            {EDITION_POSITIONS.map((opt) => {
+                                                const active = opt.value === selectedPos.value;
+                                                return (
+                                                    <button
+                                                        key={opt.value}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setForm({ ...form, filename_position: opt.value });
+                                                            setPosMenuOpen(false);
+                                                        }}
+                                                        className={`w-full text-left px-3.5 py-2 text-[12.5px] flex items-center cursor-pointer transition-colors ${
+                                                            active
+                                                                ? 'bg-[#2a343c] text-[#f9f8ff]'
+                                                                : 'text-[#d1d5db] hover:bg-[#1f2830]'
+                                                        }`}
+                                                    >
+                                                        {renderPosLabel(opt)}
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })()}
                         {isSources && (
                             <div className="flex flex-col gap-1.5">
                                 <span className="text-[11px] font-medium text-[#959ca3]">
