@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api, getRecentApiError } from '../lib/api';
 
 const AppContext = createContext(null);
@@ -123,27 +123,44 @@ export function AppProvider({ children }) {
 
     useEffect(() => {
         refreshUser();
-        refreshRecentDownloads();
+        if (typeof window === 'undefined' || !window.location.pathname.startsWith('/admin')) {
+            refreshRecentDownloads();
+        }
     }, [refreshUser, refreshRecentDownloads]);
 
+    const contextValue = useMemo(
+        () => ({
+            user,
+            setUser,
+            authLoading,
+            logout,
+            refreshUser,
+            recentDownloads,
+            refreshRecentDownloads,
+            categoryFilter,
+            setCategoryFilter,
+            notify,
+            errorLogs,
+            dismissErrorLog,
+            clearErrorLogs,
+        }),
+        [
+            user,
+            authLoading,
+            logout,
+            refreshUser,
+            recentDownloads,
+            refreshRecentDownloads,
+            categoryFilter,
+            notify,
+            errorLogs,
+            dismissErrorLog,
+            clearErrorLogs,
+        ]
+    );
+
     return (
-        <AppContext.Provider
-            value={{
-                user,
-                setUser,
-                authLoading,
-                logout,
-                refreshUser,
-                recentDownloads,
-                refreshRecentDownloads,
-                categoryFilter,
-                setCategoryFilter,
-                notify,
-                errorLogs,
-                dismissErrorLog,
-                clearErrorLogs,
-            }}
-        >
+        <AppContext.Provider value={contextValue}>
             {children}
             {/* Global Toast Stack */}
             <div className="fixed bottom-5 right-5 left-5 sm:left-auto z-50 flex flex-col items-end gap-2 pointer-events-none">

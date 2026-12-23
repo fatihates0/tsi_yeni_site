@@ -51,6 +51,9 @@ export function DownloadListProvider({ children }) {
     }, [user]);
 
     useEffect(() => {
+        if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+            return;
+        }
         refreshList();
     }, [refreshList]);
 

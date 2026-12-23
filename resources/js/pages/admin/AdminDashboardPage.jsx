@@ -4,12 +4,23 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { usePermission } from '../../hooks/usePermission';
 
+let dashboardCache = { data: null, fetchedAt: 0 };
+const DASHBOARD_CACHE_TTL_MS = 15000;
+
 export default function AdminDashboardPage() {
     const { hasPermission } = usePermission();
-    const [data, setData] = useState(null);
+    const [data, setData] = useState(dashboardCache.data);
 
     useEffect(() => {
-        api.get('/admin/dashboard').then(setData);
+        if (dashboardCache.data && Date.now() - dashboardCache.fetchedAt < DASHBOARD_CACHE_TTL_MS) {
+            return;
+        }
+        let active = true;
+        api.get('/admin/dashboard').then((res) => {
+            dashboardCache = { data: res, fetchedAt: Date.now() };
+            if (active) setData(res);
+        }).catch(() => {});
+        return () => { active = false; };
     }, []);
 
     const stats = data?.stats;
@@ -111,6 +122,8 @@ export default function AdminDashboardPage() {
                                     <img
                                         src={item.poster_url}
                                         alt=""
+                                        loading="lazy"
+                                        decoding="async"
                                         className="size-10 rounded-[8px] object-cover shrink-0"
                                     />
                                     <div className="min-w-0">

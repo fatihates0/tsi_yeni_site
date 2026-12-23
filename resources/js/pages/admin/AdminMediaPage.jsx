@@ -98,6 +98,17 @@ function trackQualityScore(track) {
     return (codecScore * 1_000_000) + (chScore * 10_000) + brScore;
 }
 
+const ADMIN_TAXONOMY_CACHE_TTL_MS = 60000;
+let adminTaxonomyCache = {
+    fetchedAt: 0,
+    audioSources: null,
+    fpsProfiles: null,
+    audioEditions: null,
+    audioCodecs: null,
+    allowedExtensions: null,
+    subtitleExtensions: null,
+};
+
 const MediaTableRow = React.memo(
     function MediaTableRow({
         item,
@@ -128,7 +139,7 @@ const MediaTableRow = React.memo(
                 )}
                 <td className="py-3 px-4">
                     <div className="flex items-center gap-3">
-                        <img src={item.poster_url} alt="" className="size-10 rounded-[8px] object-cover shrink-0" />
+                        <img src={item.poster_url} alt="" loading="lazy" decoding="async" className="size-10 rounded-[8px] object-cover shrink-0" />
                         <div>
                             <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
@@ -231,10 +242,10 @@ export default function AdminMediaPage() {
         cancelUpload: handleCancelUpload,
     } = useTrackUpload();
     const [items, setItems] = useState([]);
-    const [audioSources, setAudioSources] = useState([]);
-    const [fpsProfiles, setFpsProfiles] = useState([]);
-    const [audioEditions, setAudioEditions] = useState([]);
-    const [audioCodecs, setAudioCodecs] = useState([]);
+    const [audioSources, setAudioSources] = useState(adminTaxonomyCache.audioSources || []);
+    const [fpsProfiles, setFpsProfiles] = useState(adminTaxonomyCache.fpsProfiles || []);
+    const [audioEditions, setAudioEditions] = useState(adminTaxonomyCache.audioEditions || []);
+    const [audioCodecs, setAudioCodecs] = useState(adminTaxonomyCache.audioCodecs || []);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [searchParams, setSearchParams] = useSearchParams();
@@ -306,12 +317,15 @@ export default function AdminMediaPage() {
     const [trackSearch, setTrackSearch] = useState('');
     const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
     const [trackRenderLimit, setTrackRenderLimit] = useState(40);
-    const [allowedExtensions, setAllowedExtensions] = useState(DEFAULT_ALLOWED_AUDIO_EXTENSIONS);
-    const [subtitleExtensions, setSubtitleExtensions] = useState(DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
+    const [allowedExtensions, setAllowedExtensions] = useState(adminTaxonomyCache.allowedExtensions || DEFAULT_ALLOWED_AUDIO_EXTENSIONS);
+    const [subtitleExtensions, setSubtitleExtensions] = useState(adminTaxonomyCache.subtitleExtensions || DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
     const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
     const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
 
     useEffect(() => {
+        if (adminTaxonomyCache.allowedExtensions && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
+            return;
+        }
         api.get('/settings/site')
             .then((res) => {
                 const groups = Array.isArray(res.data?.audio_extension_groups) ? res.data.audio_extension_groups : [];
@@ -319,12 +333,15 @@ export default function AdminMediaPage() {
                 const subtitleGroup = groups.find((g) => g.id === 'altyazi-uzantilari');
 
                 if (audioGroup && Array.isArray(audioGroup.extensions) && audioGroup.extensions.length > 0) {
+                    adminTaxonomyCache.allowedExtensions = audioGroup.extensions;
                     setAllowedExtensions(audioGroup.extensions);
                 } else if (Array.isArray(res.data?.allowed_audio_extensions) && res.data.allowed_audio_extensions.length > 0) {
+                    adminTaxonomyCache.allowedExtensions = res.data.allowed_audio_extensions;
                     setAllowedExtensions(res.data.allowed_audio_extensions);
                 }
 
                 if (subtitleGroup && Array.isArray(subtitleGroup.extensions)) {
+                    adminTaxonomyCache.subtitleExtensions = subtitleGroup.extensions;
                     setSubtitleExtensions(subtitleGroup.extensions);
                 }
             })
@@ -576,10 +593,33 @@ export default function AdminMediaPage() {
     }, [tracksModalItem?.id, hasRenamingTrack]);
 
     useEffect(() => {
-        api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => { });
-        api.get('/admin/fps-profiles').then((res) => setFpsProfiles(res.data || [])).catch(() => { });
-        api.get('/admin/audio-editions').then((res) => setAudioEditions(res.data || [])).catch(() => { });
-        api.get('/admin/audio-codecs').then((res) => setAudioCodecs(res.data || [])).catch(() => { });
+        if (adminTaxonomyCache.audioSources && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
+            return;
+        }
+        Promise.all([
+            api.get('/admin/audio-sources').then((res) => {
+                const list = res.data || [];
+                adminTaxonomyCache.audioSources = list;
+                setAudioSources(list);
+            }).catch(() => {}),
+            api.get('/admin/fps-profiles').then((res) => {
+                const list = res.data || [];
+                adminTaxonomyCache.fpsProfiles = list;
+                setFpsProfiles(list);
+            }).catch(() => {}),
+            api.get('/admin/audio-editions').then((res) => {
+                const list = res.data || [];
+                adminTaxonomyCache.audioEditions = list;
+                setAudioEditions(list);
+            }).catch(() => {}),
+            api.get('/admin/audio-codecs').then((res) => {
+                const list = res.data || [];
+                adminTaxonomyCache.audioCodecs = list;
+                setAudioCodecs(list);
+            }).catch(() => {}),
+        ]).then(() => {
+            adminTaxonomyCache.fetchedAt = Date.now();
+        });
     }, []);
 
     // Auto-refresh tracks modal while a background full-file scan is running
