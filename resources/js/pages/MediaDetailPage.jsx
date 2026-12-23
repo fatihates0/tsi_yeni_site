@@ -101,6 +101,11 @@ export default function MediaDetailPage() {
         seasons.some((s) => (s.tracks || []).some((t) => t.is_renaming))
     );
 
+    const hasAnalyzingTrack = Boolean(
+        media?.tracks?.some((t) => t.probe_status === 'pending' || t.probe_status === 'scanning') ||
+        seasons.some((s) => (s.tracks || []).some((t) => t.probe_status === 'pending' || t.probe_status === 'scanning'))
+    );
+
     usePolling(async () => {
         try {
             const res = await api.get(`/media/${slug}`);
@@ -111,7 +116,7 @@ export default function MediaDetailPage() {
         } catch {
             // ignore transient polling error
         }
-    }, 3000, hasRenamingTrack);
+    }, 3000, hasRenamingTrack || hasAnalyzingTrack);
 
     useEffect(() => {
         if (authLoading) return;
@@ -515,7 +520,11 @@ export default function MediaDetailPage() {
                 <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-3 sm:p-[20px] rounded-[18px]">
                     <div className="flex flex-col gap-[12px] max-h-[760px] overflow-y-auto pr-1">
 
-                        {visibleTracks.map((track) => (
+                        {visibleTracks.map((track) => {
+                            const isAnalyzing = track.probe_status === 'pending' || track.probe_status === 'scanning';
+                            const analyzeProgress = Math.max(0, Math.min(100, Number(track.probe_progress ?? 0)));
+
+                            return (
                             <div
                                 key={track.id}
                                 className="bg-[#1f2830] flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
@@ -552,8 +561,9 @@ export default function MediaDetailPage() {
                                             )
                                         )}
                                         <span className="truncate">
-                                            {!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}
-                                            {track.codec || track.title}
+                                            {isAnalyzing
+                                                ? (track.file_name || track.title || 'Ses Dosyası')
+                                                : `${!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}${track.codec || track.title}`}
                                         </span>
                                         {track.audio_edition_ref?.image_url ? (
                                             <img
@@ -567,6 +577,24 @@ export default function MediaDetailPage() {
                                             </span>
                                         ) : null}
                                     </p>
+                                    {isAnalyzing ? (
+                                        <div className="flex items-center gap-2.5 mt-0.5 max-w-md">
+                                            <div className="flex-1 bg-[#263038] h-[6px] rounded-[3px] overflow-hidden">
+                                                <div
+                                                    className="bg-[#f5c518] h-full rounded-[3px] transition-all duration-300"
+                                                    style={{ width: `${analyzeProgress}%` }}
+                                                />
+                                            </div>
+                                            <span className="text-[11px] font-semibold text-[#f5c518] tabular-nums shrink-0">
+                                                %{analyzeProgress}
+                                            </span>
+                                            {track.probe_stage && (
+                                                <span className="text-[11px] text-[#959ca3] truncate hidden sm:inline">
+                                                    {track.probe_stage}
+                                                </span>
+                                            )}
+                                        </div>
+                                    ) : (
                                     <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
                                         {track.source_release && (
                                             <span className="text-[#f5c518] font-medium">
@@ -637,9 +665,17 @@ export default function MediaDetailPage() {
                                             </>
                                         )}
                                     </p>
+                                    )}
                                     </div>
                                     </div>
-                                    {track.is_renaming ? (
+                                    {isAnalyzing ? (
+                                        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#f5c518]/15 border border-[#f5c518]/30 text-[#f5c518] text-[11px] font-semibold whitespace-nowrap tabular-nums">
+                                                <Loader2 className="size-3 animate-spin" />
+                                                Analiz ediliyor %{analyzeProgress}
+                                            </span>
+                                        </div>
+                                    ) : track.is_renaming ? (
                                         <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
                                             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#38bdf8]/15 border border-[#38bdf8]/30 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap">
                                                 <Loader2 className="size-3 animate-spin" />
@@ -772,7 +808,8 @@ export default function MediaDetailPage() {
                                     </div>
                                 )}
                             </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
 

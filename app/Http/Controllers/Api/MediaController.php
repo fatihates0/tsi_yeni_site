@@ -265,7 +265,7 @@ class MediaController extends Controller
     public function show(Request $request, string $slugOrId, CatalogReadiness $readiness): JsonResponse
     {
         $item = MediaItem::with([
-            'tracks' => fn ($q) => $q->where('probe_status', 'done'),
+            'tracks' => fn ($q) => $q->whereIn('probe_status', ['done', 'pending', 'scanning']),
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
@@ -294,7 +294,7 @@ class MediaController extends Controller
             app(UserListAudioWatcherService::class)->acknowledgeMediaForUser(
                 $user,
                 $item->id,
-                $item->tracks->pluck('id')->all(),
+                $item->tracks->where('probe_status', 'done')->pluck('id')->all(),
             );
         }
         $isFav = $user
@@ -310,6 +310,11 @@ class MediaController extends Controller
                 : collect();
 
             $item->tracks->each(function (AudioTrack $track) use ($user, $vip, $codecs) {
+                if ($track->probe_status !== 'done') {
+                    $track->setAttribute('can_download', false);
+
+                    return;
+                }
                 if ($user->role === 'admin') {
                     $track->setAttribute('can_download', true);
 
