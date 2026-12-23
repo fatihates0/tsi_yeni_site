@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -182,6 +182,9 @@ export default function AdminMediaPage() {
     const [editingTrackId, setEditingTrackId] = useState(null);
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
+    const [noteTrackId, setNoteTrackId] = useState(null);
+    const [trackNoteDraft, setTrackNoteDraft] = useState('');
+    const [savingTrackNote, setSavingTrackNote] = useState(false);
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
     const [trackSearch, setTrackSearch] = useState('');
     const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
@@ -683,6 +686,8 @@ export default function AdminMediaPage() {
         setSelectedFiles([]);
         setIsDraggingFiles(false);
         setEditingTrackId(null);
+        setNoteTrackId(null);
+        setTrackNoteDraft('');
         setSelectedTrackIds([]);
         setTrackEditForm({});
         setTrackOptions(EMPTY_TRACK_OPTIONS);
@@ -746,8 +751,42 @@ export default function AdminMediaPage() {
             season_number: t.season_number ?? '',
             episode_number: t.episode_number ?? '',
             episode_code: t.episode_code || '',
-            note: t.note || '',
         });
+    };
+
+    const openTrackNote = (t) => {
+        if (noteTrackId === t.id) {
+            setNoteTrackId(null);
+            setTrackNoteDraft('');
+            return;
+        }
+        setNoteTrackId(t.id);
+        setTrackNoteDraft(t.note || '');
+    };
+
+    const handleSaveTrackNote = async (e, track) => {
+        e.preventDefault();
+        if (savingTrackNote) return;
+        setSavingTrackNote(true);
+        try {
+            const res = await api.put(`/admin/tracks/${track.id}`, {
+                title: track.title,
+                note: trackNoteDraft.trim() || null,
+            });
+            const updated = res.data;
+            setTracksModalItem((prev) => ({
+                ...prev,
+                tracks: (prev.tracks || []).map((item) => (item.id === updated.id ? updated : item)),
+            }));
+            setNoteTrackId(null);
+            setTrackNoteDraft('');
+            notify('Ses notu kaydedildi.');
+            loadMedia();
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setSavingTrackNote(false);
+        }
     };
 
     const handleReanalyzeTrack = async (trackId) => {
@@ -816,7 +855,6 @@ export default function AdminMediaPage() {
                 audio_edition_id: trackEditForm.audio_edition_id === '' ? null : Number(trackEditForm.audio_edition_id),
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
-                note: trackEditForm.note?.trim() || null,
             };
             const res = await api.put(`/admin/tracks/${editingTrackId}`, payload);
             const updated = res.data;
@@ -2032,16 +2070,6 @@ export default function AdminMediaPage() {
                                                             </label>
                                                         </div>
                                                     )}
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[10px] text-[#959ca3]">Ses Notu (Opsiyonel)</span>
-                                                        <textarea
-                                                            rows={2}
-                                                            value={trackEditForm.note ?? ''}
-                                                            onChange={(e) => setTrackEditForm({ ...trackEditForm, note: e.target.value })}
-                                                            placeholder="Bu ses dosyasına özel not..."
-                                                            className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
-                                                        />
-                                                    </label>
                                                     <div className="flex items-center justify-end gap-2 pt-1">
                                                         <button
                                                             type="button"
@@ -2067,7 +2095,7 @@ export default function AdminMediaPage() {
                                             ) : (
                                                 <div
                                                     key={t.id}
-                                                    className={`bg-[#1f2830]/85 hover:bg-[#1f2830] border px-3.5 py-2.5 rounded-[12px] flex items-center justify-between gap-3 text-[12px] transition-all ${selectedTrackIds.includes(t.id)
+                                                    className={`bg-[#1f2830]/85 hover:bg-[#1f2830] border px-3.5 py-2.5 rounded-[12px] flex flex-col gap-2 text-[12px] transition-all ${selectedTrackIds.includes(t.id)
                                                             ? 'border-[#f5c518]/60 bg-[#f5c518]/[0.04]'
                                                             : 'border-[#2a343c]/70'
                                                         } ${deletingTrackId === t.id || (bulkDeletingTracks && selectedTrackIds.includes(t.id))
@@ -2075,6 +2103,7 @@ export default function AdminMediaPage() {
                                                             : ''
                                                         }`}
                                                 >
+                                                    <div className="flex items-center justify-between gap-3">
                                                     <input
                                                         type="checkbox"
                                                         checked={selectedTrackIds.includes(t.id)}
@@ -2261,6 +2290,18 @@ export default function AdminMediaPage() {
                                                                 </button>
                                                                 <button
                                                                     type="button"
+                                                                    onClick={() => openTrackNote(t)}
+                                                                    disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                    className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${noteTrackId === t.id || t.note
+                                                                            ? 'bg-[#f5c518]/20 text-[#f5c518] hover:bg-[#f5c518] hover:text-[#0e1518]'
+                                                                            : 'bg-[#263038] hover:bg-[#f5c518] text-[#959ca3] hover:text-[#0e1518]'
+                                                                        }`}
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : (t.note ? 'Notu Düzenle' : 'Not Ekle')}
+                                                                >
+                                                                    <StickyNote className="size-3.5" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
                                                                     onClick={() => openTrackEdit(t)}
                                                                     disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
                                                                     className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
@@ -2285,6 +2326,39 @@ export default function AdminMediaPage() {
                                                             </button>
                                                         )}
                                                     </div>
+                                                    </div>
+                                                    {noteTrackId === t.id && (
+                                                        <form
+                                                            onSubmit={(e) => handleSaveTrackNote(e, t)}
+                                                            className="border-t border-[#2a343c]/70 pt-2 flex flex-col gap-2 text-[11px]"
+                                                        >
+                                                            <textarea
+                                                                rows={2}
+                                                                autoFocus
+                                                                value={trackNoteDraft}
+                                                                onChange={(e) => setTrackNoteDraft(e.target.value)}
+                                                                placeholder="Bu ses dosyasına özel not yazın (silmek için boş bırakıp kaydedin)..."
+                                                                className="w-full bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
+                                                            />
+                                                            <div className="flex items-center justify-end gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => { setNoteTrackId(null); setTrackNoteDraft(''); }}
+                                                                    className="px-2.5 py-1 rounded-[8px] bg-[#263038] text-[#d1d5db] hover:text-[#f9f8ff] cursor-pointer"
+                                                                >
+                                                                    Vazgeç
+                                                                </button>
+                                                                <button
+                                                                    type="submit"
+                                                                    disabled={savingTrackNote}
+                                                                    className="px-3 py-1 rounded-[8px] bg-[#f5c518] text-[#0e1518] font-bold hover:brightness-105 disabled:opacity-60 inline-flex items-center gap-1 cursor-pointer"
+                                                                >
+                                                                    {savingTrackNote && <Loader2 className="size-3 animate-spin" />}
+                                                                    {savingTrackNote ? 'Kaydediliyor...' : 'Notu Kaydet'}
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    )}
                                                 </div>
                                             )
                                         ))}
