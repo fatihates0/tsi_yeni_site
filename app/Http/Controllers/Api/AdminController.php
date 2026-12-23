@@ -1303,7 +1303,7 @@ class AdminController extends Controller
         $originalFilePath = $track->file_path;
         $track->update($validated);
         $track->refresh();
-        $track->load('audioSourceRef');
+        $track->load(['audioSourceRef', 'audioEditionRef']);
 
         $renameQueued = false;
         if ($track->mediaItem && ! empty($originalFilePath)) {
@@ -2647,6 +2647,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:'.($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
             'file_label' => ['nullable', 'string', 'max:80'],
+            'filename_position' => ['nullable', 'string', 'in:after_year,after_codec,after_source'],
             'matching_keys' => ['nullable'],
             'is_active' => ['nullable'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
@@ -2669,6 +2670,12 @@ class AdminController extends Controller
         if ($table === 'audio_sources' && $request->has('file_label')) {
             $fileLabel = trim((string) $request->input('file_label', ''));
             $data['file_label'] = $fileLabel !== '' ? $fileLabel : null;
+        }
+        if ($table === 'audio_editions') {
+            $pos = trim((string) $request->input('filename_position', 'after_year'));
+            $data['filename_position'] = in_array($pos, ['after_year', 'after_codec', 'after_source'], true)
+                ? $pos
+                : 'after_year';
         }
 
         if ($request->boolean('remove_image') && $existing?->image_path) {

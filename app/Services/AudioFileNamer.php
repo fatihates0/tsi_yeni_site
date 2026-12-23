@@ -24,6 +24,7 @@ class AudioFileNamer
         ?string $source,
         string $ext,
         ?string $edition = null,
+        ?string $editionPosition = 'after_year',
     ): string {
         $parts = [];
 
@@ -41,7 +42,12 @@ class AudioFileNamer
             }
         }
 
-        if ($editionToken = $this->sanitizeDotToken((string) $edition)) {
+        $editionToken = $this->sanitizeDotToken((string) $edition);
+        $pos = in_array($editionPosition, ['after_year', 'after_codec', 'after_source'], true)
+            ? $editionPosition
+            : 'after_year';
+
+        if ($editionToken !== '' && $pos === 'after_year') {
             $parts[] = $editionToken;
         }
 
@@ -61,8 +67,16 @@ class AudioFileNamer
             $parts[] = $fmtToken;
         }
 
+        if ($editionToken !== '' && $pos === 'after_codec') {
+            $parts[] = $editionToken;
+        }
+
         if ($srcToken = $this->sanitizeDotToken((string) $source)) {
             $parts[] = $srcToken;
+        }
+
+        if ($editionToken !== '' && $pos === 'after_source') {
+            $parts[] = $editionToken;
         }
 
         $parts[] = 'TR';
@@ -91,6 +105,7 @@ class AudioFileNamer
             $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
             $ext,
             $track->edition,
+            $track->audioEditionRef?->filename_position ?? 'after_year',
         );
     }
 

@@ -33,7 +33,7 @@ class RenameTrackFilesJob implements ShouldQueue
         SiteSettingsService $siteSettings,
     ): void {
         try {
-            $track = AudioTrack::with(['mediaItem', 'gatewayServer', 'audioSourceRef'])->find($this->trackId);
+            $track = AudioTrack::with(['mediaItem', 'gatewayServer', 'audioSourceRef', 'audioEditionRef'])->find($this->trackId);
             if (! $track || ! $track->mediaItem || empty($track->file_path)) {
                 return;
             }

@@ -8,6 +8,7 @@ import { usePermission } from '../../hooks/usePermission';
 const EMPTY_FORM = {
     name: '',
     file_label: '',
+    filename_position: 'after_year',
     matching_keys: '',
     sort_order: 0,
     is_active: true,
@@ -35,6 +36,7 @@ export default function AdminSourcesPage() {
     const isSources = tab === 'audio_sources';
     const isFps = tab === 'fps_profiles';
     const isCodecs = tab === 'audio_codecs';
+    const isEditions = tab === 'audio_editions';
     const endpoint = isSources
         ? '/admin/audio-sources'
         : isFps
@@ -79,6 +81,7 @@ export default function AdminSourcesPage() {
         setForm({
             name: item.name || '',
             file_label: item.file_label || '',
+            filename_position: item.filename_position || 'after_year',
             matching_keys: Array.isArray(item.matching_keys) ? item.matching_keys.join(', ') : '',
             sort_order: item.sort_order ?? 0,
             is_active: item.is_active !== false,
@@ -115,6 +118,9 @@ export default function AdminSourcesPage() {
             if (isSources) {
                 fd.append('bg_color', (form.bg_color || '').trim());
                 fd.append('file_label', (form.file_label || '').trim());
+            }
+            if (isEditions) {
+                fd.append('filename_position', form.filename_position || 'after_year');
             }
             if (editingItem) fd.append('_method', 'PUT');
 
@@ -354,6 +360,22 @@ export default function AdminSourcesPage() {
                             />
                         </label>
 
+                        {isEditions && (
+                            <label className="flex flex-col gap-1 text-[13px]">
+                                <span className="text-[11px] font-medium text-[#959ca3]">
+                                    Dosya İsmindeki Konumu
+                                </span>
+                                <select
+                                    value={form.filename_position || 'after_year'}
+                                    onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
+                                    <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
+                                    <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
+                                </select>
+                            </label>
+                        )}
                         {isSources && (
                             <label className="flex flex-col gap-1 text-[13px]">
                                 <span className="text-[11px] font-medium text-[#959ca3]">
@@ -432,6 +454,22 @@ export default function AdminSourcesPage() {
                             </div>
                         </div>
 
+                        {isEditions && (
+                            <label className="flex flex-col gap-1 text-[13px]">
+                                <span className="text-[11px] font-medium text-[#959ca3]">
+                                    Dosya İsmindeki Konumu
+                                </span>
+                                <select
+                                    value={form.filename_position || 'after_year'}
+                                    onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
+                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
+                                    <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
+                                    <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
+                                </select>
+                            </label>
+                        )}
                         {isSources && (
                             <div className="flex flex-col gap-1.5">
                                 <span className="text-[11px] font-medium text-[#959ca3]">
