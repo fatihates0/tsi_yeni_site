@@ -168,6 +168,8 @@ export default function AdminMediaPage() {
     const [isDraggingFiles, setIsDraggingFiles] = useState(false);
     const [uploadingPoster, setUploadingPoster] = useState(false);
     const [deletingTrackId, setDeletingTrackId] = useState(null);
+    const [selectedMediaIds, setSelectedMediaIds] = useState([]);
+    const [bulkDeletingMedia, setBulkDeletingMedia] = useState(false);
     const [selectedTrackIds, setSelectedTrackIds] = useState([]);
     const [bulkDeletingTracks, setBulkDeletingTracks] = useState(false);
     const [cancellingTrackId, setCancellingTrackId] = useState(null);
@@ -532,12 +534,47 @@ export default function AdminMediaPage() {
         if (!confirm('Bu içeriği silmek istediğinize emin misiniz?')) return;
         const previousItems = items;
         setItems((prev) => prev.filter((item) => item.id !== id));
+        setSelectedMediaIds((prev) => prev.filter((itemId) => itemId !== id));
         try {
             await api.delete(`/admin/media/${id}`);
             notify('İçerik silindi.');
         } catch (err) {
             setItems(previousItems);
             notify(err.message, 'error');
+        }
+    };
+
+    const toggleMediaSelection = (id) => {
+        setSelectedMediaIds((prev) =>
+            prev.includes(id) ? prev.filter((itemId) => itemId !== id) : [...prev, id],
+        );
+    };
+
+    const togglePageMediaSelection = (pageIds) => {
+        if (pageIds.length === 0) return;
+        const allSelected = pageIds.every((id) => selectedMediaIds.includes(id));
+        setSelectedMediaIds((prev) =>
+            allSelected
+                ? prev.filter((id) => !pageIds.includes(id))
+                : Array.from(new Set([...prev, ...pageIds])),
+        );
+    };
+
+    const handleBulkDeleteMedia = async () => {
+        if (selectedMediaIds.length === 0 || bulkDeletingMedia) return;
+        if (!confirm(`Seçili ${selectedMediaIds.length} içeriği ve bağlı tüm dosyalarını silmek istediğinize emin misiniz?`)) return;
+        setBulkDeletingMedia(true);
+        try {
+            const res = await api.post('/admin/media/bulk-delete', { ids: selectedMediaIds });
+            const deletedIds = res.deleted_ids || [];
+            setItems((prev) => prev.filter((item) => !deletedIds.includes(item.id)));
+            setSelectedMediaIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
+            notify(res.message || `${deletedIds.length} içerik silindi.`);
+            refreshMediaCache?.({ silent: true });
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setBulkDeletingMedia(false);
         }
     };
 
@@ -772,6 +809,23 @@ export default function AdminMediaPage() {
                     className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
                 />
                 <div className="flex flex-wrap items-center gap-2.5">
+                    {canDeleteMedia && selectedMediaIds.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={handleBulkDeleteMedia}
+                            disabled={bulkDeletingMedia}
+                            className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                        >
+                            {bulkDeletingMedia ? (
+                                <Loader2 className="size-4 animate-spin" />
+                            ) : (
+                                <Trash2 className="size-4" />
+                            )}
+                            {bulkDeletingMedia
+                                ? 'Siliniyor...'
+                                : `Seçilenleri Sil (${selectedMediaIds.length})`}
+                        </button>
+                    )}
                     {canSyncImdb && (
                         <button
                             type="button"
@@ -795,105 +849,139 @@ export default function AdminMediaPage() {
                 </div>
             </div>
 
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                    <thead>
-                        <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
-                            <th className="py-3.5 px-4 font-semibold">İçerik</th>
-                            <th className="py-3.5 px-4 font-semibold">Tür</th>
-                            <th className="py-3.5 px-4 font-semibold">Format / FPS</th>
-                            <th className="py-3.5 px-4 font-semibold">Durum</th>
-                            <th className="py-3.5 px-4 font-semibold">İndirme</th>
-                            <th className="py-3.5 px-4 font-semibold text-right">İşlemler</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
-                        {items
-                            .slice(
-                                (Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))) - 1) * MEDIA_PER_PAGE,
-                                Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))) * MEDIA_PER_PAGE
-                            )
-                            .map((item) => (
-                            <tr key={item.id} className="hover:bg-[#1f2830]/50 transition-colors">
-                                <td className="py-3 px-4">
-                                    <div className="flex items-center gap-3">
-                                        <img src={item.poster_url} alt="" className="size-10 rounded-[8px] object-cover shrink-0" />
-                                        <div>
-                                            <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
-                                            <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td className="py-3 px-4 text-[#d1d5db]">
-                                    {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
-                                </td>
-                                <td className="py-3 px-4">
-                                    {item.primary_format ? (
-                                        <>
-                                            <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
-                                            <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
-                                        </>
-                                    ) : (
-                                        <span className="text-[12px] text-[#959ca3]">Sürüm eklenmedi</span>
-                                    )}
-                                </td>
-                                <td className="py-3 px-4">
-                                    <span className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f9f8ff]">
-                                        {item.status === 'published' ? 'Yayında' : item.status === 'coming_soon' ? 'Yakında' : 'Taslak'}
-                                    </span>
-                                </td>
-                                <td className="py-3 px-4 font-semibold text-[#f9f8ff]">
-                                    {item.download_count.toLocaleString('tr-TR')}
-                                </td>
-                                <td className="py-3 px-4">
-                                    <div className="flex items-center justify-end gap-2">
-                                        <a
-                                            href={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            title="İçeriği Yeni Sekmede Aç"
-                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#38bdf8]"
-                                        >
-                                            <ExternalLink className="size-4" />
-                                        </a>
-                                        <button
-                                            onClick={() => setTracksModalItem(item)}
-                                            title="Sürümler / Bölümler"
-                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f5c518] cursor-pointer"
-                                        >
-                                            <Layers className="size-4" />
-                                        </button>
-                                        {canEditMedia && (
-                                            <button
-                                                onClick={() => openEdit(item)}
-                                                title="Düzenle"
-                                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
-                                            >
-                                                <Pencil className="size-4" />
-                                            </button>
-                                        )}
-                                        {canDeleteMedia && (
-                                            <button
-                                                onClick={() => handleDelete(item.id)}
-                                                title="Sil"
-                                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </button>
-                                        )}
-                                    </div>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+            {(() => {
+                const totalPages = Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE));
+                const currentPage = Math.min(page, totalPages);
+                const pagedItems = items.slice((currentPage - 1) * MEDIA_PER_PAGE, currentPage * MEDIA_PER_PAGE);
+                const pagedIds = pagedItems.map((item) => item.id);
+                const allPageSelected = pagedIds.length > 0 && pagedIds.every((id) => selectedMediaIds.includes(id));
 
-            <Pagination
-                page={Math.min(page, Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE)))}
-                totalPages={Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE))}
-                onPageChange={setPage}
-            />
+                return (
+                    <>
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
+                                        {canDeleteMedia && (
+                                            <th className="py-3.5 pl-4 pr-2 w-10">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={allPageSelected}
+                                                    onChange={() => togglePageMediaSelection(pagedIds)}
+                                                    disabled={bulkDeletingMedia || pagedIds.length === 0}
+                                                    aria-label="Sayfadaki tüm içerikleri seç"
+                                                    className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                                />
+                                            </th>
+                                        )}
+                                        <th className="py-3.5 px-4 font-semibold">İçerik</th>
+                                        <th className="py-3.5 px-4 font-semibold">Tür</th>
+                                        <th className="py-3.5 px-4 font-semibold">Format / FPS</th>
+                                        <th className="py-3.5 px-4 font-semibold">Durum</th>
+                                        <th className="py-3.5 px-4 font-semibold">İndirme</th>
+                                        <th className="py-3.5 px-4 font-semibold text-right">İşlemler</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
+                                    {pagedItems.map((item) => (
+                                        <tr
+                                            key={item.id}
+                                            className={`hover:bg-[#1f2830]/50 transition-colors ${selectedMediaIds.includes(item.id) ? 'bg-[#f5c518]/5' : ''}`}
+                                        >
+                                            {canDeleteMedia && (
+                                                <td className="py-3 pl-4 pr-2 w-10">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={selectedMediaIds.includes(item.id)}
+                                                        onChange={() => toggleMediaSelection(item.id)}
+                                                        disabled={bulkDeletingMedia}
+                                                        aria-label={`${item.title} seç`}
+                                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                                    />
+                                                </td>
+                                            )}
+                                            <td className="py-3 px-4">
+                                                <div className="flex items-center gap-3">
+                                                    <img src={item.poster_url} alt="" className="size-10 rounded-[8px] object-cover shrink-0" />
+                                                    <div>
+                                                        <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
+                                                        <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td className="py-3 px-4 text-[#d1d5db]">
+                                                {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                {item.primary_format ? (
+                                                    <>
+                                                        <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
+                                                        <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
+                                                    </>
+                                                ) : (
+                                                    <span className="text-[12px] text-[#959ca3]">Sürüm eklenmedi</span>
+                                                )}
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <span className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f9f8ff]">
+                                                    {item.status === 'published' ? 'Yayında' : item.status === 'coming_soon' ? 'Yakında' : 'Taslak'}
+                                                </span>
+                                            </td>
+                                            <td className="py-3 px-4 font-semibold text-[#f9f8ff]">
+                                                {item.download_count.toLocaleString('tr-TR')}
+                                            </td>
+                                            <td className="py-3 px-4">
+                                                <div className="flex items-center justify-end gap-2">
+                                                    <a
+                                                        href={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        title="İçeriği Yeni Sekmede Aç"
+                                                        className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#38bdf8]"
+                                                    >
+                                                        <ExternalLink className="size-4" />
+                                                    </a>
+                                                    <button
+                                                        onClick={() => setTracksModalItem(item)}
+                                                        title="Sürümler / Bölümler"
+                                                        className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f5c518] cursor-pointer"
+                                                    >
+                                                        <Layers className="size-4" />
+                                                    </button>
+                                                    {canEditMedia && (
+                                                        <button
+                                                            onClick={() => openEdit(item)}
+                                                            title="Düzenle"
+                                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                                                        >
+                                                            <Pencil className="size-4" />
+                                                        </button>
+                                                    )}
+                                                    {canDeleteMedia && (
+                                                        <button
+                                                            onClick={() => handleDelete(item.id)}
+                                                            title="Sil"
+                                                            className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                                                        >
+                                                            <Trash2 className="size-4" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <Pagination
+                            page={currentPage}
+                            totalPages={totalPages}
+                            onPageChange={setPage}
+                        />
+                    </>
+                );
+            })()}
 
             {/* Create / Edit Media Modal */}
             {modalOpen && (

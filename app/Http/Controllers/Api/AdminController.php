@@ -375,6 +375,56 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi ve ilgili dosyalar silindi.']);
     }
 
+    public function mediaBulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $mediaItems = MediaItem::with([
+            'tracks.gatewayServer',
+            'tracks.subtitles.gatewayServer',
+            'pendingSubtitles.gatewayServer',
+        ])->whereIn('id', $validated['ids'])->get();
+
+        $deletedIds = [];
+        $failed = 0;
+
+        foreach ($mediaItems as $media) {
+            try {
+                $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
+                $mediaId = $media->id;
+
+                $this->deleteMediaFiles($media);
+                $media->delete();
+                $deletedIds[] = $mediaId;
+
+                $this->auditLog->log(
+                    actor: $request->user(),
+                    action: 'admin.media.deleted',
+                    module: 'media',
+                    targetType: MediaItem::class,
+                    targetId: $mediaId,
+                    oldValues: $oldValues,
+                );
+            } catch (\Throwable $e) {
+                $failed++;
+                report($e);
+            }
+        }
+
+        $count = count($deletedIds);
+        $message = $failed > 0
+            ? "{$count} içerik silindi, {$failed} içerik silinemedi."
+            : "{$count} içerik ve ilgili dosyalar silindi.";
+
+        return response()->json([
+            'message' => $message,
+            'deleted_ids' => $deletedIds,
+        ]);
+    }
+
     private function deleteMediaFiles(MediaItem $media): void
     {
         $mediaDir = app(AudioFileNamer::class)->filesDir($media);

@@ -143,6 +143,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media', [AdminController::class, 'mediaStore'])->middleware('permission:media.create');
     Route::put('/media/{id}', [AdminController::class, 'mediaUpdate'])->middleware('permission:media.edit');
     Route::post('/media/{id}/bump', [AdminController::class, 'mediaBump'])->middleware('permission:media.bump');
+    Route::post('/media/bulk-delete', [AdminController::class, 'mediaBulkDestroy'])->middleware('permission:media.delete');
     Route::delete('/media/{id}', [AdminController::class, 'mediaDestroy'])->middleware('permission:media.delete');
     Route::post('/media/{mediaId}/tracks/presign', [AdminController::class, 'trackPresign'])->middleware('permission:media.tracks.manage');
     Route::post('/media/{mediaId}/tracks/complete', [AdminController::class, 'trackComplete'])->middleware('permission:media.tracks.manage');

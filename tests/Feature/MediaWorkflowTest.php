@@ -241,6 +241,27 @@ class MediaWorkflowTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_admin_can_bulk_delete_media_items(): void
+    {
+        $first = MediaItem::create(['title' => 'Bulk One', 'slug' => 'bulk-one', 'type' => 'movie', 'status' => 'published']);
+        $second = MediaItem::create(['title' => 'Bulk Two', 'slug' => 'bulk-two', 'type' => 'movie', 'status' => 'published']);
+        $keep = MediaItem::create(['title' => 'Keep Me', 'slug' => 'keep-me', 'type' => 'movie', 'status' => 'published']);
+
+        $this->actingAs(User::factory()->create())
+            ->postJson('/api/admin/media/bulk-delete', ['ids' => [$first->id]])
+            ->assertForbidden();
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)
+            ->postJson('/api/admin/media/bulk-delete', ['ids' => [$first->id, $second->id]])
+            ->assertOk()
+            ->assertJsonPath('deleted_ids', [$first->id, $second->id]);
+
+        $this->assertModelMissing($first);
+        $this->assertModelMissing($second);
+        $this->assertModelExists($keep);
+    }
+
     private function createUnlimitedActivePlan(): VipPlan
     {
         return VipPlan::create([
