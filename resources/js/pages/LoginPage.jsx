@@ -23,11 +23,7 @@ export default function LoginPage() {
             const res = await api.post('/auth/login', { login, password, remember });
             setUser(res.user);
             notify(`Tekrar hoş geldin, ${res.user.name}!`);
-            if (res.user.role === 'admin') {
-                navigate('/admin');
-            } else {
-                navigate('/');
-            }
+            navigate('/');
         } catch (err) {
             setError(err.message);
         } finally {

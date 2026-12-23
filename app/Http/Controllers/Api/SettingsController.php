@@ -163,6 +163,66 @@ class SettingsController extends Controller
         ]);
     }
 
+    public function resendEmailChange(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Giriş yapmalısınız.'], 401);
+        }
+
+        if (! filled($user->pending_email)) {
+            return response()->json(['message' => 'Onay bekleyen bir e-posta değişikliği bulunmuyor.'], 422);
+        }
+
+        $newEmail = strtolower(trim((string) $user->pending_email));
+        $oldEmail = strtolower(trim((string) $user->email));
+
+        if (User::whereRaw('LOWER(email) = ?', [$newEmail])->where('id', '!=', $user->id)->exists()) {
+            return response()->json(['message' => 'Bu e-posta adresi zaten kayıtlı.'], 422);
+        }
+
+        if ($user->email_change_expires_at !== null) {
+            $resendAt = $user->email_change_expires_at->copy()->subMinutes(55);
+            if ($resendAt->isFuture()) {
+                $remainingSeconds = max(1, (int) now()->diffInSeconds($resendAt, false));
+                return response()->json([
+                    'message' => 'Yeni onay e-postası göndermek için lütfen bekleyin.',
+                    'retry_after_seconds' => $remainingSeconds,
+                ], 429);
+            }
+        }
+
+        $plainToken = Str::random(64);
+        $expiresAt = now()->addMinutes(60);
+
+        $user->update([
+            'email_change_token' => hash('sha256', $plainToken),
+            'email_change_expires_at' => $expiresAt,
+        ]);
+
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.email_change.resent',
+            module: 'users',
+            targetType: User::class,
+            targetId: $user->id,
+            oldValues: ['email' => $oldEmail],
+            newValues: ['pending_email' => $newEmail],
+            request: $request,
+        );
+
+        try {
+            $user->notify(new ConfirmEmailChangeNotification($newEmail, $plainToken, $expiresAt));
+        } catch (\Throwable) {
+            // Do not fail request if mail queue dispatch fails.
+        }
+
+        return response()->json([
+            'message' => "Onay bağlantısı mevcut e-posta adresinize ({$oldEmail}) tekrar gönderildi.",
+            'data' => $user->fresh(),
+        ]);
+    }
+
     public function confirmEmailChange(Request $request, int $id, string $token): JsonResponse|RedirectResponse
     {
         $user = User::findOrFail($id);

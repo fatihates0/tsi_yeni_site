@@ -86,6 +86,8 @@ export default function SettingsSupportPage() {
     const [savingPassword, setSavingPassword] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [sendingVerification, setSendingVerification] = useState(false);
+    const [resendingEmailChange, setResendingEmailChange] = useState(false);
+    const [emailChangeCooldown, setEmailChangeCooldown] = useState(0);
     const [mailPreferences, setMailPreferences] = useState({
         vip_updates: true,
         support_updates: true,
@@ -120,6 +122,21 @@ export default function SettingsSupportPage() {
         searchParams.delete('email_change');
         setSearchParams(searchParams, { replace: true });
     }, [searchParams, setSearchParams, notify, refreshUser]);
+
+    useEffect(() => {
+        if (!user?.pending_email || !user?.email_change_expires_at) {
+            setEmailChangeCooldown(0);
+            return;
+        }
+        const resendAtMs = new Date(user.email_change_expires_at).getTime() - 55 * 60 * 1000;
+        const updateCooldown = () => {
+            const diff = Math.max(0, Math.ceil((resendAtMs - Date.now()) / 1000));
+            setEmailChangeCooldown(diff);
+        };
+        updateCooldown();
+        const timer = setInterval(updateCooldown, 1000);
+        return () => clearInterval(timer);
+    }, [user?.pending_email, user?.email_change_expires_at]);
 
     useEffect(() => {
         if (!user) return;
@@ -192,6 +209,29 @@ export default function SettingsSupportPage() {
         } finally {
             setSavingProfile(false);
         }
+    };
+
+    const handleResendEmailChange = async () => {
+        if (emailChangeCooldown > 0 || resendingEmailChange) return;
+        setResendingEmailChange(true);
+        try {
+            const res = await api.post('/profile/email-change/resend');
+            if (res.data) setUser(res.data);
+            notify(res.message);
+        } catch (err) {
+            if (err.retry_after_seconds) {
+                setEmailChangeCooldown(Number(err.retry_after_seconds));
+            }
+            notify(err.message || 'Onay e-postası gönderilemedi.', 'error');
+        } finally {
+            setResendingEmailChange(false);
+        }
+    };
+
+    const formatCountdown = (seconds) => {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
     };
 
     const handlePasswordSave = async (e) => {
@@ -526,8 +566,24 @@ export default function SettingsSupportPage() {
                     </label>
 
                     {user.pending_email && (
-                        <div className="bg-amber-500/10 border border-amber-500/30 rounded-[12px] px-3.5 py-2.5 text-[12px] text-amber-200 leading-relaxed">
-                            Onay bekleyen yeni e-posta: <strong>{user.pending_email}</strong>. İşlemi tamamlamak için mevcut e-posta adresinize (<strong>{user.email}</strong>) gönderilen bağlantıyı onaylayın.
+                        <div className="bg-amber-500/10 border border-amber-500/30 rounded-[12px] px-3.5 py-2.5 text-[12px] text-amber-200 leading-relaxed flex flex-col gap-2">
+                            <div>
+                                Onay bekleyen yeni e-posta: <strong>{user.pending_email}</strong>. İşlemi tamamlamak için mevcut e-posta adresinize (<strong>{user.email}</strong>) gönderilen bağlantıyı onaylayın.
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                    type="button"
+                                    onClick={handleResendEmailChange}
+                                    disabled={emailChangeCooldown > 0 || resendingEmailChange}
+                                    className="bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-60 disabled:cursor-not-allowed border border-amber-500/40 text-amber-100 font-semibold text-[11px] px-3 py-1.5 rounded-[8px] cursor-pointer transition-colors"
+                                >
+                                    {resendingEmailChange
+                                        ? 'Gönderiliyor...'
+                                        : emailChangeCooldown > 0
+                                            ? `Tekrar Gönder (${formatCountdown(emailChangeCooldown)})`
+                                            : 'Tekrar Onay Maili Gönder'}
+                                </button>
+                            </div>
                         </div>
                     )}
 

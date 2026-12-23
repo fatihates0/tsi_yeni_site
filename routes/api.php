@@ -85,6 +85,7 @@ Route::post('/audio-requests', [AudioRequestController::class, 'store'])->middle
 Route::get('/profile', [SettingsController::class, 'profile']);
 Route::get('/profile/history', [SettingsController::class, 'history']);
 Route::put('/profile', [SettingsController::class, 'updateProfile']);
+Route::post('/profile/email-change/resend', [SettingsController::class, 'resendEmailChange'])->middleware('throttle:user-writes');
 Route::get('/profile/email-change/confirm/{id}/{token}', [SettingsController::class, 'confirmEmailChange'])
     ->middleware(['signed', 'throttle:auth-lookup'])
     ->name('profile.email-change.confirm');
