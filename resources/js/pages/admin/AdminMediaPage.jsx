@@ -173,6 +173,7 @@ export default function AdminMediaPage() {
     const [selectedTrackIds, setSelectedTrackIds] = useState([]);
     const [bulkDeletingTracks, setBulkDeletingTracks] = useState(false);
     const [cancellingTrackId, setCancellingTrackId] = useState(null);
+    const [reanalyzingTrackId, setReanalyzingTrackId] = useState(null);
     const [editingTrackId, setEditingTrackId] = useState(null);
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
@@ -710,6 +711,35 @@ export default function AdminMediaPage() {
             episode_number: t.episode_number ?? '',
             episode_code: t.episode_code || '',
         });
+    };
+
+    const handleReanalyzeTrack = async (trackId) => {
+        setReanalyzingTrackId(trackId);
+        try {
+            const res = await api.post(`/admin/tracks/${trackId}/retry-analysis`);
+            const updated = res.data;
+            if (updated) {
+                setTracksModalItem((prev) =>
+                    prev
+                        ? {
+                            ...prev,
+                            tracks: (prev.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
+                        }
+                        : prev
+                );
+                setItems((prev) =>
+                    prev.map((m) => ({
+                        ...m,
+                        tracks: (m.tracks || []).map((t) => (t.id === updated.id ? updated : t)),
+                    }))
+                );
+            }
+            notify(res.message || 'Analiz tekrar kuyruğa alındı.');
+        } catch (err) {
+            notify(err.message || 'Analiz başlatılamadı.', 'error');
+        } finally {
+            setReanalyzingTrackId(null);
+        }
     };
 
     const handleCancelAnalysis = async (trackId) => {
@@ -2155,15 +2185,26 @@ export default function AdminMediaPage() {
                                                                 )}
                                                             </button>
                                                         ) : (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => openTrackEdit(t)}
-                                                                disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Düzenle'}
-                                                            >
-                                                                <Pencil className="size-3.5" />
-                                                            </button>
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleReanalyzeTrack(t.id)}
+                                                                    disabled={reanalyzingTrackId === t.id || deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Tekrar Analiz Et'}
+                                                                >
+                                                                    <RefreshCw className={`size-3.5 ${reanalyzingTrackId === t.id ? 'animate-spin' : ''}`} />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => openTrackEdit(t)}
+                                                                    disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Düzenle'}
+                                                                >
+                                                                    <Pencil className="size-3.5" />
+                                                                </button>
+                                                            </>
                                                         ))}
                                                         {canManageTracks && (
                                                             <button

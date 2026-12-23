@@ -2258,7 +2258,7 @@ class AdminController extends Controller
     public function retryTrackAnalysis(int $trackId, MediaDownloadService $downloads): JsonResponse
     {
         $track = AudioTrack::with('gatewayServer')->findOrFail($trackId);
-        abort_unless(in_array($track->probe_status, ['failed', 'cancelled'], true) && $track->file_path,
+        abort_unless(in_array($track->probe_status, ['done', 'failed', 'cancelled'], true) && $track->file_path,
             422, 'Bu analiz için kaynak dosya gerekli. Dosya aktarılmadıysa yeniden yükleyin.');
         if (! $track->gatewayServer) {
             $downloads->assertFileExists($track->file_path);
@@ -2280,7 +2280,10 @@ class AdminController extends Controller
             throw $error;
         }
 
-        return response()->json(['message' => 'Analiz tekrar kuyruğa alındı.'], 202);
+        return response()->json([
+            'message' => 'Analiz tekrar kuyruğa alındı.',
+            'data' => $track->fresh(['gatewayServer:id,name,status', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef', 'subtitles']),
+        ], 202);
     }
 
     public function storageAudit(): JsonResponse
