@@ -133,7 +133,7 @@ export function matchesNoticePath(notice, pathname) {
     return mode === 'specific' ? matched : !matched;
 }
 
-function isNoticeHiddenLocally(notice, localState, sessionDismissed) {
+function isNoticeHiddenLocally(notice, localState, sessionDismissed, skipDailyLimit = false) {
     if (sessionDismissed[notice.id]) {
         return true;
     }
@@ -154,7 +154,7 @@ function isNoticeHiddenLocally(notice, localState, sessionDismissed) {
         }
     }
 
-    if (notice.daily_limit && notice.daily_limit > 0) {
+    if (!skipDailyLimit && notice.daily_limit && notice.daily_limit > 0) {
         const today = todayKey();
         const localCount = entry.daily?.date === today ? Number(entry.daily.count || 0) : 0;
         const serverCount = Number(notice.daily_views_used || 0);
@@ -369,12 +369,13 @@ export function useSiteNotices() {
         return notices.filter((notice) => {
             if (autoHiddenIds.has(notice.id)) return false;
             if (!matchesNoticePath(notice, location.pathname)) return false;
-            if (isNoticeHiddenLocally(notice, localState, sessionDismissed)) return false;
+            const alreadyShownThisLoad = recordedThisSessionRef.current.has(notice.id);
+            if (isNoticeHiddenLocally(notice, localState, sessionDismissed, alreadyShownThisLoad)) return false;
             return true;
         });
     }, [notices, autoHiddenIds, location.pathname, localState, sessionDismissed]);
 
-    // Handle delay_seconds, auto_hide_seconds, and impression recording
+    // Handle delay_seconds and impression recording
     useEffect(() => {
         timersRef.current.forEach((t) => clearTimeout(t));
         timersRef.current = [];
@@ -410,18 +411,6 @@ export function useSiteNotices() {
 
                     api.post(`/notices/${notice.id}/view`).catch(() => {});
                 }
-
-                const autoHideMs = Math.max(0, Number(notice.auto_hide_seconds || 0)) * 1000;
-                if (notice.is_dismissible && autoHideMs > 0) {
-                    const hideTimer = setTimeout(() => {
-                        setAutoHiddenIds((prev) => {
-                            const next = new Set(prev);
-                            next.add(notice.id);
-                            return next;
-                        });
-                    }, autoHideMs);
-                    timersRef.current.push(hideTimer);
-                }
             };
 
             if (delayMs === 0) {
@@ -435,6 +424,29 @@ export function useSiteNotices() {
         return () => {
             timersRef.current.forEach((t) => clearTimeout(t));
             timersRef.current = [];
+        };
+    }, [visibleNotices, readyIds]);
+
+    // Handle auto_hide_seconds once a notice is ready
+    useEffect(() => {
+        const activeTimers = [];
+        visibleNotices.forEach((notice) => {
+            if (!readyIds.has(notice.id)) return;
+            const autoHideMs = Math.max(0, Number(notice.auto_hide_seconds || 0)) * 1000;
+            if (notice.is_dismissible && autoHideMs > 0) {
+                const hideTimer = setTimeout(() => {
+                    setAutoHiddenIds((prev) => {
+                        const next = new Set(prev);
+                        next.add(notice.id);
+                        return next;
+                    });
+                }, autoHideMs);
+                activeTimers.push(hideTimer);
+            }
+        });
+
+        return () => {
+            activeTimers.forEach((t) => clearTimeout(t));
         };
     }, [visibleNotices, readyIds]);
 
