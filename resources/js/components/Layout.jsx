@@ -26,6 +26,9 @@ import {
     ListChecks,
     BookOpen,
     ChevronDown,
+    Download,
+    Trash2,
+    Loader2,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
@@ -100,7 +103,13 @@ function isNavItemActive(pathname, item) {
 
 export default function Layout({ children }) {
     const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
-    const { summary: downloadListSummary } = useDownloadList();
+    const {
+        items: downloadListItems,
+        summary: downloadListSummary,
+        removeItem: removeDownloadListItem,
+        clearList: clearDownloadList,
+        checkout: checkoutDownloadList,
+    } = useDownloadList();
     const { isAdmin } = usePermission();
     const {
         blockTopNotices,
@@ -114,6 +123,9 @@ export default function Layout({ children }) {
     const [catMenuOpen, setCatMenuOpen] = useState(false);
     const [profileMenuOpen, setProfileMenuOpen] = useState(false);
     const [notifOpen, setNotifOpen] = useState(false);
+    const [downloadListOpen, setDownloadListOpen] = useState(false);
+    const [downloadListDownloading, setDownloadListDownloading] = useState(false);
+    const [downloadListRemovingId, setDownloadListRemovingId] = useState(null);
     const [inbox, setInbox] = useState({ data: [], unread_count: 0, total_count: 0 });
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState([]);
@@ -125,6 +137,7 @@ export default function Layout({ children }) {
     const searchInputRef = useRef(null);
     const mobileSearchBtnRef = useRef(null);
     const notifBoxRef = useRef(null);
+    const downloadListBoxRef = useRef(null);
 
     useEffect(() => {
         api.get('/media')
@@ -232,9 +245,60 @@ export default function Layout({ children }) {
     }, [refreshInbox]);
 
     const openNotifDropdown = useCallback(() => {
+        setDownloadListOpen(false);
         setNotifOpen(true);
         refreshInbox();
     }, [refreshInbox]);
+
+    const handleQuickDownload = async () => {
+        if (downloadListDownloading || downloadListItems.length === 0) return;
+
+        const canZip = downloadListSummary.can_zip_download !== false;
+        const fileCountExceeded =
+            downloadListSummary.max_zip_file_count !== null &&
+            downloadListSummary.max_zip_file_count !== undefined &&
+            downloadListSummary.total_files > downloadListSummary.max_zip_file_count;
+        const sizeExceeded =
+            downloadListSummary.max_zip_size_mb !== null &&
+            downloadListSummary.max_zip_size_mb !== undefined &&
+            downloadListSummary.total_bytes > downloadListSummary.max_zip_size_mb * 1024 * 1024;
+
+        if (!canZip) {
+            notify(downloadListSummary.zip_denial_message || 'Mevcut paketinizde toplu ZIP indirme yetkisi bulunmuyor.', 'error');
+            return;
+        }
+        if (fileCountExceeded) {
+            notify(`Toplu ZIP paketi en fazla ${downloadListSummary.max_zip_file_count} dosya içerebilir.`, 'error');
+            return;
+        }
+        if (sizeExceeded) {
+            notify(`Toplu ZIP paketi en fazla ${downloadListSummary.max_zip_size_mb} MB olabilir.`, 'error');
+            return;
+        }
+        if (downloadListSummary.has_sufficient_quota === false) {
+            notify('İndirme kotanız yetersiz.', 'error');
+            return;
+        }
+
+        setDownloadListDownloading(true);
+        try {
+            const res = await checkoutDownloadList();
+            setDownloadListOpen(false);
+            notify(`${res.archive_name || 'ZIP paketi'} indiriliyor...`);
+            if (res.download_url) {
+                const a = document.createElement('a');
+                a.href = res.download_url;
+                a.download = res.archive_name || 'TSI_Indirme_Listesi.zip';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+            }
+        } catch (error) {
+            notify(error.message || 'ZIP indirme başlatılamadı.', 'error');
+        } finally {
+            setDownloadListDownloading(false);
+        }
+    };
 
     const readNotification = async (id = null) => {
         try {
@@ -258,12 +322,16 @@ export default function Layout({ children }) {
             if (notifOpen && notifBoxRef.current && !notifBoxRef.current.contains(e.target)) {
                 closeNotifDropdown();
             }
+            if (downloadListOpen && downloadListBoxRef.current && !downloadListBoxRef.current.contains(e.target)) {
+                setDownloadListOpen(false);
+            }
         };
         const onKeyDown = (e) => {
             if (e.key === 'Escape') {
                 setSearchOpen(false);
                 setMobileSearchOpen(false);
                 if (notifOpen) closeNotifDropdown();
+                if (downloadListOpen) setDownloadListOpen(false);
             }
         };
         document.addEventListener('mousedown', onClickOutside);
@@ -272,7 +340,7 @@ export default function Layout({ children }) {
             document.removeEventListener('mousedown', onClickOutside);
             document.removeEventListener('keydown', onKeyDown);
         };
-    }, [notifOpen, closeNotifDropdown]);
+    }, [notifOpen, closeNotifDropdown, downloadListOpen]);
 
     useEffect(() => {
         const q = searchQuery.trim();
@@ -654,19 +722,133 @@ export default function Layout({ children }) {
                     </button>
 
                     {user && (
-                        <Link
-                            to="/download-list"
-                            aria-label="İndirme Listesi"
-                            title="İndirme Listesi"
-                            className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] relative shrink-0"
-                        >
-                            <FolderArchive className="size-[18px] text-[#f9f8ff]" />
-                            {downloadListSummary?.total_items > 0 && (
-                                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#f5c518] text-[#0e1518] text-[10px] font-extrabold flex items-center justify-center">
-                                    {downloadListSummary.total_items}
-                                </span>
+                        <div ref={downloadListBoxRef} className="static sm:relative shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (downloadListOpen) {
+                                        setDownloadListOpen(false);
+                                    } else {
+                                        if (notifOpen) closeNotifDropdown();
+                                        setDownloadListOpen(true);
+                                    }
+                                }}
+                                aria-label="İndirme Listesi"
+                                title="İndirme Listesi"
+                                aria-expanded={downloadListOpen}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] cursor-pointer relative"
+                            >
+                                <FolderArchive className="size-[18px] text-[#f9f8ff]" />
+                                {downloadListSummary?.total_items > 0 && (
+                                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#f5c518] text-[#0e1518] text-[10px] font-extrabold flex items-center justify-center">
+                                        {downloadListSummary.total_items}
+                                    </span>
+                                )}
+                            </button>
+                            {downloadListOpen && (
+                                <div className="absolute left-0 right-0 top-[50px] sm:top-auto sm:left-auto sm:right-0 sm:mt-2 w-full sm:w-80 bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
+                                    <div className="flex justify-between items-center gap-2 mb-2">
+                                        <p className="font-semibold text-[13px] text-[#f9f8ff]">İndirme Listem</p>
+                                        {downloadListItems.length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => clearDownloadList()}
+                                                className="text-[11px] text-[#959ca3] hover:text-red-400 cursor-pointer transition-colors"
+                                            >
+                                                Listeyi Temizle
+                                            </button>
+                                        )}
+                                    </div>
+                                    <div className="flex flex-col gap-2 max-h-72 overflow-y-auto text-[12px] text-[#959ca3]">
+                                        {downloadListItems.length === 0 && <p>İndirme listenizde henüz öğe yok.</p>}
+                                        {downloadListItems.map((item) => (
+                                            <div
+                                                key={item.id}
+                                                className="bg-[#1f2830] p-2.5 rounded-[10px] flex items-center justify-between gap-2"
+                                            >
+                                                <Link
+                                                    to={`/${item.media_type === 'series' ? 'series' : 'movie'}/${item.media_slug}`}
+                                                    onClick={() => setDownloadListOpen(false)}
+                                                    className="min-w-0 flex-1 group"
+                                                >
+                                                    <div className="flex items-center gap-1.5 min-w-0">
+                                                        <span className="bg-[#263038] px-1.5 py-0.5 rounded-[6px] font-bold text-[#f5c518] text-[10px] shrink-0">
+                                                            {item.item_type === 'season'
+                                                                ? `S${item.season_number}`
+                                                                : item.episode_code || (item.media_type === 'series' ? 'Bölüm' : 'Film')}
+                                                        </span>
+                                                        <span className="text-[#f9f8ff] group-hover:text-[#f5c518] font-medium truncate transition-colors">
+                                                            {item.media_title}
+                                                        </span>
+                                                    </div>
+                                                    <span className="block text-[11px] text-[#959ca3] truncate mt-0.5">
+                                                        {item.audio_count} ses • {item.total_size_text}
+                                                    </span>
+                                                </Link>
+                                                <button
+                                                    type="button"
+                                                    aria-label="Listeden kaldır"
+                                                    disabled={downloadListRemovingId === item.id}
+                                                    onClick={async () => {
+                                                        setDownloadListRemovingId(item.id);
+                                                        await removeDownloadListItem(item.id);
+                                                        setDownloadListRemovingId(null);
+                                                    }}
+                                                    className="p-1.5 rounded-[8px] text-[#959ca3] hover:text-red-400 hover:bg-[#263038] cursor-pointer transition-colors disabled:opacity-50 shrink-0"
+                                                >
+                                                    {downloadListRemovingId === item.id ? (
+                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                    ) : (
+                                                        <Trash2 className="size-3.5" />
+                                                    )}
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    {downloadListItems.length > 0 && (
+                                        <div className="mt-3 pt-2.5 border-t border-[#2a343c] flex flex-col gap-2">
+                                            <div className="flex items-center justify-between text-[11px] text-[#959ca3]">
+                                                <span>
+                                                    {downloadListSummary.total_files} dosya • {downloadListSummary.total_size_text}
+                                                </span>
+                                                {downloadListSummary.required_quota > 0 && (
+                                                    <span>
+                                                        Kota: <strong className="text-[#f9f8ff]">{downloadListSummary.required_quota}</strong>
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={handleQuickDownload}
+                                                disabled={downloadListDownloading}
+                                                className="w-full py-2 px-3 rounded-[10px] bg-[#f5c518] text-[#0e1518] font-bold text-[12px] inline-flex items-center justify-center gap-1.5 hover:brightness-105 transition cursor-pointer disabled:opacity-60"
+                                            >
+                                                {downloadListDownloading ? (
+                                                    <Loader2 className="size-3.5 animate-spin" />
+                                                ) : (
+                                                    <Download className="size-3.5" />
+                                                )}
+                                                {downloadListDownloading ? 'Hazırlanıyor...' : 'Hızlı İndir (ZIP)'}
+                                            </button>
+                                        </div>
+                                    )}
+                                    <div className="mt-3 pt-2.5 border-t border-[#2a343c] flex items-center justify-between gap-2">
+                                        <Link
+                                            to="/download-list"
+                                            onClick={() => setDownloadListOpen(false)}
+                                            className="text-[12px] font-medium text-[#f5c518] hover:underline"
+                                        >
+                                            İndirme Listesine Git →
+                                        </Link>
+                                        {downloadListSummary?.total_items > 0 && (
+                                            <span className="text-[11px] text-[#959ca3]">
+                                                {downloadListSummary.total_items} içerik
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
                             )}
-                        </Link>
+                        </div>
                     )}
 
                     {user && (
