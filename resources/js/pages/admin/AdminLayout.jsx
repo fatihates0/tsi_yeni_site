@@ -131,17 +131,10 @@ export default function AdminLayout({ children, title, subtitle }) {
     const { isSuperAdmin, roles, hasPermission, hasAnyPermission } = usePermission();
     const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
-    const [errorsOpen, setErrorsOpen] = useState(() => errorLogs.length > 0);
+    const [errorsOpen, setErrorsOpen] = useState(false);
     const [copiedErrorId, setCopiedErrorId] = useState(null);
-    const prevErrorCountRef = React.useRef(errorLogs.length);
     useEscapeKey(mobileOpen, () => setMobileOpen(false));
-
-    useEffect(() => {
-        if (errorLogs.length > prevErrorCountRef.current) {
-            setErrorsOpen(true);
-        }
-        prevErrorCountRef.current = errorLogs.length;
-    }, [errorLogs.length]);
+    useEscapeKey(errorsOpen, () => setErrorsOpen(false));
 
     const handleCopyError = (entry) => {
         if (typeof navigator === 'undefined' || !navigator.clipboard) return;
@@ -402,13 +395,38 @@ export default function AdminLayout({ children, title, subtitle }) {
                 )}
             </nav>
 
-            <Link
-                to="/"
-                className="flex gap-[12px] h-[42px] items-center px-[14px] rounded-[12px] w-full bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] transition-colors shrink-0"
-            >
-                <ArrowLeft className="size-[16px] text-[#f5c518]" />
-                <span>Siteye Dön</span>
-            </Link>
+            <div className="flex flex-col gap-[8px] w-full shrink-0">
+                <button
+                    type="button"
+                    onClick={() => {
+                        setErrorsOpen(true);
+                        setMobileOpen(false);
+                    }}
+                    className={`flex items-center justify-between gap-[10px] h-[38px] px-[14px] rounded-[12px] w-full text-[13px] font-medium transition-colors border ${
+                        errorLogs.length > 0
+                            ? 'bg-[#2a161b] hover:bg-[#361b22] border-[#ef4444]/40 text-[#fca5a5]'
+                            : 'bg-[#161e24] hover:bg-[#1f2830] border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff]'
+                    }`}
+                >
+                    <span className="flex items-center gap-[10px] min-w-0">
+                        <AlertTriangle className={`size-[15px] shrink-0 ${errorLogs.length > 0 ? 'text-[#ef4444]' : 'text-[#959ca3]'}`} />
+                        <span className="truncate">Hata Kayıtları</span>
+                    </span>
+                    {errorLogs.length > 0 && (
+                        <span className="bg-[#ef4444] text-[#f9f8ff] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none shrink-0">
+                            {errorLogs.length}
+                        </span>
+                    )}
+                </button>
+
+                <Link
+                    to="/"
+                    className="flex gap-[12px] h-[42px] items-center px-[14px] rounded-[12px] w-full bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] transition-colors shrink-0"
+                >
+                    <ArrowLeft className="size-[16px] text-[#f5c518]" />
+                    <span>Siteye Dön</span>
+                </Link>
+            </div>
         </div>
     );
 
@@ -449,201 +467,204 @@ export default function AdminLayout({ children, title, subtitle }) {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
-                        {errorLogs.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={() => setErrorsOpen((prev) => !prev)}
-                                className="flex items-center gap-2 px-3 py-2 rounded-[14px] bg-[#2a161b] hover:bg-[#361b22] border border-[#ef4444]/40 text-[#fca5a5] text-[12px] font-semibold transition-colors"
-                                title="Hata kayıtlarını göster/gizle"
-                            >
-                                <AlertTriangle className="size-4 text-[#ef4444] shrink-0" />
-                                <span>Hatalar ({errorLogs.length})</span>
-                                <ChevronDown className={`size-3.5 transition-transform ${errorsOpen ? 'rotate-180' : ''}`} />
-                            </button>
-                        )}
-
-                        <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
-                            <img
-                                src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
-                                alt=""
-                                className="size-[32px] rounded-full object-cover"
-                            />
-                            <div className="hidden sm:flex flex-col items-start">
-                                <span className="font-semibold text-[#f9f8ff] text-[12px]">{user?.name || 'Yuki R.'}</span>
-                                {isSuperAdmin ? (
-                                    <span className="font-semibold text-[#f5c518] text-[10px]">Süper Yönetici</span>
-                                ) : roles?.length > 0 ? (
-                                    <div className="flex items-center gap-1 flex-wrap">
-                                        {roles.slice(0, 2).map((role) => (
-                                            <span
-                                                key={role.id ?? role.slug ?? role.name}
-                                                className="font-medium text-[10px]"
-                                                style={{ color: role.color || '#f5c518' }}
-                                            >
-                                                {role.name}
-                                            </span>
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <span className="font-medium text-[#959ca3] text-[10px]">Yönetici</span>
-                                )}
-                            </div>
+                    <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
+                        <img
+                            src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                            alt=""
+                            className="size-[32px] rounded-full object-cover"
+                        />
+                        <div className="hidden sm:flex flex-col items-start">
+                            <span className="font-semibold text-[#f9f8ff] text-[12px]">{user?.name || 'Yuki R.'}</span>
+                            {isSuperAdmin ? (
+                                <span className="font-semibold text-[#f5c518] text-[10px]">Süper Yönetici</span>
+                            ) : roles?.length > 0 ? (
+                                <div className="flex items-center gap-1 flex-wrap">
+                                    {roles.slice(0, 2).map((role) => (
+                                        <span
+                                            key={role.id ?? role.slug ?? role.name}
+                                            className="font-medium text-[10px]"
+                                            style={{ color: role.color || '#f5c518' }}
+                                        >
+                                            {role.name}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : (
+                                <span className="font-medium text-[#959ca3] text-[10px]">Yönetici</span>
+                            )}
                         </div>
                     </div>
                 </header>
 
-                {errorLogs.length > 0 && errorsOpen && (
-                    <section className="bg-[#1a1215] border border-[#ef4444]/35 rounded-[18px] p-4 flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
+                {children}
+            </main>
+
+            {errorsOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+                    onClick={() => setErrorsOpen(false)}
+                >
+                    <div
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[20px] w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#2a343c] bg-[#12181d]">
+                            <div className="flex items-center gap-2.5 min-w-0">
                                 <AlertTriangle className="size-4 text-[#ef4444] shrink-0" />
-                                <h2 className="text-[14px] font-bold text-[#fca5a5]">
-                                    Detaylı Hata Kayıtları ({errorLogs.length})
+                                <h2 className="text-[15px] font-bold text-[#f9f8ff] truncate">
+                                    Hata Kayıtları ({errorLogs.length})
                                 </h2>
-                                <span className="text-[11px] text-[#959ca3]">
-                                    Gözden kaçmaması için bu oturumdaki tüm hata bildirimleri burada saklanır.
-                                </span>
                             </div>
-                            <div className="flex items-center gap-2">
-                                <button
-                                    type="button"
-                                    onClick={clearErrorLogs}
-                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[#2a161b] hover:bg-[#3a1d24] border border-[#ef4444]/30 text-[#fca5a5] text-[11px] font-semibold transition-colors"
-                                >
-                                    <Trash2 className="size-3.5" />
-                                    Tümünü Temizle
-                                </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                                {errorLogs.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={clearErrorLogs}
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[#2a161b] hover:bg-[#3a1d24] border border-[#ef4444]/30 text-[#fca5a5] text-[11px] font-semibold transition-colors"
+                                    >
+                                        <Trash2 className="size-3.5" />
+                                        Tümünü Temizle
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     onClick={() => setErrorsOpen(false)}
-                                    className="inline-flex items-center justify-center size-7 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
-                                    title="Paneli Küçült"
+                                    className="inline-flex items-center justify-center size-8 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
+                                    title="Kapat"
                                 >
-                                    <X className="size-3.5" />
+                                    <X className="size-4" />
                                 </button>
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-2 max-h-[340px] overflow-y-auto pr-1">
-                            {errorLogs.map((entry) => {
-                                const d = entry.details || {};
-                                const validationList = d.validationErrors && typeof d.validationErrors === 'object'
-                                    ? Object.entries(d.validationErrors).flatMap(([field, msgs]) =>
-                                        (Array.isArray(msgs) ? msgs : [msgs]).map((m) => `${field}: ${m}`)
-                                    )
-                                    : [];
+                        <div className="p-4 flex flex-col gap-2.5 overflow-y-auto flex-1">
+                            {errorLogs.length === 0 ? (
+                                <div className="py-10 text-center text-[13px] text-[#959ca3]">
+                                    Bu oturumda kaydedilmiş bir hata yok.
+                                </div>
+                            ) : (
+                                errorLogs.map((entry) => {
+                                    const d = entry.details || {};
+                                    const showRawMessage = Boolean(
+                                        d.rawMessage &&
+                                        d.rawMessage !== entry.message &&
+                                        !entry.message.endsWith(d.rawMessage)
+                                    );
+                                    const validationList = d.validationErrors && typeof d.validationErrors === 'object'
+                                        ? Object.entries(d.validationErrors).flatMap(([field, msgs]) =>
+                                            (Array.isArray(msgs) ? msgs : [msgs]).map((m) => `${field}: ${m}`)
+                                        )
+                                        : [];
 
-                                return (
-                                    <div
-                                        key={entry.id}
-                                        className="bg-[#12171c] border border-[#ef4444]/25 rounded-[12px] p-3 flex flex-col gap-2 text-[12px]"
-                                    >
-                                        <div className="flex items-start justify-between gap-2">
-                                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                                <span className="text-[11px] font-mono text-[#959ca3] bg-[#1f2830] px-1.5 py-0.5 rounded-[6px]">
-                                                    {formatErrorTime(entry.timestamp)}
-                                                </span>
-                                                {d.status !== undefined && d.status !== null && (
-                                                    <span className="text-[11px] font-mono font-semibold text-[#fca5a5] bg-[#ef4444]/15 border border-[#ef4444]/30 px-1.5 py-0.5 rounded-[6px]">
-                                                        {d.status === 0 ? 'AĞ HATASI' : `HTTP ${d.status}`}
+                                    return (
+                                        <div
+                                            key={entry.id}
+                                            className="bg-[#0e1518] border border-[#ef4444]/25 rounded-[12px] p-3.5 flex flex-col gap-2 text-[12px]"
+                                        >
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                                    <span className="text-[11px] font-mono text-[#959ca3] bg-[#1f2830] px-1.5 py-0.5 rounded-[6px]">
+                                                        {formatErrorTime(entry.timestamp)}
                                                     </span>
-                                                )}
-                                                {d.stage && (
-                                                    <span className="text-[11px] font-medium text-[#f5c518] bg-[#f5c518]/10 border border-[#f5c518]/25 px-1.5 py-0.5 rounded-[6px]">
-                                                        {d.stage}
-                                                    </span>
-                                                )}
-                                                {entry.path && (
-                                                    <span className="text-[11px] font-mono text-[#959ca3]">
-                                                        {entry.path}
-                                                    </span>
-                                                )}
-                                            </div>
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleCopyError(entry)}
-                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[11px] transition-colors"
-                                                    title="Hata detayını kopyala"
-                                                >
-                                                    {copiedErrorId === entry.id ? (
-                                                        <>
-                                                            <Check className="size-3 text-[#4ade80]" />
-                                                            <span className="text-[#4ade80]">Kopyalandı</span>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <Copy className="size-3" />
-                                                            <span>Kopyala</span>
-                                                        </>
+                                                    {d.status !== undefined && d.status !== null && (
+                                                        <span className="text-[11px] font-mono font-semibold text-[#fca5a5] bg-[#ef4444]/15 border border-[#ef4444]/30 px-1.5 py-0.5 rounded-[6px]">
+                                                            {d.status === 0 ? 'AĞ HATASI' : `HTTP ${d.status}`}
+                                                        </span>
                                                     )}
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => dismissErrorLog(entry.id)}
-                                                    className="inline-flex items-center justify-center size-6 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
-                                                    title="Kayıttan kaldır"
-                                                >
-                                                    <X className="size-3.5" />
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        <div className="text-[#fca5a5] font-semibold break-words [overflow-wrap:anywhere]">
-                                            {entry.message}
-                                        </div>
-
-                                        {(d.fileName || d.mediaTitle || d.url || (d.rawMessage && d.rawMessage !== entry.message) || validationList.length > 0) && (
-                                            <div className="flex flex-col gap-1 pt-1.5 border-t border-[#2a343c]/60 text-[11px] text-[#cbd5e1]">
-                                                {d.fileName && (
-                                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                                        <FileText className="size-3.5 text-[#f5c518] shrink-0" />
-                                                        <span className="text-[#959ca3]">Dosya:</span>
-                                                        <span className="font-mono text-[#f9f8ff] break-all">{d.fileName}</span>
-                                                        {d.fileSize > 0 && (
-                                                            <span className="text-[#959ca3]">({formatFileSize(d.fileSize)})</span>
+                                                    {d.stage && (
+                                                        <span className="text-[11px] font-medium text-[#f5c518] bg-[#f5c518]/10 border border-[#f5c518]/25 px-1.5 py-0.5 rounded-[6px]">
+                                                            {d.stage}
+                                                        </span>
+                                                    )}
+                                                    {entry.path && (
+                                                        <span className="text-[11px] font-mono text-[#959ca3]">
+                                                            {entry.path}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-1 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleCopyError(entry)}
+                                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[11px] transition-colors"
+                                                        title="Hata detayını kopyala"
+                                                    >
+                                                        {copiedErrorId === entry.id ? (
+                                                            <>
+                                                                <Check className="size-3 text-[#4ade80]" />
+                                                                <span className="text-[#4ade80]">Kopyalandı</span>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Copy className="size-3" />
+                                                                <span>Kopyala</span>
+                                                            </>
                                                         )}
-                                                    </div>
-                                                )}
-                                                {d.mediaTitle && (
-                                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                                        <span className="text-[#959ca3]">İçerik:</span>
-                                                        <span className="text-[#f9f8ff] font-medium">{d.mediaTitle}</span>
-                                                        {d.mediaId && <span className="text-[#959ca3] font-mono">#{d.mediaId}</span>}
-                                                    </div>
-                                                )}
-                                                {d.url && (
-                                                    <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
-                                                        <span className="text-[#959ca3]">İstek:</span>
-                                                        <span className="text-[#93c5fd]">{d.method || 'API'}</span>
-                                                        <span className="text-[#cbd5e1] break-all">{d.url}</span>
-                                                    </div>
-                                                )}
-                                                {d.rawMessage && d.rawMessage !== entry.message && (
-                                                    <div className="font-mono text-[11px] text-[#fca5a5]/85 break-words [overflow-wrap:anywhere]">
-                                                        <span className="text-[#959ca3]">Ham Mesaj: </span>
-                                                        {d.rawMessage}
-                                                    </div>
-                                                )}
-                                                {validationList.length > 0 && (
-                                                    <ul className="list-disc list-inside text-[#fca5a5]/90 space-y-0.5">
-                                                        {validationList.map((v, idx) => (
-                                                            <li key={idx} className="break-words [overflow-wrap:anywhere]">{v}</li>
-                                                        ))}
-                                                    </ul>
-                                                )}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => dismissErrorLog(entry.id)}
+                                                        className="inline-flex items-center justify-center size-6 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
+                                                        title="Kayıttan kaldır"
+                                                    >
+                                                        <X className="size-3.5" />
+                                                    </button>
+                                                </div>
                                             </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </section>
-                )}
 
-                {children}
-            </main>
+                                            <div className="text-[#fca5a5] font-semibold break-words [overflow-wrap:anywhere]">
+                                                {entry.message}
+                                            </div>
+
+                                            {(d.fileName || d.mediaTitle || d.url || showRawMessage || validationList.length > 0) && (
+                                                <div className="flex flex-col gap-1 pt-1.5 border-t border-[#2a343c]/60 text-[11px] text-[#cbd5e1]">
+                                                    {d.fileName && (
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <FileText className="size-3.5 text-[#f5c518] shrink-0" />
+                                                            <span className="text-[#959ca3]">Dosya:</span>
+                                                            <span className="font-mono text-[#f9f8ff] break-all">{d.fileName}</span>
+                                                            {d.fileSize > 0 && (
+                                                                <span className="text-[#959ca3]">({formatFileSize(d.fileSize)})</span>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                    {d.mediaTitle && (
+                                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                                            <span className="text-[#959ca3]">İçerik:</span>
+                                                            <span className="text-[#f9f8ff] font-medium">{d.mediaTitle}</span>
+                                                            {d.mediaId && <span className="text-[#959ca3] font-mono">#{d.mediaId}</span>}
+                                                        </div>
+                                                    )}
+                                                    {d.url && (
+                                                        <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                                                            <span className="text-[#959ca3]">İstek:</span>
+                                                            <span className="text-[#93c5fd]">{d.method || 'API'}</span>
+                                                            <span className="text-[#cbd5e1] break-all">{d.url}</span>
+                                                        </div>
+                                                    )}
+                                                    {showRawMessage && (
+                                                        <div className="font-mono text-[11px] text-[#fca5a5]/85 break-words [overflow-wrap:anywhere]">
+                                                            <span className="text-[#959ca3]">Ham Mesaj: </span>
+                                                            {d.rawMessage}
+                                                        </div>
+                                                    )}
+                                                    {validationList.length > 0 && (
+                                                        <ul className="list-disc list-inside text-[#fca5a5]/90 space-y-0.5">
+                                                            {validationList.map((v, idx) => (
+                                                                <li key={idx} className="break-words [overflow-wrap:anywhere]">{v}</li>
+                                                            ))}
+                                                        </ul>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
