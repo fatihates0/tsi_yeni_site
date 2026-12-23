@@ -285,7 +285,7 @@ function CommentCard({
 const COMMENTS_PER_PAGE = 10;
 
 export default function CommentsSection({ mediaId }) {
-    const { user, notify } = useApp();
+    const { user, authLoading, notify } = useApp();
     const [comments, setComments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [body, setBody] = useState('');
@@ -310,7 +310,12 @@ export default function CommentsSection({ mediaId }) {
     };
 
     useEffect(() => {
-        if (!mediaId) return;
+        if (!mediaId || authLoading) return;
+        if (!user) {
+            setComments([]);
+            setLoading(false);
+            return;
+        }
         let cancelled = false;
         setLoading(true);
         setPage(1);
@@ -327,7 +332,7 @@ export default function CommentsSection({ mediaId }) {
         return () => {
             cancelled = true;
         };
-    }, [mediaId]);
+    }, [mediaId, user, authLoading]);
 
     const threads = useMemo(() => buildCommentThreads(comments), [comments]);
     const totalPages = Math.max(1, Math.ceil(threads.length / COMMENTS_PER_PAGE));
@@ -420,13 +425,34 @@ export default function CommentsSection({ mediaId }) {
             <div className="flex items-center gap-2.5">
                 <MessageSquare className="size-4 text-[#f5c518]" />
                 <h3 className="font-semibold text-[#f9f8ff] text-[16px]">Yorumlar</h3>
-                <span className="bg-[#1f2830] text-[#959ca3] text-[11px] font-semibold px-2 py-0.5 rounded-full">
-                    {comments.length}
-                </span>
+                {user && (
+                    <span className="bg-[#1f2830] text-[#959ca3] text-[11px] font-semibold px-2 py-0.5 rounded-full">
+                        {comments.length}
+                    </span>
+                )}
             </div>
 
-            {user ? (
-                <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
+            {!user ? (
+                <div className="bg-[#1f2830] border border-[#2a343c]/60 rounded-[12px] px-4 py-3 text-[13px] text-[#959ca3] flex items-center justify-between gap-3 flex-wrap">
+                    <span>Yorumları görüntülemek ve yorum yapmak için giriş yapmalısınız.</span>
+                    <div className="flex items-center gap-2">
+                        <Link
+                            to="/login"
+                            className="bg-[#f5c518] hover:brightness-105 px-3.5 py-1.5 rounded-[9px] font-bold text-[#0e1518] text-[12px] transition-all"
+                        >
+                            Giriş Yap
+                        </Link>
+                        <Link
+                            to="/register"
+                            className="bg-[#2a343c] hover:bg-[#34404a] px-3.5 py-1.5 rounded-[9px] font-medium text-[#f9f8ff] text-[12px] transition-colors"
+                        >
+                            Kayıt Ol
+                        </Link>
+                    </div>
+                </div>
+            ) : (
+                <>
+                    <form onSubmit={handleSubmit} className="flex flex-col gap-2.5">
                     {user.role === 'admin' ? (
                         <AdminRichEditor
                             value={body}
@@ -456,17 +482,6 @@ export default function CommentsSection({ mediaId }) {
                         </button>
                     </div>
                 </form>
-            ) : (
-                <div className="bg-[#1f2830] border border-[#2a343c]/60 rounded-[12px] px-4 py-3 text-[13px] text-[#959ca3] flex items-center justify-between gap-3 flex-wrap">
-                    <span>Yorum yapmak için giriş yapmalısınız.</span>
-                    <Link
-                        to="/login"
-                        className="bg-[#f5c518] hover:brightness-105 px-3.5 py-1.5 rounded-[9px] font-bold text-[#0e1518] text-[12px] transition-all"
-                    >
-                        Giriş Yap
-                    </Link>
-                </div>
-            )}
 
             {loading ? (
                 <p className="text-[13px] text-[#959ca3] py-2">Yorumlar yükleniyor...</p>
@@ -553,6 +568,8 @@ export default function CommentsSection({ mediaId }) {
                         </div>
                     )}
                 </div>
+            )}
+                </>
             )}
         </div>
     );

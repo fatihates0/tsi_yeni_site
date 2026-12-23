@@ -5,6 +5,7 @@ import {
     Menu,
     X,
     LogIn,
+    UserPlus,
     Home,
     Heart,
     CalendarClock,
@@ -44,15 +45,17 @@ const NAV_SECTIONS = [
     {
         id: 'tools-community',
         label: 'Araçlar & Topluluk',
+        requiresAuth: true,
         items: [
-            { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform },
-            { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle },
-            { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare },
+            { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform, requiresAuth: true },
+            { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle, requiresAuth: true },
+            { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare, requiresAuth: true },
         ],
     },
     {
         id: 'account',
         label: 'Hesabım',
+        requiresAuth: true,
         items: [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
             { to: '/lists', label: 'Listelerim', icon: ListChecks },
@@ -253,12 +256,15 @@ export default function Layout({ children }) {
             </Link>
 
             <nav className="flex flex-col gap-[16px] w-full">
-                {NAV_SECTIONS.map((section) => (
+                {NAV_SECTIONS.filter((section) => !section.requiresAuth || user).map((section) => {
+                    const visibleItems = section.items.filter((item) => !item.requiresAuth || user);
+                    if (visibleItems.length === 0) return null;
+                    return (
                     <div key={section.id} className="flex flex-col gap-[4px] w-full">
                         <span className="px-[12px] mb-[2px] text-[10px] font-semibold uppercase tracking-wider text-[#959ca3]/60">
                             {section.label}
                         </span>
-                        {section.items.map((item) => {
+                        {visibleItems.map((item) => {
                             const Icon = item.icon;
                             return (
                                 <NavLink
@@ -291,7 +297,8 @@ export default function Layout({ children }) {
                             );
                         })}
                     </div>
-                ))}
+                    );
+                })}
                 {isAdmin && (
                     <Link
                         to="/admin"
@@ -301,6 +308,26 @@ export default function Layout({ children }) {
                         <ShieldCheck className="size-[18px] shrink-0" />
                         <span className="text-[14px] whitespace-nowrap">Yönetim Paneli</span>
                     </Link>
+                )}
+                {!authLoading && !user && (
+                    <div className="flex flex-col gap-[8px] pt-[8px] border-t border-[#2a343c]/50 w-[212px]">
+                        <Link
+                            to="/login"
+                            onClick={() => setMobileOpen(false)}
+                            className="flex gap-[10px] h-[40px] items-center justify-center px-[12px] rounded-[10px] w-full bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[14px] transition-colors"
+                        >
+                            <LogIn className="size-[16px] text-[#f5c518] shrink-0" />
+                            <span>Giriş Yap</span>
+                        </Link>
+                        <Link
+                            to="/register"
+                            onClick={() => setMobileOpen(false)}
+                            className="flex gap-[10px] h-[40px] items-center justify-center px-[12px] rounded-[10px] w-full bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[14px] transition-all"
+                        >
+                            <UserPlus className="size-[16px] shrink-0" />
+                            <span>Kayıt Ol</span>
+                        </Link>
+                    </div>
                 )}
             </nav>
 

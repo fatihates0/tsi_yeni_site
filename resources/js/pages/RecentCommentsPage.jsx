@@ -22,7 +22,7 @@ function formatCommentDate(iso) {
 }
 
 export default function RecentCommentsPage() {
-    const { user, notify } = useApp();
+    const { user, authLoading, notify } = useApp();
     const { hasPermission } = usePermission();
     const [comments, setComments] = useState([]);
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
@@ -31,6 +31,12 @@ export default function RecentCommentsPage() {
     const [deletingId, setDeletingId] = useState(null);
 
     useEffect(() => {
+        if (authLoading) return;
+        if (!user) {
+            setComments([]);
+            setLoading(false);
+            return;
+        }
         let cancelled = false;
         setLoading(true);
         api.get(`/comments/recent?page=${page}`)
@@ -48,7 +54,29 @@ export default function RecentCommentsPage() {
         return () => {
             cancelled = true;
         };
-    }, [page]);
+    }, [page, user, authLoading]);
+
+    if (!authLoading && !user) {
+        return (
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] p-10 text-center flex flex-col items-center gap-4 max-w-lg mx-auto mt-8">
+                <div className="size-12 rounded-[14px] bg-[#f5c518]/15 flex items-center justify-center">
+                    <MessageSquare className="size-6 text-[#f5c518]" />
+                </div>
+                <h1 className="font-bold text-[22px] text-[#f9f8ff]">Son Yorumlar</h1>
+                <p className="text-[13px] text-[#959ca3]">
+                    Sitedeki yorumları görüntülemek için lütfen giriş yapın.
+                </p>
+                <div className="flex gap-3 pt-1">
+                    <Link to="/login" className="bg-[#f5c518] text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px]">
+                        Giriş Yap
+                    </Link>
+                    <Link to="/register" className="bg-[#1f2830] text-[#f9f8ff] font-medium text-[13px] px-5 py-2.5 rounded-[12px]">
+                        Kayıt Ol
+                    </Link>
+                </div>
+            </div>
+        );
+    }
 
     const handleDelete = async (commentId) => {
         setDeletingId(commentId);

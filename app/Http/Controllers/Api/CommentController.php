@@ -10,8 +10,12 @@ use Illuminate\Http\Request;
 
 class CommentController extends Controller
 {
-    public function recent(): JsonResponse
+    public function recent(Request $request): JsonResponse
     {
+        if (! $request->user()) {
+            return response()->json(['message' => 'Yorumları görüntülemek için giriş yapmalısınız.'], 401);
+        }
+
         $comments = Comment::with([
             'user:id,name,avatar_url,role',
             'mediaItem:id,title,slug,type,poster_url',
@@ -32,8 +36,12 @@ class CommentController extends Controller
         ]);
     }
 
-    public function index(int $mediaId): JsonResponse
+    public function index(Request $request, int $mediaId): JsonResponse
     {
+        if (! $request->user()) {
+            return response()->json(['message' => 'Yorumları görüntülemek için giriş yapmalısınız.'], 401);
+        }
+
         MediaItem::findOrFail($mediaId);
 
         $comments = Comment::with('user:id,name,avatar_url,role')
