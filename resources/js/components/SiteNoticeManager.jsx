@@ -521,7 +521,7 @@ export function SiteNoticeOverlays({ fixedBottomNotices, floatingNotices, active
         <>
             {/* Fixed Bottom Bar(s) */}
             {fixedBottomNotices.length > 0 && (
-                <div className="fixed bottom-0 left-0 lg:left-[240px] right-0 z-40 flex flex-col">
+                <div className="fixed bottom-0 left-0 lg:left-[260px] right-0 z-40 flex flex-col">
                     {fixedBottomNotices.map((notice) => (
                         <NoticeCard
                             key={notice.id}
