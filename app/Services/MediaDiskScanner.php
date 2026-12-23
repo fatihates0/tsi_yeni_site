@@ -86,7 +86,8 @@ class MediaDiskScanner
 
                 if ($isSubtitle) {
                     $tracks = $media->tracks()->whereNotNull('file_path');
-                    if ($media->type === 'series') {
+                    $isEpisodic = $media->type === 'series' || ($media->type === 'documentary' && $season && $episode);
+                    if ($isEpisodic) {
                         if (! $season || ! $episode) {
                             $counts['skipped']++;
 
@@ -95,8 +96,8 @@ class MediaDiskScanner
                         $tracks->where('season_number', $season)->where('episode_number', $episode);
                     }
                     $matches = $tracks->get()->filter(fn (AudioTrack $track) => ! $this->settings->isSubtitleExtension((string) $track->file_name));
-                    $track = $media->type === 'series' ? $matches->first() : ($matches->count() === 1 ? $matches->first() : null);
-                    if ($media->type !== 'series' && ! $track) {
+                    $track = $isEpisodic ? $matches->first() : ($matches->count() === 1 ? $matches->first() : null);
+                    if (! $isEpisodic && ! $track) {
                         $counts['skipped']++;
 
                         continue;

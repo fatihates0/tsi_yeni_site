@@ -1446,7 +1446,7 @@ class AdminController extends Controller
         SiteSettingsService $siteSettings,
         SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
-        $media = MediaItem::where('type', 'series')->findOrFail($mediaId);
+        $media = MediaItem::whereIn('type', ['series', 'documentary'])->findOrFail($mediaId);
         $validated = $request->validate([
             'file' => ['required', 'file'],
             'season_number' => ['nullable', 'integer', 'between:1,65535'],
