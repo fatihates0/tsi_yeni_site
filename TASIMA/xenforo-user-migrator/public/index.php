@@ -822,7 +822,7 @@ function renderGroupMapping() {
     };
     const maybeDefaultDuration = () => {
       if (actionEl.value === 'map' && planEl.value.includes(':') && durEl.value === 'unlimited') {
-        durEl.value = 'plan_default';
+        durEl.value = state.sourceType === 'mysql' ? 'xf_upgrade_end' : 'plan_default';
       }
       syncRow();
     };
@@ -958,7 +958,7 @@ function renderPreviewTable() {
           <td class="mono">${esc(groups)}</td>
           <td>${pwBadge}</td>
           <td>${esc(planText)}</td>
-          <td class="muted">${esc(row.vip_expires_at || 'Süresiz')}</td>
+          <td class="muted">${esc(row.vip_expires_at || 'Süresiz')}${row.vip_starts_at ? `<div style="font-size:11px;opacity:.75;">Başl: ${esc(row.vip_starts_at)}</div>` : ''}</td>
         </tr>
       `;
     }

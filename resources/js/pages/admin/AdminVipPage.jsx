@@ -181,9 +181,6 @@ export default function AdminVipPage() {
     const [payingUserId, setPayingUserId] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
     useEscapeKey(modalOpen, () => setModalOpen(false));
-    useEscapeKey(Boolean(deleteTarget), () => {
-        if (!deleting) closeDeleteDialog();
-    });
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_PLAN);
     const [saving, setSaving] = useState(false);
@@ -209,6 +206,9 @@ export default function AdminVipPage() {
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [forceDeleteInfo, setForceDeleteInfo] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    useEscapeKey(Boolean(deleteTarget), () => {
+        if (!deleting) closeDeleteDialog();
+    });
 
     const loadInstallments = async (filterVal = installmentFilter) => {
         setInstallmentsLoading(true);

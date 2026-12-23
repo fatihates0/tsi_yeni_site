@@ -457,6 +457,8 @@ final class TargetDatabase
                     'name' => (string) $user['name'],
                     'email' => $emailKey,
                     'vip_plan' => (string) ($user['vip_plan'] ?? 'Standart Üye'),
+                    'vip_billing_cycle' => $vipPlanId !== null ? ($user['vip_billing_cycle'] ?? null) : null,
+                    'vip_starts_at' => $vipStartsAt,
                     'vip_expires_at' => $vipExpiresAt,
                     'password_mode' => $passwordMode,
                 ];
