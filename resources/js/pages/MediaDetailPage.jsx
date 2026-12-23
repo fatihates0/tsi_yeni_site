@@ -668,14 +668,7 @@ export default function MediaDetailPage() {
                                     )}
                                     </div>
                                     </div>
-                                    {isAnalyzing ? (
-                                        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
-                                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#f5c518]/15 border border-[#f5c518]/30 text-[#f5c518] text-[11px] font-semibold whitespace-nowrap tabular-nums">
-                                                <Loader2 className="size-3 animate-spin" />
-                                                Analiz ediliyor %{analyzeProgress}
-                                            </span>
-                                        </div>
-                                    ) : track.is_renaming ? (
+                                    {isAnalyzing ? null : track.is_renaming ? (
                                         <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
                                             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#38bdf8]/15 border border-[#38bdf8]/30 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap">
                                                 <Loader2 className="size-3 animate-spin" />
