@@ -659,21 +659,6 @@ export default function MediaDetailPage() {
                 </div>
             )}
 
-            {/* Topic Note */}
-            {media.note && String(media.note).trim() !== '' && (
-                <div className="w-full bg-[#f5c518]/10 border border-[#f5c518]/30 rounded-[14px] px-4 py-3 flex items-start gap-3">
-                    <StickyNote className="size-4 text-[#f5c518] shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">
-                            Yönetici Notu
-                        </span>
-                        <p className="text-[13px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
-                            {media.note}
-                        </p>
-                    </div>
-                </div>
-            )}
-
             {/* Detail Columns */}
             <div className="flex flex-col lg:flex-row gap-[20px] items-start w-full">
                 {/* Left Column: Audio Tracks or Episodes */}
@@ -917,14 +902,6 @@ export default function MediaDetailPage() {
                                             </div>
                                         )}
                                     </div>
-                                    {track.note && String(track.note).trim() !== '' && (
-                                        <div className="bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1.5 flex items-start gap-2">
-                                            <StickyNote className="size-3.5 text-[#f5c518] shrink-0 mt-0.5" />
-                                            <p className="text-[11.5px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
-                                                {track.note}
-                                            </p>
-                                        </div>
-                                    )}
                                     {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
                                         <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
                                             {track.subtitles.map((sub) => (
@@ -969,6 +946,14 @@ export default function MediaDetailPage() {
                                             ))}
                                         </div>
                                     )}
+                                    {track.note && String(track.note).trim() !== '' && (
+                                        <div className="bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1.5 flex items-start gap-2">
+                                            <StickyNote className="size-3.5 text-[#f5c518] shrink-0 mt-0.5" />
+                                            <p className="text-[11.5px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
+                                                {track.note}
+                                            </p>
+                                        </div>
+                                    )}
                                 </div>
                                 );
                             };
@@ -1004,7 +989,8 @@ export default function MediaDetailPage() {
                 </div>
 
                 {/* Right Column: IMDb & Technical Specs (Figma 26:222 & 26:541) */}
-                <div className="bg-[#161e24] border border-[#2a343c]/50 w-full lg:w-[410px] shrink-0 flex flex-col gap-[10px] p-[20px] rounded-[18px]">
+                <div className="w-full lg:w-[410px] shrink-0 flex flex-col gap-[16px]">
+                    <div className="bg-[#161e24] border border-[#2a343c]/50 w-full flex flex-col gap-[10px] p-[20px] rounded-[18px]">
                     <h3 className="font-semibold text-[#f9f8ff] text-[16px]">
                         {isSeries ? 'IMDb Künyesi & Sezon Paketi' : 'IMDb Künyesi & Teknik Bilgi'}
                     </h3>
@@ -1049,6 +1035,20 @@ export default function MediaDetailPage() {
                                 <span className="font-semibold text-[#f9f8ff] text-right truncate">{val}</span>
                             </div>
                         ))}
+                    </div>
+                    {media.note && String(media.note).trim() !== '' && (
+                        <div className="bg-[#161e24] border border-[#f5c518]/30 w-full flex items-start gap-3 p-[18px] rounded-[18px]">
+                            <StickyNote className="size-4 text-[#f5c518] shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 flex flex-col gap-1">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">
+                                    Yönetici Notu
+                                </span>
+                                <p className="text-[13px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
+                                    {media.note}
+                                </p>
+                            </div>
+                        </div>
+                    )}
                 </div>
             </div>
 
