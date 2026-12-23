@@ -4,6 +4,7 @@ import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload,
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
+import { getAdminThumbnailUrl } from '../../lib/mediaThumb';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { useMediaCache } from '../../context/MediaCacheContext';
@@ -139,7 +140,7 @@ const MediaTableRow = React.memo(
                 )}
                 <td className="py-3 px-4">
                     <div className="flex items-center gap-3">
-                        <img src={item.poster_url} alt="" loading="lazy" decoding="async" className="size-10 rounded-[8px] object-cover shrink-0" />
+                        <img src={getAdminThumbnailUrl(item.poster_url)} alt="" loading="lazy" decoding="async" className="size-10 rounded-[8px] object-cover shrink-0" />
                         <div>
                             <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>

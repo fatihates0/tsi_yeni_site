@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
+import { getAdminThumbnailUrl } from '../../lib/mediaThumb';
 import { usePermission } from '../../hooks/usePermission';
 
 let dashboardCache = { data: null, fetchedAt: 0 };
@@ -120,7 +121,7 @@ export default function AdminDashboardPage() {
                             >
                                 <div className="flex items-center gap-3 min-w-0">
                                     <img
-                                        src={item.poster_url}
+                                        src={getAdminThumbnailUrl(item.poster_url)}
                                         alt=""
                                         loading="lazy"
                                         decoding="async"
