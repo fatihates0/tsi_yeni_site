@@ -84,6 +84,9 @@ class TrackTaxonomyMatcher
             return null;
         }
 
+        $bestItem = null;
+        $bestLen = -1;
+
         foreach ($items as $item) {
             $keys = $item->matching_keys;
             if (! is_array($keys)) {
@@ -94,21 +97,23 @@ class TrackTaxonomyMatcher
                 if ($key === '') {
                     continue;
                 }
-                if ($this->matchesKeyword($normalized, $key)) {
-                    return $item;
+                $keyLen = mb_strlen($key, 'UTF-8');
+                if ($keyLen > $bestLen && $this->matchesKeyword($normalized, $key)) {
+                    $bestItem = $item;
+                    $bestLen = $keyLen;
                 }
             }
         }
 
-        return null;
+        return $bestItem;
     }
 
     private function matchesKeyword(string $haystack, string $keyword): bool
     {
-        // Short keys (e.g. "nf", "tv", "dsnp") require non-alphanumeric boundaries to avoid false hits like "info".
+        // Short keys (e.g. "nf", "tv", "dsnp") require non-alphanumeric/+ boundaries to avoid false hits like "info" or "tv+".
         if (mb_strlen($keyword, 'UTF-8') <= 3) {
             $quoted = preg_quote($keyword, '/');
-            return (bool) preg_match('/(?<![a-z0-9])' . $quoted . '(?![a-z0-9])/iu', $haystack);
+            return (bool) preg_match('/(?<![a-z0-9+])' . $quoted . '(?![a-z0-9+])/iu', $haystack);
         }
 
         return mb_strpos($haystack, $keyword, 0, 'UTF-8') !== false;

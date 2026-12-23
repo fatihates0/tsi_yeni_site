@@ -262,7 +262,7 @@ export default function AdminMediaPage() {
             .replace(/[\u0300-\u036f]/g, '')
             .replace(/ı/g, 'i')
             .replace(/İ/g, 'I')
-            .replace(/[^A-Za-z0-9-]+/g, '.')
+            .replace(/[^A-Za-z0-9+-]+/g, '.')
             .replace(/\.{2,}/g, '.')
             .replace(/^[.-]+|[.-]+$/g, '');
 
@@ -307,10 +307,10 @@ export default function AdminMediaPage() {
 
         const codecUp = String(editForm.codec || '').trim().toUpperCase();
         if (codecUp && codecUp !== '-') {
-            if (codecUp.includes('TRUEHD')) parts.push('TrueHD');
+            if (codecUp.includes('TRUEHD')) parts.push(codecUp.includes('ATMOS') ? 'TrueHD.Atmos' : 'TrueHD');
             else if (codecUp.includes('DTS-HD') || codecUp.includes('DTSHD')) parts.push('DTS-HD');
             else if (codecUp.includes('DTS') || codecUp.includes('DCA')) parts.push('DTS');
-            else if (codecUp.includes('E-AC3') || codecUp.includes('EAC3') || codecUp.includes('DDP')) parts.push('E-AC3');
+            else if (codecUp.includes('E-AC3') || codecUp.includes('EAC3') || codecUp.includes('DDP')) parts.push(codecUp.includes('ATMOS') ? 'E-AC3.Atmos' : 'E-AC3');
             else if (codecUp.includes('AC3') || codecUp.includes('AC-3')) parts.push('AC3');
             else if (codecUp.includes('AAC')) parts.push('AAC');
             else if (codecUp.includes('FLAC')) parts.push('FLAC');
@@ -1799,10 +1799,15 @@ export default function AdminMediaPage() {
                                                         <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
                                                         <input
                                                             readOnly
-                                                            value={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
-                                                            title={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}
+                                                            value={t.file_name || t.file_path || ''}
+                                                            title={t.file_name || t.file_path || ''}
                                                             className="bg-[#0e1518]/70 border border-[#2a343c]/70 rounded-[8px] px-2.5 py-1.5 text-[#f5c518] cursor-default outline-none select-all"
                                                         />
+                                                        {previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name) !== (t.file_name || '') && (
+                                                            <span className="text-[10px] text-[#959ca3] truncate" title={previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}>
+                                                                Kaydedilince oluşacak isim: <span className="text-[#d1d5db] font-mono">{previewCanonicalFileName(tracksModalItem, trackEditForm, t.file_path || t.file_name)}</span>
+                                                            </span>
+                                                        )}
                                                     </label>
                                                     {(tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary') && (
                                                         <div className="grid grid-cols-3 gap-2">

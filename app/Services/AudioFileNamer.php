@@ -227,7 +227,7 @@ class AudioFileNamer
     private function sanitizeDotToken(string $value): string
     {
         $ascii = Str::ascii(trim($value));
-        $cleaned = preg_replace('/[^A-Za-z0-9\-]+/', '.', $ascii);
+        $cleaned = preg_replace('/[^A-Za-z0-9+\-]+/', '.', $ascii);
         $cleaned = preg_replace('/\.{2,}/', '.', (string) $cleaned);
 
         return trim((string) $cleaned, '.-');
@@ -314,7 +314,7 @@ class AudioFileNamer
             return null;
         }
         if (str_contains($upper, 'TRUEHD')) {
-            return 'TrueHD';
+            return str_contains($upper, 'ATMOS') ? 'TrueHD.Atmos' : 'TrueHD';
         }
         if (str_contains($upper, 'DTS-HD') || str_contains($upper, 'DTSHD')) {
             return 'DTS-HD';
@@ -323,7 +323,7 @@ class AudioFileNamer
             return 'DTS';
         }
         if (str_contains($upper, 'E-AC3') || str_contains($upper, 'EAC3') || str_contains($upper, 'DDP')) {
-            return 'E-AC3';
+            return str_contains($upper, 'ATMOS') ? 'E-AC3.Atmos' : 'E-AC3';
         }
         if (str_contains($upper, 'AC3') || str_contains($upper, 'AC-3')) {
             return 'AC3';
