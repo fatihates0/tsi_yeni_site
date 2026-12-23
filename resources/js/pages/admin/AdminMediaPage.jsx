@@ -172,6 +172,7 @@ export default function AdminMediaPage() {
     const [refreshingRatings, setRefreshingRatings] = useState(false);
 
     const [tracksModalItem, setTracksModalItem] = useState(null);
+    const [loadingTracksModal, setLoadingTracksModal] = useState(false);
     const [scanningDisk, setScanningDisk] = useState(false);
     const [bumpingMedia, setBumpingMedia] = useState(false);
     const { refreshAll: refreshMediaCache } = useMediaCache() || {};
@@ -390,14 +391,19 @@ export default function AdminMediaPage() {
     };
 
     const openTracksModal = (media) => {
+        setLoadingTracksModal(true);
         setTracksModalItem({
             ...media,
             tracks: media.tracks || [],
             pending_subtitles: media.pending_subtitles || [],
         });
-        refreshTracksModal(media.id).catch((error) => {
-            notify(error.message || 'Sürümler yüklenemedi.', 'error');
-        });
+        refreshTracksModal(media.id)
+            .catch((error) => {
+                notify(error.message || 'Sürümler yüklenemedi.', 'error');
+            })
+            .finally(() => {
+                setLoadingTracksModal(false);
+            });
     };
 
     const loadMedia = (targetPage = page, targetSearch = debouncedSearch) => {
@@ -713,6 +719,7 @@ export default function AdminMediaPage() {
         setTrackOptions(EMPTY_TRACK_OPTIONS);
         setTrackSearch('');
         setTrackSeasonFilter('all');
+        setLoadingTracksModal(false);
         setTracksModalItem(null);
     };
 
@@ -1663,8 +1670,15 @@ export default function AdminMediaPage() {
                                             <span className="px-2 py-0.5 rounded-[6px] bg-[#1f2830] border border-[#2a343c] text-[10px] font-semibold text-[#d1d5db] shrink-0">
                                                 {tracksModalItem.type === 'series' ? 'Dizi' : tracksModalItem.type === 'documentary' ? 'Belgesel' : 'Film'}
                                             </span>
-                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold shrink-0">
-                                                {allTracks.length} Sürüm
+                                            <span className="px-2 py-0.5 rounded-[6px] bg-[#f5c518]/15 text-[#f5c518] text-[11px] font-bold shrink-0 inline-flex items-center gap-1">
+                                                {loadingTracksModal && allTracks.length === 0 ? (
+                                                    <>
+                                                        <Loader2 className="size-3 animate-spin" />
+                                                        Yükleniyor
+                                                    </>
+                                                ) : (
+                                                    `${allTracks.length} Sürüm`
+                                                )}
                                             </span>
                                             {activeProbeCount > 0 && (
                                                 <span className="px-2 py-0.5 rounded-[6px] bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
@@ -1841,7 +1855,12 @@ export default function AdminMediaPage() {
                                     )}
 
                                     <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto pr-1">
-                                        {allTracks.length === 0 ? (
+                                        {loadingTracksModal && allTracks.length === 0 ? (
+                                            <div className="text-[12px] text-[#959ca3] text-center py-12 bg-[#1f2830]/40 border border-[#2a343c] rounded-[14px] flex flex-col items-center gap-2.5">
+                                                <Loader2 className="size-5 animate-spin text-[#f5c518]" />
+                                                <p className="font-semibold text-[#d1d5db]">Ses sürümleri yükleniyor...</p>
+                                            </div>
+                                        ) : allTracks.length === 0 ? (
                                             <div className="text-[12px] text-[#959ca3] text-center py-12 bg-[#1f2830]/40 border border-dashed border-[#2a343c] rounded-[14px] flex flex-col items-center gap-2">
                                                 <p className="font-semibold text-[#d1d5db]">Henüz ses sürümü eklenmemiş.</p>
                                                 <p className="text-[11px]">Sağdaki panelden bir veya birden fazla ses dosyası sürükleyip bırakın.</p>
