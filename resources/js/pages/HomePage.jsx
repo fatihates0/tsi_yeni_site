@@ -189,10 +189,14 @@ export default function HomePage() {
     const bestAudioSource = hero?.best_track_badge?.audio_source
         ? String(hero.best_track_badge.audio_source).trim()
         : '';
+    const bestAudioSourceImage = hero?.best_track_badge?.audio_source_image_url || null;
+    const bestAudioSourceBg = hero?.best_track_badge?.audio_source_bg_color || null;
     const heroPills = hero
         ? [
             hero.release_year ? String(hero.release_year).trim() : null,
-            bestAudioSource && bestAudioSource !== '-' ? bestAudioSource : null,
+            (bestAudioSourceImage || (bestAudioSource && bestAudioSource !== '-'))
+                ? { label: bestAudioSource, imageUrl: bestAudioSourceImage, bgColor: bestAudioSourceBg }
+                : null,
             hero.imdb_rating !== null && hero.imdb_rating !== undefined && Number(hero.imdb_rating) > 0
                 ? `IMDb ★ ${Number(hero.imdb_rating).toFixed(1)}`
                 : null,
@@ -200,6 +204,27 @@ export default function HomePage() {
             hero.highest_channels ? String(hero.highest_channels).trim() : null,
         ].filter(Boolean)
         : [];
+
+    const renderHeroPills = (pillClassName) => heroPills.map((pill, idx) => {
+        const isObj = typeof pill === 'object';
+        return (
+            <span
+                key={idx}
+                style={isObj && pill.bgColor ? { backgroundColor: pill.bgColor } : undefined}
+                className={`${pillClassName} inline-flex items-center`}
+            >
+                {isObj && pill.imageUrl ? (
+                    <img
+                        src={pill.imageUrl}
+                        alt={pill.label || ''}
+                        className="h-3.5 sm:h-4 w-auto max-w-[56px] object-contain"
+                    />
+                ) : (
+                    isObj ? pill.label : pill
+                )}
+            </span>
+        );
+    });
 
     const handleToggleFavorite = async (item) => {
         if (!item) return;
@@ -285,16 +310,9 @@ export default function HomePage() {
                         {heroPills.length > 0 && (
                             <div
                                 key={`v2-pills-${hero.id}`}
-                                className="hero-content-enter absolute left-4 right-4 top-4 sm:left-[24px] sm:right-[24px] sm:top-[22px] flex flex-wrap gap-1.5 sm:gap-[8px]"
+                                className="hero-content-enter absolute left-4 right-4 top-4 sm:left-[24px] sm:right-[24px] sm:top-[22px] flex flex-wrap items-center gap-1.5 sm:gap-[8px]"
                             >
-                                {heroPills.map((pill, idx) => (
-                                    <span
-                                        key={idx}
-                                        className="bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-2.5 py-1 sm:px-[12px] sm:py-[5px] rounded-full font-medium text-[#f9f8ff] text-[11px] sm:text-[12px] whitespace-nowrap"
-                                    >
-                                        {pill}
-                                    </span>
-                                ))}
+                                {renderHeroPills('bg-[#141a1f5c] backdrop-blur-md border border-[#ffffff29] px-2.5 py-1 sm:px-[12px] sm:py-[5px] rounded-full font-medium text-[#f9f8ff] text-[11px] sm:text-[12px] whitespace-nowrap')}
                             </div>
                         )}
 
@@ -390,16 +408,9 @@ export default function HomePage() {
                         {heroPills.length > 0 && (
                             <div
                                 key={`v1-pills-${hero.id}`}
-                                className="hero-content-enter absolute left-[24px] top-[22px] flex flex-wrap gap-[8px]"
+                                className="hero-content-enter absolute left-[24px] top-[22px] flex flex-wrap items-center gap-[8px]"
                             >
-                                {heroPills.map((pill, idx) => (
-                                    <span
-                                        key={idx}
-                                        className="bg-[#ffffff33] backdrop-blur-md px-[12px] py-[5px] rounded-[14px] font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap"
-                                    >
-                                        {pill}
-                                    </span>
-                                ))}
+                                {renderHeroPills('bg-[#ffffff33] backdrop-blur-md px-[12px] py-[5px] rounded-[14px] font-medium text-[#f9f8ff] text-[12px] whitespace-nowrap')}
                             </div>
                         )}
 
