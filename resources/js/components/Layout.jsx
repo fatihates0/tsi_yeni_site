@@ -25,6 +25,7 @@ import {
     FolderArchive,
     ListChecks,
     BookOpen,
+    ChevronDown,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
@@ -43,13 +44,24 @@ const NAV_SECTIONS = [
             { to: '/series', label: 'Diziler', icon: Tv },
             { to: '/documentaries', label: 'Belgeseller', icon: TreePine },
             { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
-            { to: '/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen },
+        ],
+    },
+    {
+        id: 'library',
+        label: 'Kütüphanem',
+        requiresAuth: true,
+        collapsible: true,
+        items: [
+            { to: '/favorites', label: 'Favoriler', icon: Heart },
+            { to: '/lists', label: 'Listelerim', icon: ListChecks },
+            { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
         ],
     },
     {
         id: 'tools-community',
         label: 'Araçlar & Topluluk',
         requiresAuth: true,
+        collapsible: true,
         items: [
             { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform, requiresAuth: true },
             { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle, requiresAuth: true },
@@ -60,18 +72,31 @@ const NAV_SECTIONS = [
         id: 'account',
         label: 'Hesabım',
         requiresAuth: true,
+        collapsible: true,
         items: [
-            { to: '/favorites', label: 'Favoriler', icon: Heart },
-            { to: '/lists', label: 'Listelerim', icon: ListChecks },
-            { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
-            { to: '/limits', label: 'Limitlerim', icon: Gauge },
-            { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },
-            { to: '/vip', label: 'VIP Paketler', icon: Crown },
-            { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
             { to: '/profil', label: 'Profilim', icon: User },
+            { to: '/limits', label: 'Limitlerim', icon: Gauge },
+            { to: '/vip', label: 'VIP Paketler', icon: Crown },
+            { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },
+        ],
+    },
+    {
+        id: 'support-help',
+        label: 'Yardım & Destek',
+        collapsible: true,
+        items: [
+            { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy, requiresAuth: true },
+            { to: '/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen },
         ],
     },
 ];
+
+function isNavItemActive(pathname, item) {
+    if (item.end) {
+        return pathname === item.to;
+    }
+    return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
 
 export default function Layout({ children }) {
     const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
@@ -115,6 +140,29 @@ export default function Layout({ children }) {
 
     const location = useLocation();
     const navigate = useNavigate();
+
+    const [openSections, setOpenSections] = useState(() => {
+        const initial = {};
+        for (const section of NAV_SECTIONS) {
+            if (section.collapsible && section.items.some((item) => isNavItemActive(location.pathname, item))) {
+                initial[section.id] = true;
+            }
+        }
+        return initial;
+    });
+
+    useEffect(() => {
+        const activeSection = NAV_SECTIONS.find(
+            (section) => section.collapsible && section.items.some((item) => isNavItemActive(location.pathname, item)),
+        );
+        if (activeSection) {
+            setOpenSections((prev) => (prev[activeSection.id] ? prev : { ...prev, [activeSection.id]: true }));
+        }
+    }, [location.pathname]);
+
+    const toggleSection = (sectionId) => {
+        setOpenSections((prev) => ({ ...prev, [sectionId]: !prev[sectionId] }));
+    };
 
     const categoryLabel =
         categoryFilter === 'movie'
@@ -266,16 +314,48 @@ export default function Layout({ children }) {
                 </div>
             </Link>
 
-            <nav className="flex flex-col gap-[16px] w-full">
+            <nav className="flex flex-col gap-[12px] w-full">
                 {NAV_SECTIONS.filter((section) => !section.requiresAuth || user).map((section) => {
                     const visibleItems = section.items.filter((item) => !item.requiresAuth || user);
                     if (visibleItems.length === 0) return null;
+                    const isCollapsible = Boolean(section.collapsible);
+                    const isOpen = !isCollapsible || Boolean(openSections[section.id]);
+                    const hasActiveChild = visibleItems.some((item) => isNavItemActive(location.pathname, item));
+                    const sectionBadge = section.id === 'support-help' ? supportUnread : 0;
+
                     return (
                     <div key={section.id} className="flex flex-col gap-[4px] w-full">
-                        <span className="px-[12px] mb-[2px] text-[10px] font-semibold uppercase tracking-wider text-[#959ca3]/60">
-                            {section.label}
-                        </span>
-                        {visibleItems.map((item) => {
+                        {isCollapsible ? (
+                            <button
+                                type="button"
+                                onClick={() => toggleSection(section.id)}
+                                aria-expanded={isOpen}
+                                className={`flex items-center justify-between px-[12px] py-[6px] rounded-[8px] w-[212px] transition-colors ${
+                                    hasActiveChild
+                                        ? 'text-[#f9f8ff] bg-[#161e24]/70'
+                                        : 'text-[#959ca3]/75 hover:bg-[#161e24] hover:text-[#f9f8ff]'
+                                }`}
+                            >
+                                <span className="text-[11px] font-semibold uppercase tracking-wider">
+                                    {section.label}
+                                </span>
+                                <span className="flex items-center gap-[6px]">
+                                    {!isOpen && sectionBadge > 0 && (
+                                        <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                            {sectionBadge}
+                                        </span>
+                                    )}
+                                    <ChevronDown
+                                        className={`size-[14px] shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+                                    />
+                                </span>
+                            </button>
+                        ) : (
+                            <span className="px-[12px] mb-[2px] text-[10px] font-semibold uppercase tracking-wider text-[#959ca3]/60">
+                                {section.label}
+                            </span>
+                        )}
+                        {isOpen && visibleItems.map((item) => {
                             const Icon = item.icon;
                             return (
                                 <NavLink
@@ -284,7 +364,7 @@ export default function Layout({ children }) {
                                     end={item.end}
                                     onClick={() => setMobileOpen(false)}
                                     className={({ isActive }) =>
-                                        `flex gap-[14px] h-[40px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
+                                        `flex gap-[14px] h-[38px] items-center px-[12px] rounded-[10px] w-[212px] transition-colors ${isActive
                                             ? 'bg-[#1a2329] text-[#f9f8ff] font-semibold'
                                             : 'text-[#959ca3] hover:bg-[#161e24] hover:text-[#f9f8ff] font-medium'
                                         }`

@@ -51,18 +51,25 @@ const ADMIN_NAV_GROUPS = [
         ],
     },
     {
-        id: 'community',
-        label: 'Üyeler & Destek',
+        id: 'members',
+        label: 'Üyeler & Üyelik',
         icon: Users,
         items: [
-            { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
-            { to: '/admin/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen, permission: 'knowledge_base.view' },
-            { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
             { to: '/admin/users', label: 'Üyeler', icon: Users, permission: 'users.view' },
+            { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
+            { to: '/admin/invitations', label: 'Davetiye Sistemi', icon: Ticket, permission: 'invitations.view' },
+        ],
+    },
+    {
+        id: 'support-comms',
+        label: 'Destek & İletişim',
+        icon: MessageSquare,
+        items: [
+            { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
+            { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
+            { to: '/admin/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen, permission: 'knowledge_base.view' },
             { to: '/admin/bulk-mail', label: 'Toplu Mail & Bildirim', icon: Mail, permission: 'mail.view' },
             { to: '/admin/notices', label: 'Site Uyarıları', icon: Megaphone, permission: 'notices.view' },
-            { to: '/admin/invitations', label: 'Davetiye Sistemi', icon: Ticket, permission: 'invitations.view' },
-            { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
         ],
     },
     {
