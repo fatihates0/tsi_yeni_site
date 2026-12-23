@@ -88,7 +88,7 @@ class VipMembershipNotification extends BaseQueuedMailNotification
             introLines: $intro,
             details: $details,
             actionText: 'VIP Durumumu Görüntüle',
-            actionUrl: url('/settings'),
+            actionUrl: url('/profil'),
         );
     }
 }

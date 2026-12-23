@@ -61,7 +61,7 @@ const NAV_SECTIONS = [
             { to: '/invitations', label: 'Davetiyelerim', icon: Ticket },
             { to: '/vip', label: 'VIP Paketler', icon: Crown },
             { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy },
-            { to: '/settings', label: 'Profilim', icon: User },
+            { to: '/profil', label: 'Profilim', icon: User },
         ],
     },
 ];
@@ -650,7 +650,7 @@ export default function Layout({ children }) {
                             {profileMenuOpen && (
                                 <div className="absolute right-0 mt-2 w-52 bg-[#161e24] border border-[#2a343c] rounded-[16px] py-2 shadow-2xl z-40">
                                     <Link
-                                        to="/settings"
+                                        to="/profil"
                                         onClick={() => setProfileMenuOpen(false)}
                                         className="block px-4 py-2 text-[13px] text-[#f9f8ff] hover:bg-[#1f2830]"
                                     >

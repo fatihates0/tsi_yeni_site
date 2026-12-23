@@ -109,7 +109,7 @@ function App() {
                                     <Route path="/converter" element={<ConverterPage />} />
                                     <Route path="/converter/:uuid" element={<ConverterPage />} />
                                     <Route path="/vip" element={<VipPlansPage />} />
-                                    <Route path="/settings" element={<SettingsSupportPage />} />
+                                    <Route path="/profil" element={<SettingsSupportPage />} />
                                     <Route path="*" element={<NotFoundPage />} />
                                 </Routes>
                             </Layout>

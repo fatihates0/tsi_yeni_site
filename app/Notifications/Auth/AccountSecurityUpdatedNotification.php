@@ -53,7 +53,7 @@ class AccountSecurityUpdatedNotification extends BaseQueuedMailNotification
             ],
             details: $details,
             actionText: 'Hesap Ayarlarına Git',
-            actionUrl: url('/settings'),
+            actionUrl: url('/profil'),
             outroLines: [
                 'Bu işlemi siz yapmadıysanız lütfen en kısa sürede şifrenizi sıfırlayın veya destek ekibiyle iletişime geçin.',
             ],

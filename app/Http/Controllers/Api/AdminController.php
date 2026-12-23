@@ -1596,7 +1596,9 @@ class AdminController extends Controller
 
     public function usersIndex(Request $request): JsonResponse
     {
-        $query = User::with('vipPlanRef:id,name,badge,is_active')->orderByDesc('id');
+        $query = User::with('vipPlanRef:id,name,badge,is_active')
+            ->where('role', '!=', 'admin')
+            ->orderByDesc('id');
 
         if ($request->filled('search')) {
             $s = $request->string('search')->trim()->toString();

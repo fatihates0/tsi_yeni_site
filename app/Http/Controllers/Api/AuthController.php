@@ -390,7 +390,7 @@ class AuthController extends Controller
                 return response()->json(['message' => 'Doğrulama bağlantısı geçersiz.'], 403);
             }
 
-            return redirect('/settings?verified=invalid');
+            return redirect('/profil?verified=invalid');
         }
 
         if (! $user->hasVerifiedEmail() && $user->markEmailAsVerified()) {
@@ -414,7 +414,7 @@ class AuthController extends Controller
             ]);
         }
 
-        return redirect('/settings?verified=1');
+        return redirect('/profil?verified=1');
     }
 
     /**

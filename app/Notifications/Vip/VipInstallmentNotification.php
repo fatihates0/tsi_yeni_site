@@ -80,7 +80,7 @@ class VipInstallmentNotification extends BaseQueuedMailNotification
             introLines: $intro,
             details: $details,
             actionText: 'VIP & Taksit Detaylarını Gör',
-            actionUrl: url('/settings'),
+            actionUrl: url('/profil'),
         );
     }
 }

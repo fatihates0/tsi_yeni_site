@@ -39,7 +39,7 @@ class SeoController extends Controller
             'Disallow: /register',
             'Disallow: /forgot-password',
             'Disallow: /reset-password',
-            'Disallow: /settings',
+            'Disallow: /profil',
             'Disallow: /favorites',
             'Disallow: /notifications',
             'Disallow: /support',

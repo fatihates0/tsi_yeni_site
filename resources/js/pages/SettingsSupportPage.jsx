@@ -97,14 +97,27 @@ export default function SettingsSupportPage() {
 
     useEffect(() => {
         const verified = searchParams.get('verified');
-        if (!verified) return;
+        const emailChange = searchParams.get('email_change');
+        if (!verified && !emailChange) return;
+
         if (verified === '1') {
             notify('E-posta adresiniz başarıyla doğrulandı.');
             refreshUser();
         } else if (verified === 'invalid') {
             notify('E-posta doğrulama bağlantısı geçersiz.', 'error');
         }
+
+        if (emailChange === 'confirmed') {
+            notify('E-posta adresiniz başarıyla güncellendi.');
+            refreshUser();
+        } else if (emailChange === 'invalid') {
+            notify('E-posta değişikliği onay bağlantısı geçersiz veya süresi dolmuş.', 'error');
+        } else if (emailChange === 'conflict') {
+            notify('Bu e-posta adresi başka bir hesap tarafından kullanılıyor.', 'error');
+        }
+
         searchParams.delete('verified');
+        searchParams.delete('email_change');
         setSearchParams(searchParams, { replace: true });
     }, [searchParams, setSearchParams, notify, refreshUser]);
 
@@ -171,7 +184,7 @@ export default function SettingsSupportPage() {
         e.preventDefault();
         setSavingProfile(true);
         try {
-            const res = await api.put('/profile', profileForm);
+            const res = await api.put('/profile', { email: profileForm.email });
             setUser(res.data);
             notify(res.message);
         } catch (err) {
@@ -487,13 +500,14 @@ export default function SettingsSupportPage() {
                         <span className="text-[#959ca3]">Kullanıcı Adı</span>
                         <input
                             type="text"
-                            required
-                            minLength={2}
-                            maxLength={120}
                             value={profileForm.name}
-                            onChange={(e) => setProfileForm((f) => ({ ...f, name: e.target.value }))}
-                            className={inputCls}
+                            disabled
+                            readOnly
+                            className={`${inputCls} opacity-60 cursor-not-allowed`}
                         />
+                        <span className="text-[11px] text-[#6c757d]">
+                            Kullanıcı adı yalnızca yönetici tarafından değiştirilebilir.
+                        </span>
                     </label>
 
                     <label className="flex flex-col gap-1.5 text-[12px]">
@@ -506,7 +520,16 @@ export default function SettingsSupportPage() {
                             onChange={(e) => setProfileForm((f) => ({ ...f, email: e.target.value }))}
                             className={inputCls}
                         />
+                        <span className="text-[11px] text-[#6c757d]">
+                            E-posta değişikliği için mevcut e-posta adresinize onay bağlantısı gönderilir.
+                        </span>
                     </label>
+
+                    {user.pending_email && (
+                        <div className="bg-amber-500/10 border border-amber-500/30 rounded-[12px] px-3.5 py-2.5 text-[12px] text-amber-200 leading-relaxed">
+                            Onay bekleyen yeni e-posta: <strong>{user.pending_email}</strong>. İşlemi tamamlamak için mevcut e-posta adresinize (<strong>{user.email}</strong>) gönderilen bağlantıyı onaylayın.
+                        </div>
+                    )}
 
                     <button
                         type="submit"

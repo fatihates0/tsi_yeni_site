@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Models\AdminAuditLog;
 use App\Models\InvitationSetting;
 use App\Models\User;
+use App\Notifications\Auth\ConfirmEmailChangeNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
 class UserAuditLogTest extends TestCase
@@ -26,10 +29,11 @@ class UserAuditLogTest extends TestCase
             'role' => 'user',
         ]);
 
+        Notification::fake();
+
         // Unchanged profile update should not create an audit log
         $this->actingAs($user)
             ->putJson('/api/profile', [
-                'name' => 'EskiKullanici',
                 'email' => 'eski@example.com',
             ])
             ->assertOk();
@@ -39,13 +43,44 @@ class UserAuditLogTest extends TestCase
             'action' => 'user.profile.updated',
         ]);
 
-        // Username and email change should log old and new values
+        // Username change by user is forbidden (admin-only)
         $this->actingAs($user)
             ->putJson('/api/profile', [
                 'name' => 'YeniKullanici',
+                'email' => 'eski@example.com',
+            ])
+            ->assertStatus(403);
+
+        $this->assertSame('EskiKullanici', $user->fresh()->name);
+
+        // Email change requests confirmation on the old email before updating
+        $this->actingAs($user)
+            ->putJson('/api/profile', [
                 'email' => 'yeni@example.com',
             ])
             ->assertOk();
+
+        $this->assertSame('eski@example.com', $user->fresh()->email);
+        $this->assertSame('yeni@example.com', $user->fresh()->pending_email);
+
+        $sentToken = null;
+        $sentExpiresAt = null;
+        Notification::assertSentTo($user, ConfirmEmailChangeNotification::class, function (ConfirmEmailChangeNotification $notification) use (&$sentToken, &$sentExpiresAt): bool {
+            $sentToken = $notification->plainToken;
+            $sentExpiresAt = $notification->expiresAt;
+
+            return $notification->newEmail === 'yeni@example.com';
+        });
+
+        $confirmUrl = URL::temporarySignedRoute('profile.email-change.confirm', $sentExpiresAt, [
+            'id' => $user->id,
+            'token' => $sentToken,
+        ]);
+
+        $this->get($confirmUrl)->assertRedirect('/profil?email_change=confirmed');
+
+        $this->assertSame('yeni@example.com', $user->fresh()->email);
+        $this->assertNull($user->fresh()->pending_email);
 
         $profileLog = AdminAuditLog::where('actor_id', $user->id)
             ->where('action', 'user.profile.updated')
@@ -54,8 +89,8 @@ class UserAuditLogTest extends TestCase
 
         $this->assertNotNull($profileLog);
         $this->assertSame('users', $profileLog->module);
-        $this->assertSame(['name' => 'EskiKullanici', 'email' => 'eski@example.com'], $profileLog->old_values);
-        $this->assertSame(['name' => 'YeniKullanici', 'email' => 'yeni@example.com'], $profileLog->new_values);
+        $this->assertSame(['email' => 'eski@example.com'], $profileLog->old_values);
+        $this->assertSame(['email' => 'yeni@example.com'], $profileLog->new_values);
 
         // Password update should log user.password.updated without exposing password
         $this->actingAs($user->fresh())

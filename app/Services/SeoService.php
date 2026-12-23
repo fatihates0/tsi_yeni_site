@@ -277,7 +277,7 @@ class SeoService
             '/forgot-password',
             '/reset-password',
             '/favorites',
-            '/settings',
+            '/profil',
             '/notifications',
             '/support',
             '/limits',

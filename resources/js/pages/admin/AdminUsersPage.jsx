@@ -220,16 +220,6 @@ export default function AdminUsersPage() {
         loadUsers(page, debouncedSearch);
     }, [page, debouncedSearch]);
 
-    const updateUser = async (id, patch) => {
-        try {
-            const res = await api.put(`/admin/users/${id}`, patch);
-            setUsers((prev) => prev.map((u) => (u.id === id ? { ...u, ...res.data } : u)));
-            notify(res.message);
-        } catch (err) {
-            notify(err.message, 'error');
-        }
-    };
-
     const openVipModal = (u) => {
         setVipModalUser(u);
     };
@@ -237,7 +227,7 @@ export default function AdminUsersPage() {
     return (
         <AdminLayout
             title="Üyeler & VIP Yönetimi"
-            subtitle="Kayıtlı kullanıcıların rollerini, VIP paketlerini, sürelerini ve özel limit istisnalarını yönetin"
+            subtitle="Kayıtlı üyelerin VIP paketlerini, sürelerini ve özel limit istisnalarını yönetin"
         >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="relative w-full sm:max-w-sm">
@@ -271,7 +261,6 @@ export default function AdminUsersPage() {
                         <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
                             <th className="py-3.5 px-4 font-semibold">Üye</th>
                             <th className="py-3.5 px-4 font-semibold">E-posta</th>
-                            <th className="py-3.5 px-4 font-semibold">Rol</th>
                             <th className="py-3.5 px-4 font-semibold">VIP Paket</th>
                             <th className="py-3.5 px-4 font-semibold">Durum / Bitiş</th>
                             <th className="py-3.5 px-4 font-semibold text-right">İşlem</th>
@@ -280,13 +269,13 @@ export default function AdminUsersPage() {
                     <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
                         {loadingUsers ? (
                             <tr>
-                                <td colSpan={6} className="py-8 text-center text-[#959ca3]">
+                                <td colSpan={5} className="py-8 text-center text-[#959ca3]">
                                     Üyeler yükleniyor...
                                 </td>
                             </tr>
                         ) : users.length === 0 ? (
                             <tr>
-                                <td colSpan={6} className="py-8 text-center text-[#959ca3]">
+                                <td colSpan={5} className="py-8 text-center text-[#959ca3]">
                                     {debouncedSearch.trim() ? 'Aramanızla eşleşen üye bulunamadı.' : 'Kayıtlı üye bulunmuyor.'}
                                 </td>
                             </tr>
@@ -327,16 +316,6 @@ export default function AdminUsersPage() {
                                         </button>
                                     </td>
                                     <td className="py-3 px-4 text-[#959ca3]">{u.email}</td>
-                                    <td className="py-3 px-4">
-                                        <select
-                                            value={u.role}
-                                            onChange={(e) => updateUser(u.id, { role: e.target.value })}
-                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none cursor-pointer"
-                                        >
-                                            <option value="user">Üye</option>
-                                            <option value="admin">Yönetici</option>
-                                        </select>
-                                    </td>
                                     <td className="py-3 px-4">
                                         <span className="font-semibold text-[#f5c518]">
                                             {u.vip_plan_ref?.name || u.vip_plan || 'Standart Üye'}

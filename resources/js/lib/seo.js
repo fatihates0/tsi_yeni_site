@@ -265,7 +265,7 @@ export function resolveStaticRouteSeo(pathname, search = '') {
         '/forgot-password',
         '/reset-password',
         '/favorites',
-        '/settings',
+        '/profil',
         '/notifications',
         '/support',
         '/limits',

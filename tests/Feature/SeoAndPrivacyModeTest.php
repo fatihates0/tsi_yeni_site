@@ -106,7 +106,7 @@ class SeoAndPrivacyModeTest extends TestCase
         $missingResponse->assertStatus(404)
             ->assertHeader('X-Robots-Tag', 'noindex, nofollow');
 
-        $privateRouteResponse = $this->get('/settings');
+        $privateRouteResponse = $this->get('/profil');
         $privateRouteResponse->assertOk()
             ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
             ->assertSee('<meta name="robots" content="noindex, nofollow">', false);

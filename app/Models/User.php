@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Cache;
 #[Fillable([
     'name',
     'email',
+    'pending_email',
+    'email_change_token',
+    'email_change_expires_at',
     'password',
     'role',
     'account_status',
@@ -52,7 +55,7 @@ use Illuminate\Support\Facades\Cache;
     'cdn_server',
     'mail_preferences',
 ])]
-#[Hidden(['password', 'remember_token', 'default_format', 'default_fps'])]
+#[Hidden(['password', 'remember_token', 'email_change_token', 'default_format', 'default_fps'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -78,6 +81,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'email_change_expires_at' => 'datetime',
             'password' => 'hashed',
             'is_super_admin' => 'boolean',
             'hierarchy_level' => 'integer',
