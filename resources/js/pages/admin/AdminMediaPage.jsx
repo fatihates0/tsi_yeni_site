@@ -60,6 +60,7 @@ const EMPTY_FORM = {
     backdrop_url: '',
     backdrop_position_y: 20,
     description: '',
+    note: '',
     status: 'published',
     is_featured: false,
     release_badge: '',
@@ -497,6 +498,7 @@ export default function AdminMediaPage() {
             runtime_minutes: item.runtime_minutes || '',
             genres: Array.isArray(item.genres) ? item.genres : ['Aksiyon'],
             cast_list: Array.isArray(item.cast_list) ? item.cast_list : [],
+            note: item.note || '',
             release_badge: item.release_badge || '',
         });
         setModalOpen(true);
@@ -744,6 +746,7 @@ export default function AdminMediaPage() {
             season_number: t.season_number ?? '',
             episode_number: t.episode_number ?? '',
             episode_code: t.episode_code || '',
+            note: t.note || '',
         });
     };
 
@@ -813,6 +816,7 @@ export default function AdminMediaPage() {
                 audio_edition_id: trackEditForm.audio_edition_id === '' ? null : Number(trackEditForm.audio_edition_id),
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
+                note: trackEditForm.note?.trim() || null,
             };
             const res = await api.put(`/admin/tracks/${editingTrackId}`, payload);
             const updated = res.data;
@@ -1473,10 +1477,21 @@ export default function AdminMediaPage() {
                                     <label className="flex flex-col gap-1 flex-1">
                                         <span className="text-[11px] font-medium text-[#959ca3]">Özet / Açıklama</span>
                                         <textarea
-                                            rows={6}
+                                            rows={5}
                                             value={form.description}
                                             onChange={(e) => setForm({ ...form, description: e.target.value })}
                                             placeholder="IMDb'den çekilen film/dizi özeti..."
+                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
+                                        />
+                                    </label>
+
+                                    <label className="flex flex-col gap-1">
+                                        <span className="text-[11px] font-medium text-[#959ca3]">Konu Notu (Opsiyonel)</span>
+                                        <textarea
+                                            rows={2}
+                                            value={form.note}
+                                            onChange={(e) => setForm({ ...form, note: e.target.value })}
+                                            placeholder="İçerik sayfasında görünecek genel yönetici notu..."
                                             className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
                                         />
                                     </label>
@@ -2017,6 +2032,16 @@ export default function AdminMediaPage() {
                                                             </label>
                                                         </div>
                                                     )}
+                                                    <label className="flex flex-col gap-1">
+                                                        <span className="text-[10px] text-[#959ca3]">Ses Notu (Opsiyonel)</span>
+                                                        <textarea
+                                                            rows={2}
+                                                            value={trackEditForm.note ?? ''}
+                                                            onChange={(e) => setTrackEditForm({ ...trackEditForm, note: e.target.value })}
+                                                            placeholder="Bu ses dosyasına özel not..."
+                                                            className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518] resize-y"
+                                                        />
+                                                    </label>
                                                     <div className="flex items-center justify-end gap-2 pt-1">
                                                         <button
                                                             type="button"
@@ -2141,6 +2166,11 @@ export default function AdminMediaPage() {
                                                                     style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
                                                                 />
                                                             </div>
+                                                        )}
+                                                        {t.note && (
+                                                            <p className="mt-1.5 text-[11px] text-[#f5c518]/90 bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1 whitespace-pre-line">
+                                                                Not: {t.note}
+                                                            </p>
                                                         )}
                                                         {Array.isArray(t.subtitles) && t.subtitles.length > 0 && (
                                                             <div className="flex flex-wrap gap-1.5 mt-1.5">

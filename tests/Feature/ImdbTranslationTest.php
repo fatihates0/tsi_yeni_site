@@ -155,4 +155,45 @@ class ImdbTranslationTest extends TestCase
         $this->assertSame('Çevrilmiş belgesel özeti.', $doc->fresh()->description);
         $this->assertSame('Bu belgesel zaten Türkçe olarak kaydedilmiş bir açıklamaya sahiptir.', $alreadyTurkish->fresh()->description);
     }
+
+    public function test_uses_deepl_free_api_when_configured(): void
+    {
+        config(['services.deepl.key' => 'test-key:fx']);
+
+        Http::fake([
+            'api-free.deepl.com/v2/translate' => Http::response([
+                'translations' => [
+                    ['text' => 'DeepL ile çevrilmiş belgesel özeti.'],
+                ],
+            ], 200),
+        ]);
+
+        $svc = app(ImdbScraperService::class);
+        $result = $svc->translateToTurkish('An investigative docuseries about a submarine.');
+
+        $this->assertSame('DeepL ile çevrilmiş belgesel özeti.', $result);
+    }
+
+    public function test_uses_google_cloud_translate_when_configured(): void
+    {
+        config([
+            'services.deepl.key' => null,
+            'services.google_translate.key' => 'test-gcloud-key',
+        ]);
+
+        Http::fake([
+            'translation.googleapis.com/language/translate/v2*' => Http::response([
+                'data' => [
+                    'translations' => [
+                        ['translatedText' => 'Google Cloud ile çevrilmiş özet.'],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $svc = app(ImdbScraperService::class);
+        $result = $svc->translateToTurkish('An investigative docuseries about a submarine.');
+
+        $this->assertSame('Google Cloud ile çevrilmiş özet.', $result);
+    }
 }

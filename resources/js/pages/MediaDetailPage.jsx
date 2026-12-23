@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X, ListPlus, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -659,6 +659,21 @@ export default function MediaDetailPage() {
                 </div>
             )}
 
+            {/* Topic Note */}
+            {media.note && String(media.note).trim() !== '' && (
+                <div className="w-full bg-[#f5c518]/10 border border-[#f5c518]/30 rounded-[14px] px-4 py-3 flex items-start gap-3">
+                    <StickyNote className="size-4 text-[#f5c518] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">
+                            Yönetici Notu
+                        </span>
+                        <p className="text-[13px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
+                            {media.note}
+                        </p>
+                    </div>
+                </div>
+            )}
+
             {/* Detail Columns */}
             <div className="flex flex-col lg:flex-row gap-[20px] items-start w-full">
                 {/* Left Column: Audio Tracks or Episodes */}
@@ -902,6 +917,14 @@ export default function MediaDetailPage() {
                                             </div>
                                         )}
                                     </div>
+                                    {track.note && String(track.note).trim() !== '' && (
+                                        <div className="bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1.5 flex items-start gap-2">
+                                            <StickyNote className="size-3.5 text-[#f5c518] shrink-0 mt-0.5" />
+                                            <p className="text-[11.5px] text-[#e5e7eb] leading-relaxed whitespace-pre-line">
+                                                {track.note}
+                                            </p>
+                                        </div>
+                                    )}
                                     {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
                                         <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
                                             {track.subtitles.map((sub) => (

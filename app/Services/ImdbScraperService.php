@@ -952,7 +952,16 @@ SPARQL;
         }
 
         $errors = [];
-        foreach (['translateViaGoogleDict', 'translateViaGoogleGtx', 'translateViaGoogleMobile', 'translateViaMyMemory'] as $provider) {
+        $providers = [
+            'translateViaDeepL',
+            'translateViaGoogleCloud',
+            'translateViaGoogleDict',
+            'translateViaGoogleGtx',
+            'translateViaGoogleMobile',
+            'translateViaMyMemory',
+        ];
+
+        foreach ($providers as $provider) {
             $translated = $this->{$provider}($text, $errors);
             if ($translated !== null && $translated !== '' && mb_strtolower($translated) !== mb_strtolower($text)) {
                 return $translated;
@@ -966,6 +975,79 @@ SPARQL;
         ]);
 
         return $text;
+    }
+
+    private function translateViaDeepL(string $text, array &$errors = []): ?string
+    {
+        $apiKey = trim((string) config('services.deepl.key'));
+        if ($apiKey === '') {
+            return null;
+        }
+
+        try {
+            $endpoint = str_ends_with($apiKey, ':fx')
+                ? 'https://api-free.deepl.com/v2/translate'
+                : 'https://api.deepl.com/v2/translate';
+
+            $res = Http::withHeaders([
+                'Authorization' => "DeepL-Auth-Key {$apiKey}",
+            ])->connectTimeout(5)->timeout(10)->post($endpoint, [
+                'text' => [$text],
+                'target_lang' => 'TR',
+            ]);
+
+            if (! $res->successful()) {
+                $errors['deepl'] = "HTTP {$res->status()}";
+
+                return null;
+            }
+
+            $translated = trim((string) ($res->json()['translations'][0]['text'] ?? ''));
+
+            return $translated !== '' ? $translated : null;
+        } catch (\Throwable $e) {
+            $errors['deepl'] = $e->getMessage();
+
+            return null;
+        }
+    }
+
+    private function translateViaGoogleCloud(string $text, array &$errors = []): ?string
+    {
+        $apiKey = trim((string) config('services.google_translate.key'));
+        if ($apiKey === '') {
+            return null;
+        }
+
+        try {
+            $res = Http::connectTimeout(5)->timeout(10)->post(
+                'https://translation.googleapis.com/language/translate/v2?key='.urlencode($apiKey),
+                [
+                    'q' => $text,
+                    'target' => 'tr',
+                    'format' => 'text',
+                ]
+            );
+
+            if (! $res->successful()) {
+                $errors['google_cloud'] = "HTTP {$res->status()}";
+
+                return null;
+            }
+
+            $translated = html_entity_decode(
+                (string) ($res->json()['data']['translations'][0]['translatedText'] ?? ''),
+                ENT_QUOTES | ENT_HTML5,
+                'UTF-8'
+            );
+            $translated = trim($translated);
+
+            return $translated !== '' ? $translated : null;
+        } catch (\Throwable $e) {
+            $errors['google_cloud'] = $e->getMessage();
+
+            return null;
+        }
     }
 
     private function translateViaGoogleDict(string $text, array &$errors = []): ?string
@@ -1156,6 +1238,7 @@ SPARQL;
                     $current = '';
                 }
                 $chunks[] = mb_strcut($sentence, 0, $maxBytes, 'UTF-8');
+
                 continue;
             }
 

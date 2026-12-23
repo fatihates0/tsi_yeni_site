@@ -23,9 +23,9 @@ use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
 use App\Models\User;
+use App\Models\VipPlan;
 use App\Notifications\Account\AccountStatusChangedNotification;
 use App\Notifications\Support\SupportRequestUpdatedNotification;
-use App\Models\VipPlan;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\AuditLogService;
@@ -53,7 +53,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Symfony\Component\HttpFoundation\Response;
 
 class AdminController extends Controller
 {
@@ -220,6 +219,7 @@ class AdminController extends Controller
             'poster_url' => ['nullable', 'string', 'max:500'],
             'backdrop_url' => ['nullable', 'string', 'max:500'],
             'description' => ['nullable', 'string'],
+            'note' => ['nullable', 'string', 'max:2000'],
             'dubbing_studio' => ['nullable', 'string', 'max:120'],
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['required', 'in:published,coming_soon,draft'],
@@ -299,6 +299,7 @@ class AdminController extends Controller
             'poster_url' => ['nullable', 'string', 'max:500'],
             'backdrop_url' => ['nullable', 'string', 'max:500'],
             'description' => ['nullable', 'string'],
+            'note' => ['nullable', 'string', 'max:2000'],
             'dubbing_studio' => ['nullable', 'string', 'max:120'],
             'compatible_releases' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'in:published,coming_soon,draft'],
@@ -1211,6 +1212,7 @@ class AdminController extends Controller
             'episode_number' => ['nullable', 'integer'],
             'episode_code' => ['nullable', 'string', 'max:20'],
             'duration_minutes' => ['nullable', 'integer'],
+            'note' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $validated['source_release'] = (string) ($validated['source_release'] ?? '');
@@ -1279,6 +1281,7 @@ class AdminController extends Controller
             'season_number' => ['nullable', 'integer', 'min:1'],
             'episode_number' => ['nullable', 'integer', 'min:1'],
             'episode_code' => ['nullable', 'string', 'max:20'],
+            'note' => ['nullable', 'string', 'max:2000'],
         ]);
 
         if (array_key_exists('audio_codec_id', $validated) && $validated['audio_codec_id']) {
