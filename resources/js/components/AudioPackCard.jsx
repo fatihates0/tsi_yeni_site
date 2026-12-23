@@ -17,49 +17,65 @@ export default function AudioPackCard({ item }) {
                     className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                {item.best_track_badge && (
-                    <>
-                        {(item.best_track_badge.audio_source_image_url || item.best_track_badge.audio_source) && (
-                            <div className="absolute top-[10px] left-[10px] max-w-[calc(100%-20px)]">
-                                {item.best_track_badge.audio_source_image_url ? (
-                                    <div
-                                        style={item.best_track_badge.audio_source_bg_color ? { backgroundColor: item.best_track_badge.audio_source_bg_color } : undefined}
-                                        className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[8px] py-[4px] rounded-[9px] flex items-center"
-                                    >
-                                        <img
-                                            src={item.best_track_badge.audio_source_image_url}
-                                            alt={item.best_track_badge.audio_source || ''}
-                                            className="h-3.5 w-auto max-w-[56px] object-contain"
-                                        />
-                                    </div>
-                                ) : (
-                                    <div
-                                        style={item.best_track_badge.audio_source_bg_color ? { backgroundColor: item.best_track_badge.audio_source_bg_color } : undefined}
-                                        className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]"
-                                    >
-                                        <span className="font-semibold text-[10px] text-[#f9f8ff] whitespace-nowrap">
-                                            {item.best_track_badge.audio_source}
+                {item.best_track_badge && (() => {
+                    const sources = item.best_track_badge.audio_sources?.length
+                        ? item.best_track_badge.audio_sources
+                        : (item.best_track_badge.audio_source_image_url || item.best_track_badge.audio_source)
+                            ? [{
+                                audio_source: item.best_track_badge.audio_source,
+                                audio_source_image_url: item.best_track_badge.audio_source_image_url,
+                                audio_source_bg_color: item.best_track_badge.audio_source_bg_color,
+                            }]
+                            : [];
+
+                    return (
+                        <>
+                            {sources.length > 0 && (
+                                <div className="absolute top-[10px] left-[10px] flex flex-col items-start gap-[5px] max-w-[calc(100%-90px)]">
+                                    {sources.map((src, idx) => (
+                                        src.audio_source_image_url ? (
+                                            <div
+                                                key={`${src.audio_source || 'src'}-${idx}`}
+                                                style={src.audio_source_bg_color ? { backgroundColor: src.audio_source_bg_color } : undefined}
+                                                className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[8px] py-[4px] rounded-[9px] flex items-center"
+                                            >
+                                                <img
+                                                    src={src.audio_source_image_url}
+                                                    alt={src.audio_source || ''}
+                                                    className="h-3.5 w-auto max-w-[56px] object-contain"
+                                                />
+                                            </div>
+                                        ) : (
+                                            <div
+                                                key={`${src.audio_source || 'src'}-${idx}`}
+                                                style={src.audio_source_bg_color ? { backgroundColor: src.audio_source_bg_color } : undefined}
+                                                className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]"
+                                            >
+                                                <span className="font-semibold text-[10px] text-[#f9f8ff] whitespace-nowrap">
+                                                    {src.audio_source}
+                                                </span>
+                                            </div>
+                                        )
+                                    ))}
+                                </div>
+                            )}
+                            <div className="absolute top-[10px] right-[10px] flex flex-col items-end gap-[5px] max-w-[calc(100%-20px)]">
+                                <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
+                                    <span className="font-semibold text-[10px] text-[#f5c518] whitespace-nowrap">
+                                        {item.best_track_badge.codec}
+                                    </span>
+                                </div>
+                                {item.best_track_badge.channels && item.best_track_badge.channels !== '-' && (
+                                    <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
+                                        <span className="font-semibold text-[10px] text-[#d1d5db] whitespace-nowrap">
+                                            {item.best_track_badge.channels}
                                         </span>
                                     </div>
                                 )}
                             </div>
-                        )}
-                        <div className="absolute top-[10px] right-[10px] flex flex-col items-end gap-[5px] max-w-[calc(100%-20px)]">
-                            <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
-                                <span className="font-semibold text-[10px] text-[#f5c518] whitespace-nowrap">
-                                    {item.best_track_badge.codec}
-                                </span>
-                            </div>
-                            {item.best_track_badge.channels && item.best_track_badge.channels !== '-' && (
-                                <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
-                                    <span className="font-semibold text-[10px] text-[#d1d5db] whitespace-nowrap">
-                                        {item.best_track_badge.channels}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                    </>
-                )}
+                        </>
+                    );
+                })()}
             </div>
             <div className="flex flex-col gap-[3px] w-full overflow-hidden">
                 <p className="font-semibold text-[14px] text-[#f9f8ff] truncate group-hover:text-[#f5c518] transition-colors">

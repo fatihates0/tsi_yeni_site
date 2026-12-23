@@ -96,12 +96,51 @@ class MediaController extends Controller
 
             $best = $item->tracks->sortByDesc(fn (AudioTrack $track) => $this->trackQualityScore($track))->first();
 
+            $sourceGroups = [];
+            foreach ($item->tracks as $track) {
+                $sourceName = trim((string) ($track->audioSourceRef?->name ?: $track->audio_source));
+                if ($sourceName === '' || $sourceName === '-') {
+                    continue;
+                }
+                $key = $track->audio_source_id
+                    ? 'id:'.$track->audio_source_id
+                    : 'name:'.mb_strtolower($sourceName);
+                $quality = $this->trackQualityScore($track);
+
+                if (! isset($sourceGroups[$key])) {
+                    $sourceGroups[$key] = [
+                        'audio_source' => $sourceName,
+                        'audio_source_image_url' => $track->audioSourceRef?->image_url,
+                        'audio_source_bg_color' => $track->audioSourceRef?->bg_color,
+                        'count' => 0,
+                        'best_quality' => $quality,
+                    ];
+                }
+                $sourceGroups[$key]['count']++;
+                if ($quality > $sourceGroups[$key]['best_quality']) {
+                    $sourceGroups[$key]['best_quality'] = $quality;
+                }
+            }
+
+            usort($sourceGroups, static function (array $a, array $b): int {
+                return $b['count'] <=> $a['count']
+                    ?: $b['best_quality'] <=> $a['best_quality'];
+            });
+
+            $audioSources = array_map(static fn (array $g): array => [
+                'audio_source' => $g['audio_source'],
+                'audio_source_image_url' => $g['audio_source_image_url'],
+                'audio_source_bg_color' => $g['audio_source_bg_color'],
+                'count' => $g['count'],
+            ], $sourceGroups);
+
             if ($best && ! empty($best->codec)) {
                 $item->setAttribute('primary_format', trim($best->codec));
                 $item->setAttribute('best_track_badge', [
                     'audio_source' => $best->audio_source,
                     'audio_source_image_url' => $best->audioSourceRef?->image_url,
                     'audio_source_bg_color' => $best->audioSourceRef?->bg_color,
+                    'audio_sources' => $audioSources,
                     'codec' => trim((string) $best->codec),
                     'channels' => trim((string) $best->channels),
                 ]);
