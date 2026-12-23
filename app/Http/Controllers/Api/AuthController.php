@@ -326,7 +326,7 @@ class AuthController extends Controller
                 'password' => $validated['password'],
                 'password_confirmation' => $validated['password'],
             ],
-            function (User $user, string $password): void {
+            function (User $user, string $password) use ($request): void {
                 $user->forceFill([
                     'password' => Hash::make($password),
                     'remember_token' => Str::random(60),
