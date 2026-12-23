@@ -109,11 +109,18 @@ class UserAuditLogTest extends TestCase
         ]);
 
         // Avatar update should log user.avatar.updated
-        $this->actingAs($user->fresh())
+        $avatarResponse = $this->actingAs($user->fresh())
             ->post('/api/profile/avatar', [
                 'avatar' => UploadedFile::fake()->image('avatar.png', 100, 100),
             ])
             ->assertOk();
+
+        $avatarUrl = $avatarResponse->json('data.avatar_url');
+        $this->assertStringStartsWith('/storage/avatars/', $avatarUrl);
+        $this->get($avatarUrl)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+        $this->get('/storage/avatars/nonexistent.png')->assertNotFound();
 
         $this->assertDatabaseHas('admin_audit_logs', [
             'actor_id' => $user->id,

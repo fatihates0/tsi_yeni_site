@@ -46,6 +46,20 @@ Route::get('/kb-media/{folder}/{filename}', function (string $folder, string $fi
     ]);
 })->where('filename', '[A-Za-z0-9._-]+');
 
+Route::get('/storage/avatars/{filename}', function (string $filename) {
+    $safe = basename($filename);
+    $path = "avatars/{$safe}";
+    $disk = Storage::disk('public');
+
+    if (! $disk->exists($path)) {
+        abort(404);
+    }
+
+    return $disk->response($path, null, [
+        'Cache-Control' => 'public, max-age=31536000, immutable',
+    ]);
+})->where('filename', '[A-Za-z0-9._-]+');
+
 Route::get('/admin/{any?}', function (Request $request, SeoController $seoController) {
     $user = $request->user();
 
