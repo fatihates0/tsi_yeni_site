@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\AudioTrack;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\User;
+use App\Services\GatewayClientService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -84,5 +86,55 @@ class MediaPrimaryFormatSyncTest extends TestCase
         $this->assertSame('', $media->primary_format);
         $this->assertSame('', $media->fps);
         $this->assertSame('', $media->file_size_text);
+    }
+
+    public function test_disk_scan_syncs_primary_format_even_when_no_new_files_are_found(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+
+        $media = MediaItem::create([
+            'slug' => 'disk-scan-sync',
+            'type' => 'movie',
+            'title' => 'Disk Scan Sync',
+            'imdb_id' => 'tt9999999',
+            'primary_format' => '- SUP',
+            'fps' => '23.976 FPS',
+            'file_size_text' => '33.8 MB',
+            'status' => 'published',
+        ]);
+
+        AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => '5.1 E-AC3',
+            'codec' => 'E-AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'fps' => '23.976 FPS',
+            'file_size_text' => '515.5 MB',
+            'file_name' => 'movie.ec3',
+            'probe_status' => 'done',
+        ]);
+
+        $gateway = GatewayServer::create([
+            'name' => 'GW Sync',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+            'last_heartbeat_at' => now(),
+        ]);
+
+        $gateways = $this->partialMock(GatewayClientService::class);
+        $gateways->shouldReceive('listFiles')
+            ->once()
+            ->withArgs(fn (GatewayServer $candidate) => $candidate->id === $gateway->id)
+            ->andReturn(['files' => []]);
+
+        $this->postJson("/api/admin/media/{$media->id}/scan-disk")->assertOk();
+        $media->refresh();
+        $this->assertSame('5.1 E-AC3', $media->primary_format);
+        $this->assertSame('23.976 FPS', $media->fps);
+        $this->assertSame('515.5 MB', $media->file_size_text);
     }
 }

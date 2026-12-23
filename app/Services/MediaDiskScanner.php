@@ -158,9 +158,7 @@ class MediaDiskScanner
             ScanAudioTrackMetadataJob::dispatch($id, $size, true)->onQueue('analiz');
         }
 
-        if ($result['audio'] > 0) {
-            $media->syncPrimaryFormatFromTracks();
-        }
+        $media->syncPrimaryFormatFromTracks();
 
         return $result;
     }
