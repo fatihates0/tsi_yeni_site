@@ -10,7 +10,9 @@ export default function ResetPasswordPage() {
     const { notify } = useApp();
 
     const token = searchParams.get('token') || '';
-    const [email, setEmail] = useState(searchParams.get('email') || '');
+    const initialEmail = searchParams.get('email') || '';
+    const [email, setEmail] = useState(initialEmail);
+    const emailLocked = Boolean(initialEmail);
     const [password, setPassword] = useState('');
     const [passwordConfirmation, setPasswordConfirmation] = useState('');
     const [submitting, setSubmitting] = useState(false);
@@ -67,9 +69,16 @@ export default function ResetPasswordPage() {
                     <input
                         type="email"
                         required
+                        readOnly={emailLocked}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-[16px] py-[13px] text-[#f9f8ff] text-[13px] outline-none"
+                        onChange={(e) => {
+                            if (!emailLocked) setEmail(e.target.value);
+                        }}
+                        className={`bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-[16px] py-[13px] text-[13px] outline-none ${
+                            emailLocked
+                                ? 'text-[#959ca3] cursor-not-allowed opacity-80'
+                                : 'text-[#f9f8ff] focus:border-[#f5c518]'
+                        }`}
                     />
                 </div>
 
