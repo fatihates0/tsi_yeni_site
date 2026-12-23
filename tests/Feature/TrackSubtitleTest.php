@@ -327,4 +327,76 @@ class TrackSubtitleTest extends TestCase
                 'message' => 'Desteklenmeyen altyazı uzantısı (.mp3). Desteklenenler: SRT, ASS, SSA, VTT.',
             ]);
     }
+
+    public function test_movie_subtitles_are_rejected_as_audio_and_matched_by_release_stem(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $movie = MediaItem::create([
+            'slug' => 'spider-man-homecoming',
+            'type' => 'movie',
+            'title' => 'Spider-Man: Homecoming',
+            'release_year' => 2017,
+        ]);
+
+        $otherTrack = AudioTrack::create([
+            'media_item_id' => $movie->id,
+            'title' => '5.1 E-AC3 (640 kbps)',
+            'codec' => 'EAC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'file_name' => 'Spider-Man.Homecoming.2017.640Kbps.23Fps.6Ch.E-AC3.WEB-DL.TR.Audio.TSI.eac3',
+            'file_path' => 'files/media-1/Spider-Man.Homecoming.2017.640Kbps.23Fps.6Ch.E-AC3.WEB-DL.TR.Audio.TSI.eac3',
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $targetName = 'Spider-Man.Homecoming.2017.4134Kbps.23Fps.8Ch.DTS-HD.MA.Bluray.Restruction.TR.Audio.TSI';
+        $targetTrack = AudioTrack::create([
+            'media_item_id' => $movie->id,
+            'title' => "{$targetName}.eac3",
+            'codec' => 'EAC3',
+            'channels' => '7.1',
+            'bitrate' => '4134 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'file_name' => "{$targetName}.eac3",
+            'file_path' => "files/media-1/{$targetName}.eac3",
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $this->actingAs($admin)->postJson("/api/admin/media/{$movie->id}/tracks/presign", [
+            'file_name' => "{$targetName}.srt",
+        ])->assertStatus(422);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$movie->id}/tracks", [
+            'file' => UploadedFile::fake()->create("{$targetName}.srt", 10),
+        ])->assertStatus(422);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$movie->id}/subtitles", [
+            'file' => UploadedFile::fake()->create("{$targetName}.srt", 10),
+        ])->assertCreated()
+            ->assertJsonPath('data.audio_track_id', $targetTrack->id)
+            ->assertJsonPath('data.is_forced', false);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$movie->id}/subtitles", [
+            'file' => UploadedFile::fake()->create('Spider-Man.Homecoming.2017.Forced.4134Kbps.23Fps.8Ch.DTS-HD.MA.Bluray.Restruction.TR.Audio.TSI.srt', 10),
+        ])->assertCreated()
+            ->assertJsonPath('data.audio_track_id', $targetTrack->id)
+            ->assertJsonPath('data.is_forced', true);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$movie->id}/subtitles", [
+            'file' => UploadedFile::fake()->create('Unrelated.Release.Name.srt', 10),
+        ])->assertStatus(422);
+
+        $this->assertDatabaseMissing('audio_tracks', [
+            'media_item_id' => $movie->id,
+            'codec' => 'SRT',
+        ]);
+        $this->assertCount(0, $otherTrack->subtitles()->get());
+    }
 }

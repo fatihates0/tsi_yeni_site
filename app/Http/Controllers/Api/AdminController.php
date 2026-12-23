@@ -602,15 +602,7 @@ class AdminController extends Controller
             'file_name' => ['required', 'string', 'max:255'],
         ]);
 
-        $allowedExt = $siteSettings->allowedAudioExtensions();
-        $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
-        if (! in_array($ext, $allowedExt, true)) {
-            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
-
-            return response()->json([
-                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
-            ], 422);
-        }
+        $ext = $this->assertAudioUploadExtension($siteSettings, $validated['file_name']);
 
         $gateway = app(GatewaySelectorService::class)->selectBestHealthy();
         if ($gateway && $gateway->effectiveBaseUrl() && $gateway->signing_secret) {
@@ -682,6 +674,7 @@ class AdminController extends Controller
             'probed_meta.episode_code' => ['nullable', 'string', 'max:20'],
         ]);
 
+        $this->assertAudioUploadExtension($siteSettings, $validated['file_name']);
         $gateway = GatewayServer::findOrFail($validated['gateway_server_id']);
 
         $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($validated['file_name']);
@@ -806,15 +799,7 @@ class AdminController extends Controller
             'chunk' => ['required', 'file', 'max:35840'], // 35 MB safety cap per chunk
         ]);
 
-        $allowedExt = $siteSettings->allowedAudioExtensions();
-        $ext = strtolower(pathinfo($validated['file_name'], PATHINFO_EXTENSION));
-        if (! in_array($ext, $allowedExt, true)) {
-            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
-
-            return response()->json([
-                'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
-            ], 422);
-        }
+        $this->assertAudioUploadExtension($siteSettings, $validated['file_name']);
 
         $chunkDir = storage_path('app/private/chunks');
         if (! is_dir($chunkDir) && ! mkdir($chunkDir, 0755, true) && ! is_dir($chunkDir)) {
@@ -1095,8 +1080,6 @@ class AdminController extends Controller
 
         if ($uploadedFiles) {
             $files = is_array($uploadedFiles) ? $uploadedFiles : [$uploadedFiles];
-            $allowedExt = $siteSettings->allowedAudioExtensions();
-            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
 
             $overrideFps = trim((string) $request->input('fps', ''));
             $overrideSource = trim((string) $request->input('source_release', ''));
@@ -1110,12 +1093,7 @@ class AdminController extends Controller
                 }
 
                 $originalName = $file->getClientOriginalName();
-                $ext = strtolower($file->getClientOriginalExtension());
-                if (! in_array($ext, $allowedExt, true)) {
-                    return response()->json([
-                        'message' => "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.",
-                    ], 422);
-                }
+                $ext = $this->assertAudioUploadExtension($siteSettings, $originalName);
 
                 $runFfprobe = $siteSettings->shouldRunFfprobeForExtension($originalName);
                 $tempPath = $file->getRealPath();
@@ -1480,7 +1458,8 @@ class AdminController extends Controller
         SiteSettingsService $siteSettings,
         SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
-        $media = MediaItem::whereIn('type', ['series', 'documentary'])->findOrFail($mediaId);
+        $media = MediaItem::findOrFail($mediaId);
+        $isEpisodic = in_array($media->type, ['series', 'documentary'], true);
         $validated = $request->validate([
             'file' => ['required', 'file'],
             'season_number' => ['nullable', 'integer', 'between:1,65535'],
@@ -1492,28 +1471,45 @@ class AdminController extends Controller
         $extension = strtolower($file->getClientOriginalExtension());
         abort_unless($siteSettings->isSubtitleExtension($extension), 422, 'Desteklenmeyen altyazı uzantısı.');
 
-        $hints = $probe->parseFileNameHints($originalName);
-        $season = $validated['season_number'] ?? $hints['season_number'];
-        $episode = $validated['episode_number'] ?? $hints['episode_number'];
-        abort_unless($season && $episode, 422, 'Altyazı dosya adında S01E01 biçiminde bölüm kodu kullanın veya sezon ve bölüm numaralarını girin.');
+        $season = null;
+        $episode = null;
+        if ($isEpisodic) {
+            $hints = $probe->parseFileNameHints($originalName);
+            $season = $validated['season_number'] ?? $hints['season_number'];
+            $episode = $validated['episode_number'] ?? $hints['episode_number'];
+            abort_unless($season && $episode, 422, 'Altyazı dosya adında S01E01 biçiminde bölüm kodu kullanın veya sezon ve bölüm numaralarını girin.');
+        }
 
         $isForced = $namer->isForcedSubtitleName($originalName);
-        $fileName = sprintf('S%02dE%02d%s.%s', $season, $episode, $isForced ? '.Forced' : '', $extension);
+        $fallbackName = $isEpisodic
+            ? sprintf('S%02dE%02d%s.%s', $season, $episode, $isForced ? '.Forced' : '', $extension)
+            : $originalName;
         $gateway = app(GatewaySelectorService::class)->selectBestHealthy();
         if ($gateway && (! $gateway->effectiveBaseUrl() || ! $gateway->api_secret)) {
             $gateway = null;
         }
 
         try {
-            $subtitle = DB::transaction(function () use ($media, $season, $episode, $siteSettings, $gateway, $fileName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
+            $subtitle = DB::transaction(function () use ($media, $isEpisodic, $season, $episode, $siteSettings, $gateway, $fallbackName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
                 $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
-                $track = $lockedMedia->tracks()
-                    ->where('season_number', $season)
-                    ->where('episode_number', $episode)
-                    ->whereNotNull('file_path')
-                    ->get()
-                    ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
-                $targetName = $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fileName;
+                if ($isEpisodic) {
+                    $track = $lockedMedia->tracks()
+                        ->where('season_number', $season)
+                        ->where('episode_number', $episode)
+                        ->whereNotNull('file_path')
+                        ->get()
+                        ->first(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name));
+                } else {
+                    $candidates = $lockedMedia->tracks()
+                        ->whereNotNull('file_path')
+                        ->get()
+                        ->filter(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name))
+                        ->values();
+                    $track = $this->matchMovieTrackForSubtitle($candidates, $originalName);
+                    abort_unless($track !== null, 422, 'Altyazı dosya adı filmdeki hiçbir ses dosyasıyla eşleşmedi. İlgili ses satırındaki altyazı butonundan yükleyebilirsiniz.');
+                }
+
+                $targetName = $track ? $namer->buildSubtitleNameForTrack($track, $media, $originalName) : $fallbackName;
                 $uploaded = $subtitleStorage->upload($lockedMedia, $gateway, $file, $targetName);
 
                 return TrackSubtitle::create(array_merge($uploaded, [
@@ -1528,16 +1524,70 @@ class AdminController extends Controller
                     'file_size_text' => $probe->formatBytes((int) $file->getSize()),
                 ]));
             });
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
         } catch (\RuntimeException|\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 502);
         }
 
         return response()->json([
             'message' => $subtitle->audio_track_id
-                ? 'Altyazı bölümün ses dosyasıyla eşleştirildi.'
+                ? ($isEpisodic ? 'Altyazı bölümün ses dosyasıyla eşleştirildi.' : 'Altyazı ses dosyasıyla eşleştirildi.')
                 : 'Altyazı kaydedildi. Bölümün sesi yüklendiğinde eşleştirilecek.',
             'data' => $subtitle,
         ], 201);
+    }
+
+    private function assertAudioUploadExtension(SiteSettingsService $siteSettings, string $fileName): string
+    {
+        $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        abort_if(
+            $siteSettings->isSubtitleExtension($ext),
+            422,
+            "Altyazı dosyaları (.{$ext}) ses dosyası olarak yüklenemez."
+        );
+
+        $allowedExt = $siteSettings->allowedAudioExtensions();
+        if (! in_array($ext, $allowedExt, true)) {
+            $supportedLabel = $siteSettings->formatAllowedExtensionsLabel($allowedExt);
+            abort(422, "Desteklenmeyen dosya uzantısı (.{$ext}). Desteklenenler: {$supportedLabel}.");
+        }
+
+        return $ext;
+    }
+
+    /**
+     * Match a dropped movie subtitle to an audio track by normalized filename stem,
+     * falling back to the sole track if the movie only has one audio track.
+     *
+     * @param  \Illuminate\Support\Collection<int, AudioTrack>  $tracks
+     */
+    private function matchMovieTrackForSubtitle(\Illuminate\Support\Collection $tracks, string $subtitleName): ?AudioTrack
+    {
+        if ($tracks->isEmpty()) {
+            return null;
+        }
+
+        $subStem = $this->normalizeReleaseStem($subtitleName);
+        if ($subStem !== '') {
+            foreach ($tracks as $track) {
+                foreach ([$track->file_name, $track->title] as $candidate) {
+                    if ($candidate && $this->normalizeReleaseStem((string) $candidate) === $subStem) {
+                        return $track;
+                    }
+                }
+            }
+        }
+
+        return $tracks->count() === 1 ? $tracks->first() : null;
+    }
+
+    private function normalizeReleaseStem(string $fileName): string
+    {
+        $stem = strtolower((string) pathinfo($fileName, PATHINFO_FILENAME));
+        $stem = (string) preg_replace('/(?:^|[._\-\s])forced(?=[._\-\s]|$)/i', '', $stem);
+
+        return (string) preg_replace('/[^a-z0-9]+/', '', $stem);
     }
 
     public function trackSubtitleDestroy(int $subtitleId): JsonResponse

@@ -1613,9 +1613,7 @@ export default function AdminMediaPage() {
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
                 const allTracks = tracksModalItem.tracks || [];
                 const isSeries = tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary';
-                const uploadExtensions = isSeries
-                    ? [...new Set([...allowedExtensions, ...subtitleExtensions])]
-                    : allowedExtensions;
+                const uploadExtensions = [...new Set([...allowedExtensions, ...subtitleExtensions])];
                 const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
                 const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
                 const q = trackSearch.trim().toLowerCase();

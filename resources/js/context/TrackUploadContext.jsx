@@ -55,14 +55,18 @@ export function TrackUploadProvider({ children }) {
         let currentStage = '';
         try {
             let audioCount = 0;
-            for (let i = 0; i < files.length; i++) {
+            const orderedFiles = [
+                ...files.filter((f) => !subtitleExtensions.includes(f.name.split('.').pop().toLowerCase())),
+                ...files.filter((f) => subtitleExtensions.includes(f.name.split('.').pop().toLowerCase())),
+            ];
+            for (let i = 0; i < orderedFiles.length; i++) {
                 if (controller.signal.aborted) break;
-                const file = files[i];
+                const file = orderedFiles[i];
                 currentFile = file;
-                const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
+                const prefix = orderedFiles.length > 1 ? `[${i + 1}/${orderedFiles.length}] ` : '';
                 const extension = file.name.split('.').pop().toLowerCase();
 
-                if ((media.type === 'series' || media.type === 'documentary') && subtitleExtensions.includes(extension)) {
+                if (subtitleExtensions.includes(extension)) {
                     currentStage = 'Altyazı yükleme';
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });

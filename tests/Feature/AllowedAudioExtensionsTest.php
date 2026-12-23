@@ -112,25 +112,11 @@ class AllowedAudioExtensionsTest extends TestCase
             ->assertJsonPath('data.audio_extension_groups.2.ffprobe_enabled', false)
             ->assertJsonPath('data.audio_extension_groups.2.locked', false);
 
-        // Subtitle file -> should NOT dispatch ScanAudioTrackMetadataJob and should preserve original file_name
+        // Subtitle files must be uploaded via the subtitle endpoints, not as audio tracks
         $srtFile = UploadedFile::fake()->create('Avatar.Fire.And.Ash.2025.Turkish.Forced.srt', 10);
-        $srtResponse = $this->actingAs($admin)->post("/api/admin/media/{$media->id}/tracks", [
+        $this->actingAs($admin)->post("/api/admin/media/{$media->id}/tracks", [
             'files' => [$srtFile],
-        ])->assertCreated()
-            ->assertJsonPath('data.0.probe_status', 'done')
-            ->assertJsonPath('data.0.probe_progress', 100)
-            ->assertJsonPath('data.0.file_name', 'Avatar.Fire.And.Ash.2025.Turkish.Forced.srt');
-
-        $trackId = $srtResponse->json('data.0.id');
-        $this->actingAs($admin)->putJson("/api/admin/tracks/{$trackId}", [
-            'title' => 'Türkçe Forced Altyazı',
-            'codec' => 'SRT',
-            'channels' => '-',
-            'bitrate' => '-',
-            'sample_rate' => '-',
-            'fps' => '23.976 FPS',
-        ])->assertOk()
-            ->assertJsonPath('data.file_name', 'Avatar.Fire.And.Ash.2025.Turkish.Forced.srt');
+        ])->assertStatus(422);
 
         // Custom group file -> should NOT dispatch ScanAudioTrackMetadataJob
         $nfoFile = UploadedFile::fake()->create('info.nfo', 10);
