@@ -4,6 +4,7 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const EDITION_POSITIONS = [
     { value: 'after_title', label: 'Başlık sonrası', before: 'Titanic.', after: '.1997...' },
@@ -41,6 +42,7 @@ export default function AdminSourcesPage() {
     const [loading, setLoading] = useState(true);
 
     const [modalOpen, setModalOpen] = useState(false);
+    useEscapeKey(modalOpen, () => setModalOpen(false));
     const [editingItem, setEditingItem] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [posMenuOpen, setPosMenuOpen] = useState(false);

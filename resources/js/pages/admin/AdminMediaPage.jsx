@@ -8,6 +8,7 @@ import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { useMediaCache } from '../../context/MediaCacheContext';
 import { useTrackUpload } from '../../context/TrackUploadContext';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
     'ac3', 'eac3', 'ec3', 'dts', 'dtshd', 'thd', 'truehd',
@@ -687,6 +688,10 @@ export default function AdminMediaPage() {
         setTrackSeasonFilter('all');
         setTracksModalItem(null);
     };
+
+    useEscapeKey(modalOpen, () => setModalOpen(false));
+    useEscapeKey(Boolean(tracksModalItem), closeTracksModal);
+    useEscapeKey(Boolean(deleteConfirm), () => !deletingSingleMedia && !bulkDeletingMedia && setDeleteConfirm(null));
 
     const handleAddTrack = async (e) => {
         e.preventDefault();

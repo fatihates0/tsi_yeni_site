@@ -16,6 +16,7 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 export default function AdminAuditLogsPage() {
     const { notify } = useApp();
@@ -48,6 +49,7 @@ export default function AdminAuditLogsPage() {
     const [dateTo, setDateTo] = useState('');
 
     const [selectedLog, setSelectedLog] = useState(null);
+    useEscapeKey(Boolean(selectedLog), () => setSelectedLog(null));
 
     useEffect(() => {
         const timer = setTimeout(() => {

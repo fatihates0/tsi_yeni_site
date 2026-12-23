@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
     Clock,
     Eye,
@@ -97,6 +98,8 @@ export default function AdminBulkMailPage() {
         search: '',
         page: 1,
     });
+
+    useEscapeKey(detailModal.open, () => setDetailModal((prev) => ({ ...prev, open: false })));
     const [busyId, setBusyId] = useState(null);
 
     const loadMeta = useCallback(async () => {

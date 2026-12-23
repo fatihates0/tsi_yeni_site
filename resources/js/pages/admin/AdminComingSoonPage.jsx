@@ -4,6 +4,7 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const STAGE_OPTIONS = [
     'Sıraya Alındı',
@@ -40,6 +41,7 @@ export default function AdminComingSoonPage() {
     const [search, setSearch] = useState('');
     const [loading, setLoading] = useState(false);
     const [modalOpen, setModalOpen] = useState(false);
+    useEscapeKey(modalOpen, () => setModalOpen(false));
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [imdbInput, setImdbInput] = useState('');

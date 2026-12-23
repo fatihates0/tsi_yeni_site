@@ -7,6 +7,7 @@ import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
 import UserVipModal from '../../components/UserVipModal';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const STATUS_BADGE = {
     active: { label: 'Aktif', cls: 'bg-emerald-500/15 text-emerald-400' },
@@ -35,6 +36,9 @@ export default function AdminUsersPage() {
     const [banTarget, setBanTarget] = useState(null);
     const [banForm, setBanForm] = useState({ reason: '', permanent: true, banned_until: '' });
     const [detailTarget, setDetailTarget] = useState(null);
+
+    useEscapeKey(Boolean(banTarget), () => setBanTarget(null));
+    useEscapeKey(Boolean(detailTarget), () => setDetailTarget(null));
     const [detailData, setDetailData] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailForm, setDetailForm] = useState({

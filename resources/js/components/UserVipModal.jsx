@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Crown, X, Clock, ShieldCheck, Trash2, Sparkles, Sliders, CalendarDays, RotateCcw } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 const STATUS_BADGE = {
     active: { label: 'Aktif', cls: 'bg-emerald-500/15 text-emerald-400' },
@@ -209,6 +210,7 @@ const applyPresetToForm = (baseForm, preset, availablePlans) => {
 };
 
 export default function UserVipModal({ user, plans: externalPlans = null, presetVipRequest = null, onClose, onUpdated }) {
+    useEscapeKey(Boolean(user), onClose);
     const { notify } = useApp();
     const [selectedUser, setSelectedUser] = useState(user);
     const [internalPlans, setInternalPlans] = useState([]);

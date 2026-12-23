@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
     Activity,
     AlertTriangle,
@@ -190,6 +191,10 @@ export default function AdminGatewaysPage() {
 
     const [wizard, setWizard] = useState(null); // { gateway, token, expires_at }
     const [transferOpen, setTransferOpen] = useState(false);
+
+    useEscapeKey(formOpen, () => setFormOpen(false));
+    useEscapeKey(Boolean(wizard), () => setWizard(null));
+    useEscapeKey(transferOpen, () => setTransferOpen(false));
     const [transferForm, setTransferForm] = useState({
         source_gateway_id: '',
         target_gateway_id: '',

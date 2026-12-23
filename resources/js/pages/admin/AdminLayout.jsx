@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
     LayoutDashboard,
@@ -97,6 +98,7 @@ export default function AdminLayout({ children, title, subtitle }) {
     const { isSuperAdmin, roles, hasPermission, hasAnyPermission } = usePermission();
     const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
+    useEscapeKey(mobileOpen, () => setMobileOpen(false));
     const [supportUnread, setSupportUnread] = useState(0);
     const [newAudioRequests, setNewAudioRequests] = useState(0);
     const [openGroups, setOpenGroups] = useState(() => {

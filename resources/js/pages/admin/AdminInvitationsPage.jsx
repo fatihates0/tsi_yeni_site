@@ -22,6 +22,7 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const TABS = [
     { id: 'list', label: 'Davetiyeler & Raporlar', icon: Ticket },
@@ -75,6 +76,7 @@ export default function AdminInvitationsPage() {
     };
     const [rules, setRules] = useState([]);
     const [showRuleModal, setShowRuleModal] = useState(false);
+    useEscapeKey(showRuleModal, () => { setShowRuleModal(false); setEditingRule(null); });
     const [editingRule, setEditingRule] = useState(null);
     const [savingRule, setSavingRule] = useState(false);
     const [ruleForm, setRuleForm] = useState(INITIAL_RULE_FORM);

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
     Shield,
     ShieldCheck,
@@ -117,6 +118,11 @@ export default function AdminAdminsPage() {
 
     // Confirm demote/delete modal
     const [deleteTarget, setDeleteTarget] = useState(null);
+
+    useEscapeKey(createOpen, () => setCreateOpen(false));
+    useEscapeKey(Boolean(editTarget), () => setEditTarget(null));
+    useEscapeKey(Boolean(permTarget), () => setPermTarget(null));
+    useEscapeKey(Boolean(deleteTarget), () => setDeleteTarget(null));
     const [deleting, setDeleting] = useState(false);
 
     const canCreate = hasPermission('rbac.admins.create');

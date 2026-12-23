@@ -4,6 +4,7 @@ import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const CHANNEL_OPTIONS = ['2.0', '5.1', '7.1'];
 
@@ -179,6 +180,10 @@ export default function AdminVipPage() {
     const [installmentsLoading, setInstallmentsLoading] = useState(false);
     const [payingUserId, setPayingUserId] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
+    useEscapeKey(modalOpen, () => setModalOpen(false));
+    useEscapeKey(Boolean(deleteTarget), () => {
+        if (!deleting) closeDeleteDialog();
+    });
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_PLAN);
     const [saving, setSaving] = useState(false);

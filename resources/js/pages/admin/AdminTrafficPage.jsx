@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
     Activity,
     Ban,
@@ -122,6 +123,7 @@ export default function AdminTrafficPage() {
     const [busyRowId, setBusyRowId] = useState(null);
     const [busyUserId, setBusyUserId] = useState(null);
     const [speedModal, setSpeedModal] = useState(null); // { user_id, user_name, gateway_id, max_speed_kbps }
+    useEscapeKey(Boolean(speedModal), () => setSpeedModal(null));
     const [savingSpeed, setSavingSpeed] = useState(false);
 
     const loadGateways = useCallback(() => {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
     Shield,
     Plus,
@@ -105,6 +106,9 @@ export default function AdminRolesPage() {
 
     // Delete modal
     const [deleteTarget, setDeleteTarget] = useState(null);
+
+    useEscapeKey(modalOpen, () => setModalOpen(false));
+    useEscapeKey(Boolean(deleteTarget), () => setDeleteTarget(null));
     const [deleting, setDeleting] = useState(false);
 
     const canCreate = hasPermission('rbac.roles.create');
