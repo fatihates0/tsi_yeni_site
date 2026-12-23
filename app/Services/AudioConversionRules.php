@@ -28,7 +28,7 @@ class AudioConversionRules
             'ext' => 'eac3',
             'strict' => false,
             'max_bitrate' => 1536,
-            'max_channels' => 8,
+            'max_channels' => 6,
             'sample_rates' => [32000, 44100, 48000],
             'bitrates' => [96, 128, 160, 192, 224, 256, 320, 384, 448, 640, 768, 1024, 1536],
         ],
@@ -39,7 +39,7 @@ class AudioConversionRules
             'ext' => 'aac',
             'strict' => false,
             'max_bitrate' => 576,
-            'max_channels' => 8,
+            'max_channels' => 6,
             'sample_rates' => [32000, 44100, 48000, 96000],
             'bitrates' => [64, 96, 128, 160, 192, 224, 256, 320, 384, 448, 576],
         ],
@@ -61,7 +61,7 @@ class AudioConversionRules
             'ext' => 'dtshd',
             'strict' => true,
             'max_bitrate' => 4096,
-            'max_channels' => 8,
+            'max_channels' => 6,
             'sample_rates' => [44100, 48000],
             'bitrates' => [768, 1536, 2048, 3072, 4096],
         ],
@@ -72,7 +72,7 @@ class AudioConversionRules
             'ext' => 'thd',
             'strict' => true,
             'max_bitrate' => 6000,
-            'max_channels' => 8,
+            'max_channels' => 6,
             'sample_rates' => [44100, 48000, 96000],
             'bitrates' => [1024, 1536, 2048, 3072, 4096, 5120, 6000],
         ],
@@ -82,7 +82,6 @@ class AudioConversionRules
         ['label' => '1.0 Mono', 'value' => '1.0', 'count' => 1],
         ['label' => '2.0 Stereo', 'value' => '2.0', 'count' => 2],
         ['label' => '5.1 Surround', 'value' => '5.1', 'count' => 6],
-        ['label' => '7.1 Surround', 'value' => '7.1', 'count' => 8],
     ];
 
     public const FPS_OPTIONS = [
