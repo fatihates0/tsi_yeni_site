@@ -768,13 +768,8 @@ class AdminController extends Controller
             'audioEditionRef:id,name,image_path',
         ]);
 
-        if (empty($media->primary_format) && ! $forceBackgroundScan) {
-            $media->fill([
-                'primary_format' => trim("{$track->channels} {$track->codec}"),
-                'fps' => $track->fps,
-                'file_size_text' => $track->file_size_text,
-            ]);
-            $media->save();
+        if (! $forceBackgroundScan) {
+            $media->syncPrimaryFormatFromTracks();
         }
 
         $targetServerName = $gateway ? $gateway->name : $server->name;
@@ -1227,14 +1222,7 @@ class AdminController extends Controller
         $validated['source_release'] = (string) ($validated['source_release'] ?? '');
         $track = AudioTrack::create(array_merge($validated, ['media_item_id' => $mediaId]));
 
-        if (empty($media->primary_format)) {
-            $media->fill([
-                'primary_format' => trim("{$track->channels} {$track->codec}"),
-                'fps' => $track->fps,
-                'file_size_text' => $track->file_size_text,
-            ]);
-            $media->save();
-        }
+        $media->syncPrimaryFormatFromTracks();
 
         return response()->json(['message' => 'Ses sürümü eklendi.', 'data' => $track], 201);
     }
@@ -1336,6 +1324,7 @@ class AdminController extends Controller
         $track->update($validated);
         $track->refresh();
         $track->load(['audioSourceRef', 'audioEditionRef']);
+        $track->mediaItem?->syncPrimaryFormatFromTracks();
 
         $renameQueued = false;
         if ($track->mediaItem && ! empty($originalFilePath)) {
@@ -1693,10 +1682,12 @@ class AdminController extends Controller
 
     public function trackDestroy(int $trackId): JsonResponse
     {
-        $track = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->findOrFail($trackId);
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer', 'subtitles.gatewayServer'])->findOrFail($trackId);
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
+        $media = $track->mediaItem;
         $this->deleteTrackFiles($track);
         $track->delete();
+        $media?->syncPrimaryFormatFromTracks();
 
         return response()->json(['message' => 'Dosya silindi.']);
     }

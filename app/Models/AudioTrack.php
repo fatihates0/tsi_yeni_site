@@ -155,4 +155,35 @@ class AudioTrack extends Model
     {
         return $this->hasMany(TrackSubtitle::class)->orderBy('is_forced')->orderBy('id');
     }
+
+    public function qualityScore(): int
+    {
+        $codec = strtoupper(trim((string) $this->codec));
+        $codecScore = match (true) {
+            str_contains($codec, 'TRUEHD') && str_contains($codec, 'ATMOS') => 100,
+            str_contains($codec, 'TRUEHD') => 95,
+            str_contains($codec, 'DTS-HD') && str_contains($codec, 'MA') => 90,
+            str_contains($codec, 'DTS-HD') || str_contains($codec, 'DTSHD') => 85,
+            str_contains($codec, 'FLAC') => 80,
+            str_contains($codec, 'PCM') => 75,
+            str_contains($codec, 'DTS') => 70,
+            (str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3')) && str_contains($codec, 'ATMOS') => 65,
+            str_contains($codec, 'E-AC3') || str_contains($codec, 'EAC3') || str_contains($codec, 'DDP') => 60,
+            str_contains($codec, 'AC3') || str_contains($codec, 'AC-3') => 50,
+            str_contains($codec, 'AAC') => 40,
+            str_contains($codec, 'OPUS') => 35,
+            str_contains($codec, 'MP3') => 20,
+            default => 10,
+        };
+
+        $ch = (string) $this->channels;
+        $chScore = str_contains($ch, '7.1') || str_contains($ch, '8') ? 8
+            : (str_contains($ch, '5.1') || str_contains($ch, '6') ? 6
+            : (str_contains($ch, '2.0') || str_contains($ch, '2') ? 2 : 1));
+
+        preg_match('/(\d+(?:\.\d+)?)/', (string) $this->bitrate, $m);
+        $brScore = isset($m[1]) ? (int) round((float) $m[1]) : 0;
+
+        return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
+    }
 }

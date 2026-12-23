@@ -257,13 +257,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 'probe_stage' => $finalStage,
             ]);
 
-            if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
-                $track->mediaItem->update([
-                    'primary_format' => trim("{$track->channels} {$track->codec}"),
-                    'fps' => $track->fps,
-                    'file_size_text' => $track->file_size_text,
-                ]);
-            }
+            $track->mediaItem?->syncPrimaryFormatFromTracks();
         } catch (Throwable $e) {
             if ($e->getMessage() === '__PROBE_CANCELLED__' || Cache::pull($cancelKey)) {
                 $track->update([

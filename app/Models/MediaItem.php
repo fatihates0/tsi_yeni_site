@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\AudioRequestFulfillment;
+use App\Services\SiteSettingsService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
@@ -77,5 +78,50 @@ class MediaItem extends Model
     public function comments(): HasMany
     {
         return $this->hasMany(Comment::class)->latest();
+    }
+
+    public function syncPrimaryFormatFromTracks(): void
+    {
+        $siteSettings = app(SiteSettingsService::class);
+
+        $best = $this->tracks()
+            ->get()
+            ->filter(function (AudioTrack $track) use ($siteSettings): bool {
+                if (in_array($track->probe_status, ['pending', 'scanning', 'failed', 'cancelled'], true)) {
+                    return false;
+                }
+                if ($track->file_name && $siteSettings->isSubtitleExtension($track->file_name)) {
+                    return false;
+                }
+                $codec = trim((string) $track->codec);
+                if ($codec !== '' && $siteSettings->isSubtitleExtension($codec)) {
+                    return false;
+                }
+
+                return $codec !== '';
+            })
+            ->sortByDesc(fn (AudioTrack $track) => $track->qualityScore())
+            ->first();
+
+        if (! $best) {
+            $this->update([
+                'primary_format' => '',
+                'fps' => '',
+                'file_size_text' => '',
+            ]);
+
+            return;
+        }
+
+        $channels = trim((string) $best->channels);
+        $format = $channels !== '' && $channels !== '-'
+            ? trim("{$channels} {$best->codec}")
+            : trim((string) $best->codec);
+
+        $this->update([
+            'primary_format' => $format,
+            'fps' => (string) ($best->fps ?? ''),
+            'file_size_text' => (string) ($best->file_size_text ?? ''),
+        ]);
     }
 }

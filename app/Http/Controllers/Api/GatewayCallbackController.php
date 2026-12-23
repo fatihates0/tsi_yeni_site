@@ -280,13 +280,7 @@ class GatewayCallbackController extends Controller
             }
         }
 
-        if ($track->mediaItem && empty($track->mediaItem->primary_format)) {
-            $track->mediaItem->update([
-                'primary_format' => trim("{$track->channels} {$track->codec}"),
-                'fps' => $track->fps,
-                'file_size_text' => $track->file_size_text,
-            ]);
-        }
+        $track->mediaItem?->syncPrimaryFormatFromTracks();
 
         return response()->json(['ok' => true]);
     }
