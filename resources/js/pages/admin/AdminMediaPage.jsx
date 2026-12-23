@@ -129,17 +129,21 @@ export default function AdminMediaPage() {
     const [audioEditions, setAudioEditions] = useState([]);
     const [audioCodecs, setAudioCodecs] = useState([]);
     const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
     const [searchParams, setSearchParams] = useSearchParams();
     const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
     const MEDIA_PER_PAGE = 15;
 
     useEffect(() => {
         const tracksId = searchParams.get('tracks');
-        if (!tracksId || items.length === 0) return;
-        const found = items.find((it) => String(it.id) === String(tracksId));
-        if (found) {
+        if (!tracksId) return;
+        const trackId = searchParams.get('track');
+        let active = true;
+        api.get(`/admin/media/${tracksId}`).then((res) => {
+            if (!active || !res.data) return;
+            const found = res.data;
             setTracksModalItem(found);
-            const trackId = searchParams.get('track');
             const track = trackId && found.tracks?.find((item) => String(item.id) === trackId);
             setTrackSearch(track?.file_name || '');
             setTrackSeasonFilter('all');
@@ -147,11 +151,16 @@ export default function AdminMediaPage() {
             next.delete('tracks');
             next.delete('track');
             setSearchParams(next, { replace: true });
-        }
-    }, [items, searchParams, setSearchParams]);
+        }).catch(() => {});
+        return () => { active = false; };
+    }, [searchParams, setSearchParams]);
 
     useEffect(() => {
-        setPage(1);
+        const timer = setTimeout(() => {
+            setDebouncedSearch(search);
+            setPage(1);
+        }, 250);
+        return () => clearTimeout(timer);
     }, [search]);
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
@@ -370,9 +379,38 @@ export default function AdminMediaPage() {
         return `${parts.filter(Boolean).join('.')}.${ext}`;
     };
 
-    const loadMedia = () => {
-        const params = search ? `?search=${encodeURIComponent(search)}` : '';
-        api.get(`/admin/media${params}`).then((res) => setItems(res.data || []));
+    const refreshTracksModal = async (mediaId) => {
+        const res = await api.get(`/admin/media/${mediaId}`);
+        const updated = res.data;
+        if (updated) {
+            setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+            setTracksModalItem((prev) => (prev?.id === updated.id ? updated : prev));
+        }
+        return updated;
+    };
+
+    const openTracksModal = (media) => {
+        setTracksModalItem({
+            ...media,
+            tracks: media.tracks || [],
+            pending_subtitles: media.pending_subtitles || [],
+        });
+        refreshTracksModal(media.id).catch((error) => {
+            notify(error.message || 'Sürümler yüklenemedi.', 'error');
+        });
+    };
+
+    const loadMedia = (targetPage = page, targetSearch = debouncedSearch) => {
+        const params = new URLSearchParams({
+            include_tracks: '0',
+            page: String(targetPage),
+            per_page: String(MEDIA_PER_PAGE),
+        });
+        if (targetSearch) params.set('search', targetSearch);
+        api.get(`/admin/media?${params.toString()}`).then((res) => {
+            setItems(res.data || []);
+            setTotalPages(Math.max(1, Number(res.last_page || 1)));
+        });
     };
 
     const handleBumpMedia = async () => {
@@ -397,12 +435,7 @@ export default function AdminMediaPage() {
         setScanningDisk(true);
         try {
             const result = await api.post(`/admin/media/${media.id}/scan-disk`);
-            const response = await api.get(`/admin/media?search=${encodeURIComponent(media.title)}`);
-            const updated = (response.data || []).find((item) => item.id === media.id);
-            if (updated) {
-                setItems((previous) => previous.map((item) => item.id === media.id ? updated : item));
-                setTracksModalItem((previous) => previous?.id === media.id ? updated : previous);
-            }
+            await refreshTracksModal(media.id);
             notify(result.message);
         } catch (error) {
             notify(error.message || 'Disk taranamadı.', 'error');
@@ -412,26 +445,21 @@ export default function AdminMediaPage() {
     };
 
     useEffect(() => {
-        loadMedia();
-    }, [search]);
+        loadMedia(page, debouncedSearch);
+    }, [page, debouncedSearch]);
 
     const hasRenamingTrack = Boolean(tracksModalItem?.tracks?.some((t) => t.is_renaming));
     useEffect(() => {
         if (!tracksModalItem?.id || !hasRenamingTrack) return;
         const timer = setInterval(async () => {
             try {
-                const res = await api.get(`/admin/media?search=${encodeURIComponent(tracksModalItem.title || '')}`);
-                const updated = (res.data || []).find((item) => item.id === tracksModalItem.id);
-                if (updated) {
-                    setItems((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-                    setTracksModalItem((prev) => (prev?.id === updated.id ? updated : prev));
-                }
+                await refreshTracksModal(tracksModalItem.id);
             } catch {
                 // ignore background polling error
             }
         }, 3000);
         return () => clearInterval(timer);
-    }, [tracksModalItem?.id, tracksModalItem?.title, hasRenamingTrack]);
+    }, [tracksModalItem?.id, hasRenamingTrack]);
 
     useEffect(() => {
         api.get('/admin/audio-sources').then((res) => setAudioSources(res.data || [])).catch(() => { });
@@ -449,13 +477,7 @@ export default function AdminMediaPage() {
         if (!hasScanning) return;
 
         const timer = setInterval(() => {
-            api.get(`/admin/media?search=${encodeURIComponent(tracksModalItem.title)}`).then((res) => {
-                const updated = (res.data || []).find((m) => m.id === tracksModalItem.id);
-                if (updated) {
-                    setTracksModalItem(updated);
-                    setItems((prev) => prev.map((it) => (it.id === updated.id ? updated : it)));
-                }
-            });
+            refreshTracksModal(tracksModalItem.id).catch(() => {});
         }, 2500);
 
         return () => clearInterval(timer);
@@ -657,11 +679,10 @@ export default function AdminMediaPage() {
     useEffect(() => {
         if (!lastCompleted) return;
         let active = true;
-        const { mediaId, title } = lastCompleted;
-        api.get(`/admin/media?search=${encodeURIComponent(title)}`).then((res) => {
-            if (!active) return;
-            const updated = (res.data || []).find((item) => item.id === mediaId);
-            if (!updated) return;
+        const { mediaId } = lastCompleted;
+        api.get(`/admin/media/${mediaId}`).then((res) => {
+            if (!active || !res.data) return;
+            const updated = res.data;
             setItems((prev) => prev.map((item) => item.id === mediaId ? updated : item));
             setTracksModalItem((prev) => prev?.id === mediaId ? updated : prev);
         }).catch((error) => {
@@ -673,9 +694,8 @@ export default function AdminMediaPage() {
     // If user navigated back to /admin/media from the minimized floating upload card, reopen its modal
     useEffect(() => {
         if (!uploadingTracks || uploadMinimized || !uploadTargetMedia || tracksModalItem) return;
-        const found = items.find((it) => it.id === uploadTargetMedia.id);
-        if (found) setTracksModalItem(found);
-    }, [uploadingTracks, uploadMinimized, uploadTargetMedia, tracksModalItem, items]);
+        openTracksModal(uploadTargetMedia);
+    }, [uploadingTracks, uploadMinimized, uploadTargetMedia, tracksModalItem]);
 
     const closeTracksModal = () => {
         if (uploadingTracks && uploadTargetMedia?.id === tracksModalItem?.id) {
@@ -983,9 +1003,8 @@ export default function AdminMediaPage() {
             </div>
 
             {(() => {
-                const totalPages = Math.max(1, Math.ceil(items.length / MEDIA_PER_PAGE));
                 const currentPage = Math.min(page, totalPages);
-                const pagedItems = items.slice((currentPage - 1) * MEDIA_PER_PAGE, currentPage * MEDIA_PER_PAGE);
+                const pagedItems = items;
                 const pagedIds = pagedItems.map((item) => item.id);
                 const allPageSelected = pagedIds.length > 0 && pagedIds.every((id) => selectedMediaIds.includes(id));
 
@@ -1075,7 +1094,7 @@ export default function AdminMediaPage() {
                                                         <ExternalLink className="size-4" />
                                                     </a>
                                                     <button
-                                                        onClick={() => setTracksModalItem(item)}
+                                                        onClick={() => openTracksModal(item)}
                                                         title="Sürümler / Bölümler"
                                                         className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f5c518] cursor-pointer"
                                                     >

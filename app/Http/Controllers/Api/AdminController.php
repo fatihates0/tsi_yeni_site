@@ -107,14 +107,17 @@ class AdminController extends Controller
 
     public function mediaIndex(Request $request): JsonResponse
     {
-        $query = MediaItem::with([
-            'tracks.gatewayServer:id,name,status',
-            'tracks.audioSourceRef:id,name,image_path,bg_color',
-            'tracks.fpsProfileRef:id,name,image_path',
-            'tracks.audioEditionRef:id,name,image_path',
-            'tracks.subtitles',
-            'pendingSubtitles',
-        ]);
+        $includeTracks = $request->boolean('include_tracks', true);
+        $query = $includeTracks
+            ? MediaItem::with([
+                'tracks.gatewayServer:id,name,status',
+                'tracks.audioSourceRef:id,name,image_path,bg_color',
+                'tracks.fpsProfileRef:id,name,image_path',
+                'tracks.audioEditionRef:id,name,image_path',
+                'tracks.subtitles',
+                'pendingSubtitles',
+            ])
+            : MediaItem::query();
 
         if ($request->string('status')->toString() === 'coming_soon') {
             $query->orderBy('sort_order')->orderByDesc('id');
@@ -144,7 +147,34 @@ class AdminController extends Controller
             $query->where('status', $request->string('status')->toString());
         }
 
+        if ($request->filled('page') || $request->filled('per_page')) {
+            $perPage = max(1, min(100, $request->integer('per_page', 15)));
+            $paginator = $query->paginate($perPage);
+
+            return response()->json([
+                'data' => $paginator->items(),
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ]);
+        }
+
         return response()->json(['data' => $query->get()]);
+    }
+
+    public function mediaShow(int $id): JsonResponse
+    {
+        $media = MediaItem::with([
+            'tracks.gatewayServer:id,name,status',
+            'tracks.audioSourceRef:id,name,image_path,bg_color',
+            'tracks.fpsProfileRef:id,name,image_path',
+            'tracks.audioEditionRef:id,name,image_path',
+            'tracks.subtitles',
+            'pendingSubtitles',
+        ])->findOrFail($id);
+
+        return response()->json(['data' => $media]);
     }
 
     public function mediaUploadPoster(Request $request): JsonResponse
