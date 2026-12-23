@@ -182,7 +182,7 @@ class SettingsController extends Controller
         }
 
         if ($user->email_change_expires_at !== null) {
-            $resendAt = $user->email_change_expires_at->copy()->subMinutes(55);
+            $resendAt = $user->email_change_expires_at->copy()->subMinutes(58);
             if ($resendAt->isFuture()) {
                 $remainingSeconds = max(1, (int) now()->diffInSeconds($resendAt, false));
                 return response()->json([

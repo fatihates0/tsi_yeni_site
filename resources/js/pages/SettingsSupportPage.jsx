@@ -128,7 +128,7 @@ export default function SettingsSupportPage() {
             setEmailChangeCooldown(0);
             return;
         }
-        const resendAtMs = new Date(user.email_change_expires_at).getTime() - 55 * 60 * 1000;
+        const resendAtMs = new Date(user.email_change_expires_at).getTime() - 58 * 60 * 1000;
         const updateCooldown = () => {
             const diff = Math.max(0, Math.ceil((resendAtMs - Date.now()) / 1000));
             setEmailChangeCooldown(diff);
