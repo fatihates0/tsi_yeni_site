@@ -37,7 +37,7 @@ class AuthController extends Controller
         $field = filter_var($loginValue, FILTER_VALIDATE_EMAIL) ? 'email' : 'name';
         $remember = (bool) ($validated['remember'] ?? false);
 
-        $candidate = User::where($field, $loginValue)->first();
+        $candidate = User::whereRaw("LOWER({$field}) = ?", [mb_strtolower($loginValue)])->first();
         if ($candidate && $candidate->must_reset_password) {
             if ($candidate->isBanned()) {
                 $this->auditLog->log(
