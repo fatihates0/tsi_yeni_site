@@ -219,9 +219,12 @@ export default function AdminMediaPage() {
             const res = await api.upload(`/admin/tracks/${trackId}/subtitles`, fd);
             const added = Array.isArray(res.data) ? res.data : [];
 
+            const sortSubtitles = (list) =>
+                [...list].sort((a, b) => Number(Boolean(a.is_forced)) - Number(Boolean(b.is_forced)) || (Number(a.id) || 0) - (Number(b.id) || 0));
+
             const appendToTracks = (tracks) =>
                 (tracks || []).map((t) =>
-                    t.id === trackId ? { ...t, subtitles: [...(t.subtitles || []), ...added] } : t
+                    t.id === trackId ? { ...t, subtitles: sortSubtitles([...(t.subtitles || []), ...added]) } : t
                 );
 
             setTracksModalItem((prev) => (prev ? { ...prev, tracks: appendToTracks(prev.tracks) } : prev));

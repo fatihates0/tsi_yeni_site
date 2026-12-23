@@ -118,6 +118,20 @@ class AuthController extends Controller
         }
 
         if (! Auth::attempt([$field => $loginValue, 'password' => $validated['password']], $remember)) {
+            $this->auditLog->log(
+                actor: $candidate,
+                action: 'user.auth.login_failed',
+                module: 'auth',
+                targetType: $candidate ? User::class : null,
+                targetId: $candidate?->id,
+                metadata: array_filter([
+                    'login_field' => $field,
+                    'login_value' => $candidate ? null : $loginValue,
+                    'reason' => $candidate ? 'invalid_credentials' : 'user_not_found',
+                ], static fn ($v) => $v !== null),
+                request: $request,
+            );
+
             return response()->json(['message' => 'E-posta/kullanıcı adı veya şifre hatalı.'], 422);
         }
 
@@ -377,10 +391,44 @@ class AuthController extends Controller
             'email.email' => 'Geçerli bir e-posta adresi girin.',
         ]);
 
+        $email = strtolower(trim($validated['email']));
+        $targetUser = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $resetStatus = null;
+        $mailFailed = false;
+
         try {
-            Password::sendResetLink(['email' => strtolower(trim($validated['email']))]);
+            $resetStatus = Password::sendResetLink(['email' => $email]);
         } catch (\Throwable) {
             // Avoid leaking mail configuration or user existence details.
+            $mailFailed = true;
+        }
+
+        if ($targetUser) {
+            $this->auditLog->log(
+                actor: $targetUser,
+                action: 'user.password_reset.requested',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $targetUser->id,
+                metadata: [
+                    'email' => $email,
+                    'throttled' => $resetStatus === Password::RESET_THROTTLED,
+                    'mail_dispatched' => ! $mailFailed && $resetStatus === Password::RESET_LINK_SENT,
+                    'status' => $mailFailed ? 'mail_error' : (string) $resetStatus,
+                ],
+                request: $request,
+            );
+        } else {
+            $this->auditLog->log(
+                actor: null,
+                action: 'user.password_reset.requested_unknown',
+                module: 'auth',
+                metadata: [
+                    'email' => $email,
+                    'user_found' => false,
+                ],
+                request: $request,
+            );
         }
 
         return response()->json([
@@ -434,6 +482,22 @@ class AuthController extends Controller
         );
 
         if ($status !== Password::PASSWORD_RESET) {
+            $email = strtolower(trim($validated['email']));
+            $candidate = User::whereRaw('LOWER(email) = ?', [$email])->first();
+
+            $this->auditLog->log(
+                actor: $candidate,
+                action: 'user.password_reset.failed',
+                module: 'auth',
+                targetType: $candidate ? User::class : null,
+                targetId: $candidate?->id,
+                metadata: [
+                    'email' => $email,
+                    'reason' => (string) $status,
+                ],
+                request: $request,
+            );
+
             return response()->json([
                 'message' => 'Şifre sıfırlama bağlantısı geçersiz veya süresi dolmuş.',
             ], 422);
@@ -457,6 +521,16 @@ class AuthController extends Controller
 
         $user->sendEmailVerificationNotification();
 
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.email.verification_sent',
+            module: 'auth',
+            targetType: User::class,
+            targetId: $user->id,
+            metadata: ['email' => $user->email],
+            request: $request,
+        );
+
         return response()->json([
             'message' => 'Doğrulama bağlantısı e-posta adresinize gönderildi.',
         ]);
@@ -467,6 +541,16 @@ class AuthController extends Controller
         $user = User::findOrFail($id);
 
         if (! hash_equals((string) $hash, sha1($user->getEmailForVerification()))) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.email.verification_failed',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['reason' => 'invalid_hash'],
+                request: $request,
+            );
+
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'Doğrulama bağlantısı geçersiz.'], 403);
             }

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
 import UserVipModal from '../../components/UserVipModal';
 
 const STATUS_BADGE = {
@@ -21,6 +23,7 @@ export default function AdminUsersPage() {
     const canEditUsers = hasPermission('users.edit');
     const canBanUsers = hasPermission('users.ban');
     const canDeleteUsers = hasPermission('users.delete');
+    const canViewAuditLogs = hasPermission('audit_logs.view');
     const [users, setUsers] = useState([]);
     const [plans, setPlans] = useState([]);
     const [search, setSearch] = useState('');
@@ -45,6 +48,32 @@ export default function AdminUsersPage() {
     const [savingDetail, setSavingDetail] = useState(false);
     const [inviteForm, setInviteForm] = useState({ action: 'grant', amount: 1, reason: '' });
     const [savingInvite, setSavingInvite] = useState(false);
+    const [userLogs, setUserLogs] = useState([]);
+    const [userLogsLoading, setUserLogsLoading] = useState(false);
+    const [userLogsPage, setUserLogsPage] = useState(1);
+    const [userLogsPagination, setUserLogsPagination] = useState({ current_page: 1, last_page: 1, total: 0 });
+    const [userLogsSearch, setUserLogsSearch] = useState('');
+    const [selectedUserLog, setSelectedUserLog] = useState(null);
+
+    const loadUserLogs = async (userId, targetPage = 1, targetSearch = '') => {
+        setUserLogsLoading(true);
+        try {
+            const params = new URLSearchParams({ page: String(targetPage), per_page: '10' });
+            if (targetSearch.trim()) params.set('search', targetSearch.trim());
+            const res = await api.get(`/admin/users/${userId}/audit-logs?${params.toString()}`);
+            const paginated = res?.logs || {};
+            setUserLogs(Array.isArray(paginated.data) ? paginated.data : []);
+            setUserLogsPagination({
+                current_page: Number(paginated.current_page ?? 1),
+                last_page: Number(paginated.last_page ?? 1),
+                total: Number(paginated.total ?? 0),
+            });
+        } catch {
+            setUserLogs([]);
+        } finally {
+            setUserLogsLoading(false);
+        }
+    };
 
     const openDetailModal = async (u) => {
         setDetailTarget(u);
@@ -52,6 +81,10 @@ export default function AdminUsersPage() {
         setDetailLoading(true);
         setShowDetailPassword(false);
         setInviteForm({ action: 'grant', amount: 1, reason: '' });
+        setUserLogs([]);
+        setUserLogsPage(1);
+        setUserLogsSearch('');
+        setSelectedUserLog(null);
         try {
             const res = await api.get(`/admin/users/${u.id}`);
             setDetailData(res.user);
@@ -62,6 +95,7 @@ export default function AdminUsersPage() {
                 email_verified: Boolean(res.user.email_verified_at),
                 password: '',
             });
+            loadUserLogs(res.user.id, 1, '');
         } catch (err) {
             notify(err.message || 'Üye detayı yüklenemedi.', 'error');
             setDetailTarget(null);
@@ -812,6 +846,163 @@ export default function AdminUsersPage() {
                                                 </button>
                                             </div>
                                         </form>
+                                    )}
+                                </div>
+
+                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
+                                            <FileText className="size-4 text-[#f5c518]" />
+                                            Kullanıcı Logları
+                                            <span className="text-[11px] font-normal text-[#959ca3]">
+                                                ({userLogsPagination.total} kayıt)
+                                            </span>
+                                        </div>
+                                        {canViewAuditLogs && (
+                                            <Link
+                                                to={`/admin/audit-logs?user_id=${detailData.id}`}
+                                                onClick={() => { setDetailTarget(null); setDetailData(null); }}
+                                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#f5c518] hover:underline"
+                                            >
+                                                Genel Loglarda Aç <ExternalLink className="size-3" />
+                                            </Link>
+                                        )}
+                                    </div>
+
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            setUserLogsPage(1);
+                                            loadUserLogs(detailData.id, 1, userLogsSearch);
+                                        }}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <div className="relative flex-1">
+                                            <Search className="size-3.5 text-[#959ca3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                            <input
+                                                type="text"
+                                                value={userLogsSearch}
+                                                onChange={(e) => setUserLogsSearch(e.target.value)}
+                                                placeholder="İşlem, e-posta, IP veya detay ara..."
+                                                className={`${inputCls} pl-8`}
+                                            />
+                                        </div>
+                                        <button
+                                            type="submit"
+                                            className="px-3 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer"
+                                        >
+                                            Ara
+                                        </button>
+                                    </form>
+
+                                    {userLogsLoading ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            Loglar yükleniyor...
+                                        </div>
+                                    ) : userLogs.length === 0 ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            Bu kullanıcıya ait kayıt bulunamadı.
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-col divide-y divide-[#243038] border border-[#243038] rounded-[12px] bg-[#0e1518] overflow-hidden">
+                                            {userLogs.map((log) => {
+                                                const summary = summarizeAuditLog(log);
+                                                const isExpanded = selectedUserLog?.id === log.id;
+                                                return (
+                                                    <div key={log.id} className="p-3 flex flex-col gap-2">
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div className="flex flex-col gap-1 min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] font-mono ${getActionBadgeClass(log.action)}`}>
+                                                                        {log.action}
+                                                                    </span>
+                                                                    <span className="text-[10px] font-mono text-[#959ca3] bg-[#161e24] px-1.5 py-0.5 rounded">
+                                                                        {log.module}
+                                                                    </span>
+                                                                    <span className="text-[11px] text-[#6c757d]">
+                                                                        {log.created_at ? new Date(log.created_at).toLocaleString('tr-TR') : '—'}
+                                                                    </span>
+                                                                </div>
+                                                                {summary && (
+                                                                    <div className="text-[12px] text-[#d0d5dd] break-words">
+                                                                        {summary}
+                                                                    </div>
+                                                                )}
+                                                                <div className="text-[11px] text-[#6c757d] flex items-center gap-2 flex-wrap">
+                                                                    <span>Aktör: <strong className="text-[#959ca3]">{log.actor_name || 'Sistem'}</strong></span>
+                                                                    {log.ip_address && <span>• IP: <span className="font-mono">{log.ip_address}</span></span>}
+                                                                </div>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => setSelectedUserLog(isExpanded ? null : log)}
+                                                                className="shrink-0 inline-flex items-center gap-1 bg-[#161e24] hover:bg-[#1f2830] border border-[#2a343c] text-[#f9f8ff] text-[11px] font-semibold px-2.5 py-1 rounded-[8px] cursor-pointer"
+                                                            >
+                                                                <Eye className="size-3 text-[#f5c518]" /> {isExpanded ? 'Gizle' : 'Detay'}
+                                                            </button>
+                                                        </div>
+                                                        {isExpanded && (
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-[#243038] text-[11px]">
+                                                                <div>
+                                                                    <div className="text-red-400 font-semibold mb-1">Eski Değerler</div>
+                                                                    <pre className="bg-[#11191d] border border-[#243038] rounded-[8px] p-2 font-mono text-[#f9f8ff] overflow-x-auto max-h-40">
+                                                                        {formatJson(log.old_values)}
+                                                                    </pre>
+                                                                </div>
+                                                                <div>
+                                                                    <div className="text-emerald-400 font-semibold mb-1">Yeni Değerler</div>
+                                                                    <pre className="bg-[#11191d] border border-[#243038] rounded-[8px] p-2 font-mono text-[#f9f8ff] overflow-x-auto max-h-40">
+                                                                        {formatJson(log.new_values)}
+                                                                    </pre>
+                                                                </div>
+                                                                {log.metadata && (
+                                                                    <div className="sm:col-span-2">
+                                                                        <div className="text-[#959ca3] font-semibold mb-1">Meta Veriler</div>
+                                                                        <pre className="bg-[#11191d] border border-[#243038] rounded-[8px] p-2 font-mono text-[#959ca3] overflow-x-auto max-h-36">
+                                                                            {formatJson(log.metadata)}
+                                                                        </pre>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    {userLogsPagination.last_page > 1 && (
+                                        <div className="flex items-center justify-between text-[11px] text-[#959ca3] pt-1">
+                                            <span>
+                                                Sayfa {userLogsPagination.current_page} / {userLogsPagination.last_page}
+                                            </span>
+                                            <div className="flex items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={userLogsPagination.current_page <= 1 || userLogsLoading}
+                                                    onClick={() => {
+                                                        const next = Math.max(1, userLogsPage - 1);
+                                                        setUserLogsPage(next);
+                                                        loadUserLogs(detailData.id, next, userLogsSearch);
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-[8px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 cursor-pointer"
+                                                >
+                                                    Önceki
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={userLogsPagination.current_page >= userLogsPagination.last_page || userLogsLoading}
+                                                    onClick={() => {
+                                                        const next = Math.min(userLogsPagination.last_page, userLogsPage + 1);
+                                                        setUserLogsPage(next);
+                                                        loadUserLogs(detailData.id, next, userLogsSearch);
+                                                    }}
+                                                    className="px-2.5 py-1 rounded-[8px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 cursor-pointer"
+                                                >
+                                                    Sonraki
+                                                </button>
+                                            </div>
+                                        </div>
                                     )}
                                 </div>
                             </>

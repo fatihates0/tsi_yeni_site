@@ -234,6 +234,19 @@ class SettingsController extends Controller
             && hash_equals((string) $user->email_change_token, hash('sha256', $token));
 
         if (! $hasValidPending) {
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.email_change.failed',
+                module: 'users',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: [
+                    'reason' => 'invalid_or_expired_token',
+                    'pending_email' => $user->pending_email,
+                ],
+                request: $request,
+            );
+
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'E-posta değişikliği onay bağlantısı geçersiz veya süresi dolmuş.'], 422);
             }
@@ -250,6 +263,18 @@ class SettingsController extends Controller
                 'email_change_token' => null,
                 'email_change_expires_at' => null,
             ])->save();
+
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.email_change.conflict',
+                module: 'users',
+                targetType: User::class,
+                targetId: $user->id,
+                oldValues: ['email' => $oldEmail],
+                newValues: ['pending_email' => $newEmail],
+                metadata: ['reason' => 'email_already_taken'],
+                request: $request,
+            );
 
             if ($request->expectsJson()) {
                 return response()->json(['message' => 'Bu e-posta adresi artık başka bir hesap tarafından kullanılıyor.'], 409);
@@ -274,6 +299,7 @@ class SettingsController extends Controller
             targetId: $user->id,
             oldValues: ['email' => $oldEmail],
             newValues: ['email' => $newEmail],
+            metadata: ['change_type' => 'email_change_confirmed'],
             request: $request,
         );
 

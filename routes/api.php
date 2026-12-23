@@ -168,6 +168,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/users', [AdminController::class, 'usersIndex'])->middleware('permission:users.view|rbac.admins.create');
     Route::post('/users/force-password-reset', [AdminController::class, 'forcePasswordResetAll'])->middleware(['throttle:user-writes', 'permission:users.edit|settings.system_tools']);
     Route::get('/users/{id}', [AdminController::class, 'userShow'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
+    Route::get('/users/{id}/audit-logs', [AdminAuditLogController::class, 'userLogs'])->whereNumber('id')->middleware('permission:users.view|audit_logs.view');
     Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');
     Route::post('/users/{id}/unban', [AdminController::class, 'userUnban'])->middleware('permission:users.ban');

@@ -213,4 +213,110 @@ class UserAuditLogTest extends TestCase
             'module' => 'support',
         ]);
     }
+
+    public function test_forgot_password_failed_login_and_verification_email_are_logged(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create([
+            'name' => 'ResetTestUser',
+            'email' => 'reset-test@example.com',
+            'password' => Hash::make('correct-pass'),
+            'email_verified_at' => null,
+            'role' => 'user',
+        ]);
+
+        // Failed login attempt
+        $this->postJson('/api/auth/login', [
+            'login' => 'reset-test@example.com',
+            'password' => 'wrong-pass',
+        ])->assertStatus(422);
+
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_id' => $user->id,
+            'action' => 'user.auth.login_failed',
+            'module' => 'auth',
+            'target_id' => (string) $user->id,
+        ]);
+
+        // Password reset request for existing user
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'reset-test@example.com',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_id' => $user->id,
+            'action' => 'user.password_reset.requested',
+            'module' => 'auth',
+            'target_id' => (string) $user->id,
+        ]);
+
+        // Password reset request for unknown email
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'unknown-person@example.com',
+        ])->assertOk();
+
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_id' => null,
+            'action' => 'user.password_reset.requested_unknown',
+            'module' => 'auth',
+        ]);
+
+        // Sending verification email
+        $this->actingAs($user)
+            ->postJson('/api/auth/email/verification-notification')
+            ->assertOk();
+
+        $this->assertDatabaseHas('admin_audit_logs', [
+            'actor_id' => $user->id,
+            'action' => 'user.email.verification_sent',
+            'module' => 'auth',
+            'target_id' => (string) $user->id,
+        ]);
+    }
+
+    public function test_admin_can_view_user_logs_and_search_by_email_in_audit_logs(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+
+        $user = User::factory()->create([
+            'name' => 'HedefUye',
+            'email' => 'hedef@example.com',
+            'role' => 'user',
+        ]);
+
+        // User requests password reset
+        $this->postJson('/api/auth/forgot-password', [
+            'email' => 'hedef@example.com',
+        ])->assertOk();
+
+        // Admin updates user email
+        $this->actingAs($admin)
+            ->putJson("/api/admin/users/{$user->id}", [
+                'email' => 'hedef-yeni@example.com',
+            ])
+            ->assertOk();
+
+        // User-scoped endpoint returns both the user's own action and the admin action targeting the user
+        $userLogsResponse = $this->actingAs($admin)
+            ->getJson("/api/admin/users/{$user->id}/audit-logs")
+            ->assertOk();
+
+        $actions = collect($userLogsResponse->json('logs.data'))->pluck('action')->all();
+        $this->assertContains('user.password_reset.requested', $actions);
+        $this->assertContains('admin.user.updated', $actions);
+
+        // Global audit logs endpoint supports user_id filter and searching inside old_values/new_values/metadata
+        $searchResponse = $this->actingAs($admin)
+            ->getJson("/api/admin/audit-logs?user_id={$user->id}&search=hedef-yeni@example.com")
+            ->assertOk();
+
+        $searchActions = collect($searchResponse->json('logs.data'))->pluck('action')->all();
+        $this->assertContains('admin.user.updated', $searchActions);
+        $this->assertNotContains('user.password_reset.requested', $searchActions);
+    }
 }

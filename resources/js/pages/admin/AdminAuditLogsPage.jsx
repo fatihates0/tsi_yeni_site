@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
     Search,
     X,
@@ -14,35 +15,12 @@ import {
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
-
-function getActionBadgeClass(action) {
-    const a = (action || '').toLowerCase();
-    if (a.includes('denied') || a.includes('delete') || a.includes('suspend') || a.includes('ban')) {
-        return 'bg-red-500/15 text-red-400';
-    }
-    if (a.includes('create') || a.includes('activate') || a.includes('unban') || a.includes('approve')) {
-        return 'bg-emerald-500/15 text-emerald-400';
-    }
-    if (a.includes('update') || a.includes('sync') || a.includes('override')) {
-        return 'bg-[#f5c518]/15 text-[#f5c518]';
-    }
-    return 'bg-[#1f2830] text-[#959ca3]';
-}
-
-function formatJson(val) {
-    if (val === null || val === undefined) return '—';
-    if (typeof val === 'string') {
-        try {
-            return JSON.stringify(JSON.parse(val), null, 2);
-        } catch {
-            return val;
-        }
-    }
-    return JSON.stringify(val, null, 2);
-}
+import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
 
 export default function AdminAuditLogsPage() {
     const { notify } = useApp();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const userIdFilter = searchParams.get('user_id') || '';
 
     const [logs, setLogs] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -103,6 +81,7 @@ export default function AdminAuditLogsPage() {
         try {
             const params = new URLSearchParams();
             params.set('page', String(page));
+            if (userIdFilter) params.set('user_id', userIdFilter);
             if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
             if (actorId) params.set('actor_id', actorId);
             if (moduleFilter) params.set('module', moduleFilter);
@@ -127,11 +106,18 @@ export default function AdminAuditLogsPage() {
         } finally {
             setLoading(false);
         }
-    }, [page, debouncedSearch, actorId, moduleFilter, actionFilter, dateFrom, dateTo, notify]);
+    }, [page, userIdFilter, debouncedSearch, actorId, moduleFilter, actionFilter, dateFrom, dateTo, notify]);
 
     useEffect(() => {
         loadLogs();
     }, [loadLogs]);
+
+    const clearUserIdFilter = () => {
+        const next = new URLSearchParams(searchParams);
+        next.delete('user_id');
+        setSearchParams(next);
+        setPage(1);
+    };
 
     const resetFilters = () => {
         setSearch('');
@@ -141,17 +127,22 @@ export default function AdminAuditLogsPage() {
         setActionFilter('');
         setDateFrom('');
         setDateTo('');
+        if (userIdFilter) {
+            const next = new URLSearchParams(searchParams);
+            next.delete('user_id');
+            setSearchParams(next);
+        }
         setPage(1);
     };
 
     const hasActiveFilters = Boolean(
-        search || actorId || moduleFilter || actionFilter || dateFrom || dateTo
+        userIdFilter || search || actorId || moduleFilter || actionFilter || dateFrom || dateTo
     );
 
     return (
         <AdminLayout
             title="Denetim Kayıtları"
-            subtitle="Yönetici işlemlerini, yetki değişikliklerini ve erişim engellemelerini inceleyin"
+            subtitle="Kullanıcı ve yönetici işlemlerini, şifre/e-posta değişikliklerini, yetki ve erişim kayıtlarını inceleyin"
         >
             {/* Filters */}
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-4 flex flex-col gap-3">
@@ -162,7 +153,7 @@ export default function AdminAuditLogsPage() {
                             type="text"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="İşlem, hedef ID, IP veya aktör ara..."
+                            placeholder="İşlem, e-posta, hedef ID, IP veya içerik ara..."
                             className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] pl-10 pr-9 py-2 text-[13px] text-[#f9f8ff] placeholder-[#6c757d] outline-none"
                         />
                         {search && (
@@ -184,7 +175,7 @@ export default function AdminAuditLogsPage() {
                         }}
                         className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none cursor-pointer"
                     >
-                        <option value="">Tüm Yöneticiler</option>
+                        <option value="">Tüm Aktörler (Üye & Yönetici)</option>
                         {filterOptions.actors.map((a) => (
                             <option key={a.id ?? a.actor_id} value={a.id ?? a.actor_id}>
                                 {a.name ?? a.actor_name}
@@ -259,6 +250,19 @@ export default function AdminAuditLogsPage() {
                             }}
                             className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none"
                         />
+                        {userIdFilter && (
+                            <span className="inline-flex items-center gap-1.5 bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 rounded-[8px] px-2.5 py-1 text-[11px] font-semibold">
+                                Kullanıcı Filtresi: #{userIdFilter}
+                                <button
+                                    type="button"
+                                    onClick={clearUserIdFilter}
+                                    className="hover:text-white cursor-pointer"
+                                    aria-label="Kullanıcı filtresini kaldır"
+                                >
+                                    <X className="size-3" />
+                                </button>
+                            </span>
+                        )}
                     </div>
 
                     <span className="text-[12px] text-[#959ca3]">
@@ -318,13 +322,20 @@ export default function AdminAuditLogsPage() {
                                         </span>
                                     </td>
                                     <td className="py-3 px-4">
-                                        <span
-                                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-[6px] font-mono ${getActionBadgeClass(
-                                                log.action
-                                            )}`}
-                                        >
-                                            {log.action}
-                                        </span>
+                                        <div className="flex flex-col gap-1">
+                                            <span
+                                                className={`self-start text-[11px] font-bold px-2.5 py-0.5 rounded-[6px] font-mono ${getActionBadgeClass(
+                                                    log.action
+                                                )}`}
+                                            >
+                                                {log.action}
+                                            </span>
+                                            {summarizeAuditLog(log) && (
+                                                <span className="text-[11px] text-[#959ca3] max-w-xs truncate" title={summarizeAuditLog(log)}>
+                                                    {summarizeAuditLog(log)}
+                                                </span>
+                                            )}
+                                        </div>
                                     </td>
                                     <td className="py-3 px-4 text-[12px] text-[#959ca3]">
                                         {log.target_type || log.target_id ? (

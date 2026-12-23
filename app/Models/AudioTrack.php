@@ -153,6 +153,6 @@ class AudioTrack extends Model
 
     public function subtitles(): HasMany
     {
-        return $this->hasMany(TrackSubtitle::class);
+        return $this->hasMany(TrackSubtitle::class)->orderBy('is_forced')->orderBy('id');
     }
 }
