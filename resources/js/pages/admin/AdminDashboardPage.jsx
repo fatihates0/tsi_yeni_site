@@ -13,6 +13,11 @@ export default function AdminDashboardPage() {
     }, []);
 
     const stats = data?.stats;
+    const deepl = data?.deepl_usage;
+    const deeplPercent =
+        deepl?.configured && deepl?.character_limit > 0
+            ? Math.min(100, Math.round((deepl.character_count / deepl.character_limit) * 100))
+            : 0;
 
     const kpis = stats
         ? [
@@ -41,6 +46,47 @@ export default function AdminDashboardPage() {
                     </div>
                 ))}
             </div>
+
+            {/* DeepL Translation Quota */}
+            {deepl && (
+                <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex flex-col gap-1">
+                        <span className="text-[12px] font-medium text-[#959ca3]">DeepL Çeviri Kotası (Aylık)</span>
+                        {!deepl.configured ? (
+                            <span className="text-[13px] font-medium text-[#f9f8ff]">
+                                API anahtarı tanımlı değil (<code className="text-[#f5c518]">DEEPL_API_KEY</code>)
+                            </span>
+                        ) : deepl.error ? (
+                            <span className="text-[13px] font-medium text-red-400">
+                                Kota bilgisi alınamadı ({deepl.error})
+                            </span>
+                        ) : (
+                            <div className="flex items-baseline gap-2.5 flex-wrap">
+                                <span className="text-[22px] font-bold text-[#f5c518] leading-tight">
+                                    {deepl.remaining.toLocaleString('tr-TR')} karakter kaldı
+                                </span>
+                                <span className="text-[12px] text-[#959ca3]">
+                                    ({deepl.character_count.toLocaleString('tr-TR')} / {deepl.character_limit.toLocaleString('tr-TR')} kullanıldı)
+                                </span>
+                            </div>
+                        )}
+                    </div>
+                    {deepl.configured && !deepl.error && deepl.character_limit > 0 && (
+                        <div className="w-full sm:w-56 flex flex-col gap-1.5 shrink-0">
+                            <div className="flex justify-between text-[11px] text-[#959ca3]">
+                                <span>Kullanım</span>
+                                <span>%{deeplPercent}</span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-[#1f2830] overflow-hidden">
+                                <div
+                                    className="h-full rounded-full bg-[#f5c518] transition-all"
+                                    style={{ width: `${deeplPercent}%` }}
+                                />
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[20px]">
                 {/* Top Downloaded Media */}

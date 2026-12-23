@@ -196,4 +196,24 @@ class ImdbTranslationTest extends TestCase
 
         $this->assertSame('Google Cloud ile çevrilmiş özet.', $result);
     }
+
+    public function test_returns_deepl_usage_quota(): void
+    {
+        config(['services.deepl.key' => 'test-key:fx']);
+
+        Http::fake([
+            'api-free.deepl.com/v2/usage' => Http::response([
+                'character_count' => 12450,
+                'character_limit' => 500000,
+            ], 200),
+        ]);
+
+        $usage = app(ImdbScraperService::class)->getDeepLUsage();
+
+        $this->assertTrue($usage['configured']);
+        $this->assertSame(12450, $usage['character_count']);
+        $this->assertSame(500000, $usage['character_limit']);
+        $this->assertSame(487550, $usage['remaining']);
+        $this->assertNull($usage['error']);
+    }
 }

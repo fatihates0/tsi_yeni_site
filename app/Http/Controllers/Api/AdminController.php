@@ -75,7 +75,7 @@ class AdminController extends Controller
             || empty($meta['duration_minutes']);
     }
 
-    public function dashboard(): JsonResponse
+    public function dashboard(ImdbScraperService $imdb): JsonResponse
     {
         $totalDownloads = (int) MediaItem::sum('download_count');
 
@@ -92,6 +92,7 @@ class AdminController extends Controller
                 'total_users' => User::count(),
                 'vip_users' => User::where('vip_plan', '!=', 'Standart Üye')->count(),
             ],
+            'deepl_usage' => $imdb->getDeepLUsage(),
             'top_media' => MediaItem::where('status', 'published')
                 ->orderByDesc('download_count')
                 ->limit(5)
