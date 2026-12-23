@@ -97,4 +97,29 @@ class ImdbRatingRefreshTest extends TestCase
             'tt0903747' => 9.5,
         ], $ratings);
     }
+
+    public function test_fetch_by_id_falls_back_to_dataset_when_rating_is_missing(): void
+    {
+        $tsv = "tconst\taverageRating\tnumVotes\n"
+            ."tt37510326\t6.5\t1200\n";
+        $gz = gzencode($tsv);
+
+        Http::fake([
+            'https://www.imdb.com/title/tt37510326/*' => Http::response('', 202),
+            'https://v3.sg.media-imdb.com/suggestion/t/tt37510326.json' => Http::response([
+                'd' => [[
+                    'id' => 'tt37510326',
+                    'l' => 'The Social Reckoning',
+                    'qid' => 'movie',
+                    'y' => 2026,
+                ]],
+            ], 200),
+            'https://datasets.imdbws.com/title.ratings.tsv.gz' => Http::response($gz, 200),
+            '*' => Http::response('', 404),
+        ]);
+
+        $data = app(ImdbScraperService::class)->fetchById('tt37510326');
+
+        $this->assertSame(6.5, $data['imdb_rating']);
+    }
 }

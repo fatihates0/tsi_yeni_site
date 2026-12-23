@@ -40,6 +40,13 @@ class ImdbScraperService
             $data = $this->enrichMovieFromWikidata($imdbId, $data);
         }
 
+        if (empty($data['imdb_rating'])) {
+            $datasetRatings = $this->fetchRatingsFromDataset([$imdbId]);
+            if (isset($datasetRatings[$imdbId])) {
+                $data['imdb_rating'] = $datasetRatings[$imdbId];
+            }
+        }
+
         unset($data['_has_cinemeta']);
 
         if (empty($data['duration_text'])) {
