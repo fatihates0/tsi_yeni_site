@@ -351,28 +351,26 @@ class AdminController extends Controller
         return response()->json(['message' => 'Ses paketi güncellendi.', 'data' => $item->fresh('tracks')]);
     }
 
-    public function mediaDestroy(int $id): JsonResponse
+    public function mediaDestroy(Request $request, int $id): JsonResponse
     {
+        $request->validate([
+            'delete_files' => ['sometimes', 'boolean'],
+        ]);
+        $deleteFiles = $request->boolean('delete_files', true);
+
         $media = MediaItem::with([
             'tracks.gatewayServer',
             'tracks.subtitles.gatewayServer',
             'pendingSubtitles.gatewayServer',
         ])->findOrFail($id);
-        $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
 
-        $this->deleteMediaFiles($media);
-        $media->delete();
+        $this->performMediaDestroy($media, $deleteFiles, $request->user());
 
-        $this->auditLog->log(
-            actor: request()->user(),
-            action: 'admin.media.deleted',
-            module: 'media',
-            targetType: MediaItem::class,
-            targetId: $id,
-            oldValues: $oldValues,
-        );
-
-        return response()->json(['message' => 'Ses paketi ve ilgili dosyalar silindi.']);
+        return response()->json([
+            'message' => $deleteFiles
+                ? 'Ses paketi ve ilgili dosyalar silindi.'
+                : 'Ses paketi silindi (dosyalar korundu).',
+        ]);
     }
 
     public function mediaBulkDestroy(Request $request): JsonResponse
@@ -380,7 +378,9 @@ class AdminController extends Controller
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer', 'distinct'],
+            'delete_files' => ['sometimes', 'boolean'],
         ]);
+        $deleteFiles = $request->boolean('delete_files', true);
 
         $mediaItems = MediaItem::with([
             'tracks.gatewayServer',
@@ -393,21 +393,9 @@ class AdminController extends Controller
 
         foreach ($mediaItems as $media) {
             try {
-                $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
                 $mediaId = $media->id;
-
-                $this->deleteMediaFiles($media);
-                $media->delete();
+                $this->performMediaDestroy($media, $deleteFiles, $request->user());
                 $deletedIds[] = $mediaId;
-
-                $this->auditLog->log(
-                    actor: $request->user(),
-                    action: 'admin.media.deleted',
-                    module: 'media',
-                    targetType: MediaItem::class,
-                    targetId: $mediaId,
-                    oldValues: $oldValues,
-                );
             } catch (\Throwable $e) {
                 $failed++;
                 report($e);
@@ -415,14 +403,46 @@ class AdminController extends Controller
         }
 
         $count = count($deletedIds);
-        $message = $failed > 0
-            ? "{$count} içerik silindi, {$failed} içerik silinemedi."
-            : "{$count} içerik ve ilgili dosyalar silindi.";
+        if ($failed > 0) {
+            $message = "{$count} içerik silindi, {$failed} içerik silinemedi.";
+        } elseif ($deleteFiles) {
+            $message = "{$count} içerik ve ilgili dosyalar silindi.";
+        } else {
+            $message = "{$count} içerik silindi (dosyalar korundu).";
+        }
 
         return response()->json([
             'message' => $message,
             'deleted_ids' => $deletedIds,
         ]);
+    }
+
+    private function performMediaDestroy(MediaItem $media, bool $deleteFiles, ?User $actor): void
+    {
+        $mediaId = $media->id;
+        $oldValues = ['title' => $media->title, 'slug' => $media->slug, 'type' => $media->type];
+
+        if ($deleteFiles) {
+            $this->deleteMediaFiles($media);
+        } else {
+            $trackIds = $media->tracks->pluck('id')->all();
+            if ($trackIds !== []) {
+                GatewayFileReplica::where('fileable_type', AudioTrack::class)
+                    ->whereIn('fileable_id', $trackIds)
+                    ->delete();
+            }
+        }
+
+        $media->delete();
+
+        $this->auditLog->log(
+            actor: $actor,
+            action: 'admin.media.deleted',
+            module: 'media',
+            targetType: MediaItem::class,
+            targetId: $mediaId,
+            oldValues: $oldValues,
+        );
     }
 
     private function deleteMediaFiles(MediaItem $media): void

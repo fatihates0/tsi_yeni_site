@@ -262,6 +262,70 @@ class MediaWorkflowTest extends TestCase
         $this->assertModelExists($keep);
     }
 
+    public function test_admin_can_delete_media_with_or_without_files(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $keepFilesMedia = MediaItem::create(['title' => 'Keep Files', 'slug' => 'keep-files', 'type' => 'movie', 'status' => 'published']);
+        $keepTrack = $keepFilesMedia->tracks()->create([
+            'title' => 'Track 1',
+            'file_name' => 'keep.ac3',
+            'file_path' => 'files/keep-files/keep.ac3',
+            'probe_status' => 'done',
+        ]);
+        Storage::disk('local')->put($keepTrack->file_path, 'audio');
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/admin/media/{$keepFilesMedia->id}?delete_files=0")
+            ->assertOk();
+
+        $this->assertModelMissing($keepFilesMedia);
+        Storage::disk('local')->assertExists($keepTrack->file_path);
+
+        $deleteFilesMedia = MediaItem::create(['title' => 'Delete Files', 'slug' => 'delete-files', 'type' => 'movie', 'status' => 'published']);
+        $deleteTrack = $deleteFilesMedia->tracks()->create([
+            'title' => 'Track 2',
+            'file_name' => 'del.ac3',
+            'file_path' => 'files/delete-files/del.ac3',
+            'probe_status' => 'done',
+        ]);
+        Storage::disk('local')->put($deleteTrack->file_path, 'audio');
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/admin/media/{$deleteFilesMedia->id}?delete_files=1")
+            ->assertOk();
+
+        $this->assertModelMissing($deleteFilesMedia);
+        Storage::disk('local')->assertMissing($deleteTrack->file_path);
+    }
+
+    public function test_admin_can_bulk_delete_media_without_deleting_files(): void
+    {
+        Storage::fake('local');
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $media = MediaItem::create(['title' => 'Bulk Keep Files', 'slug' => 'bulk-keep-files', 'type' => 'movie', 'status' => 'published']);
+        $track = $media->tracks()->create([
+            'title' => 'Track 1',
+            'file_name' => 'bulk-keep.ac3',
+            'file_path' => 'files/bulk-keep-files/bulk-keep.ac3',
+            'probe_status' => 'done',
+        ]);
+        Storage::disk('local')->put($track->file_path, 'audio');
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/media/bulk-delete', [
+                'ids' => [$media->id],
+                'delete_files' => false,
+            ])
+            ->assertOk()
+            ->assertJsonPath('deleted_ids', [$media->id]);
+
+        $this->assertModelMissing($media);
+        Storage::disk('local')->assertExists($track->file_path);
+    }
+
     private function createUnlimitedActivePlan(): VipPlan
     {
         return VipPlan::create([

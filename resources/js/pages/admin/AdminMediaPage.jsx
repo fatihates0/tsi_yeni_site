@@ -170,6 +170,9 @@ export default function AdminMediaPage() {
     const [deletingTrackId, setDeletingTrackId] = useState(null);
     const [selectedMediaIds, setSelectedMediaIds] = useState([]);
     const [bulkDeletingMedia, setBulkDeletingMedia] = useState(false);
+    const [deleteConfirm, setDeleteConfirm] = useState(null);
+    const [deleteFilesWithMedia, setDeleteFilesWithMedia] = useState(true);
+    const [deletingSingleMedia, setDeletingSingleMedia] = useState(false);
     const [selectedTrackIds, setSelectedTrackIds] = useState([]);
     const [bulkDeletingTracks, setBulkDeletingTracks] = useState(false);
     const [cancellingTrackId, setCancellingTrackId] = useState(null);
@@ -558,18 +561,10 @@ export default function AdminMediaPage() {
         }
     };
 
-    const handleDelete = async (id) => {
-        if (!confirm('Bu içeriği silmek istediğinize emin misiniz?')) return;
-        const previousItems = items;
-        setItems((prev) => prev.filter((item) => item.id !== id));
-        setSelectedMediaIds((prev) => prev.filter((itemId) => itemId !== id));
-        try {
-            await api.delete(`/admin/media/${id}`);
-            notify('İçerik silindi.');
-        } catch (err) {
-            setItems(previousItems);
-            notify(err.message, 'error');
-        }
+    const openSingleDeleteConfirm = (item) => {
+        if (!item || deletingSingleMedia || bulkDeletingMedia) return;
+        setDeleteFilesWithMedia(true);
+        setDeleteConfirm({ mode: 'single', id: item.id, title: item.title });
     };
 
     const toggleMediaSelection = (id) => {
@@ -588,17 +583,48 @@ export default function AdminMediaPage() {
         );
     };
 
-    const handleBulkDeleteMedia = async () => {
-        if (selectedMediaIds.length === 0 || bulkDeletingMedia) return;
-        if (!confirm(`Seçili ${selectedMediaIds.length} içeriği ve bağlı tüm dosyalarını silmek istediğinize emin misiniz?`)) return;
+    const openBulkDeleteConfirm = () => {
+        if (selectedMediaIds.length === 0 || bulkDeletingMedia || deletingSingleMedia) return;
+        setDeleteFilesWithMedia(true);
+        setDeleteConfirm({ mode: 'bulk', ids: [...selectedMediaIds] });
+    };
+
+    const confirmMediaDelete = async () => {
+        if (!deleteConfirm || deletingSingleMedia || bulkDeletingMedia) return;
+        const includeFiles = deleteFilesWithMedia;
+
+        if (deleteConfirm.mode === 'single') {
+            const targetId = deleteConfirm.id;
+            const previousItems = items;
+            setDeletingSingleMedia(true);
+            setItems((prev) => prev.filter((item) => item.id !== targetId));
+            setSelectedMediaIds((prev) => prev.filter((itemId) => itemId !== targetId));
+            try {
+                const res = await api.delete(`/admin/media/${targetId}?delete_files=${includeFiles ? '1' : '0'}`);
+                notify(res?.message || 'İçerik silindi.');
+                refreshMediaCache?.({ silent: true });
+                setDeleteConfirm(null);
+            } catch (err) {
+                setItems(previousItems);
+                notify(err.message, 'error');
+            } finally {
+                setDeletingSingleMedia(false);
+            }
+            return;
+        }
+
         setBulkDeletingMedia(true);
         try {
-            const res = await api.post('/admin/media/bulk-delete', { ids: selectedMediaIds });
+            const res = await api.post('/admin/media/bulk-delete', {
+                ids: deleteConfirm.ids,
+                delete_files: includeFiles,
+            });
             const deletedIds = res.deleted_ids || [];
             setItems((prev) => prev.filter((item) => !deletedIds.includes(item.id)));
             setSelectedMediaIds((prev) => prev.filter((id) => !deletedIds.includes(id)));
             notify(res.message || `${deletedIds.length} içerik silindi.`);
             refreshMediaCache?.({ silent: true });
+            setDeleteConfirm(null);
         } catch (err) {
             notify(err.message, 'error');
         } finally {
@@ -869,7 +895,7 @@ export default function AdminMediaPage() {
                     {canDeleteMedia && selectedMediaIds.length > 0 && (
                         <button
                             type="button"
-                            onClick={handleBulkDeleteMedia}
+                            onClick={openBulkDeleteConfirm}
                             disabled={bulkDeletingMedia}
                             className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[13px] px-4 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
                         >
@@ -1016,7 +1042,7 @@ export default function AdminMediaPage() {
                                                     )}
                                                     {canDeleteMedia && (
                                                         <button
-                                                            onClick={() => handleDelete(item.id)}
+                                                            onClick={() => openSingleDeleteConfirm(item)}
                                                             title="Sil"
                                                             className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
                                                         >
@@ -2425,6 +2451,81 @@ export default function AdminMediaPage() {
                     </div>
                 );
             })()}
+
+            {deleteConfirm && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] w-full max-w-md p-6 flex flex-col gap-4 shadow-2xl">
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-[16px] font-bold text-[#f9f8ff]">
+                                    {deleteConfirm.mode === 'single'
+                                        ? 'İçeriği Sil'
+                                        : `Seçili İçerikleri Sil (${deleteConfirm.ids.length})`}
+                                </h3>
+                                <p className="text-[13px] text-[#959ca3] mt-1">
+                                    {deleteConfirm.mode === 'single'
+                                        ? `"${deleteConfirm.title}" içeriğini silmek istediğinize emin misiniz?`
+                                        : `Seçili ${deleteConfirm.ids.length} içeriği silmek istediğinize emin misiniz?`}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => !deletingSingleMedia && !bulkDeletingMedia && setDeleteConfirm(null)}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] p-1 cursor-pointer"
+                                aria-label="Kapat"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+
+                        <label className="flex items-start gap-3 bg-[#1f2830] border border-[#2a343c] rounded-[12px] p-3.5 cursor-pointer select-none">
+                            <input
+                                type="checkbox"
+                                checked={deleteFilesWithMedia}
+                                onChange={(e) => setDeleteFilesWithMedia(e.target.checked)}
+                                disabled={deletingSingleMedia || bulkDeletingMedia}
+                                className="accent-[#ef4444] size-4 mt-0.5 shrink-0 cursor-pointer"
+                            />
+                            <div className="flex flex-col gap-0.5">
+                                <span className="text-[13px] font-semibold text-[#f9f8ff]">
+                                    Bağlı dosyalar da silinsin mi?
+                                </span>
+                                <span className="text-[11.5px] text-[#959ca3]">
+                                    İşaretlenirse diskteki ve gateway sunucularındaki ses ve altyazı dosyaları da kalıcı olarak silinir.
+                                </span>
+                            </div>
+                        </label>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-1">
+                            <button
+                                type="button"
+                                onClick={() => setDeleteConfirm(null)}
+                                disabled={deletingSingleMedia || bulkDeletingMedia}
+                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] font-semibold text-[13px] px-4 py-2 rounded-[12px] cursor-pointer disabled:opacity-60"
+                            >
+                                İptal
+                            </button>
+                            <button
+                                type="button"
+                                onClick={confirmMediaDelete}
+                                disabled={deletingSingleMedia || bulkDeletingMedia}
+                                className="bg-[#ef4444] hover:bg-[#dc2626] text-white font-bold text-[13px] px-4 py-2 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                            >
+                                {(deletingSingleMedia || bulkDeletingMedia) ? (
+                                    <Loader2 className="size-4 animate-spin" />
+                                ) : (
+                                    <Trash2 className="size-4" />
+                                )}
+                                {deletingSingleMedia || bulkDeletingMedia
+                                    ? 'Siliniyor...'
+                                    : deleteFilesWithMedia
+                                        ? 'Dosyalarla Birlikte Sil'
+                                        : 'Sadece İçeriği Sil'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </AdminLayout>
     );
 }
