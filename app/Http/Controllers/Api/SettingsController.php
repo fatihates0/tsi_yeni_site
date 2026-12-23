@@ -347,7 +347,10 @@ class SettingsController extends Controller
             'password.min' => 'Yeni şifre en az 6 karakter olmalıdır.',
         ]);
 
-        $user->update(['password' => Hash::make($validated['password'])]);
+        $user->update([
+            'password' => Hash::make($validated['password']),
+            'must_reset_password' => false,
+        ]);
 
         $this->auditLog->log(
             actor: $user,

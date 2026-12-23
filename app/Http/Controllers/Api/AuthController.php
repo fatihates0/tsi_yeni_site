@@ -37,6 +37,86 @@ class AuthController extends Controller
         $field = filter_var($loginValue, FILTER_VALIDATE_EMAIL) ? 'email' : 'name';
         $remember = (bool) ($validated['remember'] ?? false);
 
+        $candidate = User::where($field, $loginValue)->first();
+        if ($candidate && $candidate->must_reset_password) {
+            if ($candidate->isBanned()) {
+                $this->auditLog->log(
+                    actor: $candidate,
+                    action: 'user.auth.login_denied',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $candidate->id,
+                    metadata: ['reason' => 'banned'],
+                    request: $request,
+                );
+
+                return response()->json(['message' => $candidate->banMessage(), 'banned' => true], 403);
+            }
+
+            if (($candidate->account_status ?? 'active') === 'pending_approval') {
+                $this->auditLog->log(
+                    actor: $candidate,
+                    action: 'user.auth.login_denied',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $candidate->id,
+                    metadata: ['reason' => 'pending_approval'],
+                    request: $request,
+                );
+
+                return response()->json([
+                    'message' => 'Hesabınız yönetici onayı bekliyor. Onaylandığında giriş yapabilirsiniz.',
+                    'pending_approval' => true,
+                ], 403);
+            }
+
+            if (($candidate->account_status ?? 'active') === 'rejected') {
+                $this->auditLog->log(
+                    actor: $candidate,
+                    action: 'user.auth.login_denied',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $candidate->id,
+                    metadata: ['reason' => 'rejected'],
+                    request: $request,
+                );
+
+                return response()->json([
+                    'message' => 'Hesap başvurunuz reddedilmiştir.',
+                ], 403);
+            }
+
+            $throttled = false;
+            try {
+                $status = Password::sendResetLink(['email' => $candidate->email]);
+                $throttled = $status === Password::RESET_THROTTLED;
+            } catch (\Throwable) {
+                // Keep response consistent even if mail transport fails transiently.
+            }
+
+            $this->auditLog->log(
+                actor: $candidate,
+                action: 'user.auth.forced_password_reset_triggered',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $candidate->id,
+                metadata: [
+                    'login_field' => $field,
+                    'throttled' => $throttled,
+                ],
+                request: $request,
+            );
+
+            return response()->json([
+                'message' => $throttled
+                    ? 'Şifre sıfırlama bağlantısı kısa süre önce e-posta adresinize gönderildi. Lütfen gelen kutunuzu kontrol edin.'
+                    : 'Güvenlik güncellemesi nedeniyle şifrenizi yenilemeniz gerekiyor. Şifre belirleme bağlantısı e-posta adresinize gönderildi.',
+                'password_reset_required' => true,
+                'throttled' => $throttled,
+                'email_hint' => $this->maskEmail((string) $candidate->email),
+            ], 423);
+        }
+
         if (! Auth::attempt([$field => $loginValue, 'password' => $validated['password']], $remember)) {
             return response()->json(['message' => 'E-posta/kullanıcı adı veya şifre hatalı.'], 422);
         }
@@ -329,6 +409,7 @@ class AuthController extends Controller
             function (User $user, string $password) use ($request): void {
                 $user->forceFill([
                     'password' => Hash::make($password),
+                    'must_reset_password' => false,
                     'remember_token' => Str::random(60),
                 ])->save();
 
@@ -459,5 +540,17 @@ class AuthController extends Controller
         }
 
         return false;
+    }
+
+    private function maskEmail(string $email): string
+    {
+        if (! str_contains($email, '@')) {
+            return '***';
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+        $prefix = mb_substr($local, 0, 1);
+
+        return ($prefix !== '' ? $prefix : '*').'***@'.$domain;
     }
 }

@@ -21,6 +21,7 @@ import {
     SlidersHorizontal,
     Save,
     Sparkles,
+    KeyRound,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
@@ -125,6 +126,7 @@ export default function AdminSettingsPage() {
     const { hasPermission } = usePermission();
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
+    const canForcePasswordReset = hasPermission('users.edit') || canUseSystemTools;
 
     const [activeTab, setActiveTab] = useState('site');
 
@@ -149,6 +151,8 @@ export default function AdminSettingsPage() {
     const [savingPrivacyMode, setSavingPrivacyMode] = useState(false);
     const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
     const [savingSeo, setSavingSeo] = useState(false);
+    const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
+    const [forceResetResult, setForceResetResult] = useState(null);
 
     useEffect(() => {
         api.get('/settings/site')
@@ -429,6 +433,25 @@ export default function AdminSettingsPage() {
     const handleResetSeoDefaults = () => {
         setSeoSettings(DEFAULT_SEO_SETTINGS);
         notify('Varsayılan SEO şablonları forma yüklendi. Kaydetmek için "SEO Ayarlarını Kaydet" butonuna basın.');
+    };
+
+    const handleForcePasswordResetAll = async () => {
+        const confirmed = window.confirm(
+            'Admin hesapları hariç tüm üyeler için zorunlu şifre sıfırlama aktif edilecek. Üyeler bir sonraki giriş denemelerinde e-posta ile şifre sıfırlama bağlantısı alacaktır. Devam etmek istiyor musunuz?'
+        );
+        if (!confirmed) return;
+
+        setForcingPasswordReset(true);
+        setForceResetResult(null);
+        try {
+            const res = await api.post('/admin/users/force-password-reset');
+            setForceResetResult(res);
+            notify(res.message || 'Zorunlu şifre sıfırlama aktif edildi.');
+        } catch (err) {
+            notify(err.message || 'İşlem başarısız oldu.', 'error');
+        } finally {
+            setForcingPasswordReset(false);
+        }
     };
 
     const commands = [
@@ -725,6 +748,41 @@ export default function AdminSettingsPage() {
                             </div>
                         )}
                     </div>
+
+                    {/* Zorunlu Şifre Sıfırlama */}
+                    {canForcePasswordReset && (
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                        <KeyRound className="size-4 text-[#f5c518]" />
+                                        Toplu Zorunlu Şifre Sıfırlama
+                                    </h2>
+                                    <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                        Şifre algoritması değişikliği veya güvenlik güncellemelerinde tüm üyelerin (adminler hariç) ilk giriş denemelerinde e-posta ile yeni şifre belirlemesini zorunlu kılar.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleForcePasswordResetAll}
+                                    disabled={forcingPasswordReset}
+                                    className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#fca5a5] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors"
+                                >
+                                    {forcingPasswordReset ? (
+                                        <Loader2 className="size-3.5 animate-spin" />
+                                    ) : (
+                                        <KeyRound className="size-3.5" />
+                                    )}
+                                    {forcingPasswordReset ? 'Uygulanıyor...' : 'Tüm Üyeler İçin Zorunlu Kıl'}
+                                </button>
+                            </div>
+                            {forceResetResult && (
+                                <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 text-[#86efac] text-[12.5px] px-3.5 py-2.5 rounded-[10px]">
+                                    {forceResetResult.message}
+                                </div>
+                            )}
+                        </div>
+                    )}
 
                     {/* Yedekleme & Sunucu Araçları */}
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">

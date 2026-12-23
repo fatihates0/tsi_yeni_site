@@ -1767,6 +1767,7 @@ class AdminController extends Controller
             'account_status' => ['sometimes', 'required', Rule::in(['active', 'pending_approval', 'rejected'])],
             'email_verified' => ['sometimes', 'boolean'],
             'password' => ['nullable', 'string', 'min:6', 'max:255'],
+            'must_reset_password' => ['sometimes', 'boolean'],
             'vip_plan' => ['sometimes', 'string', 'max:60'],
         ]);
 
@@ -2531,6 +2532,36 @@ class AdminController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function forcePasswordResetAll(Request $request): JsonResponse
+    {
+        $actor = $request->user();
+
+        $affected = User::query()
+            ->where('role', '!=', 'admin')
+            ->where('is_super_admin', false)
+            ->when($actor, fn ($q) => $q->where('id', '!=', $actor->id))
+            ->where('must_reset_password', false)
+            ->update([
+                'must_reset_password' => true,
+                'remember_token' => null,
+            ]);
+
+        $this->auditLog->log(
+            actor: $actor,
+            action: 'admin.users.force_password_reset_all',
+            module: 'users',
+            newValues: ['affected_count' => $affected, 'excluded_admins' => true],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => $affected > 0
+                ? "{$affected} üye için zorunlu şifre sıfırlama aktif edildi. İlk giriş denemelerinde kendilerine şifre sıfırlama e-postası gönderilecektir."
+                : 'Zaten tüm üyeler zorunlu şifre sıfırlama durumunda.',
+            'affected_count' => $affected,
+        ]);
     }
 
     public function audioSourcesIndex(): JsonResponse

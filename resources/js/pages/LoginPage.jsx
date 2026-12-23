@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, EyeOff } from 'lucide-react';
+import { Check, EyeOff, MailCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -14,10 +14,12 @@ export default function LoginPage() {
     const [showPass, setShowPass] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
+    const [resetNotice, setResetNotice] = useState(null);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
+        setResetNotice(null);
         setSubmitting(true);
         try {
             const res = await api.post('/auth/login', { login, password, remember });
@@ -25,7 +27,15 @@ export default function LoginPage() {
             notify(`Tekrar hoş geldin, ${res.user.name}!`);
             navigate('/');
         } catch (err) {
-            setError(err.message);
+            if (err?.status === 423 || err?.data?.password_reset_required) {
+                setResetNotice({
+                    message: err.message,
+                    emailHint: err.data?.email_hint || '',
+                    throttled: Boolean(err.data?.throttled),
+                });
+            } else {
+                setError(err.message);
+            }
         } finally {
             setSubmitting(false);
         }
@@ -72,6 +82,48 @@ export default function LoginPage() {
 
             {/* Right: Login Form Container (Figma 24:30) */}
             <div className="flex-1 flex items-center justify-center p-6 lg:px-[80px] py-12">
+                {resetNotice ? (
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-[28px] sm:p-[36px] w-full max-w-[460px] flex flex-col gap-[20px]">
+                        <div className="size-12 rounded-[14px] bg-[#f5c518]/15 border border-[#f5c518]/35 flex items-center justify-center">
+                            <MailCheck className="size-6 text-[#f5c518]" />
+                        </div>
+
+                        <div className="flex flex-col gap-[8px]">
+                            <h1 className="font-bold text-[#f9f8ff] text-[24px] leading-tight">
+                                Yeni Şifre Belirlemeniz Gerekiyor
+                            </h1>
+                            <p className="text-[#959ca3] text-[13px] leading-relaxed">
+                                {resetNotice.message}
+                            </p>
+                        </div>
+
+                        {resetNotice.emailHint && (
+                            <div className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-4 py-3 text-[13px] text-[#d1d5db]">
+                                E-posta adresi: <span className="font-semibold text-[#f5c518]">{resetNotice.emailHint}</span>
+                            </div>
+                        )}
+
+                        <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[12.5px] px-4 py-3 rounded-[12px] leading-relaxed">
+                            Gelen kutunuzu (ve gerekiyorsa spam/gereksiz klasörünü) kontrol edip bağlantıya tıklayarak yeni şifrenizi belirleyebilirsiniz.
+                        </div>
+
+                        <div className="flex flex-col gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setResetNotice(null)}
+                                className="bg-[#f5c518] hover:brightness-105 py-[13px] rounded-[14px] font-bold text-[#0e1518] text-[14px] w-full cursor-pointer transition-all"
+                            >
+                                Giriş Formuna Dön
+                            </button>
+                            <Link
+                                to="/forgot-password"
+                                className="text-center text-[12.5px] font-medium text-[#959ca3] hover:text-[#f9f8ff] py-1.5"
+                            >
+                                Bağlantı gelmediyse tekrar gönder
+                            </Link>
+                        </div>
+                    </div>
+                ) : (
                 <form
                     onSubmit={handleSubmit}
                     className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-[28px] sm:p-[36px] w-full max-w-[460px] flex flex-col gap-[20px]"
@@ -186,6 +238,7 @@ export default function LoginPage() {
                         </Link>
                     </div>
                 </form>
+                )}
             </div>
         </div>
     );
