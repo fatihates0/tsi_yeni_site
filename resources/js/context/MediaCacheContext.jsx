@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 
 const MediaCacheContext = createContext(null);
@@ -31,6 +32,11 @@ export function MediaCacheProvider({ children }) {
         documentary: true,
     });
 
+    const location = useLocation();
+    const isAdminRoute = location.pathname.startsWith('/admin');
+    const isAdminRouteRef = useRef(isAdminRoute);
+    isAdminRouteRef.current = isAdminRoute;
+
     const hasLoadedOnceRef = useRef({
         home: false,
         movie: false,
@@ -39,10 +45,16 @@ export function MediaCacheProvider({ children }) {
     });
     const lastRefreshAtRef = useRef(0);
     const isRefreshingRef = useRef(false);
+    const dirtyOnAdminRef = useRef(false);
 
     const refreshAll = useCallback(async ({ silent = false } = {}) => {
+        if (isAdminRouteRef.current) {
+            dirtyOnAdminRef.current = true;
+            return;
+        }
         if (isRefreshingRef.current) return;
         isRefreshingRef.current = true;
+        dirtyOnAdminRef.current = false;
 
         try {
             const sitePromise = api
@@ -126,7 +138,11 @@ export function MediaCacheProvider({ children }) {
     }, []);
 
     useEffect(() => {
-        refreshAll({ silent: false });
+        if (isAdminRoute) return;
+
+        if (!hasLoadedOnceRef.current.home || dirtyOnAdminRef.current) {
+            refreshAll({ silent: hasLoadedOnceRef.current.home });
+        }
 
         const intervalId = setInterval(() => {
             if (typeof document !== 'undefined' && document.hidden) return;
@@ -148,7 +164,7 @@ export function MediaCacheProvider({ children }) {
             clearInterval(intervalId);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [refreshAll]);
+    }, [isAdminRoute, refreshAll]);
 
     const setCachedQuery = useCallback((key, data) => {
         setQueryCache((prev) => ({
