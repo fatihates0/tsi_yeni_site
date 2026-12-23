@@ -137,7 +137,7 @@ class MediaController extends Controller
             if ($best && ! empty($best->codec)) {
                 $item->setAttribute('primary_format', trim($best->codec));
                 $item->setAttribute('best_track_badge', [
-                    'audio_source' => $best->audio_source,
+                    'audio_source' => trim((string) ($best->audioSourceRef?->name ?: $best->audio_source)),
                     'audio_source_image_url' => $best->audioSourceRef?->image_url,
                     'audio_source_bg_color' => $best->audioSourceRef?->bg_color,
                     'audio_sources' => $audioSources,

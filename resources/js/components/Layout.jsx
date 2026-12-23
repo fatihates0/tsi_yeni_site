@@ -609,29 +609,34 @@ export default function Layout({ children }) {
                                     <div className="flex flex-col gap-2 max-h-72 overflow-y-auto text-[12px] text-[#959ca3]">
                                         {inbox.data.length === 0 && <p>Okunmamış bildiriminiz yok.</p>}
                                         {inbox.data.map((item) => {
-                                            const expired = item.data.expires_at && Date.parse(item.data.expires_at) <= Date.now();
+                                            const data = item.data || {};
+                                            const url = typeof data.url === 'string' && data.url.trim() ? data.url : null;
+                                            const expired = data.expires_at && Date.parse(data.expires_at) <= Date.now();
                                             const open = () => {
                                                 if (!item.read_at) readNotification(item.id);
                                                 closeNotifDropdown();
                                             };
                                             const content = (
                                                 <>
-                                                    <span className={item.read_at ? 'text-[#f9f8ff]' : 'text-[#f5c518] font-semibold'}>{item.data.title}</span>
-                                                    <span className="block break-words [overflow-wrap:anywhere] mt-0.5">{item.data.message}</span>
+                                                    <span className={item.read_at ? 'text-[#f9f8ff]' : 'text-[#f5c518] font-semibold'}>{data.title}</span>
+                                                    <span className="block break-words [overflow-wrap:anywhere] mt-0.5">{data.message}</span>
                                                 </>
                                             );
                                             const itemClass = 'block bg-[#1f2830] p-2.5 rounded-[10px]';
                                             if (expired) {
                                                 return <button type="button" key={item.id} onClick={() => readNotification(item.id)} className={itemClass + ' text-left'}>{content}<span>Paketin süresi doldu.</span></button>;
                                             }
+                                            if (!url) {
+                                                return <button type="button" key={item.id} className={itemClass + ' w-full text-left cursor-pointer hover:bg-[#263038] transition-colors'} onClick={open}>{content}</button>;
+                                            }
                                             const handleApiNotification = () => {
                                                 open();
-                                                window.location.assign(item.data.url);
+                                                window.location.assign(url);
                                             };
 
-                                            return item.data.url.startsWith('/api/')
+                                            return url.startsWith('/api/')
                                                 ? <button type="button" key={item.id} className={itemClass + ' w-full text-left cursor-pointer hover:bg-[#263038] transition-colors'} onClick={handleApiNotification}>{content}</button>
-                                                : <Link key={item.id} className={itemClass} to={item.data.url} onClick={open}>{content}</Link>;
+                                                : <Link key={item.id} className={itemClass} to={url} onClick={open}>{content}</Link>;
                                         })}
                                     </div>
                                     <div className="mt-3 pt-2.5 border-t border-[#2a343c] flex items-center justify-between gap-2">

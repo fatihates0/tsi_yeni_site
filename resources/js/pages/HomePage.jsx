@@ -186,9 +186,13 @@ export default function HomePage() {
     const hero = featuredList[heroIdx] || featuredList[0] || items[0];
     const nextHero = featuredList.length > 1 ? featuredList[(heroIdx + 1) % featuredList.length] : null;
     const thirdHero = featuredList.length > 2 ? featuredList[(heroIdx + 2) % featuredList.length] : null;
+    const bestAudioSource = hero?.best_track_badge?.audio_source
+        ? String(hero.best_track_badge.audio_source).trim()
+        : '';
     const heroPills = hero
         ? [
             hero.release_year ? String(hero.release_year).trim() : null,
+            bestAudioSource && bestAudioSource !== '-' ? bestAudioSource : null,
             hero.imdb_rating !== null && hero.imdb_rating !== undefined && Number(hero.imdb_rating) > 0
                 ? `IMDb ★ ${Number(hero.imdb_rating).toFixed(1)}`
                 : null,
