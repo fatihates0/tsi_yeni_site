@@ -109,6 +109,7 @@ class AdminBulkMailController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'channel' => ['nullable', 'in:mail,notification,both'],
             'target_type' => ['required', 'in:all_users,all_vip,standard_users,vip_plan,role'],
             'target_id' => ['nullable', 'integer', 'required_if:target_type,vip_plan,role'],
             'only_verified' => ['boolean'],
@@ -117,7 +118,7 @@ class AdminBulkMailController extends Controller
             'body' => ['required', 'string', 'max:10000'],
             'tone' => ['nullable', 'in:info,success,warning,danger'],
             'action_text' => ['nullable', 'string', 'max:100'],
-            'action_url' => ['nullable', 'url', 'max:500', 'required_with:action_text'],
+            'action_url' => ['nullable', 'string', 'max:500', 'required_with:action_text', 'regex:/^(\/|https?:\/\/)/i'],
         ]);
 
         if ($validated['target_type'] === 'vip_plan') {
@@ -135,6 +136,7 @@ class AdminBulkMailController extends Controller
             targetType: 'bulk_mail_campaign',
             targetId: $campaign->id,
             newValues: [
+                'channel' => $campaign->channel,
                 'subject' => $campaign->subject,
                 'target_type' => $campaign->target_type,
                 'target_label' => $campaign->target_label,
@@ -145,7 +147,7 @@ class AdminBulkMailController extends Controller
 
         return response()->json([
             'message' => $campaign->total_recipients > 0
-                ? "{$campaign->total_recipients} alıcı için toplu mail kuyruğa eklendi."
+                ? "{$campaign->total_recipients} alıcı için toplu gönderim kuyruğa eklendi."
                 : 'Seçilen grupta gönderilecek uygun üye bulunamadı.',
             'campaign' => $campaign->load('creator:id,name,email'),
         ], 201);

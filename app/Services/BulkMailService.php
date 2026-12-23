@@ -96,6 +96,7 @@ class BulkMailService
         $campaign = DB::transaction(function () use ($actor, $data, $targetType, $targetId, $onlyVerified, $total): BulkMailCampaign {
             return BulkMailCampaign::create([
                 'created_by' => $actor->id,
+                'channel' => (string) ($data['channel'] ?? BulkMailCampaign::CHANNEL_MAIL),
                 'subject' => trim((string) $data['subject']),
                 'heading' => isset($data['heading']) && trim((string) $data['heading']) !== ''
                     ? trim((string) $data['heading'])

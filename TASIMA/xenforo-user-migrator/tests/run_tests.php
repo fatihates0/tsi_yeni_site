@@ -375,4 +375,101 @@ $legacyRow = $pdo->query('SELECT * FROM users WHERE email = "legacy@example.com"
 assertTrue(str_starts_with((string) $legacyRow['password'], '$2y$'), 'Legacy hash replaced with valid $2y$ bcrypt hash');
 assertSameValue(null, $legacyRow['vip_expires_at'], 'Permanent upgrade end_date=0 maps to null (unlimited)');
 
+// 5. Test multi-cycle pricing_options & vip_billing_cycle persistence (e.g., V.I.P Elmas 6 Aylık vs 12 Aylık)
+$cyclePdo = new PDO('sqlite::memory:');
+$cyclePdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$cyclePdo->exec('
+    CREATE TABLE vip_plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        duration_days INTEGER NULL,
+        is_lifetime INTEGER NOT NULL DEFAULT 0,
+        monthly_price INTEGER NOT NULL DEFAULT 0,
+        yearly_price INTEGER NOT NULL DEFAULT 0,
+        pricing_options TEXT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        sort_order INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        email_verified_at TEXT NULL,
+        password TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT "user",
+        is_super_admin INTEGER NOT NULL DEFAULT 0,
+        admin_status TEXT NOT NULL DEFAULT "active",
+        hierarchy_level INTEGER NOT NULL DEFAULT 0,
+        vip_plan TEXT NOT NULL DEFAULT "Premium",
+        vip_plan_id INTEGER NULL,
+        vip_starts_at TEXT NULL,
+        vip_expires_at TEXT NULL,
+        vip_status TEXT NOT NULL DEFAULT "none",
+        vip_billing_cycle TEXT NULL,
+        vip_is_installment INTEGER NOT NULL DEFAULT 0,
+        vip_bonus_convert INTEGER NOT NULL DEFAULT 0,
+        vip_bonus_request INTEGER NOT NULL DEFAULT 0,
+        vip_bonus_download INTEGER NOT NULL DEFAULT 0,
+        vip_notes TEXT NULL,
+        avatar_url TEXT NULL,
+        default_format TEXT NOT NULL DEFAULT "mp4",
+        default_fps INTEGER NOT NULL DEFAULT 25,
+        auto_extract INTEGER NOT NULL DEFAULT 1,
+        cdn_server TEXT NOT NULL DEFAULT "tr",
+        created_at TEXT NULL,
+        updated_at TEXT NULL
+    );
+    CREATE TABLE vip_subscriptions_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        vip_plan_id INTEGER NULL,
+        previous_plan_id INTEGER NULL,
+        actor_id INTEGER NULL,
+        action TEXT NOT NULL,
+        transfer_mode TEXT NULL,
+        starts_at TEXT NULL,
+        expires_at TEXT NULL,
+        previous_expires_at TEXT NULL,
+        meta TEXT NULL,
+        note TEXT NULL,
+        created_at TEXT NULL,
+        updated_at TEXT NULL
+    );
+');
+
+$cyclePdo->prepare('INSERT INTO vip_plans (id, name, slug, duration_days, is_lifetime, monthly_price, yearly_price, pricing_options, is_active, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    ->execute([1, 'Standart Üye', 'standart-uye', null, 1, 0, 0, json_encode(['1' => null, '3' => null, '6' => null, '12' => null, 'lifetime' => 0]), 1, 1]);
+$cyclePdo->prepare('INSERT INTO vip_plans (id, name, slug, duration_days, is_lifetime, monthly_price, yearly_price, pricing_options, is_active, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    ->execute([3, 'V.I.P Elmas Üyelik', 'vip-elmas', 365, 0, 0, 5000, json_encode(['1' => null, '3' => null, '6' => 2000, '12' => 5000, 'lifetime' => null]), 1, 3]);
+
+$cycleTargetDb = new TargetDatabase($cyclePdo);
+$loadedPlans = $cycleTargetDb->getVipPlans();
+assertSameValue(2, count($loadedPlans[1]['cycles']), 'Elmas plan exposes 2 cycles (6 and 12)');
+assertSameValue('6', $loadedPlans[1]['cycles'][0]['key'], 'First Elmas cycle is 6');
+assertSameValue('12', $loadedPlans[1]['cycles'][1]['key'], 'Second Elmas cycle is 12');
+
+$cycleUsers = [
+    ['user_id' => 101, 'username' => 'Elmas6User', 'email' => 'elmas6@example.com', 'user_state' => 'valid', 'is_banned' => false, 'user_group_id' => 10, 'secondary_group_ids' => [], 'register_date' => 1766200000],
+    ['user_id' => 102, 'username' => 'Elmas12User', 'email' => 'elmas12@example.com', 'user_state' => 'valid', 'is_banned' => false, 'user_group_id' => 11, 'secondary_group_ids' => [], 'register_date' => 1766200000],
+];
+$cycleRules = [
+    10 => ['group_id' => 10, 'action' => 'map', 'vip_plan_id' => 3, 'vip_billing_cycle' => '6', 'duration_mode' => 'plan_default', 'custom_days' => 0, 'priority' => 10],
+    11 => ['group_id' => 11, 'action' => 'map', 'vip_plan_id' => 3, 'vip_billing_cycle' => '12', 'duration_mode' => 'plan_default', 'custom_days' => 0, 'priority' => 10],
+];
+$cycleDryPlan = MigrationPlanner::buildDryRunPlan($cycleUsers, ['emails' => [], 'names' => []], $loadedPlans, $cycleRules, [], $now);
+assertSameValue('6', $cycleDryPlan['ready'][0]['vip_billing_cycle'], '6-month Elmas user gets vip_billing_cycle=6');
+assertSameValue('2027-06-20 12:00:00', $cycleDryPlan['ready'][0]['vip_expires_at'], '6-month cycle adds 6 months');
+assertSameValue('12', $cycleDryPlan['ready'][1]['vip_billing_cycle'], '12-month Elmas user gets vip_billing_cycle=12');
+assertSameValue('2027-12-20 12:00:00', $cycleDryPlan['ready'][1]['vip_expires_at'], '12-month cycle adds 12 months');
+assertSameValue(1, $cycleDryPlan['vip_distribution']['V.I.P Elmas Üyelik (6 Aylık)'] ?? 0, 'Distribution splits 6 Aylık');
+assertSameValue(1, $cycleDryPlan['vip_distribution']['V.I.P Elmas Üyelik (12 Aylık)'] ?? 0, 'Distribution splits 12 Aylık');
+
+$cycleTargetDb->insertUsers($cycleDryPlan['ready'], true);
+$elmas6Row = $cyclePdo->query('SELECT vip_plan, vip_billing_cycle FROM users WHERE email = "elmas6@example.com"')->fetch(PDO::FETCH_ASSOC);
+assertSameValue('V.I.P Elmas Üyelik', $elmas6Row['vip_plan'], 'DB vip_plan stores base plan name');
+assertSameValue('6', $elmas6Row['vip_billing_cycle'], 'DB vip_billing_cycle stores 6');
+$elmas6HistMeta = json_decode((string) $cyclePdo->query('SELECT meta FROM vip_subscriptions_history LIMIT 1')->fetchColumn(), true);
+assertSameValue('6', $elmas6HistMeta['billing_cycle'] ?? null, 'History meta stores billing_cycle=6');
+
 echo "OK: All {$passed} assertions passed.\n";

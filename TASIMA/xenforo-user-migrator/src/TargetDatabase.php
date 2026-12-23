@@ -70,6 +70,29 @@ final class TargetDatabase
         return $stmt->fetchColumn() !== false;
     }
 
+    private function columnExists(string $table, string $column): bool
+    {
+        $driver = (string) $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+
+        if ($driver === 'sqlite') {
+            $stmt = $this->pdo->query('PRAGMA table_info('.str_replace('"', '""', $table).')');
+            foreach ($stmt->fetchAll() as $col) {
+                if (($col['name'] ?? '') === $column) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = :table AND column_name = :column LIMIT 1'
+        );
+        $stmt->execute(['table' => $table, 'column' => $column]);
+
+        return $stmt->fetchColumn() !== false;
+    }
+
     /**
      * Read-only schema & data readiness check.
      *
@@ -107,14 +130,68 @@ final class TargetDatabase
      */
     public function getVipPlans(): array
     {
+        $hasPricingOptions = $this->columnExists('vip_plans', 'pricing_options');
+        $hasYearlyPrice = $this->columnExists('vip_plans', 'yearly_price');
+
+        $cols = 'id, name, slug, duration_days, is_lifetime, monthly_price, is_active, sort_order';
+        if ($hasYearlyPrice) {
+            $cols .= ', yearly_price';
+        }
+        if ($hasPricingOptions) {
+            $cols .= ', pricing_options';
+        }
+
         $stmt = $this->pdo->query(
-            'SELECT id, name, slug, duration_days, is_lifetime, monthly_price, is_active, sort_order
+            "SELECT {$cols}
              FROM vip_plans
-             ORDER BY sort_order ASC, id ASC'
+             ORDER BY sort_order ASC, id ASC"
         );
+
+        $cycleLabels = [
+            '1' => '1 Aylık',
+            '3' => '3 Aylık',
+            '6' => '6 Aylık',
+            '12' => '12 Aylık',
+            'lifetime' => 'Lifetime (Süresiz)',
+        ];
 
         $plans = [];
         foreach ($stmt->fetchAll() as $row) {
+            $pricingOptions = null;
+            if ($hasPricingOptions && ! empty($row['pricing_options'])) {
+                $decoded = json_decode((string) $row['pricing_options'], true);
+                if (is_array($decoded)) {
+                    $pricingOptions = $decoded;
+                }
+            }
+
+            $cycles = [];
+            if (is_array($pricingOptions) && count($pricingOptions) > 0) {
+                foreach ($cycleLabels as $key => $label) {
+                    $val = $pricingOptions[$key] ?? null;
+                    if ($val !== null && $val !== '') {
+                        $cycles[] = [
+                            'key' => (string) $key,
+                            'label' => $label,
+                            'price' => (int) $val,
+                        ];
+                    }
+                }
+            } else {
+                $monthly = (int) ($row['monthly_price'] ?? 0);
+                $yearly = $hasYearlyPrice ? (int) ($row['yearly_price'] ?? 0) : 0;
+                $isLifetime = ! empty($row['is_lifetime']);
+                if ($monthly > 0) {
+                    $cycles[] = ['key' => '1', 'label' => $cycleLabels['1'], 'price' => $monthly];
+                }
+                if ($yearly > 0) {
+                    $cycles[] = ['key' => '12', 'label' => $cycleLabels['12'], 'price' => $yearly];
+                }
+                if ($isLifetime) {
+                    $cycles[] = ['key' => 'lifetime', 'label' => $cycleLabels['lifetime'], 'price' => $yearly ?: $monthly];
+                }
+            }
+
             $plans[] = [
                 'id' => (int) $row['id'],
                 'name' => (string) $row['name'],
@@ -124,6 +201,7 @@ final class TargetDatabase
                 'monthly_price' => (int) $row['monthly_price'],
                 'is_active' => (bool) $row['is_active'],
                 'sort_order' => (int) $row['sort_order'],
+                'cycles' => $cycles,
             ];
         }
 
@@ -268,6 +346,7 @@ final class TargetDatabase
                         'reason_code' => 'duplicate_email_commit',
                         'reason_label' => 'Aktarım anında aynı e-posta mevcut olduğu için atlandı',
                     ];
+
                     continue;
                 }
 
@@ -279,6 +358,7 @@ final class TargetDatabase
                         'reason_code' => 'duplicate_name_commit',
                         'reason_label' => 'Aktarım anında aynı kullanıcı adı mevcut olduğu için atlandı',
                     ];
+
                     continue;
                 }
 
@@ -319,7 +399,7 @@ final class TargetDatabase
                     'vip_starts_at' => $vipStartsAt,
                     'vip_expires_at' => $vipExpiresAt,
                     'vip_status' => $vipStatus,
-                    'vip_billing_cycle' => null,
+                    'vip_billing_cycle' => $vipPlanId !== null ? ($user['vip_billing_cycle'] ?? null) : null,
                     'vip_is_installment' => 0,
                     'vip_bonus_convert' => 0,
                     'vip_bonus_request' => 0,
@@ -343,11 +423,15 @@ final class TargetDatabase
                     && ! empty($user['is_non_standard_vip'])
                     && $vipPlanId !== null
                 ) {
-                    $meta = json_encode([
+                    $metaPayload = [
                         'source' => 'xenforo_api',
                         'xf_user_id' => $user['xf_user_id'] ?? null,
                         'xf_group_id' => $user['matched_group_id'] ?? null,
-                    ], JSON_UNESCAPED_UNICODE);
+                    ];
+                    if (! empty($user['vip_billing_cycle'])) {
+                        $metaPayload['billing_cycle'] = (string) $user['vip_billing_cycle'];
+                    }
+                    $meta = json_encode($metaPayload, JSON_UNESCAPED_UNICODE);
 
                     $insertHistoryStmt->execute([
                         'user_id' => $newUserId,

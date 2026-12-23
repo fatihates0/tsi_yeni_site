@@ -33,6 +33,11 @@ class BulkAnnouncementMail extends Mailable
             static fn (string $line): bool => $line !== '',
         ));
 
+        $actionUrl = $this->campaign->action_url ?: null;
+        if (is_string($actionUrl) && str_starts_with($actionUrl, '/')) {
+            $actionUrl = url($actionUrl);
+        }
+
         return new Content(
             view: 'emails.standard',
             with: [
@@ -44,7 +49,7 @@ class BulkAnnouncementMail extends Mailable
                 'introLines' => $introLines,
                 'details' => [],
                 'actionText' => $this->campaign->action_text ?: null,
-                'actionUrl' => $this->campaign->action_url ?: null,
+                'actionUrl' => $actionUrl,
                 'outroLines' => [],
                 'highlightBox' => null,
                 'highlightLabel' => null,

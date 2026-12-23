@@ -109,6 +109,19 @@ function normalizeSlimXfUser(array $raw): array
 try {
     if ($action === 'bootstrap' && $method === 'GET') {
         $config = $_SESSION['config'] ?? null;
+        if (
+            is_array($config)
+            && is_array($config['db'] ?? null)
+            && isset($_SESSION['vip_plans'][0])
+            && is_array($_SESSION['vip_plans'][0])
+            && ! array_key_exists('cycles', $_SESSION['vip_plans'][0])
+        ) {
+            try {
+                $_SESSION['vip_plans'] = TargetDatabase::fromConfig($config['db'])->getVipPlans();
+            } catch (Throwable $ignored) {
+                // Keep cached plans if target DB is temporarily unreachable during bootstrap.
+            }
+        }
         jsonResponse([
             'csrf_token' => $_SESSION['csrf_token'],
             'has_connections' => is_array($config),
@@ -354,6 +367,7 @@ try {
                     'reason_code' => 'manual_excluded',
                     'reason_label' => 'Önizlemede kullanıcı tarafından çıkarıldı',
                 ];
+
                 continue;
             }
             $toInsert[] = $row;

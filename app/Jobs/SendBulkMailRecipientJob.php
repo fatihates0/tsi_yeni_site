@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Mail\BulkAnnouncementMail;
 use App\Models\BulkMailCampaign;
 use App\Models\BulkMailRecipient;
+use App\Notifications\BulkAnnouncementNotification;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -31,7 +32,7 @@ class SendBulkMailRecipientJob implements ShouldQueue
     public function handle(): void
     {
         $recipient = BulkMailRecipient::query()
-            ->with('campaign')
+            ->with(['campaign', 'user'])
             ->find($this->recipientId);
 
         if (! $recipient || ! $recipient->campaign) {
@@ -74,9 +75,17 @@ class SendBulkMailRecipientJob implements ShouldQueue
             ? trim($recipient->name)
             : 'Değerli Üyemiz';
 
-        Mail::to($recipient->email, $recipientName)->send(
-            new BulkAnnouncementMail($campaign, $recipientName)
-        );
+        $channel = $campaign->channel ?? BulkMailCampaign::CHANNEL_MAIL;
+
+        if (in_array($channel, [BulkMailCampaign::CHANNEL_NOTIFICATION, BulkMailCampaign::CHANNEL_BOTH], true) && $recipient->user) {
+            $recipient->user->notifyNow(new BulkAnnouncementNotification($campaign));
+        }
+
+        if (in_array($channel, [BulkMailCampaign::CHANNEL_MAIL, BulkMailCampaign::CHANNEL_BOTH], true)) {
+            Mail::to($recipient->email, $recipientName)->send(
+                new BulkAnnouncementMail($campaign, $recipientName)
+            );
+        }
 
         DB::transaction(function () use ($recipient, $campaign): void {
             $locked = BulkMailRecipient::query()->whereKey($recipient->id)->lockForUpdate()->first();

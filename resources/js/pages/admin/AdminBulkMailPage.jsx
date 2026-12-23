@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 import {
+    Bell,
     Clock,
     Eye,
     History,
@@ -43,7 +44,14 @@ const TONE_OPTIONS = [
     { value: 'danger', label: 'Önemli / Kritik (Kırmızı)' },
 ];
 
+const CHANNEL_META = {
+    mail: { label: 'E-posta', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' },
+    notification: { label: 'Bildirim', cls: 'bg-purple-500/15 text-purple-300 border-purple-500/30' },
+    both: { label: 'E-posta + Bildirim', cls: 'bg-[#f5c518]/15 text-[#f5c518] border-[#f5c518]/30' },
+};
+
 const INITIAL_FORM = {
+    channel: 'mail',
     target_type: 'all_users',
     target_id: '',
     only_verified: false,
@@ -232,13 +240,19 @@ export default function AdminBulkMailPage() {
         }
 
         const countText = preview.count !== null ? `${preview.count} üyeye` : 'seçili üye grubuna';
-        if (!window.confirm(`${countText} toplu mail kuyruğa eklenecek. Onaylıyor musunuz?`)) {
+        const channelLabel = form.channel === 'notification'
+            ? 'toplu bildirim'
+            : form.channel === 'both'
+                ? 'toplu mail ve bildirim'
+                : 'toplu mail';
+        if (!window.confirm(`${countText} ${channelLabel} kuyruğa eklenecek. Onaylıyor musunuz?`)) {
             return;
         }
 
         setSubmitting(true);
         try {
             const res = await api.post('/admin/bulk-mail/campaigns', {
+                channel: form.channel,
                 target_type: form.target_type,
                 target_id: form.target_id ? Number(form.target_id) : null,
                 only_verified: form.only_verified,
@@ -249,7 +263,7 @@ export default function AdminBulkMailPage() {
                 action_text: form.action_text || null,
                 action_url: form.action_url || null,
             });
-            notify(res.message || 'Toplu mail kuyruğa eklendi.');
+            notify(res.message || 'Toplu gönderim kuyruğa eklendi.');
             setForm(INITIAL_FORM);
             setActiveTab('queue');
             loadMeta();
@@ -310,10 +324,19 @@ export default function AdminBulkMailPage() {
         );
     };
 
+    const renderChannelBadge = (channel) => {
+        const info = CHANNEL_META[channel] || CHANNEL_META.mail;
+        return (
+            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${info.cls}`}>
+                {info.label}
+            </span>
+        );
+    };
+
     return (
         <AdminLayout
-            title="Toplu Mail Yönetimi"
-            subtitle="Tüm üyelere veya belirli üye gruplarına kuyruk üzerinden sırayla e-posta gönderin, kuyruğu ve geçmişi takip edin"
+            title="Toplu Mail & Bildirim Yönetimi"
+            subtitle="Tüm üyelere veya belirli üye gruplarına kuyruk üzerinden sırayla e-posta ve site içi bildirim gönderin, kuyruğu ve geçmişi takip edin"
         >
             <div className="flex flex-col gap-6">
                 {/* Summary Stat Cards */}
@@ -357,7 +380,7 @@ export default function AdminBulkMailPage() {
                             }`}
                         >
                             <Send className="size-4" />
-                            Toplu Mail Gönder
+                            Yeni Gönderim
                         </button>
                     )}
                     <button
@@ -400,12 +423,51 @@ export default function AdminBulkMailPage() {
                     <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                         <div className="lg:col-span-2 bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 space-y-4">
                             <h2 className="text-[15px] font-semibold text-[#f9f8ff] flex items-center gap-2">
-                                <Mail className="size-4 text-[#f5c518]" />
-                                E-posta İçeriği
+                                {form.channel === 'notification' ? (
+                                    <Bell className="size-4 text-[#f5c518]" />
+                                ) : (
+                                    <Mail className="size-4 text-[#f5c518]" />
+                                )}
+                                {form.channel === 'notification'
+                                    ? 'Bildirim İçeriği'
+                                    : form.channel === 'both'
+                                        ? 'E-posta & Bildirim İçeriği'
+                                        : 'E-posta İçeriği'}
                             </h2>
 
                             <div>
-                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Konu (Subject) *</label>
+                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Gönderim Kanalı</label>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    {[
+                                        { value: 'mail', label: 'Sadece E-posta', icon: Mail },
+                                        { value: 'notification', label: 'Sadece Bildirim', icon: Bell },
+                                        { value: 'both', label: 'E-posta + Bildirim', icon: Send },
+                                    ].map((ch) => {
+                                        const Icon = ch.icon;
+                                        const active = form.channel === ch.value;
+                                        return (
+                                            <button
+                                                key={ch.value}
+                                                type="button"
+                                                onClick={() => setForm((f) => ({ ...f, channel: ch.value }))}
+                                                className={`inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-[12px] text-[12px] font-semibold border cursor-pointer transition-colors ${
+                                                    active
+                                                        ? 'bg-[#f5c518]/15 text-[#f5c518] border-[#f5c518]'
+                                                        : 'bg-[#0e1518] text-[#959ca3] border-[#2a343c] hover:text-[#f9f8ff]'
+                                                }`}
+                                            >
+                                                <Icon className="size-3.5" />
+                                                {ch.label}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">
+                                    {form.channel === 'notification' ? 'Bildirim Başlığı *' : 'Konu (Subject) *'}
+                                </label>
                                 <input
                                     type="text"
                                     required
@@ -417,35 +479,37 @@ export default function AdminBulkMailPage() {
                                 />
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <div>
-                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Başlık (Opsiyonel)</label>
-                                    <input
-                                        type="text"
-                                        maxLength={255}
-                                        value={form.heading}
-                                        onChange={(e) => setForm((f) => ({ ...f, heading: e.target.value }))}
-                                        placeholder="Boş bırakılırsa konu kullanılır"
-                                        className={INPUT_CLASS}
-                                    />
+                            {form.channel !== 'notification' && (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div>
+                                        <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Başlık (Opsiyonel)</label>
+                                        <input
+                                            type="text"
+                                            maxLength={255}
+                                            value={form.heading}
+                                            onChange={(e) => setForm((f) => ({ ...f, heading: e.target.value }))}
+                                            placeholder="Boş bırakılırsa konu kullanılır"
+                                            className={INPUT_CLASS}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Tema / Ton</label>
+                                        <select
+                                            value={form.tone}
+                                            onChange={(e) => setForm((f) => ({ ...f, tone: e.target.value }))}
+                                            className={INPUT_CLASS}
+                                        >
+                                            {TONE_OPTIONS.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
                                 </div>
-                                <div>
-                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Tema / Ton</label>
-                                    <select
-                                        value={form.tone}
-                                        onChange={(e) => setForm((f) => ({ ...f, tone: e.target.value }))}
-                                        className={INPUT_CLASS}
-                                    >
-                                        {TONE_OPTIONS.map((opt) => (
-                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
+                            )}
 
                             <div>
                                 <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">
-                                    Mesaj Metni * <span className="text-[#6c757d]">(Her satır ayrı paragraf olarak biçimlendirilir)</span>
+                                    Mesaj Metni * <span className="text-[#6c757d]">(E-postada her satır ayrı paragraf olarak biçimlendirilir)</span>
                                 </label>
                                 <textarea
                                     required
@@ -459,26 +523,30 @@ export default function AdminBulkMailPage() {
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[#2a343c]">
-                                <div>
-                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Aksiyon Butonu Metni (Opsiyonel)</label>
+                                {form.channel !== 'notification' && (
+                                    <div>
+                                        <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Aksiyon Butonu Metni (Opsiyonel)</label>
+                                        <input
+                                            type="text"
+                                            maxLength={100}
+                                            value={form.action_text}
+                                            onChange={(e) => setForm((f) => ({ ...f, action_text: e.target.value }))}
+                                            placeholder="Örn: Siteye Git"
+                                            className={INPUT_CLASS}
+                                        />
+                                    </div>
+                                )}
+                                <div className={form.channel === 'notification' ? 'sm:col-span-2' : ''}>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">
+                                        {form.channel === 'notification' ? 'Yönlendirme Linki (Opsiyonel)' : 'Aksiyon Butonu URL'}
+                                    </label>
                                     <input
                                         type="text"
-                                        maxLength={100}
-                                        value={form.action_text}
-                                        onChange={(e) => setForm((f) => ({ ...f, action_text: e.target.value }))}
-                                        placeholder="Örn: Siteye Git"
-                                        className={INPUT_CLASS}
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Aksiyon Butonu URL</label>
-                                    <input
-                                        type="url"
                                         maxLength={500}
-                                        required={Boolean(form.action_text.trim())}
+                                        required={form.channel !== 'notification' && Boolean(form.action_text.trim())}
                                         value={form.action_url}
                                         onChange={(e) => setForm((f) => ({ ...f, action_url: e.target.value }))}
-                                        placeholder="https://..."
+                                        placeholder="/vip veya https://..."
                                         className={INPUT_CLASS}
                                     />
                                 </div>
@@ -614,6 +682,7 @@ export default function AdminBulkMailPage() {
                                                     <div>
                                                         <div className="flex items-center gap-2">
                                                             <span className="font-semibold text-[#f9f8ff] text-[14px]">{c.subject}</span>
+                                                            {renderChannelBadge(c.channel)}
                                                             {renderStatusBadge(c.status)}
                                                         </div>
                                                         <div className="text-[12px] text-[#959ca3] mt-1">
@@ -730,6 +799,7 @@ export default function AdminBulkMailPage() {
                                     <thead>
                                         <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
                                             <th className="py-3.5 px-4 font-semibold">Konu</th>
+                                            <th className="py-3.5 px-4 font-semibold">Kanal</th>
                                             <th className="py-3.5 px-4 font-semibold">Hedef Grup</th>
                                             <th className="py-3.5 px-4 font-semibold">Alıcılar</th>
                                             <th className="py-3.5 px-4 font-semibold">Durum</th>
@@ -742,6 +812,7 @@ export default function AdminBulkMailPage() {
                                         {historyData.data.map((c) => (
                                             <tr key={c.id} className="hover:bg-[#1f2830]/50">
                                                 <td className="py-3 px-4 font-semibold text-[#f9f8ff]">{c.subject}</td>
+                                                <td className="py-3 px-4">{renderChannelBadge(c.channel)}</td>
                                                 <td className="py-3 px-4 text-[12px] text-[#959ca3]">{c.target_label}</td>
                                                 <td className="py-3 px-4 text-[12px]">
                                                     <span className="text-emerald-400 font-semibold">{c.sent_count}</span>

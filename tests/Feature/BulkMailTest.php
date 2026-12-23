@@ -222,4 +222,57 @@ class BulkMailTest extends TestCase
 
         Queue::assertPushed(SendBulkMailRecipientJob::class, 3);
     }
+
+    public function test_admin_can_send_bulk_in_app_notification_and_both_channels(): void
+    {
+        Queue::fake();
+        Mail::fake();
+
+        $admin = $this->createSuperAdmin();
+        $member = User::factory()->create(['account_status' => 'active', 'email' => 'notif@example.com']);
+
+        // 1. Notification-only campaign
+        $notifRes = $this->actingAs($admin)
+            ->postJson('/api/admin/bulk-mail/campaigns', [
+                'channel' => 'notification',
+                'target_type' => 'all_users',
+                'subject' => 'Site İçi Duyuru',
+                'body' => 'Yeni özellik yayında!',
+                'action_url' => '/vip',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('campaign.channel', 'notification');
+
+        $notifCampaignId = $notifRes->json('campaign.id');
+        foreach (BulkMailRecipient::where('campaign_id', $notifCampaignId)->get() as $recipient) {
+            (new SendBulkMailRecipientJob($recipient->id))->handle();
+        }
+
+        Mail::assertNothingSent();
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $member->id,
+            'notifiable_type' => User::class,
+        ]);
+
+        // 2. Both mail + notification campaign
+        $bothRes = $this->actingAs($admin)
+            ->postJson('/api/admin/bulk-mail/campaigns', [
+                'channel' => 'both',
+                'target_type' => 'all_users',
+                'subject' => 'Çift Kanallı Duyuru',
+                'body' => 'Hem mail hem bildirim.',
+                'action_text' => 'Görüntüle',
+                'action_url' => '/catalog',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('campaign.channel', 'both');
+
+        $bothCampaignId = $bothRes->json('campaign.id');
+        foreach (BulkMailRecipient::where('campaign_id', $bothCampaignId)->get() as $recipient) {
+            (new SendBulkMailRecipientJob($recipient->id))->handle();
+        }
+
+        Mail::assertSent(BulkAnnouncementMail::class, 2);
+        $this->assertSame(2, $member->notifications()->count());
+    }
 }

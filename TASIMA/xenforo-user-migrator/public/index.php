@@ -746,10 +746,24 @@ function renderGroupMapping() {
     return;
   }
 
-  const planOptions = state.vipPlans.map((p) => {
-    const selected = Number(p.id) === Number(state.defaultPlanId) ? 'selected' : '';
+  const planOptions = state.vipPlans.flatMap((p) => {
+    const isDefault = Number(p.id) === Number(state.defaultPlanId);
     const tag = p.is_active ? '' : ' (pasif)';
-    return `<option value="${esc(p.id)}" ${selected}>${esc(p.name)}${tag}</option>`;
+    const cycles = Array.isArray(p.cycles) ? p.cycles : [];
+    if (cycles.length > 1) {
+      return cycles.map((c, idx) => {
+        const selected = isDefault && idx === 0 ? 'selected' : '';
+        return `<option value="${esc(p.id)}:${esc(c.key)}" ${selected}>${esc(p.name)} (${esc(c.label)})${tag}</option>`;
+      });
+    }
+    if (cycles.length === 1) {
+      const c = cycles[0];
+      const selected = isDefault ? 'selected' : '';
+      const suffix = c.key === 'lifetime' ? '' : ` (${esc(c.label)})`;
+      return [`<option value="${esc(p.id)}:${esc(c.key)}" ${selected}>${esc(p.name)}${suffix}${tag}</option>`];
+    }
+    const selected = isDefault ? 'selected' : '';
+    return [`<option value="${esc(p.id)}" ${selected}>${esc(p.name)}${tag}</option>`];
   }).join('');
 
   tbody.innerHTML = state.discoveredGroups.map((g) => {
@@ -806,7 +820,14 @@ function renderGroupMapping() {
       prioEl.disabled = act === 'default';
       daysEl.classList.toggle('hidden', !(act === 'map' && durEl.value === 'custom_days'));
     };
-    actionEl.addEventListener('change', syncRow);
+    const maybeDefaultDuration = () => {
+      if (actionEl.value === 'map' && planEl.value.includes(':') && durEl.value === 'unlimited') {
+        durEl.value = 'plan_default';
+      }
+      syncRow();
+    };
+    actionEl.addEventListener('change', maybeDefaultDuration);
+    planEl.addEventListener('change', maybeDefaultDuration);
     durEl.addEventListener('change', syncRow);
   });
 
@@ -825,10 +846,13 @@ document.getElementById('btnBuildPreview').addEventListener('click', async () =>
       const gid = Number(tr.dataset.groupId);
       const act = tr.querySelector('.grp-action').value;
       if (act === 'default') return;
+      const rawPlan = String(tr.querySelector('.grp-plan').value || '');
+      const [planIdStr, cycleKey] = rawPlan.split(':');
       rules[gid] = {
         group_id: gid,
         action: act,
-        vip_plan_id: Number(tr.querySelector('.grp-plan').value || 0),
+        vip_plan_id: Number(planIdStr || 0),
+        vip_billing_cycle: cycleKey || null,
         duration_mode: tr.querySelector('.grp-duration').value,
         custom_days: Number(tr.querySelector('.grp-days').value || 0),
         priority: Number(tr.querySelector('.grp-priority').value || 0),
@@ -920,6 +944,10 @@ function renderPreviewTable() {
       const pwBadge = row.password_preserved
         ? '<span class="badge ok">Korundu</span>'
         : '<span class="badge warn">Sıfırlama</span>';
+      const cycleLabel = row.vip_billing_cycle
+        ? (row.vip_billing_cycle === 'lifetime' ? 'Lifetime' : `${row.vip_billing_cycle} Aylık`)
+        : '';
+      const planText = cycleLabel ? `${row.vip_plan} (${cycleLabel})` : row.vip_plan;
       return `
         <tr>
           <td><input type="checkbox" class="row-toggle" data-xf-id="${esc(row.xf_user_id)}" ${checked}></td>
@@ -929,7 +957,7 @@ function renderPreviewTable() {
           <td>${esc(row.email)}</td>
           <td class="mono">${esc(groups)}</td>
           <td>${pwBadge}</td>
-          <td>${esc(row.vip_plan)}</td>
+          <td>${esc(planText)}</td>
           <td class="muted">${esc(row.vip_expires_at || 'Süresiz')}</td>
         </tr>
       `;

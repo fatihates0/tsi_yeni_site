@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'created_by',
+    'channel',
     'subject',
     'heading',
     'body',
@@ -30,6 +31,12 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class BulkMailCampaign extends Model
 {
+    public const string CHANNEL_MAIL = 'mail';
+
+    public const string CHANNEL_NOTIFICATION = 'notification';
+
+    public const string CHANNEL_BOTH = 'both';
+
     public const string STATUS_QUEUED = 'queued';
 
     public const string STATUS_PROCESSING = 'processing';

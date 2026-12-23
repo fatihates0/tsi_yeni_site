@@ -56,7 +56,7 @@ const ADMIN_NAV_GROUPS = [
             { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
             { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
             { to: '/admin/users', label: 'Üyeler', icon: Users, permission: 'users.view' },
-            { to: '/admin/bulk-mail', label: 'Toplu Mail', icon: Mail, permission: 'mail.view' },
+            { to: '/admin/bulk-mail', label: 'Toplu Mail & Bildirim', icon: Mail, permission: 'mail.view' },
             { to: '/admin/invitations', label: 'Davetiye Sistemi', icon: Ticket, permission: 'invitations.view' },
             { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
         ],

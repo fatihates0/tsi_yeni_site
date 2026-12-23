@@ -131,6 +131,7 @@ final class MigrationPlanner
 
             if (! empty($u['is_banned'])) {
                 self::pushSkipped($skipped, $counts, $xfUserId, $rawUsername, $rawEmail, $allGroupIds, 'banned', 'Banlı üye');
+
                 continue;
             }
 
@@ -138,16 +139,19 @@ final class MigrationPlanner
             if ($userState !== 'valid') {
                 $label = 'E-posta onaysız ('.($userState !== '' ? $userState : 'bilinmiyor').')';
                 self::pushSkipped($skipped, $counts, $xfUserId, $rawUsername, $rawEmail, $allGroupIds, 'unverified_email', $label);
+
                 continue;
             }
 
             if ($rawEmail === '' || filter_var($rawEmail, FILTER_VALIDATE_EMAIL) === false) {
                 self::pushSkipped($skipped, $counts, $xfUserId, $rawUsername, $rawEmail, $allGroupIds, 'invalid_email', 'Geçersiz veya boş e-posta');
+
                 continue;
             }
 
             if ($rawUsername === '') {
                 self::pushSkipped($skipped, $counts, $xfUserId, $rawUsername, $rawEmail, $allGroupIds, 'invalid_username', 'Boş kullanıcı adı');
+
                 continue;
             }
 
@@ -159,31 +163,37 @@ final class MigrationPlanner
             if ($winningRule !== null && $winningRule['action'] === 'skip') {
                 $label = 'Grup kuralı ile hariç tutuldu (Grup #'.$winningRule['group_id'].')';
                 self::pushSkipped($skipped, $counts, $xfUserId, $name, $rawEmail, $allGroupIds, 'group_skipped', $label);
+
                 continue;
             }
 
             if (isset($existingEmails[$rawEmail])) {
                 self::pushSkipped($skipped, $counts, $xfUserId, $name, $rawEmail, $allGroupIds, 'duplicate_email_db', "Hedef DB'de aynı e-posta mevcut");
+
                 continue;
             }
 
             if (isset($existingNames[$nameKey])) {
                 self::pushSkipped($skipped, $counts, $xfUserId, $name, $rawEmail, $allGroupIds, 'duplicate_name_db', "Hedef DB'de aynı kullanıcı adı mevcut");
+
                 continue;
             }
 
             if (isset($seenEmails[$rawEmail]) || isset($seenNames[$nameKey])) {
                 self::pushSkipped($skipped, $counts, $xfUserId, $name, $rawEmail, $allGroupIds, 'duplicate_in_batch', 'XenForo listesinde mükerrer kayıt');
+
                 continue;
             }
 
             $assignedPlan = $defaultPlan;
+            $assignedCycle = null;
             $vipStartsAt = $nowStr;
             $vipExpiresAt = null;
             $matchedGroupId = null;
 
             if ($winningRule !== null && $winningRule['action'] === 'map' && isset($plansById[$winningRule['vip_plan_id']])) {
                 $assignedPlan = $plansById[$winningRule['vip_plan_id']];
+                $assignedCycle = $winningRule['vip_billing_cycle'];
                 $matchedGroupId = $winningRule['group_id'];
                 if ($winningRule['duration_mode'] === 'xf_upgrade_end') {
                     $upgradeDates = is_array($u['upgrade_dates'] ?? null) ? $u['upgrade_dates'] : [];
@@ -198,14 +208,15 @@ final class MigrationPlanner
                             ? (new DateTimeImmutable('@'.$endTs))->setTimezone($now->getTimezone())->format('Y-m-d H:i:s')
                             : null;
                     } else {
-                        $vipExpiresAt = self::computeExpiry($assignedPlan, 'plan_default', 0, $now);
+                        $vipExpiresAt = self::computeExpiry($assignedPlan, 'plan_default', 0, $now, $assignedCycle);
                     }
                 } else {
                     $vipExpiresAt = self::computeExpiry(
                         $assignedPlan,
                         $winningRule['duration_mode'],
                         $winningRule['custom_days'],
-                        $now
+                        $now,
+                        $assignedCycle
                     );
                 }
             }
@@ -249,7 +260,8 @@ final class MigrationPlanner
             $seenNames[$nameKey] = true;
 
             $counts['ready']++;
-            $vipDistribution[$assignedPlanName] = ($vipDistribution[$assignedPlanName] ?? 0) + 1;
+            $distLabel = self::formatPlanLabel($assignedPlanName, $assignedCycle);
+            $vipDistribution[$distLabel] = ($vipDistribution[$distLabel] ?? 0) + 1;
 
             $ready[] = [
                 'xf_user_id' => $xfUserId,
@@ -259,6 +271,7 @@ final class MigrationPlanner
                 'matched_group_id' => $matchedGroupId,
                 'vip_plan_id' => $assignedPlanId,
                 'vip_plan' => $assignedPlanName,
+                'vip_billing_cycle' => $assignedCycle,
                 'vip_starts_at' => $assignedPlanId !== null ? $vipStartsAt : null,
                 'vip_expires_at' => $vipExpiresAt,
                 'is_non_standard_vip' => $isNonStandardVip,
@@ -281,6 +294,7 @@ final class MigrationPlanner
                 $r['name'],
                 $r['email'],
                 (string) ($r['vip_plan_id'] ?? ''),
+                (string) ($r['vip_billing_cycle'] ?? ''),
                 (string) ($r['vip_expires_at'] ?? ''),
                 $r['avatar_url'],
                 $r['password_preserved'] ? '1' : '0',
@@ -378,7 +392,7 @@ final class MigrationPlanner
 
     /**
      * @param  array<int|string, array<string, mixed>>  $groupRules
-     * @return array<int, array{group_id: int, action: string, vip_plan_id: int, duration_mode: string, custom_days: int, priority: int}>
+     * @return array<int, array{group_id: int, action: string, vip_plan_id: int, vip_billing_cycle: string|null, duration_mode: string, custom_days: int, priority: int}>
      */
     private static function normalizeGroupRules(array $groupRules): array
     {
@@ -404,10 +418,14 @@ final class MigrationPlanner
                 $durationMode = 'unlimited';
             }
 
+            $rawCycle = isset($rule['vip_billing_cycle']) ? (string) $rule['vip_billing_cycle'] : '';
+            $billingCycle = in_array($rawCycle, ['1', '3', '6', '12', 'lifetime'], true) ? $rawCycle : null;
+
             $normalized[$groupId] = [
                 'group_id' => $groupId,
                 'action' => $action,
                 'vip_plan_id' => (int) ($rule['vip_plan_id'] ?? 0),
+                'vip_billing_cycle' => $billingCycle,
                 'duration_mode' => $durationMode,
                 'custom_days' => max(0, (int) ($rule['custom_days'] ?? 0)),
                 'priority' => (int) ($rule['priority'] ?? 0),
@@ -421,8 +439,8 @@ final class MigrationPlanner
      * Resolves winning rule by priority DESC, primary match DESC, group_id ASC.
      *
      * @param  list<int>  $secondaryGroupIds
-     * @param  array<int, array{group_id: int, action: string, vip_plan_id: int, duration_mode: string, custom_days: int, priority: int}>  $normalizedRules
-     * @return array{group_id: int, action: string, vip_plan_id: int, duration_mode: string, custom_days: int, priority: int}|null
+     * @param  array<int, array{group_id: int, action: string, vip_plan_id: int, vip_billing_cycle: string|null, duration_mode: string, custom_days: int, priority: int}>  $normalizedRules
+     * @return array{group_id: int, action: string, vip_plan_id: int, vip_billing_cycle: string|null, duration_mode: string, custom_days: int, priority: int}|null
      */
     private static function resolveWinningRule(
         int $primaryGroupId,
@@ -466,6 +484,18 @@ final class MigrationPlanner
         return $winner;
     }
 
+    private static function formatPlanLabel(string $planName, ?string $billingCycle): string
+    {
+        if ($billingCycle === null || $billingCycle === '') {
+            return $planName;
+        }
+        if ($billingCycle === 'lifetime') {
+            return $planName.' (Lifetime)';
+        }
+
+        return $planName." ({$billingCycle} Aylık)";
+    }
+
     /**
      * @param  array<string, mixed>  $plan
      */
@@ -474,12 +504,21 @@ final class MigrationPlanner
         string $durationMode,
         int $customDays,
         DateTimeImmutable $now,
+        ?string $billingCycle = null,
     ): ?string {
         if ($durationMode === 'unlimited') {
             return null;
         }
 
         if ($durationMode === 'plan_default') {
+            if ($billingCycle === 'lifetime') {
+                return null;
+            }
+            if ($billingCycle !== null && ctype_digit($billingCycle) && (int) $billingCycle > 0) {
+                $months = (int) $billingCycle;
+
+                return $now->modify("+{$months} months")->format('Y-m-d H:i:s');
+            }
             if (! empty($plan['is_lifetime']) || empty($plan['duration_days'])) {
                 return null;
             }
