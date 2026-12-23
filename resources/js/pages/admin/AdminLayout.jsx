@@ -188,9 +188,9 @@ export default function AdminLayout({ children, title, subtitle }) {
 
     useEffect(() => {
         refreshAdminBadges();
-    }, [refreshAdminBadges, location.pathname]);
+    }, [refreshAdminBadges]);
 
-    usePolling(refreshAdminBadges, 15000, Boolean(canPollSupport || canPollAudioRequests));
+    usePolling(refreshAdminBadges, 30000, Boolean(canPollSupport || canPollAudioRequests));
 
     if (authLoading) {
         return (
@@ -501,7 +501,7 @@ export default function AdminLayout({ children, title, subtitle }) {
 
             {errorsOpen && (
                 <div
-                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
                     onClick={() => setErrorsOpen(false)}
                 >
                     <div

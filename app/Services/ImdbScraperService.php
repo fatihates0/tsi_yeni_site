@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -1017,6 +1018,11 @@ SPARQL;
             ];
         }
 
+        $cacheKey = 'imdb:deepl_usage:'.md5(implode('|', $keys));
+        if (($cached = Cache::get($cacheKey)) !== null) {
+            return $cached;
+        }
+
         $totalCount = 0;
         $totalLimit = 0;
         $activeKeys = 0;
@@ -1049,7 +1055,7 @@ SPARQL;
         }
 
         if ($activeKeys === 0) {
-            return [
+            $result = [
                 'configured' => true,
                 'character_count' => null,
                 'character_limit' => null,
@@ -1058,9 +1064,12 @@ SPARQL;
                 'active_keys' => 0,
                 'error' => $lastError ?? 'unknown_error',
             ];
+            Cache::put($cacheKey, $result, 60);
+
+            return $result;
         }
 
-        return [
+        $result = [
             'configured' => true,
             'character_count' => $totalCount,
             'character_limit' => $totalLimit,
@@ -1069,6 +1078,9 @@ SPARQL;
             'active_keys' => $activeKeys,
             'error' => null,
         ];
+        Cache::put($cacheKey, $result, 300);
+
+        return $result;
     }
 
     private function translateViaDeepL(string $text, array &$errors = []): ?string

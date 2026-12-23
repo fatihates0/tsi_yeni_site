@@ -41,6 +41,10 @@ export default function ActiveProbeWidget() {
 
         const poll = async () => {
             if (timer) clearTimeout(timer);
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+                timer = setTimeout(poll, 30000);
+                return;
+            }
             try {
                 const res = await api.get('/admin/tracks/active-probes');
                 if (cancelled) return;
@@ -54,23 +58,28 @@ export default function ActiveProbeWidget() {
                     }
                 }
                 prevIdsRef.current = nextIds;
-                setProbes(list);
+                setProbes((prev) => (prev.length === 0 && list.length === 0 ? prev : list));
 
-                timer = setTimeout(poll, list.length > 0 ? 2500 : 10000);
+                timer = setTimeout(poll, list.length > 0 ? 3000 : 30000);
             } catch {
                 if (!cancelled) {
-                    timer = setTimeout(poll, 12000);
+                    timer = setTimeout(poll, 30000);
                 }
             }
         };
 
         const handleTrigger = () => poll();
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') poll();
+        };
         window.addEventListener('tsi:probes-updated', handleTrigger);
+        document.addEventListener('visibilitychange', handleVisibility);
         poll();
 
         return () => {
             cancelled = true;
             window.removeEventListener('tsi:probes-updated', handleTrigger);
+            document.removeEventListener('visibilitychange', handleVisibility);
             if (timer) clearTimeout(timer);
         };
     }, [canPollProbes, notify]);
@@ -87,6 +96,10 @@ export default function ActiveProbeWidget() {
 
         const pollRating = async () => {
             if (timer) clearTimeout(timer);
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+                timer = setTimeout(pollRating, 30000);
+                return;
+            }
             try {
                 const res = await api.get('/admin/imdb/refresh-status');
                 if (cancelled) return;
@@ -106,22 +119,27 @@ export default function ActiveProbeWidget() {
                 }
 
                 prevRatingStatusRef.current = d?.status || null;
-                setRatingJob(active ? d : null);
-                timer = setTimeout(pollRating, active ? 2000 : 10000);
+                setRatingJob((prev) => (!prev && !active ? prev : (active ? d : null)));
+                timer = setTimeout(pollRating, active ? 2500 : 30000);
             } catch {
                 if (!cancelled) {
-                    timer = setTimeout(pollRating, 12000);
+                    timer = setTimeout(pollRating, 30000);
                 }
             }
         };
 
         const handleRatingTrigger = () => pollRating();
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') pollRating();
+        };
         window.addEventListener('tsi:rating-refresh-updated', handleRatingTrigger);
+        document.addEventListener('visibilitychange', handleVisibility);
         pollRating();
 
         return () => {
             cancelled = true;
             window.removeEventListener('tsi:rating-refresh-updated', handleRatingTrigger);
+            document.removeEventListener('visibilitychange', handleVisibility);
             if (timer) clearTimeout(timer);
         };
     }, [canPollRating, notify]);

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote } from 'lucide-react';
 import AdminLayout from './AdminLayout';
@@ -958,6 +958,33 @@ export default function AdminMediaPage() {
         }
     };
 
+    const tracksModalMeta = useMemo(() => {
+        const allTracks = tracksModalItem?.tracks || [];
+        const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
+        const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
+        const q = trackSearch.trim().toLowerCase();
+        const filteredTracks = allTracks
+            .filter((t) => {
+                if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
+                    return false;
+                }
+                if (!q) return true;
+                return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
+                    .toLowerCase()
+                    .includes(q);
+            })
+            .sort((a, b) => {
+                const diff = trackQualityScore(b) - trackQualityScore(a);
+                if (diff !== 0) return diff;
+                const sDiff = (Number(a.season_number) || 0) - (Number(b.season_number) || 0);
+                if (sDiff !== 0) return sDiff;
+                const eDiff = (Number(a.episode_number) || 0) - (Number(b.episode_number) || 0);
+                if (eDiff !== 0) return eDiff;
+                return (Number(a.id) || 0) - (Number(b.id) || 0);
+            });
+        return { allTracks, seasonNumbers, activeProbeCount, filteredTracks };
+    }, [tracksModalItem?.tracks, trackSearch, trackSeasonFilter]);
+
     return (
         <AdminLayout
             title="İçerikler"
@@ -1151,7 +1178,7 @@ export default function AdminMediaPage() {
                     onClick={(e) => {
                         if (e.target === e.currentTarget) setModalOpen(false);
                     }}
-                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
                 >
                     <form
                         onSubmit={handleSave}
@@ -1614,31 +1641,9 @@ export default function AdminMediaPage() {
 
             {/* Tracks / Episodes Modal */}
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
-                const allTracks = tracksModalItem.tracks || [];
+                const { allTracks, seasonNumbers, activeProbeCount, filteredTracks } = tracksModalMeta;
                 const isSeries = tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary';
                 const uploadExtensions = [...new Set([...allowedExtensions, ...subtitleExtensions])];
-                const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
-                const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
-                const q = trackSearch.trim().toLowerCase();
-                const filteredTracks = allTracks
-                    .filter((t) => {
-                        if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
-                            return false;
-                        }
-                        if (!q) return true;
-                        return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
-                            .toLowerCase()
-                            .includes(q);
-                    })
-                    .sort((a, b) => {
-                        const diff = trackQualityScore(b) - trackQualityScore(a);
-                        if (diff !== 0) return diff;
-                        const sDiff = (Number(a.season_number) || 0) - (Number(b.season_number) || 0);
-                        if (sDiff !== 0) return sDiff;
-                        const eDiff = (Number(a.episode_number) || 0) - (Number(b.episode_number) || 0);
-                        if (eDiff !== 0) return eDiff;
-                        return (Number(a.id) || 0) - (Number(b.id) || 0);
-                    });
                 const queuedBytes = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
 
                 return (
@@ -1646,7 +1651,7 @@ export default function AdminMediaPage() {
                         onClick={(e) => {
                             if (e.target === e.currentTarget) closeTracksModal();
                         }}
-                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-5"
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
                     >
                         <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-5 sm:p-6 w-full max-w-6xl h-[88vh] max-h-[820px] flex flex-col gap-4 overflow-hidden shadow-2xl">
                             {/* Header */}
@@ -2604,7 +2609,7 @@ export default function AdminMediaPage() {
             })()}
 
             {deleteConfirm && (
-                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] w-full max-w-md p-6 flex flex-col gap-4 shadow-2xl">
                         <div className="flex items-start justify-between gap-3">
                             <div>
