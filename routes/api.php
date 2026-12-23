@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\Admin\AdminBulkMailController;
 use App\Http\Controllers\Api\Admin\AdminInvitationController;
 use App\Http\Controllers\Api\Admin\AdminRbacController;
 use App\Http\Controllers\Api\AdminController;
@@ -302,4 +303,14 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/invitations/bulk-grant', [AdminInvitationController::class, 'bulkGrant'])->middleware('permission:invitations.bulk.manage');
     Route::post('/invitations/pending-users/{userId}/approve', [AdminInvitationController::class, 'approveUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
     Route::post('/invitations/pending-users/{userId}/reject', [AdminInvitationController::class, 'rejectUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
+
+    // Bulk Mail (Queue & History)
+    Route::get('/bulk-mail/meta', [AdminBulkMailController::class, 'meta'])->middleware('permission:mail.view|mail.send');
+    Route::post('/bulk-mail/preview', [AdminBulkMailController::class, 'preview'])->middleware('permission:mail.send');
+    Route::get('/bulk-mail/queue', [AdminBulkMailController::class, 'queue'])->middleware('permission:mail.view');
+    Route::get('/bulk-mail/campaigns', [AdminBulkMailController::class, 'campaigns'])->middleware('permission:mail.view');
+    Route::post('/bulk-mail/campaigns', [AdminBulkMailController::class, 'store'])->middleware(['throttle:user-writes', 'permission:mail.send']);
+    Route::get('/bulk-mail/campaigns/{id}', [AdminBulkMailController::class, 'show'])->whereNumber('id')->middleware('permission:mail.view');
+    Route::post('/bulk-mail/campaigns/{id}/cancel', [AdminBulkMailController::class, 'cancel'])->whereNumber('id')->middleware('permission:mail.send');
+    Route::post('/bulk-mail/campaigns/{id}/retry-failed', [AdminBulkMailController::class, 'retryFailed'])->whereNumber('id')->middleware('permission:mail.send');
 });

@@ -36,6 +36,7 @@ import AdminJobsPage from './pages/admin/AdminJobsPage';
 import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
+import AdminBulkMailPage from './pages/admin/AdminBulkMailPage';
 import AdminInvitationsPage from './pages/admin/AdminInvitationsPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminGatewaysPage from './pages/admin/AdminGatewaysPage';
@@ -73,6 +74,7 @@ function App() {
                     <Route path="/admin/support/:uuid" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/audio-requests" element={<ProtectedAdminRoute permission="audio_requests.view"><AdminAudioRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/users" element={<ProtectedAdminRoute permission="users.view"><AdminUsersPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/bulk-mail" element={<ProtectedAdminRoute permission="mail.view"><AdminBulkMailPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/invitations" element={<ProtectedAdminRoute permission="invitations.view"><AdminInvitationsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/vip" element={<ProtectedAdminRoute permission="vip.view"><AdminVipPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/gateways" element={<ProtectedAdminRoute permission="gateways.view"><AdminGatewaysPage /></ProtectedAdminRoute>} />

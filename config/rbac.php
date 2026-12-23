@@ -583,6 +583,25 @@ return [
                 ],
             ],
         ],
+        'mail' => [
+            'label' => 'Toplu Mail',
+            'permissions' => [
+                'mail.view' => [
+                    'page' => 'bulk_mail',
+                    'action' => 'view',
+                    'label' => 'Mail Kuyruğu & Geçmişi Görüntüle',
+                    'description' => 'Toplu mail gönderim kuyruğunu, kampanyaları ve gönderim geçmişini görüntüler.',
+                    'is_sensitive' => false,
+                ],
+                'mail.send' => [
+                    'page' => 'bulk_mail',
+                    'action' => 'send',
+                    'label' => 'Toplu Mail Gönder & Yönet',
+                    'description' => 'Üyelere veya üye gruplarına toplu e-posta gönderir, kampanyaları iptal eder veya yeniden dener.',
+                    'is_sensitive' => true,
+                ],
+            ],
+        ],
     ],
 
     /*
