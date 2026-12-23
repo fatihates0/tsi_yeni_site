@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-    AlertCircle,
-    CheckCircle2,
     Clock,
     Eye,
     History,
@@ -24,17 +22,17 @@ import { usePolling } from '../../lib/usePolling';
 
 const CAMPAIGN_STATUS_META = {
     queued: { label: 'Kuyrukta', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' },
-    processing: { label: 'Gönderiliyor', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' },
+    processing: { label: 'Gönderiliyor', cls: 'bg-[#f5c518]/15 text-[#f5c518] border-[#f5c518]/30' },
     completed: { label: 'Tamamlandı', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
-    cancelled: { label: 'İptal Edildi', cls: 'bg-slate-500/15 text-slate-300 border-slate-500/30' },
-    failed: { label: 'Başarısız', cls: 'bg-red-500/15 text-red-300 border-red-500/30' },
+    cancelled: { label: 'İptal Edildi', cls: 'bg-[#2a343c] text-[#959ca3] border-[#3a4650]' },
+    failed: { label: 'Başarısız', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' },
 };
 
 const RECIPIENT_STATUS_META = {
     pending: { label: 'Bekliyor', cls: 'bg-amber-500/15 text-amber-300' },
     sent: { label: 'Gönderildi', cls: 'bg-emerald-500/15 text-emerald-300' },
-    failed: { label: 'Başarısız', cls: 'bg-red-500/15 text-red-300' },
-    skipped: { label: 'Atlandı', cls: 'bg-slate-500/15 text-slate-300' },
+    failed: { label: 'Başarısız', cls: 'bg-rose-500/15 text-rose-300' },
+    skipped: { label: 'Atlandı', cls: 'bg-[#2a343c] text-[#959ca3]' },
 };
 
 const TONE_OPTIONS = [
@@ -55,6 +53,8 @@ const INITIAL_FORM = {
     action_text: '',
     action_url: '',
 };
+
+const INPUT_CLASS = 'w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6c757d] outline-none transition-colors';
 
 export default function AdminBulkMailPage() {
     const { notify } = useApp();
@@ -301,7 +301,7 @@ export default function AdminBulkMailPage() {
     const renderStatusBadge = (status) => {
         const info = CAMPAIGN_STATUS_META[status] || CAMPAIGN_STATUS_META.queued;
         return (
-            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${info.cls}`}>
+            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${info.cls}`}>
                 {info.label}
             </span>
         );
@@ -310,366 +310,380 @@ export default function AdminBulkMailPage() {
     return (
         <AdminLayout
             title="Toplu Mail Yönetimi"
-            subtitle="Tüm üyelere veya belirli üye gruplarına kuyruk üzerinden sırayla e-posta gönderin, kuyruğu ve geçmişi takip edin."
+            subtitle="Tüm üyelere veya belirli üye gruplarına kuyruk üzerinden sırayla e-posta gönderin, kuyruğu ve geçmişi takip edin"
         >
-            {/* Queue summary bar */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-                <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs text-slate-400">Kuyruk Kanalı</div>
-                    <div className="mt-1 text-lg font-semibold text-cyan-400 font-mono">{meta.queue_stats?.queue_name || 'mail_gonderimi'}</div>
-                </div>
-                <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs text-slate-400">Aktif Kampanya</div>
-                    <div className="mt-1 text-lg font-semibold text-white">{meta.queue_stats?.active_campaigns ?? 0}</div>
-                </div>
-                <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs text-slate-400">Bekleyen Alıcı</div>
-                    <div className="mt-1 text-lg font-semibold text-amber-300">{meta.queue_stats?.pending_recipients ?? 0}</div>
-                </div>
-                <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-4">
-                    <div className="text-xs text-slate-400">Kuyruktaki İş (jobs)</div>
-                    <div className="mt-1 text-lg font-semibold text-slate-200">{meta.queue_stats?.pending_jobs ?? 0}</div>
-                </div>
-            </div>
-
-            {/* Tabs */}
-            <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 mb-6 pb-3">
-                {canSend && (
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('compose')}
-                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                            activeTab === 'compose'
-                                ? 'bg-cyan-500 text-slate-950'
-                                : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
-                        }`}
-                    >
-                        <Send className="w-4 h-4" />
-                        Toplu Mail Gönder
-                    </button>
-                )}
-                <button
-                    type="button"
-                    onClick={() => setActiveTab('queue')}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                        activeTab === 'queue'
-                            ? 'bg-cyan-500 text-slate-950'
-                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
-                    }`}
-                >
-                    <ListOrdered className="w-4 h-4" />
-                    Gönderim Kuyruğu
-                    {(meta.queue_stats?.pending_recipients || 0) > 0 && (
-                        <span className="px-1.5 py-0.5 text-xs rounded-full bg-amber-500/20 text-amber-300">
-                            {meta.queue_stats.pending_recipients}
-                        </span>
-                    )}
-                </button>
-                <button
-                    type="button"
-                    onClick={() => setActiveTab('history')}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition ${
-                        activeTab === 'history'
-                            ? 'bg-cyan-500 text-slate-950'
-                            : 'bg-slate-900 text-slate-300 hover:bg-slate-800 border border-slate-800'
-                    }`}
-                >
-                    <History className="w-4 h-4" />
-                    Gönderim Geçmişi
-                </button>
-            </div>
-
-            {/* COMPOSE TAB */}
-            {activeTab === 'compose' && canSend && (
-                <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    <div className="lg:col-span-2 bg-slate-900/70 border border-slate-800 rounded-xl p-5 space-y-4">
-                        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                            <Mail className="w-4 h-4 text-cyan-400" />
-                            E-posta İçeriği
-                        </h2>
-
-                        <div>
-                            <label className="block text-xs font-medium text-slate-300 mb-1.5">Konu (Subject) *</label>
-                            <input
-                                type="text"
-                                required
-                                maxLength={255}
-                                value={form.subject}
-                                onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
-                                placeholder="Örn: Yeni Özellikler ve Sistem Güncellemesi"
-                                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Başlık (Opsiyonel)</label>
-                                <input
-                                    type="text"
-                                    maxLength={255}
-                                    value={form.heading}
-                                    onChange={(e) => setForm((f) => ({ ...f, heading: e.target.value }))}
-                                    placeholder="Boş bırakılırsa konu kullanılır"
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Tema / Ton</label>
-                                <select
-                                    value={form.tone}
-                                    onChange={(e) => setForm((f) => ({ ...f, tone: e.target.value }))}
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                                >
-                                    {TONE_OPTIONS.map((opt) => (
-                                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                    ))}
-                                </select>
-                            </div>
-                        </div>
-
-                        <div>
-                            <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                                Mesaj Metni * <span className="text-slate-500">(Her satır ayrı paragraf olarak biçimlendirilir)</span>
-                            </label>
-                            <textarea
-                                required
-                                rows={7}
-                                maxLength={10000}
-                                value={form.body}
-                                onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
-                                placeholder="Üyelere iletilecek mesajı buraya yazın..."
-                                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                            />
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-800/80">
-                            <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Aksiyon Butonu Metni (Opsiyonel)</label>
-                                <input
-                                    type="text"
-                                    maxLength={100}
-                                    value={form.action_text}
-                                    onChange={(e) => setForm((f) => ({ ...f, action_text: e.target.value }))}
-                                    placeholder="Örn: Siteye Git"
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Aksiyon Butonu URL</label>
-                                <input
-                                    type="url"
-                                    maxLength={500}
-                                    required={Boolean(form.action_text.trim())}
-                                    value={form.action_url}
-                                    onChange={(e) => setForm((f) => ({ ...f, action_url: e.target.value }))}
-                                    placeholder="https://..."
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                                />
-                            </div>
+            <div className="flex flex-col gap-6">
+                {/* Summary Stat Cards */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="rounded-[12px] bg-[#141d21] border border-[#243038] p-3.5">
+                        <div className="text-[11px] text-[#959ca3]">Kuyruk Kanalı</div>
+                        <div className="text-[18px] font-bold text-[#f5c518] font-mono mt-1">
+                            {meta.queue_stats?.queue_name || 'mail_gonderimi'}
                         </div>
                     </div>
+                    <div className="rounded-[12px] bg-[#141d21] border border-[#243038] p-3.5">
+                        <div className="text-[11px] text-[#959ca3]">Aktif Kampanya</div>
+                        <div className="text-[20px] font-bold text-[#f9f8ff] mt-1">
+                            {meta.queue_stats?.active_campaigns ?? 0}
+                        </div>
+                    </div>
+                    <div className="rounded-[12px] bg-[#141d21] border border-[#243038] p-3.5">
+                        <div className="text-[11px] text-[#959ca3]">Bekleyen Alıcı</div>
+                        <div className="text-[20px] font-bold text-amber-300 mt-1">
+                            {meta.queue_stats?.pending_recipients ?? 0}
+                        </div>
+                    </div>
+                    <div className="rounded-[12px] bg-[#141d21] border border-[#243038] p-3.5">
+                        <div className="text-[11px] text-[#959ca3]">Kuyruktaki İş (jobs)</div>
+                        <div className="text-[20px] font-bold text-[#f9f8ff] mt-1">
+                            {meta.queue_stats?.pending_jobs ?? 0}
+                        </div>
+                    </div>
+                </div>
 
-                    <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-5 space-y-4 h-fit">
-                        <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                            <Users className="w-4 h-4 text-cyan-400" />
-                            Hedef Kitle
-                        </h2>
+                {/* Tab Bar */}
+                <div className="flex flex-wrap gap-2 border-b border-[#243038] pb-3">
+                    {canSend && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('compose')}
+                            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] text-[13px] font-medium cursor-pointer transition-colors ${
+                                activeTab === 'compose'
+                                    ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                    : 'bg-[#141d21] text-[#959ca3] hover:text-[#f9f8ff] border border-[#243038]'
+                            }`}
+                        >
+                            <Send className="size-4" />
+                            Toplu Mail Gönder
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('queue')}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] text-[13px] font-medium cursor-pointer transition-colors ${
+                            activeTab === 'queue'
+                                ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                : 'bg-[#141d21] text-[#959ca3] hover:text-[#f9f8ff] border border-[#243038]'
+                        }`}
+                    >
+                        <ListOrdered className="size-4" />
+                        Gönderim Kuyruğu
+                        {(meta.queue_stats?.pending_recipients || 0) > 0 && (
+                            <span className={`px-1.5 py-0.5 text-[11px] rounded-full font-bold ${
+                                activeTab === 'queue'
+                                    ? 'bg-[#0e1518]/20 text-[#0e1518]'
+                                    : 'bg-amber-500/20 text-amber-300'
+                            }`}>
+                                {meta.queue_stats.pending_recipients}
+                            </span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('history')}
+                        className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-[10px] text-[13px] font-medium cursor-pointer transition-colors ${
+                            activeTab === 'history'
+                                ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                : 'bg-[#141d21] text-[#959ca3] hover:text-[#f9f8ff] border border-[#243038]'
+                        }`}
+                    >
+                        <History className="size-4" />
+                        Gönderim Geçmişi
+                    </button>
+                </div>
 
-                        <div>
-                            <label className="block text-xs font-medium text-slate-300 mb-1.5">Üye Grubu</label>
-                            <select
-                                value={form.target_type}
-                                onChange={(e) => setForm((f) => ({ ...f, target_type: e.target.value, target_id: '' }))}
-                                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
-                            >
-                                {(meta.target_types || []).map((t) => (
-                                    <option key={t.value} value={t.value}>{t.label}</option>
-                                ))}
-                            </select>
+                {/* COMPOSE TAB */}
+                {activeTab === 'compose' && canSend && (
+                    <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+                        <div className="lg:col-span-2 bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 space-y-4">
+                            <h2 className="text-[15px] font-semibold text-[#f9f8ff] flex items-center gap-2">
+                                <Mail className="size-4 text-[#f5c518]" />
+                                E-posta İçeriği
+                            </h2>
+
+                            <div>
+                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Konu (Subject) *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    maxLength={255}
+                                    value={form.subject}
+                                    onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
+                                    placeholder="Örn: Yeni Özellikler ve Sistem Güncellemesi"
+                                    className={INPUT_CLASS}
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Başlık (Opsiyonel)</label>
+                                    <input
+                                        type="text"
+                                        maxLength={255}
+                                        value={form.heading}
+                                        onChange={(e) => setForm((f) => ({ ...f, heading: e.target.value }))}
+                                        placeholder="Boş bırakılırsa konu kullanılır"
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Tema / Ton</label>
+                                    <select
+                                        value={form.tone}
+                                        onChange={(e) => setForm((f) => ({ ...f, tone: e.target.value }))}
+                                        className={INPUT_CLASS}
+                                    >
+                                        {TONE_OPTIONS.map((opt) => (
+                                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">
+                                    Mesaj Metni * <span className="text-[#6c757d]">(Her satır ayrı paragraf olarak biçimlendirilir)</span>
+                                </label>
+                                <textarea
+                                    required
+                                    rows={7}
+                                    maxLength={10000}
+                                    value={form.body}
+                                    onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+                                    placeholder="Üyelere iletilecek mesajı buraya yazın..."
+                                    className={INPUT_CLASS}
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-[#2a343c]">
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Aksiyon Butonu Metni (Opsiyonel)</label>
+                                    <input
+                                        type="text"
+                                        maxLength={100}
+                                        value={form.action_text}
+                                        onChange={(e) => setForm((f) => ({ ...f, action_text: e.target.value }))}
+                                        placeholder="Örn: Siteye Git"
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Aksiyon Butonu URL</label>
+                                    <input
+                                        type="url"
+                                        maxLength={500}
+                                        required={Boolean(form.action_text.trim())}
+                                        value={form.action_url}
+                                        onChange={(e) => setForm((f) => ({ ...f, action_url: e.target.value }))}
+                                        placeholder="https://..."
+                                        className={INPUT_CLASS}
+                                    />
+                                </div>
+                            </div>
                         </div>
 
-                        {form.target_type === 'vip_plan' && (
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 space-y-4 h-fit">
+                            <h2 className="text-[15px] font-semibold text-[#f9f8ff] flex items-center gap-2">
+                                <Users className="size-4 text-[#f5c518]" />
+                                Hedef Kitle
+                            </h2>
+
                             <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">VIP Planı Seçin</label>
+                                <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Üye Grubu</label>
                                 <select
-                                    required
-                                    value={form.target_id}
-                                    onChange={(e) => setForm((f) => ({ ...f, target_id: e.target.value }))}
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
+                                    value={form.target_type}
+                                    onChange={(e) => setForm((f) => ({ ...f, target_type: e.target.value, target_id: '' }))}
+                                    className={INPUT_CLASS}
                                 >
-                                    <option value="">Plan seçin...</option>
-                                    {(meta.vip_plans || []).map((plan) => (
-                                        <option key={plan.id} value={plan.id}>
-                                            {plan.name} {!plan.is_active ? '(Pasif)' : ''}
-                                        </option>
+                                    {(meta.target_types || []).map((t) => (
+                                        <option key={t.value} value={t.value}>{t.label}</option>
                                     ))}
                                 </select>
                             </div>
-                        )}
 
-                        {form.target_type === 'role' && (
-                            <div>
-                                <label className="block text-xs font-medium text-slate-300 mb-1.5">Rol Seçin</label>
-                                <select
-                                    required
-                                    value={form.target_id}
-                                    onChange={(e) => setForm((f) => ({ ...f, target_id: e.target.value }))}
-                                    className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-cyan-500"
+                            {form.target_type === 'vip_plan' && (
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">VIP Planı Seçin</label>
+                                    <select
+                                        required
+                                        value={form.target_id}
+                                        onChange={(e) => setForm((f) => ({ ...f, target_id: e.target.value }))}
+                                        className={INPUT_CLASS}
+                                    >
+                                        <option value="">Plan seçin...</option>
+                                        {(meta.vip_plans || []).map((plan) => (
+                                            <option key={plan.id} value={plan.id}>
+                                                {plan.name} {!plan.is_active ? '(Pasif)' : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            {form.target_type === 'role' && (
+                                <div>
+                                    <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Rol Seçin</label>
+                                    <select
+                                        required
+                                        value={form.target_id}
+                                        onChange={(e) => setForm((f) => ({ ...f, target_id: e.target.value }))}
+                                        className={INPUT_CLASS}
+                                    >
+                                        <option value="">Rol seçin...</option>
+                                        {(meta.roles || []).map((role) => (
+                                            <option key={role.id} value={role.id}>{role.name}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
+
+                            <label className="flex items-center gap-2.5 text-[13px] text-[#f9f8ff] cursor-pointer select-none pt-1">
+                                <input
+                                    type="checkbox"
+                                    checked={form.only_verified}
+                                    onChange={(e) => setForm((f) => ({ ...f, only_verified: e.target.checked }))}
+                                    className="rounded border-[#2a343c] bg-[#0e1518] text-[#f5c518] focus:ring-[#f5c518]"
+                                />
+                                Sadece e-postası doğrulanmış üyeler
+                            </label>
+
+                            <div className="rounded-[12px] bg-[#0e1518] border border-[#2a343c] p-4 space-y-2">
+                                <div className="flex items-center justify-between text-[11px] text-[#959ca3]">
+                                    <span>Tahmini Alıcı Sayısı</span>
+                                    {preview.loading && <Loader2 className="size-3.5 animate-spin text-[#f5c518]" />}
+                                </div>
+                                <div className="text-[22px] font-bold text-[#f9f8ff]">
+                                    {preview.count === null ? '—' : `${preview.count} üye`}
+                                </div>
+                                {preview.sample?.length > 0 && (
+                                    <div className="text-[11px] text-[#959ca3] pt-2 border-t border-[#2a343c]/80 space-y-0.5">
+                                        <div className="text-[#6c757d]">Örnek alıcılar:</div>
+                                        {preview.sample.map((u) => (
+                                            <div key={u.id} className="truncate">{u.name} ({u.email})</div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            <button
+                                type="submit"
+                                disabled={submitting || preview.count === 0}
+                                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[12px] bg-[#f5c518] hover:bg-[#eab308] disabled:opacity-50 disabled:cursor-not-allowed text-[#0e1518] font-bold text-[13px] cursor-pointer transition-colors"
+                            >
+                                {submitting ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                                Kuyruğa Ekle ve Gönder
+                            </button>
+                        </div>
+                    </form>
+                )}
+
+                {/* QUEUE TAB */}
+                {activeTab === 'queue' && (
+                    <div className="flex flex-col gap-5">
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5">
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-[15px] font-semibold text-[#f9f8ff] flex items-center gap-2">
+                                    <Clock className="size-4 text-[#f5c518]" />
+                                    Aktif / Kuyruktaki Kampanyalar
+                                </h2>
+                                <button
+                                    type="button"
+                                    onClick={() => { loadMeta(); loadQueue(queuePage); }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#2a343c] text-[12px] text-[#f9f8ff] cursor-pointer transition-colors"
                                 >
-                                    <option value="">Rol seçin...</option>
-                                    {(meta.roles || []).map((role) => (
-                                        <option key={role.id} value={role.id}>{role.name}</option>
-                                    ))}
-                                </select>
+                                    <RefreshCw className="size-3.5" />
+                                    Yenile
+                                </button>
                             </div>
-                        )}
 
-                        <label className="flex items-center gap-2.5 text-sm text-slate-300 cursor-pointer select-none pt-1">
-                            <input
-                                type="checkbox"
-                                checked={form.only_verified}
-                                onChange={(e) => setForm((f) => ({ ...f, only_verified: e.target.checked }))}
-                                className="rounded border-slate-700 bg-slate-950 text-cyan-500 focus:ring-cyan-500"
-                            />
-                            Sadece e-postası doğrulanmış üyeler
-                        </label>
-
-                        <div className="rounded-lg bg-slate-950 border border-slate-800 p-3.5 space-y-2">
-                            <div className="flex items-center justify-between text-xs text-slate-400">
-                                <span>Tahmini Alıcı Sayısı</span>
-                                {preview.loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />}
-                            </div>
-                            <div className="text-2xl font-bold text-white">
-                                {preview.count === null ? '—' : `${preview.count} üye`}
-                            </div>
-                            {preview.sample?.length > 0 && (
-                                <div className="text-xs text-slate-400 pt-1 border-t border-slate-800/80 space-y-0.5">
-                                    <div className="text-slate-500">Örnek alıcılar:</div>
-                                    {preview.sample.map((u) => (
-                                        <div key={u.id} className="truncate">{u.name} ({u.email})</div>
-                                    ))}
+                            {queueData.active_campaigns?.length === 0 ? (
+                                <div className="text-[13px] text-[#959ca3] py-6 text-center">
+                                    Şu anda kuyrukta bekleyen veya gönderilen aktif kampanya bulunmuyor.
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    {queueData.active_campaigns.map((c) => {
+                                        const processed = (c.sent_count || 0) + (c.failed_count || 0) + (c.skipped_count || 0);
+                                        const pct = c.total_recipients > 0 ? Math.round((processed / c.total_recipients) * 100) : 0;
+                                        return (
+                                            <div key={c.id} className="bg-[#141d21] border border-[#243038] rounded-[14px] p-4">
+                                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                                    <div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="font-semibold text-[#f9f8ff] text-[14px]">{c.subject}</span>
+                                                            {renderStatusBadge(c.status)}
+                                                        </div>
+                                                        <div className="text-[12px] text-[#959ca3] mt-1">
+                                                            Hedef: <span className="text-[#f9f8ff]">{c.target_label}</span> • Oluşturan: {c.creator?.name || '—'} • {formatDate(c.created_at)}
+                                                        </div>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openCampaignDetail(c.id)}
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#2a343c] text-[12px] text-[#f9f8ff] cursor-pointer"
+                                                        >
+                                                            <Eye className="size-3.5" />
+                                                            Detay
+                                                        </button>
+                                                        {canSend && (
+                                                            <button
+                                                                type="button"
+                                                                disabled={busyId === c.id}
+                                                                onClick={() => handleCancelCampaign(c)}
+                                                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-rose-500/15 hover:bg-rose-500/25 text-[12px] text-rose-300 border border-rose-500/30 disabled:opacity-50 cursor-pointer"
+                                                            >
+                                                                <XCircle className="size-3.5" />
+                                                                İptal Et
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                                <div className="mt-3">
+                                                    <div className="flex justify-between text-[12px] text-[#959ca3] mb-1.5">
+                                                        <span>İlerleme: {processed} / {c.total_recipients} (%{pct})</span>
+                                                        <span>Gönderilen: {c.sent_count} • Başarısız: {c.failed_count}</span>
+                                                    </div>
+                                                    <div className="w-full h-2 bg-[#0e1518] rounded-full overflow-hidden border border-[#243038]">
+                                                        <div className="h-full bg-[#f5c518] transition-all" style={{ width: `${pct}%` }} />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             )}
                         </div>
 
-                        <button
-                            type="submit"
-                            disabled={submitting || preview.count === 0}
-                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-semibold text-sm transition"
-                        >
-                            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                            Kuyruğa Ekle ve Gönder
-                        </button>
-                    </div>
-                </form>
-            )}
-
-            {/* QUEUE TAB */}
-            {activeTab === 'queue' && (
-                <div className="space-y-6">
-                    <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-5">
-                        <div className="flex items-center justify-between mb-4">
-                            <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                                <Clock className="w-4 h-4 text-amber-400" />
-                                Aktif / Kuyruktaki Kampanyalar
-                            </h2>
-                            <button
-                                type="button"
-                                onClick={() => { loadMeta(); loadQueue(queuePage); }}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                            >
-                                <RefreshCw className="w-3.5 h-3.5" />
-                                Yenile
-                            </button>
-                        </div>
-
-                        {queueData.active_campaigns?.length === 0 ? (
-                            <div className="text-sm text-slate-400 py-6 text-center">
-                                Şu anda kuyrukta bekleyen veya gönderilen aktif kampanya bulunmuyor.
+                        <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
+                            <div className="px-5 py-4 border-b border-[#2a343c] flex items-center justify-between">
+                                <h2 className="text-[15px] font-semibold text-[#f9f8ff]">
+                                    Sıradaki Alıcılar ({queueData.pending_recipients?.total ?? 0})
+                                </h2>
                             </div>
-                        ) : (
-                            <div className="space-y-3">
-                                {queueData.active_campaigns.map((c) => {
-                                    const processed = (c.sent_count || 0) + (c.failed_count || 0) + (c.skipped_count || 0);
-                                    const pct = c.total_recipients > 0 ? Math.round((processed / c.total_recipients) * 100) : 0;
-                                    return (
-                                        <div key={c.id} className="bg-slate-950/80 border border-slate-800 rounded-lg p-4">
-                                            <div className="flex flex-wrap items-start justify-between gap-3">
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="font-semibold text-white text-sm">{c.subject}</span>
-                                                        {renderStatusBadge(c.status)}
-                                                    </div>
-                                                    <div className="text-xs text-slate-400 mt-1">
-                                                        Hedef: <span className="text-slate-200">{c.target_label}</span> • Oluşturan: {c.creator?.name || '—'} • {formatDate(c.created_at)}
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openCampaignDetail(c.id)}
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                                                    >
-                                                        <Eye className="w-3.5 h-3.5" />
-                                                        Detay
-                                                    </button>
-                                                    {canSend && (
-                                                        <button
-                                                            type="button"
-                                                            disabled={busyId === c.id}
-                                                            onClick={() => handleCancelCampaign(c)}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-xs text-red-300 border border-red-500/30 disabled:opacity-50"
-                                                        >
-                                                            <XCircle className="w-3.5 h-3.5" />
-                                                            İptal Et
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </div>
-                                            <div className="mt-3">
-                                                <div className="flex justify-between text-xs text-slate-400 mb-1">
-                                                    <span>İlerleme: {processed} / {c.total_recipients} (%{pct})</span>
-                                                    <span>Gönderilen: {c.sent_count} • Başarısız: {c.failed_count}</span>
-                                                </div>
-                                                <div className="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
-                                                    <div className="h-full bg-cyan-500 transition-all" style={{ width: `${pct}%` }} />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-5">
-                        <h2 className="text-base font-semibold text-white mb-4">
-                            Sıradaki Alıcılar ({queueData.pending_recipients?.total ?? 0})
-                        </h2>
-                        {queueData.pending_recipients?.data?.length === 0 ? (
-                            <div className="text-sm text-slate-400 py-6 text-center">Kuyrukta bekleyen alıcı yok.</div>
-                        ) : (
-                            <>
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-left text-sm">
+                            {queueData.pending_recipients?.data?.length === 0 ? (
+                                <div className="text-[13px] text-[#959ca3] py-8 text-center">Kuyrukta bekleyen alıcı yok.</div>
+                            ) : (
+                                <>
+                                    <table className="w-full text-left border-collapse">
                                         <thead>
-                                            <tr className="border-b border-slate-800 text-xs text-slate-400">
-                                                <th className="pb-2 pr-4">Sıra</th>
-                                                <th className="pb-2 pr-4">Alıcı</th>
-                                                <th className="pb-2 pr-4">E-posta</th>
-                                                <th className="pb-2 pr-4">Kampanya</th>
-                                                <th className="pb-2">Durum</th>
+                                            <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
+                                                <th className="py-3.5 px-4 font-semibold">Sıra</th>
+                                                <th className="py-3.5 px-4 font-semibold">Alıcı</th>
+                                                <th className="py-3.5 px-4 font-semibold">E-posta</th>
+                                                <th className="py-3.5 px-4 font-semibold">Kampanya</th>
+                                                <th className="py-3.5 px-4 font-semibold">Durum</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-slate-800/70">
+                                        <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
                                             {queueData.pending_recipients.data.map((r) => (
-                                                <tr key={r.id} className="text-slate-300">
-                                                    <td className="py-2.5 pr-4 font-mono text-xs text-slate-400">#{r.id}</td>
-                                                    <td className="py-2.5 pr-4">{r.name || '—'}</td>
-                                                    <td className="py-2.5 pr-4 font-mono text-xs">{r.email}</td>
-                                                    <td className="py-2.5 pr-4 text-xs">{r.campaign?.subject || '—'}</td>
-                                                    <td className="py-2.5">
-                                                        <span className="px-2 py-0.5 rounded-full text-xs bg-amber-500/15 text-amber-300">
+                                                <tr key={r.id} className="hover:bg-[#1f2830]/50">
+                                                    <td className="py-3 px-4 font-mono text-[12px] text-[#959ca3]">#{r.id}</td>
+                                                    <td className="py-3 px-4 text-[#f9f8ff] font-medium">{r.name || '—'}</td>
+                                                    <td className="py-3 px-4 font-mono text-[12px] text-[#959ca3]">{r.email}</td>
+                                                    <td className="py-3 px-4 text-[12px] text-[#f9f8ff]">{r.campaign?.subject || '—'}</td>
+                                                    <td className="py-3 px-4">
+                                                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300">
                                                             Bekliyor
                                                         </span>
                                                     </td>
@@ -677,73 +691,72 @@ export default function AdminBulkMailPage() {
                                             ))}
                                         </tbody>
                                     </table>
-                                </div>
-                                <Pagination
-                                    currentPage={queueData.pending_recipients.current_page}
-                                    lastPage={queueData.pending_recipients.last_page}
-                                    onPageChange={(p) => setQueuePage(p)}
-                                />
-                            </>
-                        )}
+                                    <div className="p-4 border-t border-[#2a343c]">
+                                        <Pagination
+                                            currentPage={queueData.pending_recipients.current_page}
+                                            lastPage={queueData.pending_recipients.last_page}
+                                            onPageChange={(p) => setQueuePage(p)}
+                                        />
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     </div>
-                </div>
-            )}
+                )}
 
-            {/* HISTORY TAB */}
-            {activeTab === 'history' && (
-                <div className="bg-slate-900/70 border border-slate-800 rounded-xl p-5">
-                    <div className="flex items-center justify-between mb-4">
-                        <h2 className="text-base font-semibold text-white">Gönderim Geçmişi</h2>
-                        <button
-                            type="button"
-                            onClick={() => loadHistory(historyPage)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
-                        >
-                            <RefreshCw className={`w-3.5 h-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
-                            Yenile
-                        </button>
-                    </div>
+                {/* HISTORY TAB */}
+                {activeTab === 'history' && (
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] overflow-x-auto">
+                        <div className="px-5 py-4 border-b border-[#2a343c] flex items-center justify-between">
+                            <h2 className="text-[15px] font-semibold text-[#f9f8ff]">Gönderim Geçmişi</h2>
+                            <button
+                                type="button"
+                                onClick={() => loadHistory(historyPage)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#2a343c] text-[12px] text-[#f9f8ff] cursor-pointer transition-colors"
+                            >
+                                <RefreshCw className={`size-3.5 ${loadingHistory ? 'animate-spin' : ''}`} />
+                                Yenile
+                            </button>
+                        </div>
 
-                    {historyData.data?.length === 0 ? (
-                        <div className="text-sm text-slate-400 py-8 text-center">Henüz toplu mail gönderim kaydı yok.</div>
-                    ) : (
-                        <>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-sm">
+                        {historyData.data?.length === 0 ? (
+                            <div className="text-[13px] text-[#959ca3] py-10 text-center">Henüz toplu mail gönderim kaydı yok.</div>
+                        ) : (
+                            <>
+                                <table className="w-full text-left border-collapse">
                                     <thead>
-                                        <tr className="border-b border-slate-800 text-xs text-slate-400">
-                                            <th className="pb-2.5 pr-4">Konu</th>
-                                            <th className="pb-2.5 pr-4">Hedef Grup</th>
-                                            <th className="pb-2.5 pr-4">Alıcılar</th>
-                                            <th className="pb-2.5 pr-4">Durum</th>
-                                            <th className="pb-2.5 pr-4">Oluşturan</th>
-                                            <th className="pb-2.5 pr-4">Tarih</th>
-                                            <th className="pb-2.5 text-right">İşlem</th>
+                                        <tr className="border-b border-[#2a343c] text-[12px] text-[#959ca3]">
+                                            <th className="py-3.5 px-4 font-semibold">Konu</th>
+                                            <th className="py-3.5 px-4 font-semibold">Hedef Grup</th>
+                                            <th className="py-3.5 px-4 font-semibold">Alıcılar</th>
+                                            <th className="py-3.5 px-4 font-semibold">Durum</th>
+                                            <th className="py-3.5 px-4 font-semibold">Oluşturan</th>
+                                            <th className="py-3.5 px-4 font-semibold">Tarih</th>
+                                            <th className="py-3.5 px-4 font-semibold text-right">İşlem</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-slate-800/70">
+                                    <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
                                         {historyData.data.map((c) => (
-                                            <tr key={c.id} className="text-slate-300 hover:bg-slate-800/30">
-                                                <td className="py-3 pr-4 font-medium text-white">{c.subject}</td>
-                                                <td className="py-3 pr-4 text-xs">{c.target_label}</td>
-                                                <td className="py-3 pr-4 text-xs">
-                                                    <span className="text-emerald-400">{c.sent_count}</span>
-                                                    {' / '}
-                                                    <span>{c.total_recipients}</span>
+                                            <tr key={c.id} className="hover:bg-[#1f2830]/50">
+                                                <td className="py-3 px-4 font-semibold text-[#f9f8ff]">{c.subject}</td>
+                                                <td className="py-3 px-4 text-[12px] text-[#959ca3]">{c.target_label}</td>
+                                                <td className="py-3 px-4 text-[12px]">
+                                                    <span className="text-emerald-400 font-semibold">{c.sent_count}</span>
+                                                    <span className="text-[#959ca3]"> / {c.total_recipients}</span>
                                                     {c.failed_count > 0 && (
-                                                        <span className="ml-1.5 text-red-400">({c.failed_count} hata)</span>
+                                                        <span className="ml-1.5 text-rose-400">({c.failed_count} hata)</span>
                                                     )}
                                                 </td>
-                                                <td className="py-3 pr-4">{renderStatusBadge(c.status)}</td>
-                                                <td className="py-3 pr-4 text-xs">{c.creator?.name || '—'}</td>
-                                                <td className="py-3 pr-4 text-xs text-slate-400">{formatDate(c.created_at)}</td>
-                                                <td className="py-3 text-right space-x-2">
+                                                <td className="py-3 px-4">{renderStatusBadge(c.status)}</td>
+                                                <td className="py-3 px-4 text-[12px] text-[#959ca3]">{c.creator?.name || '—'}</td>
+                                                <td className="py-3 px-4 text-[12px] text-[#959ca3]">{formatDate(c.created_at)}</td>
+                                                <td className="py-3 px-4 text-right space-x-2">
                                                     <button
                                                         type="button"
                                                         onClick={() => openCampaignDetail(c.id)}
-                                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200"
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] border border-[#2a343c] text-[12px] text-[#f9f8ff] cursor-pointer"
                                                     >
-                                                        <Eye className="w-3.5 h-3.5" />
+                                                        <Eye className="size-3.5" />
                                                         Detay
                                                     </button>
                                                     {canSend && c.failed_count > 0 && (
@@ -751,9 +764,9 @@ export default function AdminBulkMailPage() {
                                                             type="button"
                                                             disabled={busyId === c.id}
                                                             onClick={() => handleRetryFailed(c)}
-                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-xs text-amber-300 border border-amber-500/30 disabled:opacity-50"
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-[12px] text-amber-300 border border-amber-500/30 disabled:opacity-50 cursor-pointer"
                                                         >
-                                                            <RotateCcw className="w-3.5 h-3.5" />
+                                                            <RotateCcw className="size-3.5" />
                                                             Hatalıları Dene
                                                         </button>
                                                     )}
@@ -762,28 +775,30 @@ export default function AdminBulkMailPage() {
                                         ))}
                                     </tbody>
                                 </table>
-                            </div>
-                            <Pagination
-                                currentPage={historyData.current_page}
-                                lastPage={historyData.last_page}
-                                onPageChange={(p) => setHistoryPage(p)}
-                            />
-                        </>
-                    )}
-                </div>
-            )}
+                                <div className="p-4 border-t border-[#2a343c]">
+                                    <Pagination
+                                        currentPage={historyData.current_page}
+                                        lastPage={historyData.last_page}
+                                        onPageChange={(p) => setHistoryPage(p)}
+                                    />
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+            </div>
 
             {/* CAMPAIGN DETAIL MODAL */}
             {detailModal.open && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-                    <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
-                        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+                        <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a343c]">
                             <div>
-                                <h3 className="text-base font-semibold text-white">
+                                <h3 className="text-[16px] font-bold text-[#f9f8ff]">
                                     {detailModal.campaign?.subject || 'Kampanya Detayı'}
                                 </h3>
                                 {detailModal.campaign && (
-                                    <p className="text-xs text-slate-400 mt-0.5">
+                                    <p className="text-[12px] text-[#959ca3] mt-0.5">
                                         {detailModal.campaign.target_label} • Toplam {detailModal.campaign.total_recipients} alıcı
                                     </p>
                                 )}
@@ -791,9 +806,9 @@ export default function AdminBulkMailPage() {
                             <button
                                 type="button"
                                 onClick={() => setDetailModal((prev) => ({ ...prev, open: false }))}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                                className="p-1.5 rounded-[10px] text-[#959ca3] hover:text-[#f9f8ff] hover:bg-[#1f2830] cursor-pointer"
                             >
-                                <X className="w-5 h-5" />
+                                <X className="size-5" />
                             </button>
                         </div>
 
@@ -801,27 +816,27 @@ export default function AdminBulkMailPage() {
                             {detailModal.campaign && (
                                 <>
                                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                                            <div className="text-xs text-slate-400">Gönderildi</div>
-                                            <div className="text-lg font-semibold text-emerald-400">{detailModal.campaign.sent_count}</div>
+                                        <div className="bg-[#141d21] border border-[#243038] rounded-[12px] p-3">
+                                            <div className="text-[11px] text-[#959ca3]">Gönderildi</div>
+                                            <div className="text-[18px] font-bold text-emerald-400 mt-0.5">{detailModal.campaign.sent_count}</div>
                                         </div>
-                                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                                            <div className="text-xs text-slate-400">Başarısız</div>
-                                            <div className="text-lg font-semibold text-red-400">{detailModal.campaign.failed_count}</div>
+                                        <div className="bg-[#141d21] border border-[#243038] rounded-[12px] p-3">
+                                            <div className="text-[11px] text-[#959ca3]">Başarısız</div>
+                                            <div className="text-[18px] font-bold text-rose-400 mt-0.5">{detailModal.campaign.failed_count}</div>
                                         </div>
-                                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                                            <div className="text-xs text-slate-400">Atlandı</div>
-                                            <div className="text-lg font-semibold text-slate-300">{detailModal.campaign.skipped_count}</div>
+                                        <div className="bg-[#141d21] border border-[#243038] rounded-[12px] p-3">
+                                            <div className="text-[11px] text-[#959ca3]">Atlandı</div>
+                                            <div className="text-[18px] font-bold text-[#959ca3] mt-0.5">{detailModal.campaign.skipped_count}</div>
                                         </div>
-                                        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3">
-                                            <div className="text-xs text-slate-400">Durum</div>
+                                        <div className="bg-[#141d21] border border-[#243038] rounded-[12px] p-3">
+                                            <div className="text-[11px] text-[#959ca3]">Durum</div>
                                             <div className="mt-1">{renderStatusBadge(detailModal.campaign.status)}</div>
                                         </div>
                                     </div>
 
-                                    <div className="bg-slate-950 border border-slate-800 rounded-lg p-4">
-                                        <div className="text-xs font-medium text-slate-400 mb-1.5">Mesaj İçeriği</div>
-                                        <div className="text-sm text-slate-200 whitespace-pre-line">{detailModal.campaign.body}</div>
+                                    <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-4">
+                                        <div className="text-[11px] font-semibold text-[#959ca3] mb-1.5">Mesaj İçeriği</div>
+                                        <div className="text-[13px] text-[#f9f8ff] whitespace-pre-line">{detailModal.campaign.body}</div>
                                     </div>
 
                                     <div className="flex flex-wrap items-center gap-2 justify-between">
@@ -837,10 +852,10 @@ export default function AdminBulkMailPage() {
                                                     key={opt.value}
                                                     type="button"
                                                     onClick={() => openCampaignDetail(detailModal.campaign.id, 1, opt.value, detailModal.search)}
-                                                    className={`px-2.5 py-1 rounded-lg text-xs font-medium ${
+                                                    className={`px-3 py-1.5 rounded-[10px] text-[12px] font-medium cursor-pointer transition-colors ${
                                                         detailModal.statusFilter === opt.value
-                                                            ? 'bg-cyan-500 text-slate-950'
-                                                            : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                                                            ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                            : 'bg-[#141d21] text-[#959ca3] hover:text-[#f9f8ff] border border-[#243038]'
                                                     }`}
                                                 >
                                                     {opt.label}
@@ -853,9 +868,9 @@ export default function AdminBulkMailPage() {
                                                 type="button"
                                                 disabled={busyId === detailModal.campaign.id}
                                                 onClick={() => handleRetryFailed(detailModal.campaign)}
-                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-xs text-amber-300 border border-amber-500/30"
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-amber-500/15 hover:bg-amber-500/25 text-[12px] text-amber-300 border border-amber-500/30 cursor-pointer"
                                             >
-                                                <RotateCcw className="w-3.5 h-3.5" />
+                                                <RotateCcw className="size-3.5" />
                                                 Başarısızları Yeniden Dene
                                             </button>
                                         )}
@@ -865,39 +880,39 @@ export default function AdminBulkMailPage() {
 
                             {detailModal.loading ? (
                                 <div className="py-8 flex justify-center">
-                                    <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
+                                    <Loader2 className="size-6 animate-spin text-[#f5c518]" />
                                 </div>
                             ) : (
                                 <>
-                                    <div className="overflow-x-auto">
-                                        <table className="w-full text-left text-xs">
+                                    <div className="overflow-x-auto border border-[#2a343c] rounded-[12px]">
+                                        <table className="w-full text-left text-[12px] border-collapse">
                                             <thead>
-                                                <tr className="border-b border-slate-800 text-slate-400">
-                                                    <th className="pb-2 pr-3">Üye</th>
-                                                    <th className="pb-2 pr-3">E-posta</th>
-                                                    <th className="pb-2 pr-3">Durum</th>
-                                                    <th className="pb-2 pr-3">Deneme</th>
-                                                    <th className="pb-2 pr-3">Zaman</th>
-                                                    <th className="pb-2">Hata</th>
+                                                <tr className="border-b border-[#2a343c] text-[#959ca3] bg-[#141d21]">
+                                                    <th className="py-2.5 px-3 font-semibold">Üye</th>
+                                                    <th className="py-2.5 px-3 font-semibold">E-posta</th>
+                                                    <th className="py-2.5 px-3 font-semibold">Durum</th>
+                                                    <th className="py-2.5 px-3 font-semibold">Deneme</th>
+                                                    <th className="py-2.5 px-3 font-semibold">Zaman</th>
+                                                    <th className="py-2.5 px-3 font-semibold">Hata</th>
                                                 </tr>
                                             </thead>
-                                            <tbody className="divide-y divide-slate-800/70">
+                                            <tbody className="divide-y divide-[#2a343c]/60">
                                                 {(detailModal.recipients?.data || []).map((r) => {
                                                     const rMeta = RECIPIENT_STATUS_META[r.status] || RECIPIENT_STATUS_META.pending;
                                                     return (
-                                                        <tr key={r.id} className="text-slate-300">
-                                                            <td className="py-2 pr-3">{r.name || '—'}</td>
-                                                            <td className="py-2 pr-3 font-mono">{r.email}</td>
-                                                            <td className="py-2 pr-3">
-                                                                <span className={`px-2 py-0.5 rounded-full ${rMeta.cls}`}>
+                                                        <tr key={r.id} className="hover:bg-[#1f2830]/50">
+                                                            <td className="py-2.5 px-3 text-[#f9f8ff]">{r.name || '—'}</td>
+                                                            <td className="py-2.5 px-3 font-mono text-[#959ca3]">{r.email}</td>
+                                                            <td className="py-2.5 px-3">
+                                                                <span className={`px-2 py-0.5 rounded-full font-semibold ${rMeta.cls}`}>
                                                                     {rMeta.label}
                                                                 </span>
                                                             </td>
-                                                            <td className="py-2 pr-3">{r.attempts}</td>
-                                                            <td className="py-2 pr-3 text-slate-400">
+                                                            <td className="py-2.5 px-3 text-[#959ca3]">{r.attempts}</td>
+                                                            <td className="py-2.5 px-3 text-[#959ca3]">
                                                                 {formatDate(r.sent_at || r.failed_at)}
                                                             </td>
-                                                            <td className="py-2 text-red-400 max-w-xs truncate" title={r.error_message || ''}>
+                                                            <td className="py-2.5 px-3 text-rose-400 max-w-xs truncate" title={r.error_message || ''}>
                                                                 {r.error_message || '—'}
                                                             </td>
                                                         </tr>
