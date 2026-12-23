@@ -10,12 +10,29 @@ use Illuminate\Support\Facades\Storage;
 class CatalogReadiness
 {
     /** @return Collection<int, AudioTrack> */
-    public function archiveTracks(MediaItem $media, int $season): Collection
+    public function archiveTracks(MediaItem $media, int $season, ?string $audioSource = null): Collection
     {
-        return $media->tracks()->where('season_number', $season)->where('probe_status', 'done')
-            ->whereNotNull('file_path')->get()
-            ->filter(fn (AudioTrack $track) => $this->hasStoredAudio($track))
-            ->values();
+        $tracks = $media->tracks()
+            ->with('audioSourceRef:id,name')
+            ->where('season_number', $season)
+            ->where('probe_status', 'done')
+            ->whereNotNull('file_path')
+            ->get()
+            ->filter(fn (AudioTrack $track) => $this->hasStoredAudio($track));
+
+        if ($audioSource !== null && trim($audioSource) !== '') {
+            $target = trim($audioSource);
+            $tracks = $tracks->filter(function (AudioTrack $track) use ($target): bool {
+                $label = trim((string) ($track->audioSourceRef?->name ?: $track->audio_source ?: ''));
+                if ($target === '__other__') {
+                    return $label === '';
+                }
+
+                return mb_strtolower($label) === mb_strtolower($target);
+            });
+        }
+
+        return $tracks->values();
     }
 
     public function archiveSeasons(MediaItem $media): array

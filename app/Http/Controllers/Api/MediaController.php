@@ -472,7 +472,7 @@ class MediaController extends Controller
     }
 
     /**
-     * @return array{0: User, 1: MediaItem, 2: string, 3: Collection<int, AudioTrack>, 4: string}
+     * @return array{0: User, 1: MediaItem, 2: string, 3: Collection<int, AudioTrack>, 4: string, 5: ?string}
      */
     private function resolveSeasonZipContext(
         Request $request,
@@ -487,8 +487,15 @@ class MediaController extends Controller
         $imdbId = strtolower(trim((string) $media->imdb_id));
         abort_unless(preg_match('/^tt\d{6,10}$/D', $imdbId), 422, 'ZIP hazırlamak için geçerli bir IMDb kimliği gerekli.');
 
-        $tracks = $readiness->archiveTracks($media, $season);
-        $preview = $request->validate(['track_ids' => ['sometimes', 'array'], 'track_ids.*' => ['integer']]);
+        $preview = $request->validate([
+            'track_ids' => ['sometimes', 'array'],
+            'track_ids.*' => ['integer'],
+            'audio_source' => ['sometimes', 'nullable', 'string', 'max:120'],
+        ]);
+        $audioSource = isset($preview['audio_source']) ? trim((string) $preview['audio_source']) : null;
+        $audioSource = $audioSource !== '' ? $audioSource : null;
+
+        $tracks = $readiness->archiveTracks($media, $season, $audioSource);
         if (isset($preview['track_ids'])) {
             $expected = collect($preview['track_ids'])->map(fn ($id) => (int) $id)->sort()->values()->all();
             abort_unless($expected === $tracks->pluck('id')->sort()->values()->all(), 409,
@@ -501,9 +508,12 @@ class MediaController extends Controller
             $downloads->authorize($user, $track, $request->ip(), false);
         }
 
-        $archiveName = sprintf('%s_S%02d_TR_Pack.zip', $media->slug, $season);
+        $sourceSuffix = $audioSource && $audioSource !== '__other__'
+            ? '_' . \Illuminate\Support\Str::slug($audioSource, '_')
+            : '';
+        $archiveName = sprintf('%s_S%02d%s_TR_Pack.zip', $media->slug, $season, $sourceSuffix !== '_' ? $sourceSuffix : '');
 
-        return [$user, $media, $imdbId, $tracks, $archiveName];
+        return [$user, $media, $imdbId, $tracks, $archiveName, $audioSource];
     }
 
     private function recordSeasonZipStreamDownload(
@@ -513,8 +523,9 @@ class MediaController extends Controller
         Collection $tracks,
         ?string $ip,
         VipAccessService $vip,
+        ?string $audioSource = null,
     ): void {
-        DB::transaction(function () use ($user, $media, $season, $tracks, $ip, $vip): void {
+        DB::transaction(function () use ($user, $media, $season, $tracks, $ip, $vip, $audioSource): void {
             $account = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             if ($denial = $vip->checkCanDownloadSeasonArchive($account, $ip)) {
                 abort(429, $denial);
@@ -523,10 +534,11 @@ class MediaController extends Controller
                 $vip->incrementUsageAtomic($account, 'zip_download');
             }
             $media->increment('download_count');
+            $sourceLabel = $audioSource && $audioSource !== '__other__' ? " - {$audioSource}" : '';
             DownloadLog::create([
                 'user_id' => $account->id,
                 'media_item_id' => $media->id,
-                'title' => "{$media->title} (Sezon {$season} ZIP)",
+                'title' => "{$media->title} (Sezon {$season}{$sourceLabel} ZIP)",
                 'format_label' => "ZIP • {$tracks->count()} Ses",
                 'progress' => 100,
                 'poster_url' => $media->poster_url,
@@ -542,7 +554,7 @@ class MediaController extends Controller
         CatalogReadiness $readiness,
         VipAccessService $vip,
     ): mixed {
-        [$user, $media, $imdbId, $tracks, $archiveName] = $this->resolveSeasonZipContext(
+        [$user, $media, $imdbId, $tracks, $archiveName, $audioSource] = $this->resolveSeasonZipContext(
             $request,
             $mediaId,
             $season,
@@ -556,7 +568,7 @@ class MediaController extends Controller
         }
 
         if ($request->isMethod('GET')) {
-            $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
+            $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip, $audioSource);
         }
 
         return redirect()->away($streamDownload['url'])->header('Cache-Control', 'private, no-store');
@@ -570,7 +582,7 @@ class MediaController extends Controller
         CatalogReadiness $readiness,
         VipAccessService $vip,
     ): JsonResponse {
-        [$user, $media, $imdbId, $tracks, $archiveName] = $this->resolveSeasonZipContext(
+        [$user, $media, $imdbId, $tracks, $archiveName, $audioSource] = $this->resolveSeasonZipContext(
             $request,
             $mediaId,
             $season,
@@ -583,7 +595,7 @@ class MediaController extends Controller
             abort(422, 'Bu sezon için anlık ZIP akışı şu anda kullanılamıyor.');
         }
 
-        $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip);
+        $this->recordSeasonZipStreamDownload($user, $media, $season, $tracks, $request->ip(), $vip, $audioSource);
 
         return response()->json([
             'status' => 'ready',

@@ -21,6 +21,7 @@ export default function MediaDetailPage() {
     const [media, setMedia] = useState(null);
     const [similar, setSimilar] = useState([]);
     const [selectedSeason, setSelectedSeason] = useState(1);
+    const [selectedSource, setSelectedSource] = useState('all');
     const [seasons, setSeasons] = useState([]);
     const [downloadingSeasonZip, setDownloadingSeasonZip] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -132,6 +133,7 @@ export default function MediaDetailPage() {
                 const seasons = res.seasons || [];
                 setSeasons(seasons);
                 setSelectedSeason(seasons[0]?.season ?? 1);
+                setSelectedSource('all');
                 if (user?.id) {
                     window.dispatchEvent(new Event('notifications:updated'));
                 }
@@ -193,10 +195,84 @@ export default function MediaDetailPage() {
     const tracks = media.tracks || [];
     const isSeries = media.type === 'series' || seasons.length > 0;
     const castList = Array.isArray(media.cast_list) ? media.cast_list : [];
-    const packageTrackIds = seasons.find((season) => season.season === selectedSeason)?.archive_track_ids || [];
-    const visibleTracks = isSeries && seasons.length > 0
+
+    const getTrackSourceLabel = (track) => (track.audio_source_ref?.name || track.audio_source || '').trim();
+    const getTrackSourceKey = (track) => {
+        const label = getTrackSourceLabel(track);
+        return label ? label.toLowerCase() : '__other__';
+    };
+
+    const seasonTracks = isSeries && seasons.length > 0
         ? tracks.filter((track) => track.season_number === selectedSeason)
         : tracks;
+
+    const availableSources = isSeries
+        ? Array.from(
+            seasonTracks.reduce((map, track) => {
+                const key = getTrackSourceKey(track);
+                const label = getTrackSourceLabel(track) || 'Diğer';
+                const existing = map.get(key);
+                if (existing) {
+                    existing.count += 1;
+                    if (!existing.ref && track.audio_source_ref) {
+                        existing.ref = track.audio_source_ref;
+                    }
+                } else {
+                    map.set(key, { key, label, ref: track.audio_source_ref || null, count: 1 });
+                }
+                return map;
+            }, new Map()).values()
+        )
+        : [];
+
+    const effectiveSource = isSeries && selectedSource !== 'all' && availableSources.some((s) => s.key === selectedSource)
+        ? selectedSource
+        : 'all';
+    const activeSourceObj = availableSources.find((s) => s.key === effectiveSource) || null;
+
+    const visibleTracks = isSeries && effectiveSource !== 'all'
+        ? seasonTracks.filter((track) => getTrackSourceKey(track) === effectiveSource)
+        : seasonTracks;
+
+    const allSeasonPackageIds = seasons.find((season) => season.season === selectedSeason)?.archive_track_ids || [];
+    const visibleTrackIdSet = new Set(visibleTracks.map((t) => t.id));
+    const packageTrackIds = effectiveSource === 'all'
+        ? allSeasonPackageIds
+        : allSeasonPackageIds.filter((id) => visibleTrackIdSet.has(id));
+
+    const episodeGroups = isSeries
+        ? Array.from(
+            visibleTracks.reduce((map, track, index) => {
+                const epNum = Number(track.episode_number || 0);
+                const epKey = epNum > 0 ? `ep-${epNum}` : (track.episode_code || `track-${track.id}`);
+                const existing = map.get(epKey);
+                if (existing) {
+                    existing.tracks.push(track);
+                } else {
+                    map.set(epKey, {
+                        key: epKey,
+                        episodeNumber: epNum,
+                        episodeCode: track.episode_code || (epNum > 0 ? `S${String(selectedSeason).padStart(2, '0')}E${String(epNum).padStart(2, '0')}` : null),
+                        order: index,
+                        tracks: [track],
+                    });
+                }
+                return map;
+            }, new Map()).values()
+        ).sort((a, b) => {
+            if (a.episodeNumber > 0 && b.episodeNumber > 0) {
+                return a.episodeNumber - b.episodeNumber;
+            }
+            if (a.episodeNumber > 0) return -1;
+            if (b.episodeNumber > 0) return 1;
+            return a.order - b.order;
+        })
+        : visibleTracks.map((track) => ({
+            key: `track-${track.id}`,
+            episodeNumber: 0,
+            episodeCode: null,
+            tracks: [track],
+        }));
 
     const totalBytes = tracks.reduce((sum, t) => {
         const m = String(t.file_size_text || '').match(/([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB|KB|B)/i);
@@ -257,9 +333,11 @@ export default function MediaDetailPage() {
         if (downloadingSeasonZip) return;
         setDownloadingSeasonZip(true);
         try {
-            const res = await api.post(`/media/${media.id}/seasons/${selectedSeason}/zip`, {
-                track_ids: packageTrackIds,
-            });
+            const payload = { track_ids: packageTrackIds };
+            if (effectiveSource !== 'all' && activeSourceObj) {
+                payload.audio_source = effectiveSource === '__other__' ? '__other__' : activeSourceObj.label;
+            }
+            const res = await api.post(`/media/${media.id}/seasons/${selectedSeason}/zip`, payload);
             if (res?.download_url) {
                 window.location.assign(res.download_url);
                 setTimeout(refreshRecentDownloads, 800);
@@ -463,7 +541,10 @@ export default function MediaDetailPage() {
                             return (
                                 <button
                                     key={s}
-                                    onClick={() => setSelectedSeason(s)}
+                                    onClick={() => {
+                                        setSelectedSeason(s);
+                                        setSelectedSource('all');
+                                    }}
                                     className={`px-3.5 py-1.5 sm:px-[20px] sm:py-[8px] rounded-[20px] text-[12px] sm:text-[13px] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${active
                                         ? 'bg-[#f9f8ff] text-[#0e1518] font-semibold'
                                         : 'bg-[#1f2830] text-[#f9f8ff] font-medium hover:bg-[#263038]'
@@ -498,7 +579,7 @@ export default function MediaDetailPage() {
                                 )}
                             </button>
                             <a
-                                href={`/api/media/${media.id}/seasons/${selectedSeason}/zip`}
+                                href={`/api/media/${media.id}/seasons/${selectedSeason}/zip${effectiveSource !== 'all' && activeSourceObj ? `?audio_source=${encodeURIComponent(effectiveSource === '__other__' ? '__other__' : activeSourceObj.label)}` : ''}`}
                                 onClick={(e) => {
                                     e.preventDefault();
                                     handleSeasonZipDownload();
@@ -506,10 +587,68 @@ export default function MediaDetailPage() {
                                 aria-disabled={downloadingSeasonZip}
                                 className={`bg-[#1f2830] px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium text-[#f9f8ff] whitespace-nowrap inline-flex items-center ${downloadingSeasonZip ? 'opacity-60 pointer-events-none' : 'cursor-pointer hover:bg-[#2a343c]'}`}
                             >
-                                Sezon ZIP İndir
+                                {activeSourceObj ? `${activeSourceObj.label} Sezon ZIP İndir` : 'Sezon ZIP İndir'}
                             </a>
                         </div>
                     )}
+                </div>
+            )}
+
+            {/* Source Selector Bar (Series with multiple dubbing sources) */}
+            {isSeries && availableSources.length > 1 && (
+                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar w-full">
+                    <button
+                        type="button"
+                        onClick={() => setSelectedSource('all')}
+                        className={`px-3 py-1.5 rounded-[16px] text-[12px] whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${effectiveSource === 'all'
+                            ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                            : 'bg-[#161e24] border border-[#2a343c]/60 text-[#d5dbe0] hover:bg-[#1f2830]'
+                            }`}
+                    >
+                        <span>Tümü</span>
+                        <span className={`text-[10.5px] px-1.5 py-0.5 rounded-full ${effectiveSource === 'all' ? 'bg-[#0e1518]/15 text-[#0e1518]' : 'bg-[#263038] text-[#959ca3]'}`}>
+                            {seasonTracks.length}
+                        </span>
+                    </button>
+                    {availableSources.map((src) => {
+                        const active = effectiveSource === src.key;
+                        return (
+                            <button
+                                key={src.key}
+                                type="button"
+                                onClick={() => setSelectedSource(src.key)}
+                                className={`px-3 py-1.5 rounded-[16px] text-[12px] whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${active
+                                    ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                    : 'bg-[#161e24] border border-[#2a343c]/60 text-[#d5dbe0] hover:bg-[#1f2830]'
+                                    }`}
+                            >
+                                {src.ref?.image_url && (
+                                    src.ref.bg_color ? (
+                                        <span
+                                            style={{ backgroundColor: src.ref.bg_color }}
+                                            className="inline-flex items-center px-1 py-0.5 rounded-[4px] shrink-0"
+                                        >
+                                            <img
+                                                src={src.ref.image_url}
+                                                alt={src.label}
+                                                className="h-3 w-auto max-w-[40px] object-contain"
+                                            />
+                                        </span>
+                                    ) : (
+                                        <img
+                                            src={src.ref.image_url}
+                                            alt={src.label}
+                                            className="h-3.5 w-auto max-w-[40px] object-contain shrink-0"
+                                        />
+                                    )
+                                )}
+                                <span>{src.label}</span>
+                                <span className={`text-[10.5px] px-1.5 py-0.5 rounded-full ${active ? 'bg-[#0e1518]/15 text-[#0e1518]' : 'bg-[#263038] text-[#959ca3]'}`}>
+                                    {src.count}
+                                </span>
+                            </button>
+                        );
+                    })}
                 </div>
             )}
 
@@ -519,24 +658,26 @@ export default function MediaDetailPage() {
                 <div className="bg-[#161e24] border border-[#2a343c]/50 flex-1 w-full p-3 sm:p-[20px] rounded-[18px]">
                     <div className="flex flex-col gap-[12px] max-h-[760px] overflow-y-auto pr-1">
 
-                        {visibleTracks.map((track) => {
-                            const isAnalyzing = track.probe_status === 'pending' || track.probe_status === 'scanning';
-                            const analyzeProgress = Math.max(0, Math.min(100, Number(track.probe_progress ?? 0)));
+                        {episodeGroups.map((group) => {
+                            const isGroupedEpisode = isSeries && group.tracks.length > 1;
+                            const renderTrackRow = (track, { hideEpisodeBadge = false, nested = false } = {}) => {
+                                const isAnalyzing = track.probe_status === 'pending' || track.probe_status === 'scanning';
+                                const analyzeProgress = Math.max(0, Math.min(100, Number(track.probe_progress ?? 0)));
 
-                            return (
-                                <div
-                                    key={track.id}
-                                    className="bg-[#1f2830] flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
-                                >
-                                    <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
-                                        <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
-                                            {isSeries && track.episode_code && (
-                                                <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0 mt-0.5 sm:mt-0">
-                                                    <span className="font-bold text-[#f5c518] text-[11px]">
-                                                        {track.episode_code}
-                                                    </span>
-                                                </div>
-                                            )}
+                                return (
+                                    <div
+                                        key={track.id}
+                                        className={`${nested ? 'bg-[#161e24]/85 border border-[#2a343c]/50 hover:bg-[#1a242b]' : 'bg-[#1f2830] hover:bg-[#242e38]'} flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full transition-colors`}
+                                    >
+                                        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
+                                            <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                                                {!hideEpisodeBadge && isSeries && track.episode_code && (
+                                                    <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0 mt-0.5 sm:mt-0">
+                                                        <span className="font-bold text-[#f5c518] text-[11px]">
+                                                            {track.episode_code}
+                                                        </span>
+                                                    </div>
+                                                )}
                                             <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
                                                 <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
                                                     {track.audio_source_ref?.image_url && (
@@ -798,6 +939,34 @@ export default function MediaDetailPage() {
                                             ))}
                                         </div>
                                     )}
+                                </div>
+                                );
+                            };
+
+                            if (!isGroupedEpisode) {
+                                return renderTrackRow(group.tracks[0]);
+                            }
+
+                            return (
+                                <div
+                                    key={group.key}
+                                    className="bg-[#1f2830] border border-[#2a343c]/60 rounded-[14px] p-2.5 sm:p-3 flex flex-col gap-2"
+                                >
+                                    <div className="flex items-center justify-between gap-2 px-1">
+                                        <div className="flex items-center gap-2">
+                                            {group.episodeCode && (
+                                                <span className="bg-[#263038] px-[10px] py-[4px] rounded-[8px] font-bold text-[#f5c518] text-[11px]">
+                                                    {group.episodeCode}
+                                                </span>
+                                            )}
+                                            <span className="text-[11.5px] font-medium text-[#959ca3]">
+                                                {group.tracks.length} farklı ses kaynağı
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <div className="flex flex-col gap-2">
+                                        {group.tracks.map((track) => renderTrackRow(track, { hideEpisodeBadge: true, nested: true }))}
+                                    </div>
                                 </div>
                             );
                         })}
