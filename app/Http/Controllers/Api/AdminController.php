@@ -2647,7 +2647,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:'.($table === 'fps_profiles' ? 40 : 80), $uniqueRule],
             'file_label' => ['nullable', 'string', 'max:80'],
-            'filename_position' => ['nullable', 'string', 'in:after_year,after_codec,after_source'],
+            'filename_position' => ['nullable', 'string', 'in:after_title,after_year,after_bitrate,after_fps,after_channels,after_codec,after_source,after_tsi,none'],
             'matching_keys' => ['nullable'],
             'is_active' => ['nullable'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
@@ -2672,8 +2672,19 @@ class AdminController extends Controller
             $data['file_label'] = $fileLabel !== '' ? $fileLabel : null;
         }
         if ($table === 'audio_editions') {
+            $validPositions = [
+                'after_title',
+                'after_year',
+                'after_bitrate',
+                'after_fps',
+                'after_channels',
+                'after_codec',
+                'after_source',
+                'after_tsi',
+                'none',
+            ];
             $pos = trim((string) $request->input('filename_position', 'after_year'));
-            $data['filename_position'] = in_array($pos, ['after_year', 'after_codec', 'after_source'], true)
+            $data['filename_position'] = in_array($pos, $validPositions, true)
                 ? $pos
                 : 'after_year';
         }

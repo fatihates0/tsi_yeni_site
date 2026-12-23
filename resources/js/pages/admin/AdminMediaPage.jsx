@@ -268,8 +268,29 @@ export default function AdminMediaPage() {
 
     const previewCanonicalFileName = (media, editForm, fallbackFileName) => {
         if (!media) return fallbackFileName || '';
+        const selectedEditionObj = audioEditions.find((ed) => String(ed.id) === String(editForm.audio_edition_id));
+        const selectedEdition = selectedEditionObj?.name
+            || editForm.edition
+            || '';
+        const edToken = sanitizeDotToken(selectedEdition);
+        const validEdPos = [
+            'after_title',
+            'after_year',
+            'after_bitrate',
+            'after_fps',
+            'after_channels',
+            'after_codec',
+            'after_source',
+            'after_tsi',
+            'none',
+        ];
+        const edPos = validEdPos.includes(selectedEditionObj?.filename_position)
+            ? selectedEditionObj.filename_position
+            : 'after_year';
+
         const parts = [];
         parts.push(sanitizeDotToken(media.title || 'Audio') || 'Audio');
+        if (edToken && edPos === 'after_title') parts.push(edToken);
 
         const epRaw = editForm.episode_code || (editForm.season_number && editForm.episode_number
             ? `S${String(editForm.season_number).padStart(2, '0')}E${String(editForm.episode_number).padStart(2, '0')}`
@@ -284,30 +305,25 @@ export default function AdminMediaPage() {
             if (yMatch) parts.push(yMatch[1]);
         }
 
-        const selectedEditionObj = audioEditions.find((ed) => String(ed.id) === String(editForm.audio_edition_id));
-        const selectedEdition = selectedEditionObj?.name
-            || editForm.edition
-            || '';
-        const edToken = sanitizeDotToken(selectedEdition);
-        const edPos = ['after_year', 'after_codec', 'after_source'].includes(selectedEditionObj?.filename_position)
-            ? selectedEditionObj.filename_position
-            : 'after_year';
         if (edToken && edPos === 'after_year') parts.push(edToken);
 
         const brMatch = String(editForm.bitrate || '').match(/(\d+(?:\.\d+)?)/);
         if (brMatch && Number(brMatch[1]) > 0) parts.push(`${Math.round(Number(brMatch[1]))}Kbps`);
+        if (edToken && edPos === 'after_bitrate') parts.push(edToken);
 
         const selectedFps = fpsProfiles.find((f) => String(f.id) === String(editForm.fps_profile_id))?.name || editForm.fps || '';
         const fpsMatch = String(selectedFps).match(/(\d+(?:\.\d+)?)/);
         if (fpsMatch && Number(fpsMatch[1]) >= 20 && Number(fpsMatch[1]) <= 120) {
             parts.push(`${Math.floor(Number(fpsMatch[1]))}Fps`);
         }
+        if (edToken && edPos === 'after_fps') parts.push(edToken);
 
         const ch = String(editForm.channels || '');
         if (ch.includes('7.1') || ch.includes('8')) parts.push('8Ch');
         else if (ch.includes('5.1') || ch.includes('6')) parts.push('6Ch');
         else if (ch.includes('2.0') || /stereo/i.test(ch) || ch.includes('2')) parts.push('2Ch');
         else if (ch.includes('1.0') || /mono/i.test(ch) || ch.includes('1')) parts.push('1Ch');
+        if (edToken && edPos === 'after_channels') parts.push(edToken);
 
         const codecUp = String(editForm.codec || '').trim().toUpperCase();
         if (codecUp && codecUp !== '-') {
@@ -337,6 +353,7 @@ export default function AdminMediaPage() {
         if (edToken && edPos === 'after_source') parts.push(edToken);
 
         parts.push('TR', 'Audio', 'TSI');
+        if (edToken && edPos === 'after_tsi') parts.push(edToken);
         const ext = (String(fallbackFileName || '').split('.').pop() || 'ac3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'ac3';
         return `${parts.filter(Boolean).join('.')}.${ext}`;
     };

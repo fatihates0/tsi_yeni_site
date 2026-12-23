@@ -28,8 +28,26 @@ class AudioFileNamer
     ): string {
         $parts = [];
 
+        $editionToken = $this->sanitizeDotToken((string) $edition);
+        $validPositions = [
+            'after_title',
+            'after_year',
+            'after_bitrate',
+            'after_fps',
+            'after_channels',
+            'after_codec',
+            'after_source',
+            'after_tsi',
+            'none',
+        ];
+        $pos = in_array($editionPosition, $validPositions, true) ? $editionPosition : 'after_year';
+
         $imdbName = $this->sanitizeDotToken($media->title ?: 'Audio');
         $parts[] = $imdbName !== '' ? $imdbName : 'Audio';
+
+        if ($editionToken !== '' && $pos === 'after_title') {
+            $parts[] = $editionToken;
+        }
 
         $ep = $this->formatEpisodeCode($episodeCode);
         if ($media->type === 'series' || ($media->type === 'documentary' && $ep)) {
@@ -42,11 +60,6 @@ class AudioFileNamer
             }
         }
 
-        $editionToken = $this->sanitizeDotToken((string) $edition);
-        $pos = in_array($editionPosition, ['after_year', 'after_codec', 'after_source'], true)
-            ? $editionPosition
-            : 'after_year';
-
         if ($editionToken !== '' && $pos === 'after_year') {
             $parts[] = $editionToken;
         }
@@ -55,12 +68,24 @@ class AudioFileNamer
             $parts[] = $kbps;
         }
 
+        if ($editionToken !== '' && $pos === 'after_bitrate') {
+            $parts[] = $editionToken;
+        }
+
         if ($fpsToken = $this->formatFps($fps)) {
             $parts[] = $fpsToken;
         }
 
+        if ($editionToken !== '' && $pos === 'after_fps') {
+            $parts[] = $editionToken;
+        }
+
         if ($chToken = $this->formatChannels($channels)) {
             $parts[] = $chToken;
+        }
+
+        if ($editionToken !== '' && $pos === 'after_channels') {
+            $parts[] = $editionToken;
         }
 
         if ($fmtToken = $this->formatCodec($codec)) {
@@ -82,6 +107,10 @@ class AudioFileNamer
         $parts[] = 'TR';
         $parts[] = 'Audio';
         $parts[] = 'TSI';
+
+        if ($editionToken !== '' && $pos === 'after_tsi') {
+            $parts[] = $editionToken;
+        }
 
         $cleanExt = ltrim(strtolower(trim($ext)), '.');
         if ($cleanExt === '') {

@@ -370,9 +370,15 @@ export default function AdminSourcesPage() {
                                     onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
                                     className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                 >
+                                    <option value="after_title">Başlık sonrası (Örn: Titanic.Sürüm.1997...)</option>
                                     <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
+                                    <option value="after_bitrate">Bitrate sonrası (Örn: ...4239Kbps.Sürüm.23Fps...)</option>
+                                    <option value="after_fps">FPS sonrası (Örn: ...23Fps.Sürüm.8Ch...)</option>
+                                    <option value="after_channels">Kanal sonrası (Örn: ...8Ch.Sürüm.TrueHD.Atmos...)</option>
                                     <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
                                     <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
+                                    <option value="after_tsi">En sonda (Örn: ...TR.Audio.TSI.Sürüm.thd)</option>
+                                    <option value="none">Dosya isminde gösterme</option>
                                 </select>
                             </label>
                         )}
@@ -464,9 +470,15 @@ export default function AdminSourcesPage() {
                                     onChange={(e) => setForm({ ...form, filename_position: e.target.value })}
                                     className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                 >
+                                    <option value="after_title">Başlık sonrası (Örn: Titanic.Sürüm.1997...)</option>
                                     <option value="after_year">Yıl / Bölüm sonrası (Örn: ...1997.Sürüm.4239Kbps...)</option>
+                                    <option value="after_bitrate">Bitrate sonrası (Örn: ...4239Kbps.Sürüm.23Fps...)</option>
+                                    <option value="after_fps">FPS sonrası (Örn: ...23Fps.Sürüm.8Ch...)</option>
+                                    <option value="after_channels">Kanal sonrası (Örn: ...8Ch.Sürüm.TrueHD.Atmos...)</option>
                                     <option value="after_codec">Codec sonrası (Örn: ...TrueHD.Atmos.Sürüm.TVPlus...)</option>
                                     <option value="after_source">Ses kaynağı sonrası (Örn: ...TVPlus.Sürüm.TR.Audio.TSI...)</option>
+                                    <option value="after_tsi">En sonda (Örn: ...TR.Audio.TSI.Sürüm.thd)</option>
+                                    <option value="none">Dosya isminde gösterme</option>
                                 </select>
                             </label>
                         )}
