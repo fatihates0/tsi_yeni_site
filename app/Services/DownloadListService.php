@@ -61,8 +61,8 @@ class DownloadListService
     public function addSeason(User $user, int $mediaId, int $seasonNumber, ?string $ip = null): DownloadListItem
     {
         $media = MediaItem::where('status', 'published')->findOrFail($mediaId);
-        if ($media->type !== 'series') {
-            $this->abortJson(422, 'Sezon bazlı ekleme yalnızca diziler için kullanılabilir.');
+        if (! in_array($media->type, ['series', 'documentary'], true)) {
+            $this->abortJson(422, 'Sezon bazlı ekleme yalnızca diziler ve sezonlu belgeseller için kullanılabilir.');
         }
 
         $tracks = AudioTrack::with('subtitles')
@@ -407,7 +407,7 @@ class DownloadListService
 
         foreach ($tracks as $track) {
             $media = $track->mediaItem;
-            if ($media && $media->type === 'series') {
+            if ($media && ($media->type === 'series' || ($media->type === 'documentary' && $track->season_number))) {
                 $seriesIds[(int) $media->id] = true;
             } else {
                 $movieTrackCount++;
@@ -564,7 +564,7 @@ class DownloadListService
         if ($media?->release_year) {
             $base .= " ({$media->release_year})";
         }
-        if ($media?->type === 'series' && $track->season_number) {
+        if (($media?->type === 'series' || $media?->type === 'documentary') && $track->season_number) {
             return sprintf('%s/Sezon %02d', $base, $track->season_number);
         }
 

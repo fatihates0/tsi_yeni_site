@@ -160,7 +160,7 @@ class MediaDownloadService
             if ($media?->release_year) {
                 $folder .= " ({$media->release_year})";
             }
-            if ($media?->type === 'series' && $track->season_number) {
+            if ($media && ($media->type === 'series' || $media->type === 'documentary') && $track->season_number) {
                 $folder = sprintf('%s/Sezon %02d', $folder, $track->season_number);
             }
 

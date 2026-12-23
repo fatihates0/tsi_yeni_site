@@ -87,4 +87,24 @@ class SeasonZipSourceFilterTest extends TestCase
         ])->assertOk();
         $this->assertSame('dual-source-series_S01_TR_Pack.zip', $allRes->json('archive_name'));
     }
+
+    public function test_movie_cannot_add_season_to_download_list(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $movie = MediaItem::create([
+            'title' => 'Single Movie',
+            'slug' => 'single-movie',
+            'type' => 'movie',
+            'status' => 'published',
+            'imdb_id' => 'tt28756878',
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson('/api/download-list/items', [
+                'item_type' => 'season',
+                'media_item_id' => $movie->id,
+                'season_number' => 1,
+            ])
+            ->assertStatus(422);
+    }
 }
