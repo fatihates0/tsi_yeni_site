@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowRight, Clock, Download, Loader2, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { posterThumbUrl } from '../lib/posterUrl';
 import { useApp } from '../context/AppContext';
 
 export default function ConverterPage() {
@@ -270,7 +271,7 @@ export default function ConverterPage() {
                         <div className="flex items-start sm:items-center gap-3.5 sm:gap-[18px] flex-1 min-w-0">
                             {sourceTrack.media_item?.poster_url && (
                                 <img
-                                    src={sourceTrack.media_item.poster_url}
+                                    src={posterThumbUrl(sourceTrack.media_item.poster_url)}
                                     alt=""
                                     className="h-[80px] w-[56px] rounded-[10px] object-cover shrink-0"
                                 />

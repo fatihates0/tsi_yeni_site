@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { posterThumbUrl } from '../lib/posterUrl';
 import {
     FolderArchive,
     Trash2,
@@ -438,7 +439,7 @@ export default function DownloadListPage() {
                             <div className="flex items-center gap-3 min-w-0 flex-1">
                                 {item.poster_url ? (
                                     <img
-                                        src={item.poster_url}
+                                        src={posterThumbUrl(item.poster_url)}
                                         alt={item.media_title}
                                         className="w-[44px] h-[64px] object-cover rounded-[8px] shrink-0 bg-[#0e1518]"
                                     />

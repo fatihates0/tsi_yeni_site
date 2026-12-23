@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { posterThumbUrl } from '../lib/posterUrl';
 
 export default function AudioPackCard({ item }) {
     const detailPath = item.type === 'series' ? `/series/${item.slug}` : `/movie/${item.slug}`;
@@ -11,7 +12,7 @@ export default function AudioPackCard({ item }) {
         >
             <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60">
                 <img
-                    src={item.poster_url || '/assets/figma/84c0ec94d6e945da.png'}
+                    src={posterThumbUrl(item.poster_url) || '/assets/figma/84c0ec94d6e945da.png'}
                     alt={item.title}
                     className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />

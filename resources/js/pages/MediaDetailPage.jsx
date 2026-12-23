@@ -8,6 +8,7 @@ import MediaListPickerModal from '../components/MediaListPickerModal';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { api } from '../lib/api';
+import { posterThumbUrl } from '../lib/posterUrl';
 import { applySeoMeta, formatSeoTitle } from '../lib/seo';
 import { usePolling } from '../lib/usePolling';
 import NotFoundPage from './NotFoundPage';
@@ -396,7 +397,7 @@ export default function MediaDetailPage() {
                 >
                     <img
                         ref={posterRef}
-                        src={media.poster_url || media.backdrop_url}
+                        src={posterThumbUrl(media.poster_url || media.backdrop_url)}
                         alt={media.title}
                         className="size-full object-cover object-center"
                     />

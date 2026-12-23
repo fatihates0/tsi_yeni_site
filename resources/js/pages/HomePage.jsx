@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
+import { posterThumbUrl } from '../lib/posterUrl';
 import TrailerModal from '../components/TrailerModal';
 import { useApp } from '../context/AppContext';
 import { useMediaCache } from '../context/MediaCacheContext';
@@ -225,7 +226,7 @@ export default function HomePage() {
                             className="hero-peek-enter hidden lg:block absolute right-0 top-[40px] bottom-[40px] w-[188px] rounded-[18px] overflow-hidden cursor-pointer group z-0 transition-transform duration-300 hover:-translate-x-1"
                         >
                             <img
-                                src={thirdHero.poster_url || thirdHero.backdrop_url}
+                                src={posterThumbUrl(thirdHero.poster_url || thirdHero.backdrop_url)}
                                 alt={thirdHero.title}
                                 draggable={false}
                                 className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -246,7 +247,7 @@ export default function HomePage() {
                             }`}
                         >
                             <img
-                                src={nextHero.poster_url || nextHero.backdrop_url}
+                                src={posterThumbUrl(nextHero.poster_url || nextHero.backdrop_url)}
                                 alt={nextHero.title}
                                 draggable={false}
                                 className="absolute inset-0 size-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -453,7 +454,7 @@ export default function HomePage() {
                             title={`Sonraki: ${nextHero.title}`}
                         >
                             <img
-                                src={nextHero.poster_url}
+                                src={posterThumbUrl(nextHero.poster_url)}
                                 alt={nextHero.title}
                                 draggable={false}
                                 className="size-full object-cover group-hover:scale-105 transition-transform duration-300"

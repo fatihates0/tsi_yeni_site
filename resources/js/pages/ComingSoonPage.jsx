@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
+import { posterThumbUrl } from '../lib/posterUrl';
 
 const PER_PAGE = 16;
 
@@ -56,7 +57,7 @@ export default function ComingSoonPage() {
                                 <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60 group-hover:border-[#f5c518]/60 transition-colors">
                                     {item.poster_url ? (
                                         <img
-                                            src={item.poster_url}
+                                            src={posterThumbUrl(item.poster_url)}
                                             alt={item.title}
                                             className="size-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                                         />

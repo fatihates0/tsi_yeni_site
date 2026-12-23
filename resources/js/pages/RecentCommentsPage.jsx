@@ -4,6 +4,7 @@ import { MessageSquare, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
+import { posterThumbUrl } from '../lib/posterUrl';
 import { renderCommentBody } from '../lib/commentFormat';
 
 function formatCommentDate(iso) {
@@ -132,7 +133,7 @@ export default function RecentCommentsPage() {
                                     <Link to={mediaUrl} className="shrink-0 hidden sm:block">
                                         {media.poster_url ? (
                                             <img
-                                                src={media.poster_url}
+                                                src={posterThumbUrl(media.poster_url)}
                                                 alt={media.title}
                                                 className="w-[52px] h-[76px] rounded-[10px] object-cover border border-[#2a343c] hover:border-[#f5c518]/60 transition-colors"
                                             />

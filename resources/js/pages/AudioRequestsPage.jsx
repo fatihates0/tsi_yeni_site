@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { PlusCircle, Search, CheckCircle2, AlertCircle, ExternalLink, Loader2, Users } from 'lucide-react';
 import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
+import { posterThumbUrl } from '../lib/posterUrl';
 import { useApp } from '../context/AppContext';
 
 const STATUS_META = {
@@ -48,7 +49,7 @@ function RequestRow({ item, showJoin, joiningId, onJoin }) {
             <div className="flex items-center gap-3.5 min-w-0">
                 {item.poster_url ? (
                     <img
-                        src={item.poster_url}
+                        src={posterThumbUrl(item.poster_url)}
                         alt={item.title || item.imdb_id}
                         className="w-[38px] h-[54px] rounded-[6px] object-cover shrink-0 bg-[#0e1518]"
                     />
@@ -312,7 +313,7 @@ export default function AudioRequestsPage() {
                         <div className="flex items-center gap-3 min-w-0">
                             {checkResult.media.poster_url && (
                                 <img
-                                    src={checkResult.media.poster_url}
+                                    src={posterThumbUrl(checkResult.media.poster_url)}
                                     alt={checkResult.media.title}
                                     className="w-[44px] h-[64px] rounded-[8px] object-cover shrink-0"
                                 />
@@ -350,7 +351,7 @@ export default function AudioRequestsPage() {
                         <div className="flex items-center gap-3 min-w-0">
                             {checkResult.media?.poster_url ? (
                                 <img
-                                    src={checkResult.media.poster_url}
+                                    src={posterThumbUrl(checkResult.media.poster_url)}
                                     alt={checkResult.media.title}
                                     className="w-[44px] h-[64px] rounded-[8px] object-cover shrink-0"
                                 />

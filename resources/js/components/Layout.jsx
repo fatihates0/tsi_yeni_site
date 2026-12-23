@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { posterThumbUrl } from '../lib/posterUrl';
 import {
     ShieldCheck,
     Menu,
@@ -342,7 +343,7 @@ export default function Layout({ children }) {
                             className="group relative h-[108px] w-[212px] rounded-[14px] overflow-hidden shrink-0 border border-[#2a343c]/50 hover:border-[#f5c518]/50 transition-colors"
                         >
                             <img
-                                src={item.backdrop_url || item.poster_url || '/assets/figma/56ca3981c8fc24a9.png'}
+                                src={posterThumbUrl(item.backdrop_url || item.poster_url) || '/assets/figma/56ca3981c8fc24a9.png'}
                                 alt={item.title}
                                 className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
@@ -516,7 +517,7 @@ export default function Layout({ children }) {
                                                 className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#1f2830] transition-colors"
                                             >
                                                 <img
-                                                    src={item.poster_url || item.backdrop_url || '/assets/figma/56ca3981c8fc24a9.png'}
+                                                    src={posterThumbUrl(item.poster_url || item.backdrop_url) || '/assets/figma/56ca3981c8fc24a9.png'}
                                                     alt={item.title}
                                                     className="w-[36px] h-[52px] rounded-[6px] object-cover shrink-0 bg-[#0e1518]"
                                                 />
