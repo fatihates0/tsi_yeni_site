@@ -1,7 +1,29 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { api } from '../lib/api';
+import { api, getRecentApiError } from '../lib/api';
 
 const AppContext = createContext(null);
+const ERROR_LOG_STORAGE_KEY = 'tsi_admin_error_logs';
+const MAX_ERROR_LOGS = 50;
+
+function readStoredErrorLogs() {
+    if (typeof window === 'undefined') return [];
+    try {
+        const raw = window.sessionStorage.getItem(ERROR_LOG_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.slice(0, MAX_ERROR_LOGS) : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeStoredErrorLogs(logs) {
+    if (typeof window === 'undefined') return;
+    try {
+        window.sessionStorage.setItem(ERROR_LOG_STORAGE_KEY, JSON.stringify(logs.slice(0, MAX_ERROR_LOGS)));
+    } catch {
+        // ignore storage quota errors
+    }
+}
 
 function readInitialAuth() {
     if (typeof window === 'undefined') return { hasInitial: false, user: null };
@@ -19,13 +41,54 @@ export function AppProvider({ children }) {
     const [recentDownloads, setRecentDownloads] = useState([]);
     const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'movie' | 'series'
     const [toasts, setToasts] = useState([]);
+    const [errorLogs, setErrorLogs] = useState(readStoredErrorLogs);
 
-    const notify = useCallback((message, type = 'success') => {
+    const dismissErrorLog = useCallback((id) => {
+        setErrorLogs((prev) => {
+            const next = prev.filter((item) => item.id !== id);
+            writeStoredErrorLogs(next);
+            return next;
+        });
+    }, []);
+
+    const clearErrorLogs = useCallback(() => {
+        setErrorLogs([]);
+        writeStoredErrorLogs([]);
+    }, []);
+
+    const notify = useCallback((message, type = 'success', details = null) => {
         const id = Date.now() + Math.random();
-        setToasts((prev) => [...prev, { id, message, type }]);
+        const text = typeof message === 'string' && message.trim() ? message : 'Beklenmeyen bir hata oluştu.';
+        let mergedDetails = details && typeof details === 'object' ? { ...details } : null;
+
+        if (type === 'error') {
+            const recentApi = getRecentApiError();
+            if (recentApi) {
+                mergedDetails = {
+                    ...recentApi,
+                    ...(mergedDetails || {}),
+                };
+            }
+
+            const entry = {
+                id,
+                message: text,
+                timestamp: new Date().toISOString(),
+                path: typeof window !== 'undefined' ? window.location.pathname : '',
+                details: mergedDetails,
+            };
+
+            setErrorLogs((prev) => {
+                const next = [entry, ...prev].slice(0, MAX_ERROR_LOGS);
+                writeStoredErrorLogs(next);
+                return next;
+            });
+        }
+
+        setToasts((prev) => [...prev, { id, message: text, type, fileName: mergedDetails?.fileName || null }]);
         setTimeout(() => {
             setToasts((prev) => prev.filter((t) => t.id !== id));
-        }, 3800);
+        }, type === 'error' ? 5500 : 3800);
     }, []);
 
     const refreshUser = useCallback(async () => {
@@ -76,6 +139,9 @@ export function AppProvider({ children }) {
                 categoryFilter,
                 setCategoryFilter,
                 notify,
+                errorLogs,
+                dismissErrorLog,
+                clearErrorLogs,
             }}
         >
             {children}
@@ -96,7 +162,14 @@ export function AppProvider({ children }) {
                                     t.type === 'error' ? 'bg-[#ef4444]' : 'bg-[#f5c518]'
                                 }`}
                             />
-                            <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{t.message}</span>
+                            <div className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                <div>{t.message}</div>
+                                {t.type === 'error' && t.fileName && !t.message.includes(t.fileName) && (
+                                    <div className="mt-1 text-[11px] text-[#fca5a5]/80 font-normal truncate">
+                                        Dosya: {t.fileName}
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
                 ))}

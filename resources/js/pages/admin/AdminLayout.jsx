@@ -28,6 +28,11 @@ import {
     Mail,
     Megaphone,
     BookOpen,
+    AlertTriangle,
+    Copy,
+    Trash2,
+    FileText,
+    Check,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -104,12 +109,47 @@ function isNavItemActive(pathname, item) {
     return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 
+function formatFileSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '';
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${bytes} B`;
+}
+
+function formatErrorTime(iso) {
+    if (!iso) return '';
+    try {
+        return new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    } catch {
+        return '';
+    }
+}
+
 export default function AdminLayout({ children, title, subtitle }) {
-    const { user, authLoading } = useApp();
+    const { user, authLoading, errorLogs, dismissErrorLog, clearErrorLogs } = useApp();
     const { isSuperAdmin, roles, hasPermission, hasAnyPermission } = usePermission();
     const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
+    const [errorsOpen, setErrorsOpen] = useState(() => errorLogs.length > 0);
+    const [copiedErrorId, setCopiedErrorId] = useState(null);
+    const prevErrorCountRef = React.useRef(errorLogs.length);
     useEscapeKey(mobileOpen, () => setMobileOpen(false));
+
+    useEffect(() => {
+        if (errorLogs.length > prevErrorCountRef.current) {
+            setErrorsOpen(true);
+        }
+        prevErrorCountRef.current = errorLogs.length;
+    }, [errorLogs.length]);
+
+    const handleCopyError = (entry) => {
+        if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+        navigator.clipboard.writeText(JSON.stringify(entry, null, 2)).then(() => {
+            setCopiedErrorId(entry.id);
+            setTimeout(() => setCopiedErrorId((cur) => (cur === entry.id ? null : cur)), 1500);
+        }).catch(() => {});
+    };
     const [supportUnread, setSupportUnread] = useState(0);
     const [newAudioRequests, setNewAudioRequests] = useState(0);
     const [openGroups, setOpenGroups] = useState(() => {
@@ -409,34 +449,198 @@ export default function AdminLayout({ children, title, subtitle }) {
                         </div>
                     </div>
 
-                    <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
-                        <img
-                            src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
-                            alt=""
-                            className="size-[32px] rounded-full object-cover"
-                        />
-                        <div className="hidden sm:flex flex-col items-start">
-                            <span className="font-semibold text-[#f9f8ff] text-[12px]">{user?.name || 'Yuki R.'}</span>
-                            {isSuperAdmin ? (
-                                <span className="font-semibold text-[#f5c518] text-[10px]">Süper Yönetici</span>
-                            ) : roles?.length > 0 ? (
-                                <div className="flex items-center gap-1 flex-wrap">
-                                    {roles.slice(0, 2).map((role) => (
-                                        <span
-                                            key={role.id ?? role.slug ?? role.name}
-                                            className="font-medium text-[10px]"
-                                            style={{ color: role.color || '#f5c518' }}
-                                        >
-                                            {role.name}
-                                        </span>
-                                    ))}
-                                </div>
-                            ) : (
-                                <span className="font-medium text-[#959ca3] text-[10px]">Yönetici</span>
-                            )}
+                    <div className="flex items-center gap-2.5">
+                        {errorLogs.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => setErrorsOpen((prev) => !prev)}
+                                className="flex items-center gap-2 px-3 py-2 rounded-[14px] bg-[#2a161b] hover:bg-[#361b22] border border-[#ef4444]/40 text-[#fca5a5] text-[12px] font-semibold transition-colors"
+                                title="Hata kayıtlarını göster/gizle"
+                            >
+                                <AlertTriangle className="size-4 text-[#ef4444] shrink-0" />
+                                <span>Hatalar ({errorLogs.length})</span>
+                                <ChevronDown className={`size-3.5 transition-transform ${errorsOpen ? 'rotate-180' : ''}`} />
+                            </button>
+                        )}
+
+                        <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
+                            <img
+                                src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                alt=""
+                                className="size-[32px] rounded-full object-cover"
+                            />
+                            <div className="hidden sm:flex flex-col items-start">
+                                <span className="font-semibold text-[#f9f8ff] text-[12px]">{user?.name || 'Yuki R.'}</span>
+                                {isSuperAdmin ? (
+                                    <span className="font-semibold text-[#f5c518] text-[10px]">Süper Yönetici</span>
+                                ) : roles?.length > 0 ? (
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                        {roles.slice(0, 2).map((role) => (
+                                            <span
+                                                key={role.id ?? role.slug ?? role.name}
+                                                className="font-medium text-[10px]"
+                                                style={{ color: role.color || '#f5c518' }}
+                                            >
+                                                {role.name}
+                                            </span>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <span className="font-medium text-[#959ca3] text-[10px]">Yönetici</span>
+                                )}
+                            </div>
                         </div>
                     </div>
                 </header>
+
+                {errorLogs.length > 0 && errorsOpen && (
+                    <section className="bg-[#1a1215] border border-[#ef4444]/35 rounded-[18px] p-4 flex flex-col gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <AlertTriangle className="size-4 text-[#ef4444] shrink-0" />
+                                <h2 className="text-[14px] font-bold text-[#fca5a5]">
+                                    Detaylı Hata Kayıtları ({errorLogs.length})
+                                </h2>
+                                <span className="text-[11px] text-[#959ca3]">
+                                    Gözden kaçmaması için bu oturumdaki tüm hata bildirimleri burada saklanır.
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={clearErrorLogs}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[10px] bg-[#2a161b] hover:bg-[#3a1d24] border border-[#ef4444]/30 text-[#fca5a5] text-[11px] font-semibold transition-colors"
+                                >
+                                    <Trash2 className="size-3.5" />
+                                    Tümünü Temizle
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setErrorsOpen(false)}
+                                    className="inline-flex items-center justify-center size-7 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
+                                    title="Paneli Küçült"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-2 max-h-[340px] overflow-y-auto pr-1">
+                            {errorLogs.map((entry) => {
+                                const d = entry.details || {};
+                                const validationList = d.validationErrors && typeof d.validationErrors === 'object'
+                                    ? Object.entries(d.validationErrors).flatMap(([field, msgs]) =>
+                                        (Array.isArray(msgs) ? msgs : [msgs]).map((m) => `${field}: ${m}`)
+                                    )
+                                    : [];
+
+                                return (
+                                    <div
+                                        key={entry.id}
+                                        className="bg-[#12171c] border border-[#ef4444]/25 rounded-[12px] p-3 flex flex-col gap-2 text-[12px]"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                                <span className="text-[11px] font-mono text-[#959ca3] bg-[#1f2830] px-1.5 py-0.5 rounded-[6px]">
+                                                    {formatErrorTime(entry.timestamp)}
+                                                </span>
+                                                {d.status !== undefined && d.status !== null && (
+                                                    <span className="text-[11px] font-mono font-semibold text-[#fca5a5] bg-[#ef4444]/15 border border-[#ef4444]/30 px-1.5 py-0.5 rounded-[6px]">
+                                                        {d.status === 0 ? 'AĞ HATASI' : `HTTP ${d.status}`}
+                                                    </span>
+                                                )}
+                                                {d.stage && (
+                                                    <span className="text-[11px] font-medium text-[#f5c518] bg-[#f5c518]/10 border border-[#f5c518]/25 px-1.5 py-0.5 rounded-[6px]">
+                                                        {d.stage}
+                                                    </span>
+                                                )}
+                                                {entry.path && (
+                                                    <span className="text-[11px] font-mono text-[#959ca3]">
+                                                        {entry.path}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleCopyError(entry)}
+                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[11px] transition-colors"
+                                                    title="Hata detayını kopyala"
+                                                >
+                                                    {copiedErrorId === entry.id ? (
+                                                        <>
+                                                            <Check className="size-3 text-[#4ade80]" />
+                                                            <span className="text-[#4ade80]">Kopyalandı</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Copy className="size-3" />
+                                                            <span>Kopyala</span>
+                                                        </>
+                                                    )}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => dismissErrorLog(entry.id)}
+                                                    className="inline-flex items-center justify-center size-6 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] transition-colors"
+                                                    title="Kayıttan kaldır"
+                                                >
+                                                    <X className="size-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div className="text-[#fca5a5] font-semibold break-words [overflow-wrap:anywhere]">
+                                            {entry.message}
+                                        </div>
+
+                                        {(d.fileName || d.mediaTitle || d.url || (d.rawMessage && d.rawMessage !== entry.message) || validationList.length > 0) && (
+                                            <div className="flex flex-col gap-1 pt-1.5 border-t border-[#2a343c]/60 text-[11px] text-[#cbd5e1]">
+                                                {d.fileName && (
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <FileText className="size-3.5 text-[#f5c518] shrink-0" />
+                                                        <span className="text-[#959ca3]">Dosya:</span>
+                                                        <span className="font-mono text-[#f9f8ff] break-all">{d.fileName}</span>
+                                                        {d.fileSize > 0 && (
+                                                            <span className="text-[#959ca3]">({formatFileSize(d.fileSize)})</span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                                {d.mediaTitle && (
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="text-[#959ca3]">İçerik:</span>
+                                                        <span className="text-[#f9f8ff] font-medium">{d.mediaTitle}</span>
+                                                        {d.mediaId && <span className="text-[#959ca3] font-mono">#{d.mediaId}</span>}
+                                                    </div>
+                                                )}
+                                                {d.url && (
+                                                    <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                                                        <span className="text-[#959ca3]">İstek:</span>
+                                                        <span className="text-[#93c5fd]">{d.method || 'API'}</span>
+                                                        <span className="text-[#cbd5e1] break-all">{d.url}</span>
+                                                    </div>
+                                                )}
+                                                {d.rawMessage && d.rawMessage !== entry.message && (
+                                                    <div className="font-mono text-[11px] text-[#fca5a5]/85 break-words [overflow-wrap:anywhere]">
+                                                        <span className="text-[#959ca3]">Ham Mesaj: </span>
+                                                        {d.rawMessage}
+                                                    </div>
+                                                )}
+                                                {validationList.length > 0 && (
+                                                    <ul className="list-disc list-inside text-[#fca5a5]/90 space-y-0.5">
+                                                        {validationList.map((v, idx) => (
+                                                            <li key={idx} className="break-words [overflow-wrap:anywhere]">{v}</li>
+                                                        ))}
+                                                    </ul>
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )}
 
                 {children}
             </main>

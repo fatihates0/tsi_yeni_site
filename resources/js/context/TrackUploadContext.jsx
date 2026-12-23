@@ -51,15 +51,19 @@ export function TrackUploadProvider({ children }) {
         setStatusText('');
 
         let succeeded = false;
+        let currentFile = null;
+        let currentStage = '';
         try {
             let audioCount = 0;
             for (let i = 0; i < files.length; i++) {
                 if (controller.signal.aborted) break;
                 const file = files[i];
+                currentFile = file;
                 const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
                 const extension = file.name.split('.').pop().toLowerCase();
 
                 if ((media.type === 'series' || media.type === 'documentary') && subtitleExtensions.includes(extension)) {
+                    currentStage = 'Altyazı yükleme';
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setStatusText(`${prefix}${file.name}`);
@@ -75,16 +79,19 @@ export function TrackUploadProvider({ children }) {
                     continue;
                 }
 
+                currentStage = 'Yükleme izni (presign)';
                 const presign = await api.post(`/admin/media/${media.id}/tracks/presign`, {
                     file_name: file.name,
                 });
 
                 if (presign.mode === 's3_direct' || presign.mode === 'gateway_direct') {
+                    currentStage = presign.mode === 's3_direct' ? 'S3/RustFS doğrudan yükleme' : 'Gateway doğrudan yükleme';
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setStatusText(`${prefix}${file.name}`);
                     await api.putToUrl(presign.upload_url, file, applyProgress, controller.signal);
 
+                    currentStage = 'Gateway analiz tamamlama';
                     setStatusText('Gateway sunucusunda analiz başlatılıyor');
                     const completePayload = {
                         path: presign.path,
@@ -102,6 +109,7 @@ export function TrackUploadProvider({ children }) {
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
                 } else {
+                    currentStage = 'Parçalı yükleme (chunk)';
                     const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 12)}`;
                     activeUploadIdRef.current = uploadId;
                     const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
@@ -156,6 +164,7 @@ export function TrackUploadProvider({ children }) {
 
                     if (controller.signal.aborted) break;
 
+                    currentStage = 'Parçaları birleştirme (finish)';
                     setStatusText(`${prefix}${file.name}`);
                     const finishPayload = {
                         upload_id: uploadId,
@@ -188,7 +197,16 @@ export function TrackUploadProvider({ children }) {
             if (err?.name === 'AbortError') {
                 notify('Yükleme iptal edildi.');
             } else {
-                notify(err.message, 'error');
+                const msg = err?.message || 'Dosya yüklenirken beklenmeyen bir hata oluştu.';
+                const displayMsg = currentFile?.name ? `${currentFile.name}: ${msg}` : msg;
+                notify(displayMsg, 'error', {
+                    ...(err?.meta || {}),
+                    fileName: currentFile?.name || err?.meta?.fileName,
+                    fileSize: currentFile?.size ?? err?.meta?.fileSize,
+                    mediaId: media.id,
+                    mediaTitle: media.title,
+                    stage: currentStage || undefined,
+                });
             }
         } finally {
             abortRef.current = null;

@@ -13,6 +13,51 @@ const MODEL_NOT_FOUND_MAP = {
     GatewayServer: 'Gateway sunucusu bulunamadı.',
 };
 
+let lastApiErrorMeta = null;
+
+function recordApiError(meta) {
+    lastApiErrorMeta = {
+        ...meta,
+        timestamp: Date.now(),
+    };
+    return lastApiErrorMeta;
+}
+
+export function getRecentApiError(maxAgeMs = 3000) {
+    if (!lastApiErrorMeta) return null;
+    if (Date.now() - lastApiErrorMeta.timestamp > maxAgeMs) return null;
+    return lastApiErrorMeta;
+}
+
+function extractFormDataFileMeta(formData) {
+    if (!(formData instanceof FormData)) return {};
+    const names = [];
+    let totalSize = 0;
+    const explicitName = formData.get('file_name');
+
+    for (const [, value] of formData.entries()) {
+        if (typeof File !== 'undefined' && value instanceof File) {
+            const name = explicitName && /\.part\d+$/i.test(value.name) ? String(explicitName) : value.name;
+            if (name && !names.includes(name)) {
+                names.push(name);
+            }
+            if (Number.isFinite(value.size)) {
+                totalSize += value.size;
+            }
+        }
+    }
+
+    if (names.length === 0 && explicitName) {
+        names.push(String(explicitName));
+    }
+
+    return {
+        ...(names.length === 1 ? { fileName: names[0] } : {}),
+        ...(names.length > 1 ? { fileName: `${names[0]} (+${names.length - 1} dosya)`, fileNames: names } : {}),
+        ...(totalSize > 0 ? { fileSize: totalSize } : {}),
+    };
+}
+
 function normalizeApiErrorMessage(rawMessage, status, data = {}) {
     if (status === 419) {
         return 'Oturum güvenlik anahtarı süresi doldu. Lütfen sayfayı yenileyin.';
@@ -103,10 +148,18 @@ export async function apiRequest(url, options = {}) {
             headers,
         });
     } catch (err) {
-        if (err?.name === 'AbortError') {
-            throw new Error('İstek zaman aşımına uğradı. Değişiklikler arka planda işlenmiş olabilir, sayfayı yenileyip kontrol edin.');
-        }
-        throw new Error('Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.');
+        const message =
+            err?.name === 'AbortError'
+                ? 'İstek zaman aşımına uğradı. Değişiklikler arka planda işlenmiş olabilir, sayfayı yenileyip kontrol edin.'
+                : 'Sunucuya bağlanılamadı. İnternet bağlantınızı kontrol edin.';
+        const error = new Error(message);
+        error.meta = recordApiError({
+            url: `/api${url}`,
+            method: (options.method || 'GET').toUpperCase(),
+            status: 0,
+            rawMessage: err?.message || message,
+        });
+        throw error;
     } finally {
         if (timeoutId) clearTimeout(timeoutId);
     }
@@ -121,6 +174,13 @@ export async function apiRequest(url, options = {}) {
         const error = new Error(message);
         error.status = res.status;
         error.data = data;
+        error.meta = recordApiError({
+            url: `/api${url}`,
+            method: (options.method || 'GET').toUpperCase(),
+            status: res.status,
+            rawMessage: typeof data?.message === 'string' ? data.message : undefined,
+            validationErrors: data?.errors && typeof data.errors === 'object' ? data.errors : undefined,
+        });
         throw error;
     }
 
@@ -209,6 +269,8 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0, signal =
 
         const cleanup = () => signal?.removeEventListener('abort', onAbort);
 
+        const fileMeta = extractFormDataFileMeta(formData);
+
         xhr.onload = () => {
             cleanup();
             let data = {};
@@ -229,6 +291,14 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0, signal =
                 const error = new Error(message);
                 error.status = xhr.status;
                 error.data = data;
+                error.meta = recordApiError({
+                    url: `/api${url}`,
+                    method: 'UPLOAD',
+                    status: xhr.status,
+                    rawMessage: typeof data?.message === 'string' ? data.message : undefined,
+                    validationErrors: data?.errors && typeof data.errors === 'object' ? data.errors : undefined,
+                    ...fileMeta,
+                });
                 reject(error);
             }
         };
@@ -241,7 +311,14 @@ export function apiUpload(url, formData, onProgress, fallbackTotal = 0, signal =
         };
         xhr.onerror = () => {
             cleanup();
-            reject(new Error('Ağ hatası nedeniyle yükleme tamamlanamadı.'));
+            const error = new Error('Ağ hatası nedeniyle yükleme tamamlanamadı.');
+            error.meta = recordApiError({
+                url: `/api${url}`,
+                method: 'UPLOAD',
+                status: 0,
+                ...fileMeta,
+            });
+            reject(error);
         };
         xhr.send(formData);
     });
@@ -267,12 +344,25 @@ export function apiPutToUrl(url, file, onProgress, signal = null) {
 
         const cleanup = () => signal?.removeEventListener('abort', onAbort);
 
+        const cleanUrl = typeof url === 'string' ? url.split('?')[0] : '';
+        const fileMeta = file ? { fileName: file.name, fileSize: file.size } : {};
+
         xhr.onload = () => {
             cleanup();
             if (xhr.status >= 200 && xhr.status < 300) {
                 resolve();
             } else {
-                reject(new Error(`S3/RustFS doğrudan yükleme hatası (HTTP ${xhr.status}).`));
+                const message = `S3/RustFS doğrudan yükleme hatası (HTTP ${xhr.status}).`;
+                const error = new Error(message);
+                error.status = xhr.status;
+                error.meta = recordApiError({
+                    url: cleanUrl,
+                    method: 'PUT',
+                    status: xhr.status,
+                    rawMessage: xhr.responseText ? String(xhr.responseText).slice(0, 300) : undefined,
+                    ...fileMeta,
+                });
+                reject(error);
             }
         };
 
@@ -284,7 +374,14 @@ export function apiPutToUrl(url, file, onProgress, signal = null) {
         };
         xhr.onerror = () => {
             cleanup();
-            reject(new Error('S3/RustFS doğrudan yükleme başarısız (CORS ayarını kontrol edin).'));
+            const error = new Error('S3/RustFS doğrudan yükleme başarısız (CORS ayarını kontrol edin).');
+            error.meta = recordApiError({
+                url: cleanUrl,
+                method: 'PUT',
+                status: 0,
+                ...fileMeta,
+            });
+            reject(error);
         };
         xhr.send(file);
     });
