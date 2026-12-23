@@ -59,7 +59,7 @@ export function TrackUploadProvider({ children }) {
                 const prefix = files.length > 1 ? `[${i + 1}/${files.length}] ` : '';
                 const extension = file.name.split('.').pop().toLowerCase();
 
-                if (media.type === 'series' && subtitleExtensions.includes(extension)) {
+                if ((media.type === 'series' || media.type === 'documentary') && subtitleExtensions.includes(extension)) {
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setStatusText(`${prefix}${file.name}`);

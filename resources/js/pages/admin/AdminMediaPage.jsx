@@ -1525,7 +1525,7 @@ export default function AdminMediaPage() {
             {/* Tracks / Episodes Modal */}
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
                 const allTracks = tracksModalItem.tracks || [];
-                const isSeries = tracksModalItem.type === 'series';
+                const isSeries = tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary';
                 const uploadExtensions = isSeries
                     ? [...new Set([...allowedExtensions, ...subtitleExtensions])]
                     : allowedExtensions;

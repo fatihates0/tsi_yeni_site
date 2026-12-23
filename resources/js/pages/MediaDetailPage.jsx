@@ -178,7 +178,7 @@ export default function MediaDetailPage() {
                 const count = (res.data || []).filter((l) => l.contains_media).length;
                 setUserListCount(count);
             })
-            .catch(() => {});
+            .catch(() => { });
         return () => { active = false; };
     }, [user?.id, media?.id]);
 
@@ -390,7 +390,7 @@ export default function MediaDetailPage() {
                 <div className="flex flex-col gap-[12px] w-full">
                     <div className="flex items-center justify-between gap-2">
                         <h2 className="font-semibold text-[#f9f8ff] text-[16px]">
-                            {isSeries ? 'Seslendirme & Oyuncu Kadrosu' : 'Oyuncu Kadrosu'}
+                            Oyuncu Kadrosu
                         </h2>
                         <div className="flex items-center gap-2">
                             <span className="text-[12px] text-[#959ca3] mr-1">{castList.length} oyuncu</span>
@@ -480,11 +480,10 @@ export default function MediaDetailPage() {
                                 type="button"
                                 onClick={() => toggleSeason(media.id, selectedSeason)}
                                 title={isSeasonInList(media.id, selectedSeason) ? 'İndirme listesinden çıkar' : 'Sezonu indirme listesine ekle'}
-                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer ${
-                                    isSeasonInList(media.id, selectedSeason)
+                                className={`px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-[20px] text-[12px] sm:text-[13px] font-medium whitespace-nowrap inline-flex items-center gap-1.5 transition cursor-pointer ${isSeasonInList(media.id, selectedSeason)
                                         ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/40'
                                         : 'bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 hover:bg-[#f5c518]/25'
-                                }`}
+                                    }`}
                             >
                                 {isSeasonInList(media.id, selectedSeason) ? (
                                     <>
@@ -525,282 +524,281 @@ export default function MediaDetailPage() {
                             const analyzeProgress = Math.max(0, Math.min(100, Number(track.probe_progress ?? 0)));
 
                             return (
-                            <div
-                                key={track.id}
-                                className="bg-[#1f2830] flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
-                            >
-                                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
-                                    <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
-                                        {isSeries && track.episode_code && (
-                                            <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0 mt-0.5 sm:mt-0">
-                                                <span className="font-bold text-[#f5c518] text-[11px]">
-                                                    {track.episode_code}
-                                                </span>
-                                            </div>
-                                        )}
-                                        <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
-                                    <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
-                                        {track.audio_source_ref?.image_url && (
-                                            track.audio_source_ref.bg_color ? (
-                                                <span
-                                                    style={{ backgroundColor: track.audio_source_ref.bg_color }}
-                                                    className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
-                                                >
-                                                    <img
-                                                        src={track.audio_source_ref.image_url}
-                                                        alt={track.audio_source || ''}
-                                                        className="h-3.5 w-auto max-w-[48px] object-contain"
-                                                    />
-                                                </span>
-                                            ) : (
-                                                <img
-                                                    src={track.audio_source_ref.image_url}
-                                                    alt={track.audio_source || ''}
-                                                    className="h-4 w-auto max-w-[48px] object-contain shrink-0"
-                                                />
-                                            )
-                                        )}
-                                        <span className="truncate">
-                                            {isAnalyzing
-                                                ? (track.file_name || track.title || 'Ses Dosyası')
-                                                : `${!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}${track.codec || track.title}`}
-                                        </span>
-                                        {track.audio_edition_ref?.image_url ? (
-                                            <img
-                                                src={track.audio_edition_ref.image_url}
-                                                alt={track.edition || ''}
-                                                className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                            />
-                                        ) : track.edition ? (
-                                            <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
-                                                {track.edition}
-                                            </span>
-                                        ) : null}
-                                    </p>
-                                    {isAnalyzing ? (
-                                        <div className="flex items-center gap-2.5 mt-0.5 max-w-md">
-                                            <div className="flex-1 bg-[#263038] h-[6px] rounded-[3px] overflow-hidden">
-                                                <div
-                                                    className="bg-[#f5c518] h-full rounded-[3px] transition-all duration-300"
-                                                    style={{ width: `${analyzeProgress}%` }}
-                                                />
-                                            </div>
-                                            <span className="text-[11px] font-semibold text-[#f5c518] tabular-nums shrink-0">
-                                                %{analyzeProgress}
-                                            </span>
-                                            {track.probe_stage && (
-                                                <span className="text-[11px] text-[#959ca3] truncate hidden sm:inline">
-                                                    {track.probe_stage}
-                                                </span>
-                                            )}
-                                        </div>
-                                    ) : (
-                                    <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
-                                        {track.source_release && (
-                                            <span className="text-[#f5c518] font-medium">
-                                                {track.source_release}
-                                            </span>
-                                        )}
-                                        {[
-                                            track.codec ? (
-                                                <span>
-                                                    Codec: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.codec}</strong>
-                                                </span>
-                                            ) : null,
-                                            track.bitrate ? (
-                                                <span>
-                                                    Bitrate: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.bitrate}</strong>
-                                                </span>
-                                            ) : null,
-                                            track.fps ? (
-                                                <span className="inline-flex items-center gap-1">
-                                                    {track.fps_profile_ref?.image_url && (
-                                                        <img
-                                                            src={track.fps_profile_ref.image_url}
-                                                            alt={track.fps}
-                                                            className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
-                                                        />
-                                                    )}
-                                                    <span>
-                                                        Fps: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.fps}</strong>
+                                <div
+                                    key={track.id}
+                                    className="bg-[#1f2830] flex flex-col gap-2.5 px-3 sm:px-[14px] py-3 sm:py-[10px] rounded-[12px] w-full hover:bg-[#242e38] transition-colors"
+                                >
+                                    <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full">
+                                        <div className="flex items-start sm:items-center gap-3 flex-1 min-w-0">
+                                            {isSeries && track.episode_code && (
+                                                <div className="bg-[#263038] px-[10px] py-[5px] rounded-[8px] shrink-0 mt-0.5 sm:mt-0">
+                                                    <span className="font-bold text-[#f5c518] text-[11px]">
+                                                        {track.episode_code}
                                                     </span>
-                                                </span>
-                                            ) : null,
-                                            track.channels ? (
-                                                <span>
-                                                    Kanal: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.channels}</strong>
-                                                </span>
-                                            ) : null,
-                                            (track.duration_text || track.duration_minutes) ? (
-                                                <span>
-                                                    Süre: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.duration_text || `${track.duration_minutes} dk`}</strong>
-                                                </span>
-                                            ) : null,
-                                            track.file_size_text ? (
-                                                <span>
-                                                    Boyut: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.file_size_text}</strong>
-                                                </span>
-                                            ) : null,
-                                            track.rip_group ? (
-                                                <span>
-                                                    Uyumlu Sürüm: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.rip_group}</strong>
-                                                </span>
-                                            ) : null,
-                                        ]
-                                            .filter(Boolean)
-                                            .map((item, idx) => (
-                                                <React.Fragment key={idx}>
-                                                    {(idx > 0 || track.source_release) && (
-                                                        <span className="text-[#4b5563]">•</span>
-                                                    )}
-                                                    <span>{item}</span>
-                                                </React.Fragment>
-                                            ))}
-                                        {isSeries && track.imdb_rating && (
-                                            <>
-                                                <span className="text-[#4b5563]">•</span>
-                                                <span className="text-[#f5c518] font-semibold">
-                                                    IMDb ★ {Number(track.imdb_rating).toFixed(1)}
-                                                </span>
-                                            </>
-                                        )}
-                                    </p>
-                                    )}
-                                    </div>
-                                    </div>
-                                    {isAnalyzing ? null : track.is_renaming ? (
-                                        <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
-                                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#38bdf8]/15 border border-[#38bdf8]/30 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap">
-                                                <Loader2 className="size-3 animate-spin" />
-                                                Dosya güncelleniyor...
-                                            </span>
-                                        </div>
-                                    ) : track.can_download === false ? (
-                                        <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <button
-                                                    type="button"
-                                                    disabled
-                                                    className="bg-[#2a343c]/60 px-[12px] py-[6px] rounded-[10px] font-medium text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
-                                                >
-                                                    Format Dönüştür
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled
-                                                    className="bg-[#2a343c]/60 px-[14px] py-[6px] rounded-[10px] font-bold text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
-                                                >
-                                                    İndir
-                                                </button>
-                                            </div>
-                                            <Link
-                                                to="/vip"
-                                                className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap text-right"
-                                            >
-                                                Lütfen VIP üyelik alınız
-                                            </Link>
-                                        </div>
-                                    ) : (
-                                        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
-                                            {user ? (
-                                                <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518] sm:order-last">
-                                                    Sorun bildir
-                                                </Link>
-                                            ) : <span className="sm:hidden" />}
-                                            <div className="flex items-center gap-2 ml-auto sm:ml-0">
-                                                {user && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => toggleTrack(track.id)}
-                                                        title={isTrackInList(track.id) ? 'İndirme listesinden çıkar' : 'İndirme listesine ekle'}
-                                                        className={`px-[10px] py-[6px] rounded-[10px] font-medium text-[11px] shrink-0 transition-colors inline-flex items-center gap-1 cursor-pointer ${
-                                                            isTrackInList(track.id)
-                                                                ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/30'
-                                                                : 'bg-[#2a343c] hover:bg-[#35424c] text-[#f9f8ff]'
-                                                        }`}
-                                                    >
-                                                        {isTrackInList(track.id) ? (
-                                                            <>
-                                                                <Check className="size-3" />
-                                                                Listede
-                                                            </>
+                                                </div>
+                                            )}
+                                            <div className="flex-1 min-w-0 flex flex-col gap-[4px]">
+                                                <p className="font-semibold text-[#f9f8ff] text-[13px] truncate flex items-center gap-1.5">
+                                                    {track.audio_source_ref?.image_url && (
+                                                        track.audio_source_ref.bg_color ? (
+                                                            <span
+                                                                style={{ backgroundColor: track.audio_source_ref.bg_color }}
+                                                                className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                                            >
+                                                                <img
+                                                                    src={track.audio_source_ref.image_url}
+                                                                    alt={track.audio_source || ''}
+                                                                    className="h-3.5 w-auto max-w-[48px] object-contain"
+                                                                />
+                                                            </span>
                                                         ) : (
+                                                            <img
+                                                                src={track.audio_source_ref.image_url}
+                                                                alt={track.audio_source || ''}
+                                                                className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                                                            />
+                                                        )
+                                                    )}
+                                                    <span className="truncate">
+                                                        {isAnalyzing
+                                                            ? (track.file_name || track.title || 'Ses Dosyası')
+                                                            : `${!track.audio_source_ref?.image_url && track.audio_source ? `${track.audio_source} - ` : ''}${track.codec || track.title}`}
+                                                    </span>
+                                                    {track.audio_edition_ref?.image_url ? (
+                                                        <img
+                                                            src={track.audio_edition_ref.image_url}
+                                                            alt={track.edition || ''}
+                                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                                        />
+                                                    ) : track.edition ? (
+                                                        <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                                            {track.edition}
+                                                        </span>
+                                                    ) : null}
+                                                </p>
+                                                {isAnalyzing ? (
+                                                    <div className="flex items-center gap-2.5 mt-0.5 max-w-md">
+                                                        <div className="flex-1 bg-[#263038] h-[6px] rounded-[3px] overflow-hidden">
+                                                            <div
+                                                                className="bg-[#f5c518] h-full rounded-[3px] transition-all duration-300"
+                                                                style={{ width: `${analyzeProgress}%` }}
+                                                            />
+                                                        </div>
+                                                        <span className="text-[11px] font-semibold text-[#f5c518] tabular-nums shrink-0">
+                                                            %{analyzeProgress}
+                                                        </span>
+                                                        {track.probe_stage && (
+                                                            <span className="text-[11px] text-[#959ca3] truncate hidden sm:inline">
+                                                                {track.probe_stage}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <p className="text-[#959ca3] text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-relaxed">
+                                                        {track.source_release && (
+                                                            <span className="text-[#f5c518] font-medium">
+                                                                {track.source_release}
+                                                            </span>
+                                                        )}
+                                                        {[
+                                                            track.codec ? (
+                                                                <span>
+                                                                    Codec: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.codec}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                            track.bitrate ? (
+                                                                <span>
+                                                                    Bitrate: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.bitrate}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                            track.fps ? (
+                                                                <span className="inline-flex items-center gap-1">
+                                                                    {track.fps_profile_ref?.image_url && (
+                                                                        <img
+                                                                            src={track.fps_profile_ref.image_url}
+                                                                            alt={track.fps}
+                                                                            className="h-3.5 w-auto max-w-[36px] object-contain shrink-0"
+                                                                        />
+                                                                    )}
+                                                                    <span>
+                                                                        Fps: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.fps}</strong>
+                                                                    </span>
+                                                                </span>
+                                                            ) : null,
+                                                            track.channels ? (
+                                                                <span>
+                                                                    Kanal: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.channels}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                            (track.duration_text || track.duration_minutes) ? (
+                                                                <span>
+                                                                    Süre: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.duration_text || `${track.duration_minutes} dk`}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                            track.file_size_text ? (
+                                                                <span>
+                                                                    Boyut: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.file_size_text}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                            track.rip_group ? (
+                                                                <span>
+                                                                    Uyumlu Sürüm: <strong style={{ fontWeight: 900 }} className="text-[#f9f8ff]">{track.rip_group}</strong>
+                                                                </span>
+                                                            ) : null,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .map((item, idx) => (
+                                                                <React.Fragment key={idx}>
+                                                                    {(idx > 0 || track.source_release) && (
+                                                                        <span className="text-[#4b5563]">•</span>
+                                                                    )}
+                                                                    <span>{item}</span>
+                                                                </React.Fragment>
+                                                            ))}
+                                                        {isSeries && track.imdb_rating && (
                                                             <>
-                                                                <ListPlus className="size-3" />
-                                                                Listeye Ekle
+                                                                <span className="text-[#4b5563]">•</span>
+                                                                <span className="text-[#f5c518] font-semibold">
+                                                                    IMDb ★ {Number(track.imdb_rating).toFixed(1)}
+                                                                </span>
                                                             </>
                                                         )}
-                                                    </button>
+                                                    </p>
                                                 )}
-                                                <button
-                                                    onClick={() => handleConvertTrack(track)}
-                                                    className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
-                                                >
-                                                    Format Dönüştür
-                                                </button>
-                                                <a
-                                                    href={user ? `/api/tracks/${track.id}/stream` : '/login'}
-                                                    download={user ? track.file_name || undefined : undefined}
-                                                    onClick={(e) => {
-                                                        if (!user) {
-                                                            return;
-                                                        }
-                                                        e.preventDefault();
-                                                        handleTrackDownload(track);
-                                                    }}
-                                                    className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all inline-flex items-center justify-center"
-                                                >
-                                                    İndir
-                                                </a>
                                             </div>
                                         </div>
-                                    )}
-                                </div>
-                                {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
-                                    <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
-                                        {track.subtitles.map((sub) => (
-                                            <div
-                                                key={sub.id}
-                                                className="flex items-center justify-between gap-2 bg-[#161e24]/70 border border-[#2a343c]/50 px-2.5 py-1.5 rounded-[8px]"
-                                            >
-                                                <div className="min-w-0 flex items-center gap-2 flex-1">
-                                                    <Subtitles className="size-3.5 text-[#38bdf8] shrink-0" />
-                                                    <span className="text-[11.5px] font-mono text-[#d5dbe0] truncate" title={sub.file_name}>
-                                                        {sub.file_name}
-                                                    </span>
-                                                    {sub.is_forced && (
-                                                        <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9.5px] font-bold shrink-0">
-                                                            Forced
-                                                        </span>
-                                                    )}
-                                                    {sub.file_size_text && (
-                                                        <span className="text-[10.5px] text-[#959ca3] shrink-0 hidden sm:inline">
-                                                            {sub.file_size_text}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                {track.can_download === false || track.is_renaming ? (
+                                        {isAnalyzing ? null : track.is_renaming ? (
+                                            <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-[#38bdf8]/15 border border-[#38bdf8]/30 text-[#38bdf8] text-[11px] font-semibold whitespace-nowrap">
+                                                    <Loader2 className="size-3 animate-spin" />
+                                                    Dosya güncelleniyor...
+                                                </span>
+                                            </div>
+                                        ) : track.can_download === false ? (
+                                            <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                                <div className="flex items-center justify-end gap-2">
                                                     <button
                                                         type="button"
                                                         disabled
-                                                        className="bg-[#2a343c]/60 px-2.5 py-1 rounded-[8px] font-semibold text-[#6c757d] text-[10.5px] cursor-not-allowed opacity-70 shrink-0"
+                                                        className="bg-[#2a343c]/60 px-[12px] py-[6px] rounded-[10px] font-medium text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
                                                     >
-                                                        {track.is_renaming ? 'Güncelleniyor...' : 'Altyazı İndir'}
+                                                        Format Dönüştür
                                                     </button>
-                                                ) : (
-                                                    <a
-                                                        href={user ? `/api/subtitles/${sub.id}/stream` : '/login'}
-                                                        download={user ? sub.file_name || undefined : undefined}
-                                                        className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
+                                                    <button
+                                                        type="button"
+                                                        disabled
+                                                        className="bg-[#2a343c]/60 px-[14px] py-[6px] rounded-[10px] font-bold text-[#6c757d] text-[11px] cursor-not-allowed opacity-70"
                                                     >
-                                                        Altyazı İndir
-                                                    </a>
-                                                )}
+                                                        İndir
+                                                    </button>
+                                                </div>
+                                                <Link
+                                                    to="/vip"
+                                                    className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap text-right"
+                                                >
+                                                    Lütfen VIP üyelik alınız
+                                                </Link>
                                             </div>
-                                        ))}
+                                        ) : (
+                                            <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
+                                                {user ? (
+                                                    <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518] sm:order-last">
+                                                        Sorun bildir
+                                                    </Link>
+                                                ) : <span className="sm:hidden" />}
+                                                <div className="flex items-center gap-2 ml-auto sm:ml-0">
+                                                    {user && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => toggleTrack(track.id)}
+                                                            title={isTrackInList(track.id) ? 'İndirme listesinden çıkar' : 'İndirme listesine ekle'}
+                                                            className={`px-[10px] py-[6px] rounded-[10px] font-medium text-[11px] shrink-0 transition-colors inline-flex items-center gap-1 cursor-pointer ${isTrackInList(track.id)
+                                                                    ? 'bg-[#22c55e]/20 hover:bg-[#22c55e]/30 text-[#22c55e] border border-[#22c55e]/30'
+                                                                    : 'bg-[#2a343c] hover:bg-[#35424c] text-[#f9f8ff]'
+                                                                }`}
+                                                        >
+                                                            {isTrackInList(track.id) ? (
+                                                                <>
+                                                                    <Check className="size-3" />
+                                                                    Listede
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <ListPlus className="size-3" />
+                                                                    Listeye Ekle
+                                                                </>
+                                                            )}
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        onClick={() => handleConvertTrack(track)}
+                                                        className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
+                                                    >
+                                                        Format Dönüştür
+                                                    </button>
+                                                    <a
+                                                        href={user ? `/api/tracks/${track.id}/stream` : '/login'}
+                                                        download={user ? track.file_name || undefined : undefined}
+                                                        onClick={(e) => {
+                                                            if (!user) {
+                                                                return;
+                                                            }
+                                                            e.preventDefault();
+                                                            handleTrackDownload(track);
+                                                        }}
+                                                        className="bg-[#f5c518] hover:brightness-105 px-[14px] py-[6px] rounded-[10px] font-bold text-[#0e1518] text-[11px] shrink-0 transition-all inline-flex items-center justify-center"
+                                                    >
+                                                        İndir
+                                                    </a>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
-                                )}
-                            </div>
+                                    {Array.isArray(track.subtitles) && track.subtitles.length > 0 && (
+                                        <div className="border-t border-[#2a343c]/60 pt-2 flex flex-col gap-1.5">
+                                            {track.subtitles.map((sub) => (
+                                                <div
+                                                    key={sub.id}
+                                                    className="flex items-center justify-between gap-2 bg-[#161e24]/70 border border-[#2a343c]/50 px-2.5 py-1.5 rounded-[8px]"
+                                                >
+                                                    <div className="min-w-0 flex items-center gap-2 flex-1">
+                                                        <Subtitles className="size-3.5 text-[#38bdf8] shrink-0" />
+                                                        <span className="text-[11.5px] font-mono text-[#d5dbe0] truncate" title={sub.file_name}>
+                                                            {sub.file_name}
+                                                        </span>
+                                                        {sub.is_forced && (
+                                                            <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9.5px] font-bold shrink-0">
+                                                                Forced
+                                                            </span>
+                                                        )}
+                                                        {sub.file_size_text && (
+                                                            <span className="text-[10.5px] text-[#959ca3] shrink-0 hidden sm:inline">
+                                                                {sub.file_size_text}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {track.can_download === false || track.is_renaming ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled
+                                                            className="bg-[#2a343c]/60 px-2.5 py-1 rounded-[8px] font-semibold text-[#6c757d] text-[10.5px] cursor-not-allowed opacity-70 shrink-0"
+                                                        >
+                                                            {track.is_renaming ? 'Güncelleniyor...' : 'Altyazı İndir'}
+                                                        </button>
+                                                    ) : (
+                                                        <a
+                                                            href={user ? `/api/subtitles/${sub.id}/stream` : '/login'}
+                                                            download={user ? sub.file_name || undefined : undefined}
+                                                            className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
+                                                        >
+                                                            Altyazı İndir
+                                                        </a>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                             );
                         })}
                     </div>
