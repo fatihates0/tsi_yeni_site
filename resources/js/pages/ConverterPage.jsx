@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { ArrowRight, Clock, Download, Loader2 } from 'lucide-react';
+import { ArrowRight, Clock, Download, Loader2, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -527,7 +527,27 @@ export default function ConverterPage() {
             {/* Queue & Converted Files List */}
             {jobs.length > 0 && (
                 <div className="flex flex-col gap-[12px] w-full pt-2">
-                    <h2 className="font-semibold text-[#f9f8ff] text-[16px]">Dönüştürme Kuyruğu & Dosyalarım</h2>
+                    <div className="flex items-center justify-between gap-3">
+                        <h2 className="font-semibold text-[#f9f8ff] text-[16px]">Dönüştürme Kuyruğu & Dosyalarım</h2>
+                        {jobs.some((j) => j.status === 'failed') && (
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    try {
+                                        await api.delete('/converter/failed');
+                                        setJobs((prev) => prev.filter((j) => j.status !== 'failed'));
+                                        notify('Başarısız kayıtlar temizlendi.');
+                                    } catch (err) {
+                                        notify(err.message || 'Kayıtlar temizlenemedi.', 'error');
+                                    }
+                                }}
+                                className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#959ca3] hover:text-red-400 bg-[#161e24] border border-[#2a343c]/60 hover:border-red-400/40 px-3 py-1.5 rounded-[10px] cursor-pointer transition-colors"
+                            >
+                                <Trash2 className="size-3.5" />
+                                <span>Başarısızları Temizle</span>
+                            </button>
+                        )}
+                    </div>
                     <div className="flex flex-col gap-[10px]">
                         {jobs.map((job) => (
                             <div
@@ -585,9 +605,26 @@ export default function ConverterPage() {
                                     )}
 
                                     {job.status === 'failed' && (
-                                        <span className="text-[11px] font-semibold text-red-400 shrink-0">
-                                            Başarısız
-                                        </span>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <span className="text-[11px] font-semibold text-red-400">
+                                                Başarısız
+                                            </span>
+                                            <button
+                                                type="button"
+                                                title="Bu kaydı temizle"
+                                                onClick={async () => {
+                                                    try {
+                                                        await api.delete(`/converter/${job.uuid || job.id}`);
+                                                        setJobs((prev) => prev.filter((j) => j.id !== job.id));
+                                                    } catch (err) {
+                                                        notify(err.message || 'Kayıt silinemedi.', 'error');
+                                                    }
+                                                }}
+                                                className="p-1.5 rounded-[8px] text-[#959ca3] hover:text-red-400 hover:bg-red-400/10 cursor-pointer transition-colors"
+                                            >
+                                                <Trash2 className="size-3.5" />
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
 

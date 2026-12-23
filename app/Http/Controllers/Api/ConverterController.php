@@ -363,4 +363,46 @@ class ConverterController extends Controller
 
         return $data;
     }
+
+    public function destroyFailed(Request $request, string $uuidOrId): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'İşlem için giriş yapın.');
+
+        $job = ConversionJob::where('user_id', $user->id)
+            ->where(function ($q) use ($uuidOrId) {
+                $q->where('uuid', $uuidOrId);
+                if (ctype_digit($uuidOrId)) {
+                    $q->orWhere('id', (int) $uuidOrId);
+                }
+            })
+            ->firstOrFail();
+
+        if ($job->status !== 'failed') {
+            return response()->json([
+                'message' => 'Yalnızca başarısız dönüştürme kayıtları silinebilir.',
+            ], 422);
+        }
+
+        $job->delete();
+
+        return response()->json([
+            'message' => 'Başarısız dönüştürme kaydı temizlendi.',
+        ]);
+    }
+
+    public function clearFailed(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'İşlem için giriş yapın.');
+
+        $deleted = ConversionJob::where('user_id', $user->id)
+            ->where('status', 'failed')
+            ->delete();
+
+        return response()->json([
+            'deleted' => $deleted,
+            'message' => 'Başarısız dönüştürme kayıtları temizlendi.',
+        ]);
+    }
 }

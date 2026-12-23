@@ -66,6 +66,8 @@ Route::get('/converter', [ConverterController::class, 'index']);
 Route::post('/converter/session', [ConverterController::class, 'createSession'])->middleware('throttle:user-writes');
 Route::get('/converter/session/{uuid}', [ConverterController::class, 'showSession']);
 Route::post('/converter', [ConverterController::class, 'store'])->middleware('throttle:user-writes');
+Route::delete('/converter/failed', [ConverterController::class, 'clearFailed'])->middleware('throttle:user-writes');
+Route::delete('/converter/{uuidOrId}', [ConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
 Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
 Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
 
