@@ -739,6 +739,9 @@ export default function AdminMediaPage() {
             files: selectedFiles,
             options: trackOptions,
             subtitleExtensions,
+            onFileCompleted: (uploadedFile) => {
+                setSelectedFiles((prev) => prev.filter((f) => f !== uploadedFile));
+            },
         });
         if (ok) {
             setSelectedFiles([]);

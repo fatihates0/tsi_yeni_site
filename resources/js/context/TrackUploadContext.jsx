@@ -28,7 +28,7 @@ export function TrackUploadProvider({ children }) {
     const activeUploadIdRef = useRef(null);
     const activeMediaIdRef = useRef(null);
 
-    const startUpload = useCallback(async ({ media, files, options, subtitleExtensions }) => {
+    const startUpload = useCallback(async ({ media, files, options, subtitleExtensions, onFileCompleted }) => {
         if (!media || !files?.length || uploading) return false;
 
         const applyProgress = (p) => {
@@ -90,6 +90,7 @@ export function TrackUploadProvider({ children }) {
 
                     const res = await api.upload(`/admin/media/${media.id}/subtitles`, formData, applyProgress, file.size, controller.signal);
                     succeeded = true;
+                    onFileCompleted?.(file);
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     notify(res.message);
                     continue;
@@ -126,6 +127,7 @@ export function TrackUploadProvider({ children }) {
                         batchTrackByStem.set(stem, completeRes.data.id);
                     }
                     audioCount++;
+                    onFileCompleted?.(file);
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
                 } else {
@@ -204,6 +206,7 @@ export function TrackUploadProvider({ children }) {
                     }
                     activeUploadIdRef.current = null;
                     audioCount++;
+                    onFileCompleted?.(file);
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
                 }
