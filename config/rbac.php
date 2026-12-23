@@ -230,6 +230,39 @@ return [
                 ],
             ],
         ],
+        'knowledge_base' => [
+            'label' => 'Bilgi Bankası',
+            'permissions' => [
+                'knowledge_base.view' => [
+                    'page' => 'knowledge_base',
+                    'action' => 'view',
+                    'label' => 'Bilgi Bankasını Görüntüle',
+                    'description' => 'Bilgi bankası konularını, kategorilerini ve dosyalarını görüntüler.',
+                    'is_sensitive' => false,
+                ],
+                'knowledge_base.create' => [
+                    'page' => 'knowledge_base',
+                    'action' => 'create',
+                    'label' => 'Bilgi Bankası Konusu Oluştur',
+                    'description' => 'Yeni bilgi bankası konusu, kategori, medya ve dosya ekler.',
+                    'is_sensitive' => false,
+                ],
+                'knowledge_base.edit' => [
+                    'page' => 'knowledge_base',
+                    'action' => 'edit',
+                    'label' => 'Bilgi Bankası Konusu Düzenle',
+                    'description' => 'Mevcut bilgi bankası konularını ve kategorilerini günceller.',
+                    'is_sensitive' => false,
+                ],
+                'knowledge_base.delete' => [
+                    'page' => 'knowledge_base',
+                    'action' => 'delete',
+                    'label' => 'Bilgi Bankası Konusu Sil',
+                    'description' => 'Bilgi bankası konularını, kategorilerini ve ekli dosyalarını siler.',
+                    'is_sensitive' => true,
+                ],
+            ],
+        ],
         'audio_requests' => [
             'label' => 'Ses İstekleri',
             'permissions' => [
@@ -599,6 +632,25 @@ return [
                     'label' => 'Toplu Mail Gönder & Yönet',
                     'description' => 'Üyelere veya üye gruplarına toplu e-posta gönderir, kampanyaları iptal eder veya yeniden dener.',
                     'is_sensitive' => true,
+                ],
+            ],
+        ],
+        'notices' => [
+            'label' => 'Site Uyarıları (Duyuru)',
+            'permissions' => [
+                'notices.view' => [
+                    'page' => 'notices',
+                    'action' => 'view',
+                    'label' => 'Uyarıları Görüntüle',
+                    'description' => 'Site genelindeki popup, alt bant ve duyuru uyarılarını listeler.',
+                    'is_sensitive' => false,
+                ],
+                'notices.manage' => [
+                    'page' => 'notices',
+                    'action' => 'manage',
+                    'label' => 'Uyarıları Yönet',
+                    'description' => 'Yeni site uyarısı oluşturur, düzenler, aktif/pasif yapar, kapatmaları sıfırlar veya siler.',
+                    'is_sensitive' => false,
                 ],
             ],
         ],

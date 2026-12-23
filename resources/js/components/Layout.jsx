@@ -24,12 +24,14 @@ import {
     Ticket,
     FolderArchive,
     ListChecks,
+    BookOpen,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
+import { NoticeCard, SiteNoticeOverlays, useSiteNotices } from './SiteNoticeManager';
 
 const NAV_SECTIONS = [
     {
@@ -41,6 +43,7 @@ const NAV_SECTIONS = [
             { to: '/series', label: 'Diziler', icon: Tv },
             { to: '/documentaries', label: 'Belgeseller', icon: TreePine },
             { to: '/coming-soon', label: 'Yakında', icon: CalendarClock },
+            { to: '/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen },
         ],
     },
     {
@@ -74,6 +77,13 @@ export default function Layout({ children }) {
     const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
     const { summary: downloadListSummary } = useDownloadList();
     const { isAdmin } = usePermission();
+    const {
+        blockTopNotices,
+        fixedBottomNotices,
+        floatingNotices,
+        activePopup,
+        dismissNotice,
+    } = useSiteNotices();
     const [recommended, setRecommended] = useState([]);
     const [mobileOpen, setMobileOpen] = useState(false);
     const [catMenuOpen, setCatMenuOpen] = useState(false);
@@ -740,8 +750,28 @@ export default function Layout({ children }) {
                     )}
                 </header>
 
+                {blockTopNotices.length > 0 && (
+                    <div className="mb-5 flex flex-col gap-2.5">
+                        {blockTopNotices.map((notice) => (
+                            <NoticeCard
+                                key={notice.id}
+                                notice={notice}
+                                variant="block_top"
+                                onDismiss={dismissNotice}
+                            />
+                        ))}
+                    </div>
+                )}
+
                 {children}
             </main>
+
+            <SiteNoticeOverlays
+                fixedBottomNotices={fixedBottomNotices}
+                floatingNotices={floatingNotices}
+                activePopup={activePopup}
+                onDismiss={dismissNotice}
+            />
         </div>
     );
 }

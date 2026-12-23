@@ -3,6 +3,8 @@
 use App\Http\Controllers\Api\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\Admin\AdminBulkMailController;
 use App\Http\Controllers\Api\Admin\AdminInvitationController;
+use App\Http\Controllers\Api\Admin\AdminKnowledgeBaseController;
+use App\Http\Controllers\Api\Admin\AdminNoticeController;
 use App\Http\Controllers\Api\Admin\AdminRbacController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\AdminVipController;
@@ -15,7 +17,9 @@ use App\Http\Controllers\Api\FavoriteController;
 use App\Http\Controllers\Api\GatewayAdminController;
 use App\Http\Controllers\Api\GatewayCallbackController;
 use App\Http\Controllers\Api\InvitationController;
+use App\Http\Controllers\Api\KnowledgeBaseController;
 use App\Http\Controllers\Api\MediaController;
+use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\SupportController;
@@ -81,6 +85,12 @@ Route::get('/support/{uuid}', [SupportController::class, 'show']);
 Route::post('/support/{uuid}/reply', [SupportController::class, 'reply'])->middleware('throttle:user-writes');
 Route::post('/support/{uuid}/close', [SupportController::class, 'close']);
 
+// Knowledge Base (Bilgi Bankası)
+Route::get('/knowledge-base', [KnowledgeBaseController::class, 'index']);
+Route::get('/knowledge-base/attachments/{attachment}/download', [KnowledgeBaseController::class, 'downloadAttachment'])->whereNumber('attachment');
+Route::get('/knowledge-base/{slug}', [KnowledgeBaseController::class, 'show']);
+Route::post('/knowledge-base/{slug}/helpful', [KnowledgeBaseController::class, 'helpful'])->middleware('throttle:user-writes');
+
 Route::get('/audio-requests', [AudioRequestController::class, 'index']);
 Route::get('/audio-requests/check', [AudioRequestController::class, 'check']);
 Route::post('/audio-requests', [AudioRequestController::class, 'store'])->middleware('throttle:user-writes');
@@ -97,6 +107,11 @@ Route::put('/profile/password', [SettingsController::class, 'updatePassword']);
 Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
+
+// Site Notices (XenForo-style)
+Route::get('/notices/active', [NoticeController::class, 'active']);
+Route::post('/notices/{id}/view', [NoticeController::class, 'recordView'])->whereNumber('id')->middleware('throttle:user-writes');
+Route::post('/notices/{id}/dismiss', [NoticeController::class, 'dismiss'])->whereNumber('id')->middleware('throttle:user-writes');
 
 Route::get('/notifications', [NotificationController::class, 'index']);
 Route::post('/notifications/read-all', [NotificationController::class, 'readAll'])->middleware('throttle:user-writes');
@@ -198,6 +213,19 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate'])->middleware('permission:support.edit');
     Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply'])->middleware('permission:support.reply');
     Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy'])->middleware('permission:support.delete');
+
+    // Knowledge Base (Bilgi Bankası) Management
+    Route::get('/knowledge-base', [AdminKnowledgeBaseController::class, 'index'])->middleware('permission:knowledge_base.view');
+    Route::get('/knowledge-base/articles/{article}', [AdminKnowledgeBaseController::class, 'showArticle'])->whereNumber('article')->middleware('permission:knowledge_base.view');
+    Route::post('/knowledge-base/articles', [AdminKnowledgeBaseController::class, 'storeArticle'])->middleware('permission:knowledge_base.create');
+    Route::put('/knowledge-base/articles/{article}', [AdminKnowledgeBaseController::class, 'updateArticle'])->whereNumber('article')->middleware('permission:knowledge_base.edit');
+    Route::delete('/knowledge-base/articles/{article}', [AdminKnowledgeBaseController::class, 'destroyArticle'])->whereNumber('article')->middleware('permission:knowledge_base.delete');
+    Route::post('/knowledge-base/media', [AdminKnowledgeBaseController::class, 'uploadMedia'])->middleware('permission:knowledge_base.create|knowledge_base.edit');
+    Route::post('/knowledge-base/articles/{article}/attachments', [AdminKnowledgeBaseController::class, 'uploadAttachment'])->whereNumber('article')->middleware('permission:knowledge_base.create|knowledge_base.edit');
+    Route::delete('/knowledge-base/attachments/{attachment}', [AdminKnowledgeBaseController::class, 'destroyAttachment'])->whereNumber('attachment')->middleware('permission:knowledge_base.delete');
+    Route::post('/knowledge-base/categories', [AdminKnowledgeBaseController::class, 'storeCategory'])->middleware('permission:knowledge_base.create');
+    Route::put('/knowledge-base/categories/{category}', [AdminKnowledgeBaseController::class, 'updateCategory'])->whereNumber('category')->middleware('permission:knowledge_base.edit');
+    Route::delete('/knowledge-base/categories/{category}', [AdminKnowledgeBaseController::class, 'destroyCategory'])->whereNumber('category')->middleware('permission:knowledge_base.delete');
 
     Route::get('/audio-requests', [AudioRequestController::class, 'adminIndex'])->middleware('permission:audio_requests.view');
     Route::get('/audio-requests/new-count', [AudioRequestController::class, 'adminNewCount'])->middleware('permission:audio_requests.view');
@@ -305,6 +333,15 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/invitations/bulk-grant', [AdminInvitationController::class, 'bulkGrant'])->middleware('permission:invitations.bulk.manage');
     Route::post('/invitations/pending-users/{userId}/approve', [AdminInvitationController::class, 'approveUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
     Route::post('/invitations/pending-users/{userId}/reject', [AdminInvitationController::class, 'rejectUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
+
+    // Site Notices (XenForo-style)
+    Route::get('/notices/meta', [AdminNoticeController::class, 'meta'])->middleware('permission:notices.view|notices.manage');
+    Route::get('/notices', [AdminNoticeController::class, 'index'])->middleware('permission:notices.view|notices.manage');
+    Route::post('/notices', [AdminNoticeController::class, 'store'])->middleware('permission:notices.manage');
+    Route::put('/notices/{id}', [AdminNoticeController::class, 'update'])->whereNumber('id')->middleware('permission:notices.manage');
+    Route::post('/notices/{id}/toggle', [AdminNoticeController::class, 'toggle'])->whereNumber('id')->middleware('permission:notices.manage');
+    Route::post('/notices/{id}/reset-dismissals', [AdminNoticeController::class, 'resetDismissals'])->whereNumber('id')->middleware('permission:notices.manage');
+    Route::delete('/notices/{id}', [AdminNoticeController::class, 'destroy'])->whereNumber('id')->middleware('permission:notices.manage');
 
     // Bulk Mail (Queue & History)
     Route::get('/bulk-mail/meta', [AdminBulkMailController::class, 'meta'])->middleware('permission:mail.view|mail.send');

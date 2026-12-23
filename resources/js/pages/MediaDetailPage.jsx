@@ -386,7 +386,7 @@ export default function MediaDetailPage() {
                     alt={media.title}
                     className="absolute inset-0 size-full object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af2] via-[#0d141ad9] to-[#0d141a59]" />
+                <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af5] via-[#0d141ae6] to-[#0d141ab3]" />
 
                 {/* Hero Poster */}
                 <button
@@ -430,7 +430,7 @@ export default function MediaDetailPage() {
                     {media.original_title && media.original_title !== media.title && (
                         <p className="text-[13px] text-[#d1d5db]">{media.original_title}</p>
                     )}
-                    <p className="text-[#d1d5db] text-[13px] leading-[20px] max-w-[650px]">
+                    <p className="text-[#d1d5db] text-[13px] leading-[20px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
                         {media.description}
                     </p>
                     <div className="flex flex-wrap gap-[12px] items-center pt-1">
@@ -1078,7 +1078,7 @@ export default function MediaDetailPage() {
                                 ? 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)'
                                 : 'none',
                         }}
-                        className="max-h-[88vh] max-w-[90vw] w-auto aspect-[2/3] object-cover rounded-[18px] border border-[#ffffff30] shadow-2xl cursor-default will-change-transform"
+                        className="h-[min(88vh,135vw)] aspect-[2/3] bg-[#161e24] object-cover rounded-[18px] border border-[#ffffff30] shadow-2xl cursor-default will-change-transform"
                     />
                 </div>
             )}

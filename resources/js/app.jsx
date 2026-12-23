@@ -11,6 +11,8 @@ import CatalogPage from './pages/CatalogPage';
 import FavoritesPage from './pages/FavoritesPage';
 import ListsPage from './pages/ListsPage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import KnowledgeBasePage from './pages/KnowledgeBasePage';
+import KnowledgeBaseDetailPage from './pages/KnowledgeBaseDetailPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
 import LimitsPage from './pages/LimitsPage';
@@ -37,6 +39,7 @@ import AdminRequestsPage from './pages/admin/AdminRequestsPage';
 import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
 import AdminBulkMailPage from './pages/admin/AdminBulkMailPage';
+import AdminNoticesPage from './pages/admin/AdminNoticesPage';
 import AdminInvitationsPage from './pages/admin/AdminInvitationsPage';
 import AdminVipPage from './pages/admin/AdminVipPage';
 import AdminGatewaysPage from './pages/admin/AdminGatewaysPage';
@@ -45,6 +48,7 @@ import AdminSettingsPage from './pages/admin/AdminSettingsPage';
 import AdminAdminsPage from './pages/admin/AdminAdminsPage';
 import AdminRolesPage from './pages/admin/AdminRolesPage';
 import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
+import AdminKnowledgeBasePage from './pages/admin/AdminKnowledgeBasePage';
 import ProtectedAdminRoute from './components/ProtectedAdminRoute';
 import ActiveProbeWidget from './components/ActiveProbeWidget';
 import SeoManager from './components/SeoManager';
@@ -72,9 +76,11 @@ function App() {
                     <Route path="/admin/jobs" element={<ProtectedAdminRoute permission="jobs.view"><AdminJobsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/support" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/support/:uuid" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/knowledge-base" element={<ProtectedAdminRoute permission="knowledge_base.view"><AdminKnowledgeBasePage /></ProtectedAdminRoute>} />
                     <Route path="/admin/audio-requests" element={<ProtectedAdminRoute permission="audio_requests.view"><AdminAudioRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/users" element={<ProtectedAdminRoute permission="users.view"><AdminUsersPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/bulk-mail" element={<ProtectedAdminRoute permission="mail.view"><AdminBulkMailPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/notices" element={<ProtectedAdminRoute permission="notices.view"><AdminNoticesPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/invitations" element={<ProtectedAdminRoute permission="invitations.view"><AdminInvitationsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/vip" element={<ProtectedAdminRoute permission="vip.view"><AdminVipPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/gateways" element={<ProtectedAdminRoute permission="gateways.view"><AdminGatewaysPage /></ProtectedAdminRoute>} />
@@ -97,6 +103,8 @@ function App() {
                                     <Route path="/favorites" element={<FavoritesPage />} />
                                     <Route path="/lists" element={<ListsPage />} />
                                     <Route path="/coming-soon" element={<ComingSoonPage />} />
+                                    <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
+                                    <Route path="/knowledge-base/:slug" element={<KnowledgeBaseDetailPage />} />
                                     <Route path="/comments" element={<RecentCommentsPage />} />
                                     <Route path="/support" element={<SupportCenterPage />} />
                                     <Route path="/support/:uuid" element={<SupportCenterPage />} />

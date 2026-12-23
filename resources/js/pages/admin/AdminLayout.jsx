@@ -26,6 +26,8 @@ import {
     Server,
     Shield,
     Mail,
+    Megaphone,
+    BookOpen,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -54,9 +56,11 @@ const ADMIN_NAV_GROUPS = [
         icon: Users,
         items: [
             { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
+            { to: '/admin/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen, permission: 'knowledge_base.view' },
             { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
             { to: '/admin/users', label: 'Üyeler', icon: Users, permission: 'users.view' },
             { to: '/admin/bulk-mail', label: 'Toplu Mail & Bildirim', icon: Mail, permission: 'mail.view' },
+            { to: '/admin/notices', label: 'Site Uyarıları', icon: Megaphone, permission: 'notices.view' },
             { to: '/admin/invitations', label: 'Davetiye Sistemi', icon: Ticket, permission: 'invitations.view' },
             { to: '/admin/vip', label: 'VIP Sistemi', icon: Crown, permission: 'vip.view' },
         ],

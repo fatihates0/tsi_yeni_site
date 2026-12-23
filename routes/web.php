@@ -28,6 +28,24 @@ Route::get('/taxonomy-media/{folder}/{filename}', function (string $folder, stri
     ]);
 })->where('filename', '[A-Za-z0-9._-]+');
 
+Route::get('/kb-media/{folder}/{filename}', function (string $folder, string $filename) {
+    if (! in_array($folder, ['images', 'videos'], true)) {
+        abort(404);
+    }
+
+    $safe = basename($filename);
+    $path = "kb/{$folder}/{$safe}";
+    $disk = Storage::disk('public');
+
+    if (! $disk->exists($path)) {
+        abort(404);
+    }
+
+    return response()->file($disk->path($path), [
+        'Cache-Control' => 'public, max-age=31536000, immutable',
+    ]);
+})->where('filename', '[A-Za-z0-9._-]+');
+
 Route::get('/admin/{any?}', function (Request $request, SeoController $seoController) {
     $user = $request->user();
 
