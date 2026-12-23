@@ -39,6 +39,9 @@ import { usePermission } from '../../hooks/usePermission';
 import { api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
 
+const ADMIN_BADGE_CACHE_TTL_MS = 15000;
+let adminBadgeCache = { supportUnread: 0, newAudioRequests: 0, fetchedAt: 0 };
+
 const ADMIN_STANDALONE_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true, permission: 'dashboard.view' },
     { to: '/admin/media', label: 'İçerikler', icon: Film, permission: 'media.view' },
@@ -143,8 +146,8 @@ export default function AdminLayout({ children, title, subtitle }) {
             setTimeout(() => setCopiedErrorId((cur) => (cur === entry.id ? null : cur)), 1500);
         }).catch(() => {});
     };
-    const [supportUnread, setSupportUnread] = useState(0);
-    const [newAudioRequests, setNewAudioRequests] = useState(0);
+    const [supportUnread, setSupportUnread] = useState(adminBadgeCache.supportUnread);
+    const [newAudioRequests, setNewAudioRequests] = useState(adminBadgeCache.newAudioRequests);
     const [openGroups, setOpenGroups] = useState(() => {
         const initial = {};
         for (const group of ADMIN_NAV_GROUPS) {
@@ -172,25 +175,29 @@ export default function AdminLayout({ children, title, subtitle }) {
     const canPollSupport = isActiveAdmin && hasPermission('support.view');
     const canPollAudioRequests = isActiveAdmin && hasPermission('audio_requests.view');
 
-    const refreshAdminBadges = useCallback(async () => {
+    const refreshAdminBadges = useCallback(async (force = false) => {
         if (!isActiveAdmin || (!canPollSupport && !canPollAudioRequests)) return;
+        if (!force && Date.now() - adminBadgeCache.fetchedAt < ADMIN_BADGE_CACHE_TTL_MS) return;
         try {
             const [supportRes, audioRes] = await Promise.all([
                 canPollSupport ? api.get('/support/unread-count') : Promise.resolve(null),
                 canPollAudioRequests ? api.get('/admin/audio-requests/new-count') : Promise.resolve(null),
             ]);
-            if (supportRes) setSupportUnread(Number(supportRes.count || 0));
-            if (audioRes) setNewAudioRequests(Number(audioRes.count || 0));
+            const nextSupport = supportRes ? Number(supportRes.count || 0) : adminBadgeCache.supportUnread;
+            const nextAudio = audioRes ? Number(audioRes.count || 0) : adminBadgeCache.newAudioRequests;
+            adminBadgeCache = { supportUnread: nextSupport, newAudioRequests: nextAudio, fetchedAt: Date.now() };
+            if (supportRes) setSupportUnread(nextSupport);
+            if (audioRes) setNewAudioRequests(nextAudio);
         } catch {
             // ignore transient polling errors
         }
     }, [isActiveAdmin, canPollSupport, canPollAudioRequests]);
 
     useEffect(() => {
-        refreshAdminBadges();
+        refreshAdminBadges(false);
     }, [refreshAdminBadges]);
 
-    usePolling(refreshAdminBadges, 30000, Boolean(canPollSupport || canPollAudioRequests));
+    usePolling(() => refreshAdminBadges(true), 30000, Boolean(canPollSupport || canPollAudioRequests));
 
     if (authLoading) {
         return (

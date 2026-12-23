@@ -77,20 +77,28 @@ class AdminController extends Controller
 
     public function dashboard(ImdbScraperService $imdb): JsonResponse
     {
-        $totalDownloads = (int) MediaItem::sum('download_count');
+        $mediaStats = MediaItem::query()
+            ->selectRaw("COUNT(*) as total_media, COALESCE(SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END), 0) as published_media, COALESCE(SUM(CASE WHEN status = 'coming_soon' THEN 1 ELSE 0 END), 0) as coming_soon_media, COALESCE(SUM(download_count), 0) as total_downloads")
+            ->first();
+        $jobStats = ConversionJob::query()
+            ->selectRaw("COUNT(*) as total_ffmpeg_jobs, COALESCE(SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END), 0) as active_ffmpeg_jobs")
+            ->first();
+        $userStats = User::query()
+            ->selectRaw("COUNT(*) as total_users, COALESCE(SUM(CASE WHEN vip_plan != 'Standart Üye' THEN 1 ELSE 0 END), 0) as vip_users")
+            ->first();
 
         return response()->json([
             'stats' => [
-                'total_media' => MediaItem::count(),
-                'published_media' => MediaItem::where('status', 'published')->count(),
-                'coming_soon_media' => MediaItem::where('status', 'coming_soon')->count(),
+                'total_media' => (int) ($mediaStats->total_media ?? 0),
+                'published_media' => (int) ($mediaStats->published_media ?? 0),
+                'coming_soon_media' => (int) ($mediaStats->coming_soon_media ?? 0),
                 'total_tracks' => AudioTrack::count(),
-                'total_downloads' => $totalDownloads,
-                'active_ffmpeg_jobs' => ConversionJob::where('status', 'processing')->count(),
-                'total_ffmpeg_jobs' => ConversionJob::count(),
+                'total_downloads' => (int) ($mediaStats->total_downloads ?? 0),
+                'active_ffmpeg_jobs' => (int) ($jobStats->active_ffmpeg_jobs ?? 0),
+                'total_ffmpeg_jobs' => (int) ($jobStats->total_ffmpeg_jobs ?? 0),
                 'pending_requests' => SupportRequest::whereIn('status', ['pending', 'in_progress'])->count(),
-                'total_users' => User::count(),
-                'vip_users' => User::where('vip_plan', '!=', 'Standart Üye')->count(),
+                'total_users' => (int) ($userStats->total_users ?? 0),
+                'vip_users' => (int) ($userStats->vip_users ?? 0),
             ],
             'deepl_usage' => $imdb->getDeepLUsage(),
             'top_media' => MediaItem::where('status', 'published')

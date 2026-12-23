@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppProvider } from './context/AppContext';
@@ -30,25 +30,25 @@ import RegisterPage from './pages/RegisterPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import NotFoundPage from './pages/NotFoundPage';
-import AdminDashboardPage from './pages/admin/AdminDashboardPage';
-import AdminMediaPage from './pages/admin/AdminMediaPage';
-import AdminComingSoonPage from './pages/admin/AdminComingSoonPage';
-import AdminSourcesPage from './pages/admin/AdminSourcesPage';
-import AdminJobsPage from './pages/admin/AdminJobsPage';
-import AdminRequestsPage from './pages/admin/AdminRequestsPage';
-import AdminAudioRequestsPage from './pages/admin/AdminAudioRequestsPage';
-import AdminUsersPage from './pages/admin/AdminUsersPage';
-import AdminBulkMailPage from './pages/admin/AdminBulkMailPage';
-import AdminNoticesPage from './pages/admin/AdminNoticesPage';
-import AdminInvitationsPage from './pages/admin/AdminInvitationsPage';
-import AdminVipPage from './pages/admin/AdminVipPage';
-import AdminGatewaysPage from './pages/admin/AdminGatewaysPage';
-import AdminTrafficPage from './pages/admin/AdminTrafficPage';
-import AdminSettingsPage from './pages/admin/AdminSettingsPage';
-import AdminAdminsPage from './pages/admin/AdminAdminsPage';
-import AdminRolesPage from './pages/admin/AdminRolesPage';
-import AdminAuditLogsPage from './pages/admin/AdminAuditLogsPage';
-import AdminKnowledgeBasePage from './pages/admin/AdminKnowledgeBasePage';
+const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage'));
+const AdminMediaPage = lazy(() => import('./pages/admin/AdminMediaPage'));
+const AdminComingSoonPage = lazy(() => import('./pages/admin/AdminComingSoonPage'));
+const AdminSourcesPage = lazy(() => import('./pages/admin/AdminSourcesPage'));
+const AdminJobsPage = lazy(() => import('./pages/admin/AdminJobsPage'));
+const AdminRequestsPage = lazy(() => import('./pages/admin/AdminRequestsPage'));
+const AdminAudioRequestsPage = lazy(() => import('./pages/admin/AdminAudioRequestsPage'));
+const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
+const AdminBulkMailPage = lazy(() => import('./pages/admin/AdminBulkMailPage'));
+const AdminNoticesPage = lazy(() => import('./pages/admin/AdminNoticesPage'));
+const AdminInvitationsPage = lazy(() => import('./pages/admin/AdminInvitationsPage'));
+const AdminVipPage = lazy(() => import('./pages/admin/AdminVipPage'));
+const AdminGatewaysPage = lazy(() => import('./pages/admin/AdminGatewaysPage'));
+const AdminTrafficPage = lazy(() => import('./pages/admin/AdminTrafficPage'));
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
+const AdminAdminsPage = lazy(() => import('./pages/admin/AdminAdminsPage'));
+const AdminRolesPage = lazy(() => import('./pages/admin/AdminRolesPage'));
+const AdminAuditLogsPage = lazy(() => import('./pages/admin/AdminAuditLogsPage'));
+const AdminKnowledgeBasePage = lazy(() => import('./pages/admin/AdminKnowledgeBasePage'));
 import ProtectedAdminRoute from './components/ProtectedAdminRoute';
 import ActiveProbeWidget from './components/ActiveProbeWidget';
 import SeoManager from './components/SeoManager';
@@ -61,6 +61,13 @@ function App() {
                 <DownloadListProvider>
                 <MediaCacheProvider>
                     <TrackUploadProvider>
+                    <Suspense
+                        fallback={
+                            <div className="min-h-screen bg-[#0e1518] flex items-center justify-center text-[#959ca3] text-[14px]">
+                                Sayfa yükleniyor...
+                            </div>
+                        }
+                    >
                     <Routes>
                     {/* Auth Routes */}
                     <Route path="/login" element={<LoginPage />} />
@@ -126,6 +133,7 @@ function App() {
                         }
                     />
                 </Routes>
+                    </Suspense>
                 <ActiveProbeWidget />
                     </TrackUploadProvider>
                 </MediaCacheProvider>

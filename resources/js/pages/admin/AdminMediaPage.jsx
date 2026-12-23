@@ -98,6 +98,113 @@ function trackQualityScore(track) {
     return (codecScore * 1_000_000) + (chScore * 10_000) + brScore;
 }
 
+const MediaTableRow = React.memo(
+    function MediaTableRow({
+        item,
+        isSelected,
+        canEditMedia,
+        canDeleteMedia,
+        bulkDeletingMedia,
+        onToggleSelect,
+        onOpenTracks,
+        onOpenEdit,
+        onOpenDelete,
+    }) {
+        return (
+            <tr
+                className={`hover:bg-[#1f2830]/50 transition-colors ${isSelected ? 'bg-[#f5c518]/5' : ''}`}
+            >
+                {canDeleteMedia && (
+                    <td className="py-3 pl-4 pr-2 w-10">
+                        <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => onToggleSelect(item.id)}
+                            disabled={bulkDeletingMedia}
+                            aria-label={`${item.title} seç`}
+                            className="accent-[#f5c518] size-3.5 cursor-pointer"
+                        />
+                    </td>
+                )}
+                <td className="py-3 px-4">
+                    <div className="flex items-center gap-3">
+                        <img src={item.poster_url} alt="" className="size-10 rounded-[8px] object-cover shrink-0" />
+                        <div>
+                            <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
+                            <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
+                        </div>
+                    </div>
+                </td>
+                <td className="py-3 px-4 text-[#d1d5db]">
+                    {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
+                </td>
+                <td className="py-3 px-4">
+                    {item.primary_format ? (
+                        <>
+                            <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
+                            <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
+                        </>
+                    ) : (
+                        <span className="text-[12px] text-[#959ca3]">Sürüm eklenmedi</span>
+                    )}
+                </td>
+                <td className="py-3 px-4">
+                    <span className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f9f8ff]">
+                        {item.status === 'published' ? 'Yayında' : item.status === 'coming_soon' ? 'Yakında' : 'Taslak'}
+                    </span>
+                </td>
+                <td className="py-3 px-4 font-semibold text-[#f9f8ff]">
+                    {item.download_count.toLocaleString('tr-TR')}
+                </td>
+                <td className="py-3 px-4">
+                    <div className="flex items-center justify-end gap-2">
+                        <a
+                            href={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="İçeriği Yeni Sekmede Aç"
+                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#38bdf8]"
+                        >
+                            <ExternalLink className="size-4" />
+                        </a>
+                        <button
+                            onClick={() => onOpenTracks(item)}
+                            title="Sürümler / Bölümler"
+                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f5c518] cursor-pointer"
+                        >
+                            <Layers className="size-4" />
+                        </button>
+                        {canEditMedia && (
+                            <button
+                                onClick={() => onOpenEdit(item)}
+                                title="Düzenle"
+                                className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
+                            >
+                                <Pencil className="size-4" />
+                            </button>
+                        )}
+                        {canDeleteMedia && (
+                            <button
+                                onClick={() => onOpenDelete(item)}
+                                title="Sil"
+                                className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
+                            >
+                                <Trash2 className="size-4" />
+                            </button>
+                        )}
+                    </div>
+                </td>
+            </tr>
+        );
+    },
+    (prev, next) =>
+        prev.item === next.item
+        && prev.isSelected === next.isSelected
+        && prev.bulkDeletingMedia === next.bulkDeletingMedia
+        && prev.canEditMedia === next.canEditMedia
+        && prev.canDeleteMedia === next.canDeleteMedia
+);
+
 export default function AdminMediaPage() {
     const { notify } = useApp();
     const { hasPermission } = usePermission();
@@ -198,6 +305,7 @@ export default function AdminMediaPage() {
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
     const [trackSearch, setTrackSearch] = useState('');
     const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
+    const [trackRenderLimit, setTrackRenderLimit] = useState(40);
     const [allowedExtensions, setAllowedExtensions] = useState(DEFAULT_ALLOWED_AUDIO_EXTENSIONS);
     const [subtitleExtensions, setSubtitleExtensions] = useState(DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
     const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
@@ -958,6 +1066,10 @@ export default function AdminMediaPage() {
         }
     };
 
+    useEffect(() => {
+        setTrackRenderLimit(40);
+    }, [tracksModalItem?.id, trackSearch, trackSeasonFilter]);
+
     const tracksModalMeta = useMemo(() => {
         const allTracks = tracksModalItem?.tracks || [];
         const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
@@ -1073,91 +1185,18 @@ export default function AdminMediaPage() {
                                 </thead>
                                 <tbody className="divide-y divide-[#2a343c]/60 text-[13px]">
                                     {pagedItems.map((item) => (
-                                        <tr
+                                        <MediaTableRow
                                             key={item.id}
-                                            className={`hover:bg-[#1f2830]/50 transition-colors ${selectedMediaIds.includes(item.id) ? 'bg-[#f5c518]/5' : ''}`}
-                                        >
-                                            {canDeleteMedia && (
-                                                <td className="py-3 pl-4 pr-2 w-10">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={selectedMediaIds.includes(item.id)}
-                                                        onChange={() => toggleMediaSelection(item.id)}
-                                                        disabled={bulkDeletingMedia}
-                                                        aria-label={`${item.title} seç`}
-                                                        className="accent-[#f5c518] size-3.5 cursor-pointer"
-                                                    />
-                                                </td>
-                                            )}
-                                            <td className="py-3 px-4">
-                                                <div className="flex items-center gap-3">
-                                                    <img src={item.poster_url} alt="" className="size-10 rounded-[8px] object-cover shrink-0" />
-                                                    <div>
-                                                        <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
-                                                        <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
-                                                    </div>
-                                                </div>
-                                            </td>
-                                            <td className="py-3 px-4 text-[#d1d5db]">
-                                                {item.type === 'series' ? 'Dizi' : item.type === 'documentary' ? 'Belgesel' : 'Film'}
-                                            </td>
-                                            <td className="py-3 px-4">
-                                                {item.primary_format ? (
-                                                    <>
-                                                        <span className="text-[#f5c518] font-semibold">{item.primary_format}</span>
-                                                        <span className="block text-[11px] text-[#959ca3]">{item.fps} • {item.file_size_text}</span>
-                                                    </>
-                                                ) : (
-                                                    <span className="text-[12px] text-[#959ca3]">Sürüm eklenmedi</span>
-                                                )}
-                                            </td>
-                                            <td className="py-3 px-4">
-                                                <span className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold bg-[#263038] text-[#f9f8ff]">
-                                                    {item.status === 'published' ? 'Yayında' : item.status === 'coming_soon' ? 'Yakında' : 'Taslak'}
-                                                </span>
-                                            </td>
-                                            <td className="py-3 px-4 font-semibold text-[#f9f8ff]">
-                                                {item.download_count.toLocaleString('tr-TR')}
-                                            </td>
-                                            <td className="py-3 px-4">
-                                                <div className="flex items-center justify-end gap-2">
-                                                    <a
-                                                        href={`/${item.type === 'series' ? 'series' : 'movie'}/${item.slug}`}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        title="İçeriği Yeni Sekmede Aç"
-                                                        className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#38bdf8]"
-                                                    >
-                                                        <ExternalLink className="size-4" />
-                                                    </a>
-                                                    <button
-                                                        onClick={() => openTracksModal(item)}
-                                                        title="Sürümler / Bölümler"
-                                                        className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f5c518] cursor-pointer"
-                                                    >
-                                                        <Layers className="size-4" />
-                                                    </button>
-                                                    {canEditMedia && (
-                                                        <button
-                                                            onClick={() => openEdit(item)}
-                                                            title="Düzenle"
-                                                            className="bg-[#1f2830] hover:bg-[#263038] p-2 rounded-[10px] text-[#f9f8ff] cursor-pointer"
-                                                        >
-                                                            <Pencil className="size-4" />
-                                                        </button>
-                                                    )}
-                                                    {canDeleteMedia && (
-                                                        <button
-                                                            onClick={() => openSingleDeleteConfirm(item)}
-                                                            title="Sil"
-                                                            className="bg-[#1f2830] hover:bg-[#ef4444]/20 p-2 rounded-[10px] text-[#ef4444] cursor-pointer"
-                                                        >
-                                                            <Trash2 className="size-4" />
-                                                        </button>
-                                                    )}
-                                                </div>
-                                            </td>
-                                        </tr>
+                                            item={item}
+                                            isSelected={selectedMediaIds.includes(item.id)}
+                                            canEditMedia={canEditMedia}
+                                            canDeleteMedia={canDeleteMedia}
+                                            bulkDeletingMedia={bulkDeletingMedia}
+                                            onToggleSelect={toggleMediaSelection}
+                                            onOpenTracks={openTracksModal}
+                                            onOpenEdit={openEdit}
+                                            onOpenDelete={openSingleDeleteConfirm}
+                                        />
                                     ))}
                                 </tbody>
                             </table>
@@ -1883,7 +1922,7 @@ export default function AdminMediaPage() {
                                                 </button>
                                             </div>
                                         ) : null}
-                                        {filteredTracks.map((t) => (
+                                        {filteredTracks.slice(0, trackRenderLimit).map((t) => (
                                             editingTrackId === t.id ? (
                                                 <form
                                                     key={t.id}
@@ -2406,6 +2445,24 @@ export default function AdminMediaPage() {
                                                 </div>
                                             )
                                         ))}
+                                        {filteredTracks.length > trackRenderLimit && (
+                                            <div className="flex items-center justify-center gap-2 pt-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setTrackRenderLimit((prev) => prev + 40)}
+                                                    className="px-3.5 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[11px] font-semibold text-[#f5c518] cursor-pointer"
+                                                >
+                                                    +40 Sürüm Daha Göster ({filteredTracks.length - trackRenderLimit} kaldı)
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setTrackRenderLimit(filteredTracks.length)}
+                                                    className="px-3.5 py-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[11px] font-semibold text-[#d1d5db] cursor-pointer"
+                                                >
+                                                    Tümünü Göster ({filteredTracks.length})
+                                                </button>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
