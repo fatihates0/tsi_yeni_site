@@ -51,7 +51,9 @@ export default function AdminDashboardPage() {
             {deepl && (
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-[20px] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex flex-col gap-1">
-                        <span className="text-[12px] font-medium text-[#959ca3]">DeepL Çeviri Kotası (Aylık)</span>
+                        <span className="text-[12px] font-medium text-[#959ca3]">
+                            DeepL Çeviri Kotası (Aylık{deepl.keys_count > 1 ? ` • ${deepl.active_keys}/${deepl.keys_count} anahtar` : ''})
+                        </span>
                         {!deepl.configured ? (
                             <span className="text-[13px] font-medium text-[#f9f8ff]">
                                 API anahtarı tanımlı değil (<code className="text-[#f5c518]">DEEPL_API_KEY</code>)

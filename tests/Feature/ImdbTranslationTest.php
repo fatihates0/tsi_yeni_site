@@ -216,4 +216,43 @@ class ImdbTranslationTest extends TestCase
         $this->assertSame(487550, $usage['remaining']);
         $this->assertNull($usage['error']);
     }
+
+    public function test_rotates_to_second_deepl_key_when_first_exhausted_and_aggregates_usage(): void
+    {
+        config(['services.deepl.key' => 'key1:fx, key2:fx']);
+
+        Http::fake([
+            'api-free.deepl.com/v2/translate' => function ($request) {
+                $auth = $request->header('Authorization')[0] ?? '';
+                if (str_contains($auth, 'key1:fx')) {
+                    return Http::response(['message' => 'Quota exceeded'], 456);
+                }
+
+                return Http::response([
+                    'translations' => [
+                        ['text' => 'İkinci anahtar ile çevrildi.'],
+                    ],
+                ], 200);
+            },
+            'api-free.deepl.com/v2/usage' => function ($request) {
+                $auth = $request->header('Authorization')[0] ?? '';
+                if (str_contains($auth, 'key1:fx')) {
+                    return Http::response(['character_count' => 500000, 'character_limit' => 500000], 200);
+                }
+
+                return Http::response(['character_count' => 10000, 'character_limit' => 500000], 200);
+            },
+        ]);
+
+        $svc = app(ImdbScraperService::class);
+
+        $this->assertSame('İkinci anahtar ile çevrildi.', $svc->translateToTurkish('An investigative docuseries.'));
+
+        $usage = $svc->getDeepLUsage();
+        $this->assertSame(2, $usage['keys_count']);
+        $this->assertSame(2, $usage['active_keys']);
+        $this->assertSame(510000, $usage['character_count']);
+        $this->assertSame(1000000, $usage['character_limit']);
+        $this->assertSame(490000, $usage['remaining']);
+    }
 }

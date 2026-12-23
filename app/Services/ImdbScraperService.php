@@ -978,97 +978,127 @@ SPARQL;
     }
 
     /**
-     * Fetch current DeepL character quota usage without consuming credits.
+     * @return array<int, string>
+     */
+    private function getDeepLApiKeys(): array
+    {
+        $raw = (string) config('services.deepl.key');
+        if (trim($raw) === '') {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('trim', explode(',', $raw)))));
+    }
+
+    /**
+     * Fetch current DeepL character quota usage across all configured keys without consuming credits.
      *
-     * @return array{configured: bool, character_count: int|null, character_limit: int|null, remaining: int|null, error: string|null}
+     * @return array{configured: bool, character_count: int|null, character_limit: int|null, remaining: int|null, keys_count: int, active_keys: int, error: string|null}
      */
     public function getDeepLUsage(): array
     {
-        $apiKey = trim((string) config('services.deepl.key'));
-        if ($apiKey === '') {
+        $keys = $this->getDeepLApiKeys();
+        if (empty($keys)) {
             return [
                 'configured' => false,
                 'character_count' => null,
                 'character_limit' => null,
                 'remaining' => null,
+                'keys_count' => 0,
+                'active_keys' => 0,
                 'error' => null,
             ];
         }
 
-        try {
-            $endpoint = str_ends_with($apiKey, ':fx')
-                ? 'https://api-free.deepl.com/v2/usage'
-                : 'https://api.deepl.com/v2/usage';
+        $totalCount = 0;
+        $totalLimit = 0;
+        $activeKeys = 0;
+        $lastError = null;
 
-            $res = Http::withHeaders([
-                'Authorization' => "DeepL-Auth-Key {$apiKey}",
-            ])->connectTimeout(4)->timeout(6)->get($endpoint);
+        foreach ($keys as $apiKey) {
+            try {
+                $endpoint = str_ends_with($apiKey, ':fx')
+                    ? 'https://api-free.deepl.com/v2/usage'
+                    : 'https://api.deepl.com/v2/usage';
 
-            if (! $res->successful()) {
-                return [
-                    'configured' => true,
-                    'character_count' => null,
-                    'character_limit' => null,
-                    'remaining' => null,
-                    'error' => "HTTP {$res->status()}",
-                ];
+                $res = Http::withHeaders([
+                    'Authorization' => "DeepL-Auth-Key {$apiKey}",
+                ])->connectTimeout(4)->timeout(6)->get($endpoint);
+
+                if (! $res->successful()) {
+                    $lastError = "HTTP {$res->status()}";
+                    continue;
+                }
+
+                $json = $res->json();
+                $count = (int) ($json['character_count'] ?? 0);
+                $limit = (int) ($json['character_limit'] ?? 0);
+                $totalCount += $count;
+                $totalLimit += $limit;
+                $activeKeys++;
+            } catch (\Throwable $e) {
+                $lastError = $e->getMessage();
             }
+        }
 
-            $json = $res->json();
-            $count = (int) ($json['character_count'] ?? 0);
-            $limit = (int) ($json['character_limit'] ?? 0);
-
-            return [
-                'configured' => true,
-                'character_count' => $count,
-                'character_limit' => $limit,
-                'remaining' => max(0, $limit - $count),
-                'error' => null,
-            ];
-        } catch (\Throwable $e) {
+        if ($activeKeys === 0) {
             return [
                 'configured' => true,
                 'character_count' => null,
                 'character_limit' => null,
                 'remaining' => null,
-                'error' => $e->getMessage(),
+                'keys_count' => count($keys),
+                'active_keys' => 0,
+                'error' => $lastError ?? 'unknown_error',
             ];
         }
+
+        return [
+            'configured' => true,
+            'character_count' => $totalCount,
+            'character_limit' => $totalLimit,
+            'remaining' => max(0, $totalLimit - $totalCount),
+            'keys_count' => count($keys),
+            'active_keys' => $activeKeys,
+            'error' => null,
+        ];
     }
 
     private function translateViaDeepL(string $text, array &$errors = []): ?string
     {
-        $apiKey = trim((string) config('services.deepl.key'));
-        if ($apiKey === '') {
+        $keys = $this->getDeepLApiKeys();
+        if (empty($keys)) {
             return null;
         }
 
-        try {
-            $endpoint = str_ends_with($apiKey, ':fx')
-                ? 'https://api-free.deepl.com/v2/translate'
-                : 'https://api.deepl.com/v2/translate';
+        foreach ($keys as $index => $apiKey) {
+            try {
+                $endpoint = str_ends_with($apiKey, ':fx')
+                    ? 'https://api-free.deepl.com/v2/translate'
+                    : 'https://api.deepl.com/v2/translate';
 
-            $res = Http::withHeaders([
-                'Authorization' => "DeepL-Auth-Key {$apiKey}",
-            ])->connectTimeout(5)->timeout(10)->post($endpoint, [
-                'text' => [$text],
-                'target_lang' => 'TR',
-            ]);
+                $res = Http::withHeaders([
+                    'Authorization' => "DeepL-Auth-Key {$apiKey}",
+                ])->connectTimeout(5)->timeout(10)->post($endpoint, [
+                    'text' => [$text],
+                    'target_lang' => 'TR',
+                ]);
 
-            if (! $res->successful()) {
-                $errors['deepl'] = "HTTP {$res->status()}";
+                if (! $res->successful()) {
+                    $errors['deepl_key_' . ($index + 1)] = "HTTP {$res->status()}";
+                    continue;
+                }
 
-                return null;
+                $translated = trim((string) ($res->json()['translations'][0]['text'] ?? ''));
+                if ($translated !== '') {
+                    return $translated;
+                }
+            } catch (\Throwable $e) {
+                $errors['deepl_key_' . ($index + 1)] = $e->getMessage();
             }
-
-            $translated = trim((string) ($res->json()['translations'][0]['text'] ?? ''));
-
-            return $translated !== '' ? $translated : null;
-        } catch (\Throwable $e) {
-            $errors['deepl'] = $e->getMessage();
-
-            return null;
         }
+
+        return null;
     }
 
     private function translateViaGoogleCloud(string $text, array &$errors = []): ?string
