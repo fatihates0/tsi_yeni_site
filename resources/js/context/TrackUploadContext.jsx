@@ -5,6 +5,15 @@ import { api } from '../lib/api';
 const CHUNK_SIZE = 25 * 1024 * 1024;
 const TrackUploadContext = createContext(null);
 
+function normalizeReleaseStem(fileName) {
+    const dotIndex = String(fileName || '').lastIndexOf('.');
+    const base = dotIndex > 0 ? fileName.slice(0, dotIndex) : String(fileName || '');
+    return base
+        .toLowerCase()
+        .replace(/(?:^|[._\-\s])forced(?=[._\-\s]|$)/gi, '')
+        .replace(/[^a-z0-9]+/g, '');
+}
+
 export function TrackUploadProvider({ children }) {
     const { notify } = useApp();
     const [uploading, setUploading] = useState(false);
@@ -55,6 +64,7 @@ export function TrackUploadProvider({ children }) {
         let currentStage = '';
         try {
             let audioCount = 0;
+            const batchTrackByStem = new Map();
             const orderedFiles = [
                 ...files.filter((f) => !subtitleExtensions.includes(f.name.split('.').pop().toLowerCase())),
                 ...files.filter((f) => subtitleExtensions.includes(f.name.split('.').pop().toLowerCase())),
@@ -75,6 +85,8 @@ export function TrackUploadProvider({ children }) {
                     formData.append('file', file);
                     if (options.season_number) formData.append('season_number', options.season_number);
                     if (options.episode_number) formData.append('episode_number', options.episode_number);
+                    const matchedBatchTrackId = batchTrackByStem.get(normalizeReleaseStem(file.name));
+                    if (matchedBatchTrackId) formData.append('audio_track_id', String(matchedBatchTrackId));
 
                     const res = await api.upload(`/admin/media/${media.id}/subtitles`, formData, applyProgress, file.size, controller.signal);
                     succeeded = true;
@@ -108,7 +120,11 @@ export function TrackUploadProvider({ children }) {
                     if (options.season_number) completePayload.season_number = Number(options.season_number);
                     if (options.episode_number) completePayload.episode_number = Number(options.episode_number);
 
-                    await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
+                    const completeRes = await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
+                    const stem = normalizeReleaseStem(file.name);
+                    if (stem && completeRes?.data?.id) {
+                        batchTrackByStem.set(stem, completeRes.data.id);
+                    }
                     audioCount++;
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
@@ -181,7 +197,11 @@ export function TrackUploadProvider({ children }) {
                     if (options.season_number) finishPayload.season_number = Number(options.season_number);
                     if (options.episode_number) finishPayload.episode_number = Number(options.episode_number);
 
-                    await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
+                    const finishRes = await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
+                    const stem = normalizeReleaseStem(file.name);
+                    if (stem && finishRes?.data?.id) {
+                        batchTrackByStem.set(stem, finishRes.data.id);
+                    }
                     activeUploadIdRef.current = null;
                     audioCount++;
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });

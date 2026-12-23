@@ -393,6 +393,18 @@ class TrackSubtitleTest extends TestCase
             'file' => UploadedFile::fake()->create('Unrelated.Release.Name.srt', 10),
         ])->assertStatus(422);
 
+        // Even after analysis renames the track's file_name, explicit audio_track_id from the upload batch still matches it
+        $targetTrack->update([
+            'title' => '7.1 E-AC3 (4134 kbps)',
+            'file_name' => 'The.Social.Reckoning.2026.4134Kbps.23Fps.8Ch.EAC3.BluRay.TR.Audio.TSI.eac3',
+        ]);
+        $this->actingAs($admin)->post("/api/admin/media/{$movie->id}/subtitles", [
+            'file' => UploadedFile::fake()->create('Spider-Man.Homecoming.2017.Forced.4134Kbps.23Fps.8Ch.DTS-HD.MA.Bluray.Restruction.TR.Audio.TSI.srt', 10),
+            'audio_track_id' => $targetTrack->id,
+        ])->assertCreated()
+            ->assertJsonPath('data.audio_track_id', $targetTrack->id)
+            ->assertJsonPath('data.file_name', 'The.Social.Reckoning.2026.Forced.4134Kbps.23Fps.8Ch.EAC3.BluRay.TR.Audio.TSI.2.srt');
+
         $this->assertDatabaseMissing('audio_tracks', [
             'media_item_id' => $movie->id,
             'codec' => 'SRT',

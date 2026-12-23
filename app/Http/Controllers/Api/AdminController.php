@@ -1462,6 +1462,7 @@ class AdminController extends Controller
         $isEpisodic = in_array($media->type, ['series', 'documentary'], true);
         $validated = $request->validate([
             'file' => ['required', 'file'],
+            'audio_track_id' => ['nullable', 'integer', 'exists:audio_tracks,id'],
             'season_number' => ['nullable', 'integer', 'between:1,65535'],
             'episode_number' => ['nullable', 'integer', 'between:1,65535'],
         ]);
@@ -1490,7 +1491,8 @@ class AdminController extends Controller
         }
 
         try {
-            $subtitle = DB::transaction(function () use ($media, $isEpisodic, $season, $episode, $siteSettings, $gateway, $fallbackName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
+            $requestedTrackId = isset($validated['audio_track_id']) ? (int) $validated['audio_track_id'] : null;
+            $subtitle = DB::transaction(function () use ($media, $isEpisodic, $season, $episode, $requestedTrackId, $siteSettings, $gateway, $fallbackName, $originalName, $extension, $isForced, $probe, $file, $namer, $subtitleStorage): TrackSubtitle {
                 $lockedMedia = MediaItem::whereKey($media->id)->lockForUpdate()->firstOrFail();
                 if ($isEpisodic) {
                     $track = $lockedMedia->tracks()
@@ -1505,7 +1507,10 @@ class AdminController extends Controller
                         ->get()
                         ->filter(fn (AudioTrack $track): bool => $track->file_path !== '' && ! $siteSettings->isSubtitleExtension($track->file_name))
                         ->values();
-                    $track = $this->matchMovieTrackForSubtitle($candidates, $originalName);
+                    $track = $requestedTrackId
+                        ? $candidates->firstWhere('id', $requestedTrackId)
+                        : null;
+                    $track ??= $this->matchMovieTrackForSubtitle($candidates, $originalName);
                     abort_unless($track !== null, 422, 'Altyazı dosya adı filmdeki hiçbir ses dosyasıyla eşleşmedi. İlgili ses satırındaki altyazı butonundan yükleyebilirsiniz.');
                 }
 
