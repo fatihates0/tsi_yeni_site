@@ -227,7 +227,7 @@ export default function HomePage() {
             >
                 {sources ? sources.map((src, sIdx) => (
                     <React.Fragment key={sIdx}>
-                        {sIdx > 0 && <span className="text-[#f9f8ff]/70 ml-0.5 mr-1.5">,</span>}
+                        {sIdx > 0 && <span className="text-[#f9f8ff]/50 mx-1.5">•</span>}
                         {src.imageUrl ? (
                             <img
                                 src={src.imageUrl}
