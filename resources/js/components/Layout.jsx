@@ -32,10 +32,12 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
+import { useMediaCache } from '../context/MediaCacheContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { usePolling } from '../lib/usePolling';
 import { NoticeCard, SiteNoticeOverlays, useSiteNotices } from './SiteNoticeManager';
+import { SocialPlatformIcon, getSocialPlatformMeta } from './SocialPlatformIcon';
 
 const NAV_SECTIONS = [
     {
@@ -111,6 +113,7 @@ export default function Layout({ children }) {
         checkout: checkoutDownloadList,
     } = useDownloadList();
     const { isAdmin } = usePermission();
+    const { socialChannels = [] } = useMediaCache() || {};
     const {
         blockTopNotices,
         fixedBottomNotices,
@@ -525,6 +528,33 @@ export default function Layout({ children }) {
                     ))}
                 </div>
             </div>
+
+            {socialChannels.length > 0 && (
+                <div className="mt-auto pt-4 border-t border-[#2a343c]/50 w-full flex flex-col gap-2.5">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#959ca3]/75">
+                        Sosyal Kanallar
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {socialChannels.map((channel, index) => {
+                            const meta = getSocialPlatformMeta(channel.platform);
+                            const title = channel.label || meta.name;
+                            return (
+                                <a
+                                    key={channel.id || `${channel.platform}-${index}`}
+                                    href={channel.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={title}
+                                    aria-label={title}
+                                    className={`size-9 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#959ca3] flex items-center justify-center transition-colors ${meta.hoverClass}`}
+                                >
+                                    <SocialPlatformIcon platform={channel.platform} className="size-4" />
+                                </a>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
         </div>
     );
 

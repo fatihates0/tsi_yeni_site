@@ -12,6 +12,7 @@ export function MediaCacheProvider({ children }) {
     const [featuredList, setFeaturedList] = useState([]);
     const [carouselVersion, setCarouselVersion] = useState('v1');
     const [homeItemsLimit, setHomeItemsLimit] = useState(16);
+    const [socialChannels, setSocialChannels] = useState([]);
     const [homeItems, setHomeItems] = useState([]);
     const [catalogs, setCatalogs] = useState({
         movie: [],
@@ -63,6 +64,9 @@ export function MediaCacheProvider({ children }) {
                     const version = res.data?.carousel_version;
                     if (version === 'v2' || version === 'v1') {
                         setCarouselVersion(version);
+                    }
+                    if (Array.isArray(res.data?.social_channels)) {
+                        setSocialChannels(res.data.social_channels);
                     }
                     const parsedLimit = Number(res.data?.home_items_limit);
                     return parsedLimit >= 1 && parsedLimit <= 100 ? parsedLimit : 16;
@@ -186,6 +190,7 @@ export function MediaCacheProvider({ children }) {
                 featuredList,
                 carouselVersion,
                 homeItemsLimit,
+                socialChannels,
                 homeItems,
                 catalogs,
                 trackFilters,

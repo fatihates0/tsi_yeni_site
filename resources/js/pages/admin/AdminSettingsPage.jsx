@@ -22,12 +22,15 @@ import {
     Save,
     Sparkles,
     KeyRound,
+    Share2,
+    ExternalLink,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { DEFAULT_SEO_SETTINGS, formatSeoTitle, applySeoMeta } from '../../lib/seo';
+import { SOCIAL_PLATFORMS, SocialPlatformIcon, getSocialPlatformMeta } from '../../components/SocialPlatformIcon';
 
 const DEFAULT_AUDIO_EXTENSION_GROUPS = [
     {
@@ -154,6 +157,10 @@ export default function AdminSettingsPage() {
     const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
     const [forceResetResult, setForceResetResult] = useState(null);
 
+    // Social Channels state
+    const [socialChannels, setSocialChannels] = useState([]);
+    const [savingSocialChannels, setSavingSocialChannels] = useState(false);
+
     useEffect(() => {
         api.get('/settings/site')
             .then((res) => {
@@ -182,6 +189,9 @@ export default function AdminSettingsPage() {
                             ...(data.seo_settings.titles || {}),
                         },
                     });
+                }
+                if (Array.isArray(data.social_channels)) {
+                    setSocialChannels(data.social_channels);
                 }
             })
             .catch((err) => {
@@ -435,6 +445,60 @@ export default function AdminSettingsPage() {
         notify('Varsayılan SEO şablonları forma yüklendi. Kaydetmek için "SEO Ayarlarını Kaydet" butonuna basın.');
     };
 
+    const handleAddSocialChannel = (platform = 'telegram') => {
+        setSocialChannels((prev) => [
+            ...prev,
+            {
+                id: `${platform}-${Date.now()}`,
+                platform,
+                label: '',
+                url: '',
+            },
+        ]);
+    };
+
+    const handleSocialChannelChange = (index, field, value) => {
+        setSocialChannels((prev) =>
+            prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
+        );
+    };
+
+    const handleRemoveSocialChannel = (index) => {
+        setSocialChannels((prev) => prev.filter((_, i) => i !== index));
+    };
+
+    const handleSaveSocialChannels = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingSocialChannels) return;
+
+        for (let i = 0; i < socialChannels.length; i += 1) {
+            const url = (socialChannels[i].url || '').trim();
+            if (!/^https?:\/\//i.test(url)) {
+                notify(`${i + 1}. sıradaki kanal için geçerli bir URL (http:// veya https://) girin.`, 'error');
+                return;
+            }
+        }
+
+        setSavingSocialChannels(true);
+        try {
+            const payload = socialChannels.map((ch) => ({
+                id: ch.id || undefined,
+                platform: ch.platform,
+                label: (ch.label || '').trim(),
+                url: (ch.url || '').trim(),
+            }));
+            const res = await api.put('/admin/system/site-settings', {
+                social_channels: payload,
+            });
+            setSocialChannels(Array.isArray(res.data?.social_channels) ? res.data.social_channels : payload);
+            notify('Sosyal kanallar kaydedildi.');
+        } catch (err) {
+            notify(err.message || 'Sosyal kanallar kaydedilemedi.', 'error');
+        } finally {
+            setSavingSocialChannels(false);
+        }
+    };
+
     const handleForcePasswordResetAll = async () => {
         const confirmed = window.confirm(
             'Admin hesapları hariç tüm üyeler için zorunlu şifre sıfırlama aktif edilecek. Üyeler bir sonraki giriş denemelerinde e-posta ile şifre sıfırlama bağlantısı alacaktır. Devam etmek istiyor musunuz?'
@@ -500,6 +564,18 @@ export default function AdminSettingsPage() {
                 >
                     <Globe className="size-4" />
                     SEO Ayarları
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('social')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
+                        activeTab === 'social'
+                            ? 'bg-[#f5c518] text-[#0e1518]'
+                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff] border border-[#2a343c]'
+                    }`}
+                >
+                    <Share2 className="size-4" />
+                    Sosyal Kanallar
                 </button>
             </div>
 
@@ -1158,6 +1234,137 @@ export default function AdminSettingsPage() {
                         </div>
                     </form>
                 </div>
+            )}
+
+            {activeTab === 'social' && (
+                <form onSubmit={handleSaveSocialChannels} className="flex flex-col gap-5">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Share2 className="size-4 text-[#f5c518]" />
+                                    Sosyal Kanallar ve İletişim Adresleri
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Eklediğiniz bağlantılar kullanıcı tarafındaki sol menünün (sidebar) en altında ikonlar halinde görünür ve tıklandığında yeni sekmede açılır.
+                                </p>
+                            </div>
+                            {canEditSettings && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleAddSocialChannel('telegram')}
+                                    className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12.5px] font-semibold px-3.5 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <Plus className="size-4 text-[#f5c518]" />
+                                    Kanal Ekle
+                                </button>
+                            )}
+                        </div>
+
+                        {socialChannels.length === 0 ? (
+                            <div className="bg-[#1f2830]/50 border border-dashed border-[#2a343c] rounded-[14px] p-6 text-center flex flex-col items-center gap-2">
+                                <Share2 className="size-7 text-[#959ca3]/60" />
+                                <p className="text-[13.5px] font-medium text-[#d5dbe0]">
+                                    Henüz sosyal kanal eklenmemiş.
+                                </p>
+                                <p className="text-[12px] text-[#959ca3]">
+                                    Facebook, Twitter, Instagram, WhatsApp, Telegram gibi iletişim adresleri ekleyebilirsiniz.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="flex flex-col gap-3">
+                                {socialChannels.map((channel, index) => {
+                                    const meta = getSocialPlatformMeta(channel.platform);
+                                    return (
+                                        <div
+                                            key={channel.id || index}
+                                            className="bg-[#1f2830]/60 border border-[#2a343c] rounded-[14px] p-3.5 flex flex-col md:flex-row md:items-center gap-3"
+                                        >
+                                            <div className="flex items-center gap-2.5 shrink-0">
+                                                <div className="size-9 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#f5c518] shrink-0">
+                                                    <SocialPlatformIcon platform={channel.platform} className="size-4" />
+                                                </div>
+                                                <select
+                                                    value={channel.platform}
+                                                    disabled={!canEditSettings}
+                                                    onChange={(e) => handleSocialChannelChange(index, 'platform', e.target.value)}
+                                                    className="bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                                >
+                                                    {SOCIAL_PLATFORMS.map((p) => (
+                                                        <option key={p.id} value={p.id}>
+                                                            {p.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+
+                                            <input
+                                                type="text"
+                                                value={channel.label || ''}
+                                                disabled={!canEditSettings}
+                                                onChange={(e) => handleSocialChannelChange(index, 'label', e.target.value)}
+                                                placeholder={`Etiket (ör. ${meta.name})`}
+                                                maxLength={80}
+                                                className="md:w-44 bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/70 outline-none disabled:opacity-60"
+                                            />
+
+                                            <input
+                                                type="url"
+                                                required
+                                                value={channel.url || ''}
+                                                disabled={!canEditSettings}
+                                                onChange={(e) => handleSocialChannelChange(index, 'url', e.target.value)}
+                                                placeholder={meta.placeholder}
+                                                maxLength={500}
+                                                className="flex-1 min-w-0 bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/70 outline-none disabled:opacity-60"
+                                            />
+
+                                            <div className="flex items-center gap-1.5 shrink-0 self-end md:self-auto">
+                                                {channel.url && /^https?:\/\//i.test(channel.url) && (
+                                                    <a
+                                                        href={channel.url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        title="Bağlantıyı yeni sekmede test et"
+                                                        className="size-9 rounded-[10px] bg-[#161e24] border border-[#2a343c] hover:border-[#f5c518]/50 flex items-center justify-center text-[#959ca3] hover:text-[#f5c518] transition-colors"
+                                                    >
+                                                        <ExternalLink className="size-4" />
+                                                    </a>
+                                                )}
+                                                {canEditSettings && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveSocialChannel(index)}
+                                                        title="Kaldır"
+                                                        className="size-9 rounded-[10px] bg-[#161e24] border border-[#2a343c] hover:border-red-500/50 flex items-center justify-center text-[#959ca3] hover:text-red-400 transition-colors cursor-pointer"
+                                                    >
+                                                        <Trash2 className="size-4" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {canEditSettings && (
+                            <div className="border-t border-[#2a343c] pt-4 flex items-center justify-between gap-3">
+                                <span className="text-[12px] text-[#959ca3]">
+                                    Toplam {socialChannels.length} kanal
+                                </span>
+                                <button
+                                    type="submit"
+                                    disabled={savingSocialChannels}
+                                    className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13.5px] px-5 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                >
+                                    {savingSocialChannels ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                                    {savingSocialChannels ? 'Kaydediliyor...' : 'Sosyal Kanalları Kaydet'}
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                </form>
             )}
         </AdminLayout>
     );

@@ -9,6 +9,19 @@ class SiteSettingsService
 {
     public const string SETTINGS_PATH = 'site_settings.json';
 
+    /** @var list<string> */
+    public const array ALLOWED_SOCIAL_PLATFORMS = [
+        'facebook',
+        'twitter',
+        'instagram',
+        'whatsapp',
+        'telegram',
+        'youtube',
+        'discord',
+        'tiktok',
+        'website',
+    ];
+
     /** @var array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>} */
     public const array DEFAULT_SEO_SETTINGS = [
         'site_name' => 'TürkçeSesİndir',
@@ -454,7 +467,55 @@ class SiteSettingsService
             'allowed_audio_extensions' => $extensions,
             'audio_extension_groups' => $groups,
             'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
+            'social_channels' => $this->normalizeSocialChannels($raw['social_channels'] ?? null),
         ];
+    }
+
+    /**
+     * @return list<array{id: string, platform: string, label: string, url: string}>
+     */
+    private function normalizeSocialChannels(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+
+        $channels = [];
+        $usedIds = [];
+
+        foreach (array_slice($raw, 0, 30) as $index => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $platform = strtolower(trim((string) ($item['platform'] ?? '')));
+            if (! in_array($platform, self::ALLOWED_SOCIAL_PLATFORMS, true)) {
+                continue;
+            }
+
+            $url = trim((string) ($item['url'] ?? ''));
+            if ($url === '' || ! preg_match('/^https?:\/\//i', $url) || filter_var($url, FILTER_VALIDATE_URL) === false) {
+                continue;
+            }
+
+            $rawId = Str::slug(trim((string) ($item['id'] ?? '')));
+            $id = $rawId !== '' ? substr($rawId, 0, 64) : ($platform.'-'.($index + 1));
+            while (in_array($id, $usedIds, true)) {
+                $id .= '-x';
+            }
+            $usedIds[] = $id;
+
+            $label = mb_substr(trim((string) ($item['label'] ?? '')), 0, 80);
+
+            $channels[] = [
+                'id' => $id,
+                'platform' => $platform,
+                'label' => $label,
+                'url' => mb_substr($url, 0, 500),
+            ];
+        }
+
+        return $channels;
     }
 
     /**

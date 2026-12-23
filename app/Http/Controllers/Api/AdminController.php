@@ -2822,6 +2822,11 @@ class AdminController extends Controller
             'seo_settings.default_keywords' => ['sometimes', 'nullable', 'string', 'max:500'],
             'seo_settings.titles' => ['sometimes', 'array'],
             'seo_settings.titles.*' => ['nullable', 'string', 'max:200'],
+            'social_channels' => ['sometimes', 'array', 'max:30'],
+            'social_channels.*.id' => ['nullable', 'string', 'max:64'],
+            'social_channels.*.platform' => ['required', 'string', Rule::in(SiteSettingsService::ALLOWED_SOCIAL_PLATFORMS)],
+            'social_channels.*.label' => ['nullable', 'string', 'max:80'],
+            'social_channels.*.url' => ['required', 'string', 'max:500', 'url:http,https'],
         ]);
 
         if (array_key_exists('allowed_audio_extensions', $validated)) {
