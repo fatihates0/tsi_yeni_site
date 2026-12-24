@@ -8,13 +8,13 @@ import {
     ArrowLeft,
     Trash2,
     ChevronRight,
-    ChevronLeft,
     BellRing,
     Paperclip,
     X,
     Crown,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import TrackIssueContext from '../../components/TrackIssueContext';
 import UserVipModal from '../../components/UserVipModal';
@@ -624,31 +624,7 @@ export default function AdminRequestsPage() {
                             );
                         })}
 
-                        {meta.last_page > 1 && (
-                            <div className="flex items-center justify-center gap-2 pt-3 flex-wrap">
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    disabled={page <= 1}
-                                    className="flex items-center gap-1 bg-[#1f2830] hover:bg-[#263038] disabled:opacity-40 disabled:pointer-events-none text-[#f9f8ff] text-[13px] font-medium px-3.5 py-2 rounded-[12px] cursor-pointer transition-colors"
-                                >
-                                    <ChevronLeft className="size-4" />
-                                    Önceki
-                                </button>
-                                <span className="text-[13px] text-[#959ca3] px-2">
-                                    {meta.current_page} / {meta.last_page}
-                                </span>
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
-                                    disabled={page >= meta.last_page}
-                                    className="flex items-center gap-1 bg-[#1f2830] hover:bg-[#263038] disabled:opacity-40 disabled:pointer-events-none text-[#f9f8ff] text-[13px] font-medium px-3.5 py-2 rounded-[12px] cursor-pointer transition-colors"
-                                >
-                                    Sonraki
-                                    <ChevronRight className="size-4" />
-                                </button>
-                            </div>
-                        )}
+                        <Pagination page={meta.current_page} totalPages={meta.last_page} onPageChange={setPage} />
                     </div>
                 )}
             </div>

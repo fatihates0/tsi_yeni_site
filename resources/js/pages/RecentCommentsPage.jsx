@@ -6,6 +6,7 @@ import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { renderCommentBody } from '../lib/commentFormat';
+import Pagination from '../components/Pagination';
 
 function formatCommentDate(iso) {
     if (!iso) return '';
@@ -208,31 +209,7 @@ export default function RecentCommentsPage() {
                         );
                     })}
 
-                    {meta.last_page > 1 && (
-                        <div className="flex items-center justify-between gap-3 pt-2">
-                            <span className="text-[12px] text-[#959ca3]">
-                                Sayfa {meta.current_page} / {meta.last_page}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    disabled={meta.current_page <= 1}
-                                    className="px-3 py-1.5 rounded-[8px] bg-[#161e24] border border-[#2a343c]/60 hover:bg-[#1f2830] disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-medium text-[#f9f8ff] cursor-pointer transition-colors"
-                                >
-                                    Önceki
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
-                                    disabled={meta.current_page >= meta.last_page}
-                                    className="px-3 py-1.5 rounded-[8px] bg-[#161e24] border border-[#2a343c]/60 hover:bg-[#1f2830] disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-medium text-[#f9f8ff] cursor-pointer transition-colors"
-                                >
-                                    Sonraki
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                    <Pagination page={meta.current_page} totalPages={meta.last_page} onPageChange={setPage} />
                 </div>
             )}
         </div>

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Crown, X, Clock, ShieldCheck, Search, ChevronLeft, ChevronRight, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -434,50 +435,13 @@ export default function AdminUsersPage() {
                     <span>
                         {pagination.from || 0}–{pagination.to || 0} / {pagination.total} üye gösteriliyor
                     </span>
-                    <div className="flex items-center gap-1.5">
-                        <button
-                            type="button"
-                            disabled={pagination.current_page <= 1 || loadingUsers}
-                            onClick={() => setPage((p) => Math.max(1, p - 1))}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#f5c518] cursor-pointer"
-                        >
-                            <ChevronLeft className="size-3.5" /> Önceki
-                        </button>
-                        {Array.from({ length: pagination.last_page }, (_, idx) => idx + 1)
-                            .filter((p) => p === 1 || p === pagination.last_page || Math.abs(p - pagination.current_page) <= 1)
-                            .reduce((acc, p, i, arr) => {
-                                if (i > 0 && p - arr[i - 1] > 1) acc.push(`gap-${p}`);
-                                acc.push(p);
-                                return acc;
-                            }, [])
-                            .map((item) =>
-                                typeof item === 'string' ? (
-                                    <span key={item} className="px-1.5 text-[#6c757d]">…</span>
-                                ) : (
-                                    <button
-                                        key={item}
-                                        type="button"
-                                        disabled={loadingUsers}
-                                        onClick={() => setPage(item)}
-                                        className={`min-w-[34px] h-[34px] px-2 rounded-[10px] border text-[12px] font-semibold cursor-pointer ${
-                                            item === pagination.current_page
-                                                ? 'bg-[#f5c518] border-[#f5c518] text-[#0e1518]'
-                                                : 'bg-[#161e24] border-[#2a343c] text-[#f9f8ff] hover:border-[#f5c518]'
-                                        }`}
-                                    >
-                                        {item}
-                                    </button>
-                                )
-                            )}
-                        <button
-                            type="button"
-                            disabled={pagination.current_page >= pagination.last_page || loadingUsers}
-                            onClick={() => setPage((p) => Math.min(pagination.last_page, p + 1))}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#f5c518] cursor-pointer"
-                        >
-                            Sonraki <ChevronRight className="size-3.5" />
-                        </button>
-                    </div>
+                    <Pagination
+                        page={pagination.current_page}
+                        totalPages={pagination.last_page}
+                        onPageChange={setPage}
+                        disabled={loadingUsers}
+                        className="pt-0"
+                    />
                 </div>
             )}
 
@@ -975,39 +939,18 @@ export default function AdminUsersPage() {
                                         </div>
                                     )}
 
-                                    {userLogsPagination.last_page > 1 && (
-                                        <div className="flex items-center justify-between text-[11px] text-[#959ca3] pt-1">
-                                            <span>
-                                                Sayfa {userLogsPagination.current_page} / {userLogsPagination.last_page}
-                                            </span>
-                                            <div className="flex items-center gap-1.5">
-                                                <button
-                                                    type="button"
-                                                    disabled={userLogsPagination.current_page <= 1 || userLogsLoading}
-                                                    onClick={() => {
-                                                        const next = Math.max(1, userLogsPage - 1);
-                                                        setUserLogsPage(next);
-                                                        loadUserLogs(detailData.id, next, userLogsSearch);
-                                                    }}
-                                                    className="px-2.5 py-1 rounded-[8px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 cursor-pointer"
-                                                >
-                                                    Önceki
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={userLogsPagination.current_page >= userLogsPagination.last_page || userLogsLoading}
-                                                    onClick={() => {
-                                                        const next = Math.min(userLogsPagination.last_page, userLogsPage + 1);
-                                                        setUserLogsPage(next);
-                                                        loadUserLogs(detailData.id, next, userLogsSearch);
-                                                    }}
-                                                    className="px-2.5 py-1 rounded-[8px] bg-[#161e24] border border-[#2a343c] text-[#f9f8ff] disabled:opacity-40 cursor-pointer"
-                                                >
-                                                    Sonraki
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
+                                    <Pagination
+                                        page={userLogsPagination.current_page}
+                                        totalPages={userLogsPagination.last_page}
+                                        onPageChange={(next) => {
+                                            setUserLogsPage(next);
+                                            loadUserLogs(detailData.id, next, userLogsSearch);
+                                        }}
+                                        disabled={userLogsLoading}
+                                        scrollToTop={false}
+                                        compact
+                                        className="pt-2"
+                                    />
                                 </div>
                             </>
                         )}

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import KbRichEditor from '../../components/KbRichEditor';
+import Pagination from '../../components/Pagination';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { api } from '../../lib/api';
@@ -560,29 +561,7 @@ export default function AdminKnowledgeBasePage() {
                         )}
                     </div>
 
-                    {meta.last_page > 1 && (
-                        <div className="mt-4 flex items-center justify-end gap-2 text-[12px] text-[#959ca3]">
-                            <button
-                                type="button"
-                                disabled={page <= 1}
-                                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                className="rounded-[10px] border border-[#2a343c] bg-[#161e24] px-3 py-1.5 hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                            >
-                                Önceki
-                            </button>
-                            <span>
-                                Sayfa {meta.current_page} / {meta.last_page}
-                            </span>
-                            <button
-                                type="button"
-                                disabled={page >= meta.last_page}
-                                onClick={() => setPage((p) => p + 1)}
-                                className="rounded-[10px] border border-[#2a343c] bg-[#161e24] px-3 py-1.5 hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                            >
-                                Sonraki
-                            </button>
-                        </div>
-                    )}
+                    <Pagination page={meta.current_page} totalPages={meta.last_page} onPageChange={setPage} className="mt-4 pt-0" />
                 </>
             ) : (
                 /* Categories Tab */

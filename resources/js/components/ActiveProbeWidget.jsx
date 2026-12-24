@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Loader2, ChevronDown, ChevronUp, Activity, Upload, Maximize2, X, Star } from 'lucide-react';
+import { Loader2, Activity, Upload, Maximize2, X, Star } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
 import { useTrackUpload } from '../context/TrackUploadContext';
@@ -24,7 +24,8 @@ export default function ActiveProbeWidget() {
     const navigate = useNavigate();
 
     const [probes, setProbes] = useState([]);
-    const [collapsed, setCollapsed] = useState(false);
+    const [probeBubbleOpen, setProbeBubbleOpen] = useState(false);
+    const probeContainerRef = useRef(null);
     const prevIdsRef = useRef(new Set());
     const [ratingJob, setRatingJob] = useState(null);
     const prevRatingStatusRef = useRef(null);
@@ -148,12 +149,100 @@ export default function ActiveProbeWidget() {
     const showProbes = Boolean(canPollProbes && probes.length > 0);
     const showRatingJob = Boolean(canPollRating && ratingJob);
 
+    useEffect(() => {
+        if (!probeBubbleOpen) return;
+        const handleOutsideClick = (event) => {
+            if (probeContainerRef.current && !probeContainerRef.current.contains(event.target)) {
+                setProbeBubbleOpen(false);
+            }
+        };
+        document.addEventListener('mousedown', handleOutsideClick);
+        return () => document.removeEventListener('mousedown', handleOutsideClick);
+    }, [probeBubbleOpen]);
+
     if (!showUpload && !showProbes && !showRatingJob) {
         return null;
     }
 
     return (
-        <div className="fixed bottom-4 right-4 z-[60] w-[340px] max-w-[calc(100vw-2rem)] flex flex-col gap-2 text-[#f9f8ff]">
+        <>
+            {showProbes && (
+                <div
+                    ref={probeContainerRef}
+                    className="fixed bottom-4 left-4 z-[60] flex flex-col items-start gap-2.5 text-[#f9f8ff]"
+                >
+                    {probeBubbleOpen && (
+                        <div className="w-[320px] max-w-[calc(100vw-2rem)] bg-[#161e24] border border-[#2a343c] rounded-[18px] shadow-2xl overflow-hidden">
+                            <div className="px-3.5 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold border-b border-[#2a343c]/60">
+                                <span className="flex items-center gap-2 text-[#38bdf8]">
+                                    <Activity className="size-4 shrink-0" />
+                                    <span>Arka Planda Analiz ({probes.length})</span>
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => setProbeBubbleOpen(false)}
+                                    title="Kapat"
+                                    aria-label="Kapat"
+                                    className="p-1 rounded-full hover:bg-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer transition-colors"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            </div>
+
+                            <div className="p-3 flex flex-col gap-2 max-h-72 overflow-y-auto">
+                                {probes.map((p) => {
+                                    const pct = Math.max(0, Math.min(100, Number(p.probe_progress ?? 0)));
+                                    return (
+                                        <div key={p.id} className="bg-[#1f2830]/70 rounded-[12px] p-2.5 flex flex-col gap-1.5 text-[11px]">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <span className="font-semibold text-[#f9f8ff] truncate">
+                                                    {p.media_item?.title ? `${p.media_item.title} • ` : ''}
+                                                    {p.title || p.file_name}
+                                                </span>
+                                                <span className="font-bold text-[#38bdf8] shrink-0">%{pct}</span>
+                                            </div>
+                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
+                                                <div
+                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
+                                                    style={{ width: `${Math.max(2, pct)}%` }}
+                                                />
+                                            </div>
+                                            <div className="flex items-center justify-between gap-2 text-[10px] text-[#959ca3]">
+                                                <span className="flex items-center gap-1 truncate">
+                                                    <Loader2 className="size-2.5 animate-spin text-[#38bdf8] shrink-0" />
+                                                    <span className="truncate">{p.probe_stage || 'Tam paket analizi'}</span>
+                                                </span>
+                                                <span className="truncate max-w-[110px]">{p.file_name}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => setProbeBubbleOpen((v) => !v)}
+                        title={`Arka Planda Analiz (${probes.length})`}
+                        aria-label={`Arka Planda Analiz (${probes.length})`}
+                        aria-expanded={probeBubbleOpen}
+                        className={`relative size-12 rounded-full bg-[#161e24] border shadow-2xl flex items-center justify-center cursor-pointer transition-all hover:scale-105 ${
+                            probeBubbleOpen
+                                ? 'border-[#38bdf8] ring-2 ring-[#38bdf8]/30 bg-[#1f2830]'
+                                : 'border-[#2a343c] hover:border-[#38bdf8]/60 hover:bg-[#1f2830]'
+                        }`}
+                    >
+                        <Activity className="size-5 text-[#38bdf8]" />
+                        <span className="absolute -top-1 -right-1 min-w-[20px] h-[20px] px-1 rounded-full bg-[#38bdf8] text-[#0e1518] text-[10px] font-bold flex items-center justify-center shadow">
+                            {probes.length}
+                        </span>
+                    </button>
+                </div>
+            )}
+
+            {(showUpload || showRatingJob) && (
+                <div className="fixed bottom-4 right-4 z-[60] w-[340px] max-w-[calc(100vw-2rem)] flex flex-col gap-2 text-[#f9f8ff]">
             {showUpload && (
                 <div className="bg-[#161e24] border border-[#f5c518]/40 rounded-[16px] shadow-2xl overflow-hidden">
                     <div className="px-3.5 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold">
@@ -238,53 +327,8 @@ export default function ActiveProbeWidget() {
                 </div>
             )}
 
-            {showProbes && (
-                <div className="bg-[#161e24] border border-[#2a343c] rounded-[16px] shadow-2xl overflow-hidden">
-                    <button
-                        type="button"
-                        onClick={() => setCollapsed((v) => !v)}
-                        className="w-full px-4 py-2.5 bg-[#1f2830] flex items-center justify-between gap-2 text-[12px] font-semibold cursor-pointer"
-                    >
-                        <span className="flex items-center gap-2 text-[#38bdf8]">
-                            <Activity className="size-4" />
-                            Arka Planda Analiz ({probes.length})
-                        </span>
-                        {collapsed ? <ChevronUp className="size-4 text-[#959ca3]" /> : <ChevronDown className="size-4 text-[#959ca3]" />}
-                    </button>
-
-                    {!collapsed && (
-                        <div className="p-3 flex flex-col gap-2.5 max-h-60 overflow-y-auto">
-                            {probes.map((p) => {
-                                const pct = Math.max(0, Math.min(100, Number(p.probe_progress ?? 0)));
-                                return (
-                                    <div key={p.id} className="bg-[#1f2830]/70 rounded-[10px] p-2.5 flex flex-col gap-1.5 text-[11px]">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="font-semibold text-[#f9f8ff] truncate">
-                                                {p.media_item?.title ? `${p.media_item.title} • ` : ''}
-                                                {p.title || p.file_name}
-                                            </span>
-                                            <span className="font-bold text-[#38bdf8] shrink-0">%{pct}</span>
-                                        </div>
-                                        <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
-                                            <div
-                                                className="h-full bg-[#38bdf8] transition-all duration-300"
-                                                style={{ width: `${Math.max(2, pct)}%` }}
-                                            />
-                                        </div>
-                                        <div className="flex items-center justify-between gap-2 text-[10px] text-[#959ca3]">
-                                            <span className="flex items-center gap-1 truncate">
-                                                <Loader2 className="size-2.5 animate-spin text-[#38bdf8] shrink-0" />
-                                                <span className="truncate">{p.probe_stage || 'Tam paket analizi'}</span>
-                                            </span>
-                                            <span className="truncate max-w-[110px]">{p.file_name}</span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
                 </div>
             )}
-        </div>
+        </>
     );
 }

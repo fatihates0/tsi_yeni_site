@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import Pagination from '../components/Pagination';
 
 function formatDate(iso) {
     if (!iso) return '';
@@ -413,31 +414,7 @@ export default function NotificationsPage() {
             </div>
 
             {/* Pagination */}
-            {meta.last_page > 1 && (
-                <div className="flex items-center justify-between gap-3">
-                    <span className="text-[12px] text-[#959ca3]">
-                        Sayfa {meta.current_page} / {meta.last_page}
-                    </span>
-                    <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            disabled={meta.current_page <= 1}
-                            onClick={() => setPage((p) => Math.max(1, p - 1))}
-                            className="px-3.5 py-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[12px] text-[#f9f8ff] hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                        >
-                            Önceki
-                        </button>
-                        <button
-                            type="button"
-                            disabled={meta.current_page >= meta.last_page}
-                            onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
-                            className="px-3.5 py-1.5 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[12px] text-[#f9f8ff] hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                        >
-                            Sonraki
-                        </button>
-                    </div>
-                </div>
-            )}
+            <Pagination page={meta.current_page} totalPages={meta.last_page} onPageChange={setPage} />
         </div>
     );
 }

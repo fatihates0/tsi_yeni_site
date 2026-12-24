@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { AdminRichEditor, renderCommentBody, stripFormatTags } from '../lib/commentFormat';
+import Pagination from '../components/Pagination';
 
 function formatCommentDate(iso) {
     if (!iso) return '';
@@ -542,31 +543,14 @@ export default function CommentsSection({ mediaId }) {
                         </div>
                     ))}
 
-                    {totalPages > 1 && (
-                        <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#2a343c]/60">
-                            <span className="text-[12px] text-[#959ca3]">
-                                Sayfa {currentPage} / {totalPages}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                                    disabled={currentPage <= 1}
-                                    className="px-3 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-medium text-[#f9f8ff] cursor-pointer transition-colors"
-                                >
-                                    Önceki
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                                    disabled={currentPage >= totalPages}
-                                    className="px-3 py-1.5 rounded-[8px] bg-[#1f2830] hover:bg-[#2a343c] disabled:opacity-40 disabled:cursor-not-allowed text-[12px] font-medium text-[#f9f8ff] cursor-pointer transition-colors"
-                                >
-                                    Sonraki
-                                </button>
-                            </div>
-                        </div>
-                    )}
+                    <Pagination
+                        page={currentPage}
+                        totalPages={totalPages}
+                        onPageChange={setPage}
+                        scrollToTop={false}
+                        compact
+                        className="pt-2 border-t border-[#2a343c]/60"
+                    />
                 </div>
             )}
                 </>

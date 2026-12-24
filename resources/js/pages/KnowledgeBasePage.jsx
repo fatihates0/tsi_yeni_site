@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { formatKbDate, getKbCategoryIcon } from '../lib/kbMeta';
+import Pagination from '../components/Pagination';
 
 export default function KnowledgeBasePage() {
     const [searchParams, setSearchParams] = useSearchParams();
@@ -260,29 +261,7 @@ export default function KnowledgeBasePage() {
             )}
 
             {/* Pagination */}
-            {meta.last_page > 1 && (
-                <div className="flex items-center justify-center gap-2 text-[12px] text-[#959ca3]">
-                    <button
-                        type="button"
-                        disabled={page <= 1}
-                        onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        className="rounded-[10px] border border-[#2a343c] bg-[#161e24] px-3.5 py-2 hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                    >
-                        Önceki
-                    </button>
-                    <span>
-                        Sayfa {meta.current_page} / {meta.last_page}
-                    </span>
-                    <button
-                        type="button"
-                        disabled={page >= meta.last_page}
-                        onClick={() => setPage((p) => p + 1)}
-                        className="rounded-[10px] border border-[#2a343c] bg-[#161e24] px-3.5 py-2 hover:bg-[#1f2830] disabled:opacity-40 cursor-pointer"
-                    >
-                        Sonraki
-                    </button>
-                </div>
-            )}
+            <Pagination page={meta.current_page} totalPages={meta.last_page} onPageChange={setPage} />
         </div>
     );
 }
