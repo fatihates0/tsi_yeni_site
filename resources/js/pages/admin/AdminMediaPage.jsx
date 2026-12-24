@@ -20,6 +20,7 @@ const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
 ];
 
 const DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'vtt'];
+const VIDEO_EXTRACT_EXTENSIONS = ['mkv', 'mp4', 'm4v', 'mov'];
 
 const SOURCE_RELEASE_OPTIONS = [
     'BluRay',
@@ -329,6 +330,7 @@ export default function AdminMediaPage() {
     const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
     const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
     const [uploadMode, setUploadMode] = useState('direct'); // 'direct' | 'video'
+    const [pendingVideoFile, setPendingVideoFile] = useState(null);
 
     useEffect(() => {
         if (adminTaxonomyCache.allowedExtensions && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
@@ -877,12 +879,40 @@ export default function AdminMediaPage() {
         setTrackSeasonFilter('all');
         setLoadingTracksModal(false);
         setUploadMode('direct');
+        setPendingVideoFile(null);
         setTracksModalItem(null);
     };
 
     useEscapeKey(modalOpen, () => setModalOpen(false));
     useEscapeKey(Boolean(tracksModalItem), closeTracksModal);
     useEscapeKey(Boolean(deleteConfirm), () => !deletingSingleMedia && !bulkDeletingMedia && setDeleteConfirm(null));
+
+    const handleDirectFilesAdded = (fileList) => {
+        const picked = Array.from(fileList || []);
+        if (picked.length === 0) return;
+
+        const isVideoFile = (f) => {
+            const ext = f.name.split('.').pop()?.toLowerCase() || '';
+            return VIDEO_EXTRACT_EXTENSIONS.includes(ext);
+        };
+
+        const videoFiles = picked.filter(isVideoFile);
+        const otherFiles = picked.filter((f) => !isVideoFile(f));
+
+        if (videoFiles.length > 0) {
+            if (otherFiles.length > 0) {
+                setSelectedFiles((prev) => [...prev, ...otherFiles]);
+            }
+            if (videoFiles.length > 1) {
+                notify('Tek seferde bir video dosyası analiz edilebilir; ilk video seçildi.');
+            }
+            setPendingVideoFile(videoFiles[0]);
+            setUploadMode('video');
+            return;
+        }
+
+        setSelectedFiles((prev) => [...prev, ...picked]);
+    };
 
     const handleAddTrack = async (e) => {
         e.preventDefault();
@@ -2552,6 +2582,8 @@ export default function AdminMediaPage() {
                                             isSeries={isSeries}
                                             sourceReleaseOptions={SOURCE_RELEASE_OPTIONS}
                                             subtitleExtensions={subtitleExtensions}
+                                            initialVideoFile={pendingVideoFile}
+                                            onConsumedInitialVideoFile={() => setPendingVideoFile(null)}
                                             uploadingTracks={uploadingTracks}
                                             uploadProgress={uploadProgress}
                                             uploadStats={uploadStats}
@@ -2612,10 +2644,7 @@ export default function AdminMediaPage() {
                                             e.preventDefault();
                                             e.stopPropagation();
                                             setIsDraggingFiles(false);
-                                            const dropped = Array.from(e.dataTransfer?.files || []);
-                                            if (dropped.length > 0) {
-                                                setSelectedFiles((prev) => [...prev, ...dropped]);
-                                            }
+                                            handleDirectFilesAdded(e.dataTransfer?.files);
                                         }}
                                         className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${isDraggingFiles
                                                 ? 'border-[#f5c518] bg-[#f5c518]/10'
@@ -2640,10 +2669,7 @@ export default function AdminMediaPage() {
                                             multiple
                                             accept={uploadExtensions.map((ext) => `.${ext}`).join(',')}
                                             onChange={(e) => {
-                                                const picked = Array.from(e.target.files || []);
-                                                if (picked.length > 0) {
-                                                    setSelectedFiles((prev) => [...prev, ...picked]);
-                                                }
+                                                handleDirectFilesAdded(e.target.files);
                                                 e.target.value = '';
                                             }}
                                             className="hidden"

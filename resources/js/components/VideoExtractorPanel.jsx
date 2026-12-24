@@ -47,6 +47,8 @@ export default function VideoExtractorPanel({
     isSeries,
     sourceReleaseOptions = [],
     subtitleExtensions = ['srt', 'ass', 'ssa', 'vtt'],
+    initialVideoFile = null,
+    onConsumedInitialVideoFile,
     uploadingTracks,
     uploadProgress,
     uploadStats,
@@ -83,6 +85,14 @@ export default function VideoExtractorPanel({
             clientRef.current = null;
         };
     }, []);
+
+    useEffect(() => {
+        if (initialVideoFile) {
+            handlePickVideo(initialVideoFile);
+            onConsumedInitialVideoFile?.();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialVideoFile]);
 
     const getClient = () => {
         if (!clientRef.current) {
@@ -310,10 +320,6 @@ export default function VideoExtractorPanel({
 
     return (
         <div className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5">
-            <div className="flex items-center gap-1.5 text-[10.5px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-[10px] px-2.5 py-1.5 shrink-0">
-                <ShieldCheck className="size-3.5 shrink-0" />
-                <span>Tamamı tarayıcıda işlenir — video dosyası sunucuya yüklenmez.</span>
-            </div>
 
             {!videoFile && (
                 <label
