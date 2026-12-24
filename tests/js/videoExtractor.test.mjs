@@ -301,3 +301,37 @@ test('Folder path episode parsing and natural sorting across 3 seasons', () => {
     ]);
     assert.deepEqual(sorted.map((x) => x.file.name), ['S01E02.mkv', 'S01E10.mkv', 'S03E01.mkv']);
 });
+
+test('MP4 exact 24.000 FPS is not misclassified as 23.976 FPS', async () => {
+    const ftyp = mp4Box('ftyp', new TextEncoder().encode('isom\x00\x00\x02\x00isom'));
+    const mvhdPayload = new Uint8Array(96);
+    mvhdPayload.set(u32be(1000), 12);
+    mvhdPayload.set(u32be(5000), 16);
+    const mvhd = mp4Box('mvhd', mvhdPayload);
+
+    const tkhdPayload = new Uint8Array(80);
+    tkhdPayload[3] = 1;
+    tkhdPayload.set(u32be(1), 12);
+    const tkhd = mp4Box('tkhd', tkhdPayload);
+
+    const mdhdPayload = new Uint8Array(24);
+    mdhdPayload.set(u32be(24000), 12); // timescale 24000
+    mdhdPayload.set(u32be(120000), 16);
+    const mdhd = mp4Box('mdhd', mdhdPayload);
+
+    const hdlrPayload = new Uint8Array(24);
+    hdlrPayload.set(new TextEncoder().encode('vide'), 8);
+    const hdlr = mp4Box('hdlr', hdlrPayload);
+
+    const stsd = mp4Box('stsd', new Uint8Array(8));
+    const stts = mp4Box('stts', concatBytes(u32be(0), u32be(1), u32be(120), u32be(1000))); // 24000 / 1000 = 24.000 fps
+    const stsc = mp4Box('stsc', new Uint8Array(8));
+    const stsz = mp4Box('stsz', new Uint8Array(12));
+    const stco = mp4Box('stco', new Uint8Array(8));
+    const stbl = mp4Box('stbl', concatBytes(stsd, stts, stsc, stsz, stco));
+    const trak = mp4Box('trak', concatBytes(tkhd, mp4Box('mdia', concatBytes(mdhd, hdlr, mp4Box('minf', stbl)))));
+    const moov = mp4Box('moov', concatBytes(mvhd, trak));
+
+    const analysis = await analyzeMp4(new StreamingFileReader(concatBytes(ftyp, moov)));
+    assert.equal(analysis.video.fps, '24 FPS');
+});

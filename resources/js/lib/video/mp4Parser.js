@@ -194,14 +194,14 @@ function buildSampleTable(stsc, stsz, chunkOffsets) {
 
 function formatFps(fps) {
     if (!fps || fps <= 0) return null;
-    if (Math.abs(fps - 23.976) < 0.05) return '23.976 FPS';
-    if (Math.abs(fps - 24) < 0.05) return '24 FPS';
+    if (Math.abs(fps - 23.976) < 0.012) return '23.976 FPS';
+    if (Math.abs(fps - 24) < 0.012) return '24 FPS';
     if (Math.abs(fps - 25) < 0.05) return '25 FPS';
-    if (Math.abs(fps - 29.97) < 0.05) return '29.97 FPS';
-    if (Math.abs(fps - 30) < 0.05) return '30 FPS';
+    if (Math.abs(fps - 29.97) < 0.015) return '29.97 FPS';
+    if (Math.abs(fps - 30) < 0.015) return '30 FPS';
     if (Math.abs(fps - 50) < 0.1) return '50 FPS';
-    if (Math.abs(fps - 59.94) < 0.1) return '59.94 FPS';
-    if (Math.abs(fps - 60) < 0.1) return '60 FPS';
+    if (Math.abs(fps - 59.94) < 0.03) return '59.94 FPS';
+    if (Math.abs(fps - 60) < 0.03) return '60 FPS';
     return `${fps.toFixed(3).replace(/\.?0+$/, '')} FPS`;
 }
 

@@ -484,7 +484,7 @@ export default function VideoExtractorPanel({
                     {isDragging ? 'Video veya sezon klasörünü bırakın' : 'Video veya Klasör Sürükleyin'}
                 </span>
                 <span className="text-[10px] text-[#959ca3]">
-                    Tek video, çoklu seçim veya 3 sezonluk klasör (.mkv, .mp4, .m4v, .mov)
+                    Tek video, çoklu seçim veya sezon klasörleri (.mkv, .mp4, .m4v, .mov)
                 </span>
                 <div className="flex items-center gap-2 mt-0.5">
                     <label className={`px-2.5 py-1 rounded-[8px] bg-[#263038] hover:bg-[#313e48] text-[10.5px] font-semibold text-[#f9f8ff] cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
