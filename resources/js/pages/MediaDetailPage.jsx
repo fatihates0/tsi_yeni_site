@@ -116,7 +116,7 @@ export default function MediaDetailPage() {
             const res = await api.get(`/media/${slug}`);
             if (res.data) {
                 setMedia(res.data);
-                setSeasons(res.data.seasons || []);
+                setSeasons(res.seasons || []);
             }
         } catch {
             // ignore transient polling error
@@ -269,7 +269,8 @@ export default function MediaDetailPage() {
         ? Array.from(
             visibleTracks.reduce((map, track, index) => {
                 const epNum = Number(track.episode_number || 0);
-                const epKey = epNum > 0 ? `ep-${epNum}` : (track.episode_code || `track-${track.id}`);
+                const seasonNum = Number(track.season_number || selectedSeason || 0);
+                const epKey = epNum > 0 ? `s${seasonNum}-ep-${epNum}` : (track.episode_code || `track-${track.id}`);
                 const existing = map.get(epKey);
                 if (existing) {
                     existing.tracks.push(track);
