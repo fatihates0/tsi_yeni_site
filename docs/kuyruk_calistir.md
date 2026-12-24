@@ -1,1 +1,1 @@
-php artisan queue:work --queue=default,analiz,puan_guncelle,convert,admin_convert,imdb_veri_cek,zip_hazirla,depo_tasi,dosya_guncelle,mail_gonderimi
+php artisan queue:work --queue=default,analiz,puan_guncelle,convert,admin_convert,imdb_veri_cek,zip_hazirla,depo_tasi,dosya_guncelle,mail_gonderimi,kucuk_analiz,buyuk_analiz

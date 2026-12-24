@@ -16,7 +16,12 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->withoutOverlapping(35)
         ->runInBackground();
 
-    Schedule::command('queue:work --queue=analiz,puan_guncelle --stop-when-empty --max-time=1800 --timeout=1800 --tries=2')
+    Schedule::command('queue:work --queue=kucuk_analiz,analiz,puan_guncelle --stop-when-empty --max-time=1800 --timeout=1800 --tries=2')
+        ->everyMinute()
+        ->withoutOverlapping(35)
+        ->runInBackground();
+
+    Schedule::command('queue:work --queue=buyuk_analiz --stop-when-empty --max-time=1800 --timeout=1800 --tries=2')
         ->everyMinute()
         ->withoutOverlapping(35)
         ->runInBackground();

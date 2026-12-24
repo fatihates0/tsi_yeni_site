@@ -78,6 +78,7 @@ export function TrackUploadProvider({ children }) {
                 const prefix = orderedFiles.length > 1 ? `[${i + 1}/${orderedFiles.length}] ` : '';
                 const extension = file.name.split('.').pop().toLowerCase();
 
+                try {
                 if (subtitleExtensions.includes(extension)) {
                     currentStage = 'Altyazı yükleme';
                     setProgress(0);
@@ -211,6 +212,22 @@ export function TrackUploadProvider({ children }) {
                     onFileCompleted?.(file);
                     setLastCompleted({ mediaId: media.id, title: media.title, ts: Date.now() });
                     window.dispatchEvent(new Event('tsi:probes-updated'));
+                }
+                } catch (fileErr) {
+                    if (fileErr?.name === 'AbortError' || controller.signal.aborted) {
+                        throw fileErr;
+                    }
+                    const msg = fileErr?.message || 'Dosya yüklenirken beklenmeyen bir hata oluştu.';
+                    notify(`${file.name}: ${msg}`, 'error', {
+                        ...(fileErr?.meta || {}),
+                        fileName: file.name,
+                        fileSize: file.size,
+                        mediaId: media.id,
+                        mediaTitle: media.title,
+                        stage: currentStage || undefined,
+                    });
+                } finally {
+                    activeUploadIdRef.current = null;
                 }
             }
 

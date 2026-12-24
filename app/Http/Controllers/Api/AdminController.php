@@ -777,7 +777,9 @@ class AdminController extends Controller
         }
 
         if ($shouldScanFull) {
-            ScanAudioTrackMetadataJob::dispatch($track->id, $validated['file_size_bytes'] ?? null)->onQueue('analiz');
+            $sizeBytes = isset($validated['file_size_bytes']) ? (int) $validated['file_size_bytes'] : null;
+            ScanAudioTrackMetadataJob::dispatch($track->id, $sizeBytes)
+                ->onQueue(ScanAudioTrackMetadataJob::queueForSize($sizeBytes));
         }
 
         $track->load([
@@ -1020,6 +1022,7 @@ class AdminController extends Controller
                             'path' => $tempKey,
                             'file_name' => $originalName,
                             'file_size_bytes' => $fileSize,
+                            'priority' => ScanAudioTrackMetadataJob::gatewayPriorityForSize($fileSize),
                             'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
                         ]);
 
@@ -1043,7 +1046,7 @@ class AdminController extends Controller
                 } finally {
                     @unlink($partPath);
                 }
-            })->onQueue('analiz');
+            })->onQueue(ScanAudioTrackMetadataJob::QUEUE_SMALL);
 
             $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
 
@@ -1054,7 +1057,8 @@ class AdminController extends Controller
         }
 
         if ($runFfprobe) {
-            ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
+            ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)
+                ->onQueue(ScanAudioTrackMetadataJob::queueForSize($fileSize));
         }
 
         $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
@@ -1205,7 +1209,8 @@ class AdminController extends Controller
                 }
 
                 if ($runFfprobe) {
-                    ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)->onQueue('analiz');
+                    ScanAudioTrackMetadataJob::dispatch($track->id, $fileSize)
+                        ->onQueue(ScanAudioTrackMetadataJob::queueForSize($fileSize));
                 }
 
                 $track->load(['gatewayServer:id,name,status', 'audioSourceRef:id,name,image_path,bg_color', 'fpsProfileRef:id,name,image_path', 'audioEditionRef:id,name,image_path']);
@@ -2392,7 +2397,7 @@ class AdminController extends Controller
         abort_unless($queued, 409, 'Analiz durumu değişti.');
 
         Cache::forget("track_probe_cancel:{$trackId}");
-        $job = (new ScanAudioTrackMetadataJob($trackId))->onQueue('analiz');
+        $job = (new ScanAudioTrackMetadataJob($trackId))->onQueue(ScanAudioTrackMetadataJob::queueForTrack($track));
         try {
             Bus::dispatch($job);
         } catch (\Throwable $error) {

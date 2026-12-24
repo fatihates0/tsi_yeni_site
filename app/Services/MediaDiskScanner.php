@@ -155,7 +155,8 @@ class MediaDiskScanner
         });
 
         foreach ($jobs as [$id, $size]) {
-            ScanAudioTrackMetadataJob::dispatch($id, $size, true)->onQueue('analiz');
+            ScanAudioTrackMetadataJob::dispatch($id, $size, true)
+                ->onQueue(ScanAudioTrackMetadataJob::queueForSize($size));
         }
 
         $media->syncPrimaryFormatFromTracks();

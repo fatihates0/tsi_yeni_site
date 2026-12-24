@@ -19,7 +19,38 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
+    public const LARGE_FILE_THRESHOLD_BYTES = 1073741824; // 1 GB
+
+    public const QUEUE_SMALL = 'kucuk_analiz';
+
+    public const QUEUE_LARGE = 'buyuk_analiz';
+
     public int $timeout = 1800;
+
+    public static function queueForSize(?int $fileSizeBytes): string
+    {
+        return ($fileSizeBytes !== null && $fileSizeBytes > self::LARGE_FILE_THRESHOLD_BYTES)
+            ? self::QUEUE_LARGE
+            : self::QUEUE_SMALL;
+    }
+
+    public static function queueForTrack(AudioTrack $track): string
+    {
+        $size = $track->gatewayReplicas()->whereNotNull('file_size_bytes')->value('file_size_bytes');
+        if ($size === null && $track->file_path && ! $track->gatewayServer) {
+            $localPath = Storage::disk('local')->path($track->file_path);
+            if (is_file($localPath)) {
+                $size = @filesize($localPath) ?: null;
+            }
+        }
+
+        return self::queueForSize($size !== null ? (int) $size : null);
+    }
+
+    public static function gatewayPriorityForSize(?int $fileSizeBytes): int
+    {
+        return self::queueForSize($fileSizeBytes) === self::QUEUE_LARGE ? 1 : 10;
+    }
 
     public int $tries = 2;
 
@@ -97,6 +128,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     'path' => (string) $track->file_path,
                     'file_name' => (string) $track->file_name,
                     'file_size_bytes' => $this->fileSizeBytes,
+                    'priority' => self::gatewayPriorityForSize($this->fileSizeBytes),
                     'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
                 ]);
 
