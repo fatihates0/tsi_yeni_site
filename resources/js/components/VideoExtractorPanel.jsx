@@ -19,6 +19,7 @@ import {
     buildTsiSubtitleFileName,
     formatLanguageBadge,
     isTurkishLanguage,
+    sanitizeDotToken,
     suggestAudioTrackSelection,
     suggestSubtitleSelections,
 } from '../lib/video/trackClassifier';
@@ -305,7 +306,7 @@ export default function VideoExtractorPanel({
         [queue]
     );
 
-    const handleRunBatch = async () => {
+    const handleRunBatch = async (uploadToServer = true) => {
         const targets = queue.filter((it) => it.status === 'ready' || it.status === 'pending' || it.status === 'needs_choice');
         if (targets.length === 0) return;
 
@@ -325,6 +326,8 @@ export default function VideoExtractorPanel({
         batchAbortRef.current = false;
         setBatchRunning(true);
         let completedInBatch = 0;
+        const batchZipEntries = [];
+        const batchSeasons = new Set();
 
         try {
             for (let i = 0; i < targets.length; i++) {
@@ -414,11 +417,24 @@ export default function VideoExtractorPanel({
                     filesToUpload.push(new File([extSub.blob], subFileName, { type: 'text/plain;charset=utf-8' }));
                 }
 
-                if (alsoDownloadZip) {
-                    setCurrentStageLabel(`${prefix}ZIP hazırlanıyor (yerel indirme)...`);
-                    const zipBlob = await buildZipBlob(filesToUpload.map((f) => ({ name: f.name, blob: f })));
-                    const zipName = `${finalAudioName.replace(/\.[^.]+$/, '')}.zip`;
-                    triggerLocalDownload(zipBlob, zipName);
+                if (alsoDownloadZip || !uploadToServer) {
+                    if (targets.length === 1) {
+                        setCurrentStageLabel(`${prefix}ZIP hazırlanıyor (yerel indirme)...`);
+                        const zipBlob = await buildZipBlob(filesToUpload.map((f) => ({ name: f.name, blob: f })));
+                        const zipName = `${finalAudioName.replace(/\.[^.]+$/, '')}.zip`;
+                        triggerLocalDownload(zipBlob, zipName);
+                    } else {
+                        for (const f of filesToUpload) {
+                            batchZipEntries.push({ name: f.name, blob: f });
+                        }
+                        if (item.seasonNumber) batchSeasons.add(String(item.seasonNumber).padStart(2, '0'));
+                    }
+                }
+
+                if (!uploadToServer) {
+                    completedInBatch++;
+                    updateItem(item.id, { status: 'done' });
+                    continue;
                 }
 
                 updateItem(item.id, { status: 'uploading' });
@@ -444,8 +460,23 @@ export default function VideoExtractorPanel({
                 }
             }
 
+            if ((alsoDownloadZip || !uploadToServer) && targets.length > 1 && batchZipEntries.length > 0) {
+                setCurrentStageLabel(`Toplu ZIP hazırlanıyor (${batchZipEntries.length} dosya)...`);
+                const titleTok = sanitizeDotToken(media?.title || 'TSI') || 'TSI';
+                const seasonTag = batchSeasons.size === 1 ? `.S${Array.from(batchSeasons)[0]}` : '';
+                const zipName = `${titleTok}${seasonTag}.TR.Audio.TSI.zip`;
+                const zipBlob = await buildZipBlob(batchZipEntries);
+                triggerLocalDownload(zipBlob, zipName);
+            }
+
             if (completedInBatch > 1) {
-                notify(`${completedInBatch} video başarıyla çıkarılıp yüklendi.`);
+                notify(
+                    uploadToServer
+                        ? `${completedInBatch} video başarıyla çıkarılıp yüklendi.`
+                        : `${completedInBatch} video çıkarılıp ZIP olarak indirildi.`
+                );
+            } else if (completedInBatch === 1 && !uploadToServer) {
+                notify('Dosyalar çıkarılıp ZIP olarak bilgisayara indirildi.');
             }
         } catch (err) {
             if (err?.name === 'AbortError') {
@@ -831,45 +862,57 @@ export default function VideoExtractorPanel({
                 </div>
             )}
 
+            <label className="flex items-center gap-2 text-[10.5px] text-[#d1d5db] bg-[#1f2830]/50 border border-[#2a343c] rounded-[9px] px-2.5 py-1.5 cursor-pointer select-none shrink-0">
+                <input
+                    type="checkbox"
+                    checked={alsoDownloadZip}
+                    disabled={busy}
+                    onChange={(e) => setAlsoDownloadZip(e.target.checked)}
+                    className="rounded border-[#2a343c] bg-[#0e1518] accent-[#f5c518]"
+                />
+                <span>Çıkarırken bilgisayara ZIP olarak da indir (0 ağ trafiği)</span>
+            </label>
+
             {/* Start / Cancel Batch */}
             {queue.length > 0 && (
                 <div className="flex flex-col gap-2 mt-auto pt-1 shrink-0">
-                    <label className="flex items-center gap-2 text-[10.5px] text-[#d1d5db] cursor-pointer select-none">
-                        <input
-                            type="checkbox"
-                            checked={alsoDownloadZip}
-                            disabled={busy}
-                            onChange={(e) => setAlsoDownloadZip(e.target.checked)}
-                            className="rounded border-[#2a343c] bg-[#0e1518] accent-[#f5c518]"
-                        />
-                        <span>Çıkarırken bilgisayara ZIP olarak da indir (ek ağ trafiği yok)</span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                    <button
-                        type="button"
-                        disabled={busy || preScanning || processableItems.length === 0}
-                        onClick={handleRunBatch}
-                        className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12px] py-2.5 rounded-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                        {batchRunning ? (
-                            <>
-                                <Loader2 className="size-4 animate-spin" />
-                                İşleniyor ({doneCount}/{queue.length})...
-                            </>
-                        ) : preScanning ? (
-                            <>
-                                <Loader2 className="size-4 animate-spin" />
-                                Videolar Taranıyor...
-                            </>
-                        ) : (
-                            <>
-                                <Play className="size-4" />
-                                {processableItems.length > 1
-                                    ? `Tümünü Sırayla Çıkar ve Yükle (${readyCount}/${processableItems.length})`
-                                    : 'Çıkar ve Yükle'}
-                            </>
+                    <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            disabled={busy || preScanning || processableItems.length === 0}
+                            onClick={() => handleRunBatch(true)}
+                            className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12px] py-2.5 rounded-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                            {batchRunning ? (
+                                <>
+                                    <Loader2 className="size-4 animate-spin" />
+                                    İşleniyor ({doneCount}/{queue.length})...
+                                </>
+                            ) : preScanning ? (
+                                <>
+                                    <Loader2 className="size-4 animate-spin" />
+                                    Videolar Taranıyor...
+                                </>
+                            ) : (
+                                <>
+                                    <Play className="size-4" />
+                                    {processableItems.length > 1
+                                        ? `Tümünü Çıkar ve Yükle (${readyCount}/${processableItems.length})`
+                                        : 'Çıkar ve Yükle'}
+                                </>
+                            )}
+                        </button>
+                        {!busy && (
+                            <button
+                                type="button"
+                                disabled={preScanning || processableItems.length === 0}
+                                onClick={() => handleRunBatch(false)}
+                                title="Sunucuya yüklemeden yalnızca çıkarıp ZIP olarak bilgisayara indirir"
+                                className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-50 border border-[#2a343c] text-[#f9f8ff] font-semibold text-[11px] px-2.5 py-2.5 rounded-[12px] shrink-0 cursor-pointer"
+                            >
+                                Sadece ZIP
+                            </button>
                         )}
-                    </button>
                     {busy && (
                         <button
                             type="button"
