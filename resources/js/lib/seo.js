@@ -11,6 +11,7 @@ export const DEFAULT_SEO_SETTINGS = {
         series: 'Diziler — Türkçe Dublaj Ses Dosyaları | {site_name}',
         documentaries: 'Belgeseller — Türkçe Dublaj Ses Dosyaları | {site_name}',
         coming_soon: 'Yakında Eklenecekler — {site_name}',
+        statistics: 'Arşiv İstatistikleri — {site_name}',
         comments: 'Son Yorumlar — {site_name}',
         audio_requests: 'Ses İstekleri — {site_name}',
         vip: 'VIP Üyelik Planları — {site_name}',
@@ -221,6 +222,14 @@ export function resolveStaticRouteSeo(pathname, search = '') {
             title: formatSeoTitle('coming_soon', {}, seo),
             description: 'TürkçeSesİndir arşivine yakında eklenecek film, dizi ve belgesel Türkçe ses dosyalarını takip edin.',
             canonical: `${origin}/coming-soon`,
+        };
+    }
+
+    if (pathname === '/statistics') {
+        return {
+            title: formatSeoTitle('statistics', {}, seo),
+            description: 'Platformdaki toplam film, dizi, belgesel, Türkçe ses dosyası, uzantı, kodek, altyazı ve forced altyazı istatistikleri.',
+            canonical: `${origin}/statistics`,
         };
     }
 

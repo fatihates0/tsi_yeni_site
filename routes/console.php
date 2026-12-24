@@ -87,3 +87,9 @@ Schedule::command('invitations:process-periodic-grants')
     ->dailyAt('02:30')
     ->withoutOverlapping(15)
     ->onOneServer();
+
+// Hourly refresh of archive statistics cache on the hour.
+Schedule::command('statistics:refresh')
+    ->hourly()
+    ->withoutOverlapping(10)
+    ->onOneServer();

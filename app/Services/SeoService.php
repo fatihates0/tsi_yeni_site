@@ -221,6 +221,18 @@ class SeoService
                     ]),
                 ],
             ],
+            '/statistics' => [
+                'title' => 'Arşiv İstatistikleri — '.$seo['site_name'],
+                'description' => 'Platformdaki toplam film, dizi, belgesel, Türkçe ses dosyası, uzantı, kodek, altyazı ve forced altyazı istatistikleri.',
+                'keywords' => 'istatistikler, arşiv, ses dosyası sayısı, altyazı sayısı, '.$seo['default_keywords'],
+                'indexable' => true,
+                'json_ld' => [
+                    $this->breadcrumbSchema([
+                        ['name' => 'Ana Sayfa', 'url' => $baseUrl.'/'],
+                        ['name' => 'İstatistikler', 'url' => $baseUrl.'/statistics'],
+                    ]),
+                ],
+            ],
             '/comments' => [
                 'title' => $this->formatTitle('comments', $seo),
                 'description' => 'Topluluk üyelerinin film ve dizi ses dosyaları hakkındaki son yorumları ve değerlendirmeleri.',

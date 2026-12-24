@@ -12,6 +12,7 @@ import CatalogPage from './pages/CatalogPage';
 import FavoritesPage from './pages/FavoritesPage';
 import ListsPage from './pages/ListsPage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import StatisticsPage from './pages/StatisticsPage';
 import KnowledgeBasePage from './pages/KnowledgeBasePage';
 import KnowledgeBaseDetailPage from './pages/KnowledgeBaseDetailPage';
 import RecentCommentsPage from './pages/RecentCommentsPage';
@@ -129,6 +130,8 @@ function AppRoutes() {
                             <Route path="/favorites" element={<FavoritesPage />} />
                             <Route path="/lists" element={<ListsPage />} />
                             <Route path="/coming-soon" element={<ComingSoonPage />} />
+                            <Route path="/statistics" element={<StatisticsPage />} />
+                            <Route path="/istatistikler" element={<Navigate to="/statistics" replace />} />
                             <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
                             <Route path="/knowledge-base/:slug" element={<KnowledgeBaseDetailPage />} />
                             <Route path="/comments" element={<RecentCommentsPage />} />

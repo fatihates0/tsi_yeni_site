@@ -29,6 +29,7 @@ import {
     Download,
     Trash2,
     Loader2,
+    BarChart3,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
@@ -92,6 +93,7 @@ const NAV_SECTIONS = [
         items: [
             { to: '/support', label: 'Destek Merkezi', icon: LifeBuoy, requiresAuth: true },
             { to: '/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen },
+            { to: '/statistics', label: 'İstatistikler', icon: BarChart3 },
         ],
     },
 ];
