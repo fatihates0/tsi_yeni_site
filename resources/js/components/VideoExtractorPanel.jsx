@@ -30,6 +30,7 @@ import {
     sortCollectedFiles,
     VIDEO_EXTRACT_EXTENSIONS,
 } from '../lib/video/fileCollector';
+import { buildZipBlob, triggerLocalDownload } from '../lib/video/zipBuilder';
 
 function formatDuration(sec) {
     if (!sec || !Number.isFinite(sec)) return '-';
@@ -94,6 +95,7 @@ export default function VideoExtractorPanel({
 
     const [selectedAudioSourceId, setSelectedAudioSourceId] = useState('');
     const [edition, setEdition] = useState('');
+    const [alsoDownloadZip, setAlsoDownloadZip] = useState(false);
 
     const selectedAudioSource = useMemo(
         () => audioSources.find((s) => String(s.id) === String(selectedAudioSourceId)) || null,
@@ -410,6 +412,13 @@ export default function VideoExtractorPanel({
                         isForced: chosenMode === 'forced',
                     });
                     filesToUpload.push(new File([extSub.blob], subFileName, { type: 'text/plain;charset=utf-8' }));
+                }
+
+                if (alsoDownloadZip) {
+                    setCurrentStageLabel(`${prefix}ZIP hazırlanıyor (yerel indirme)...`);
+                    const zipBlob = await buildZipBlob(filesToUpload.map((f) => ({ name: f.name, blob: f })));
+                    const zipName = `${finalAudioName.replace(/\.[^.]+$/, '')}.zip`;
+                    triggerLocalDownload(zipBlob, zipName);
                 }
 
                 updateItem(item.id, { status: 'uploading' });
@@ -824,7 +833,18 @@ export default function VideoExtractorPanel({
 
             {/* Start / Cancel Batch */}
             {queue.length > 0 && (
-                <div className="flex items-center gap-2 mt-auto pt-1 shrink-0">
+                <div className="flex flex-col gap-2 mt-auto pt-1 shrink-0">
+                    <label className="flex items-center gap-2 text-[10.5px] text-[#d1d5db] cursor-pointer select-none">
+                        <input
+                            type="checkbox"
+                            checked={alsoDownloadZip}
+                            disabled={busy}
+                            onChange={(e) => setAlsoDownloadZip(e.target.checked)}
+                            className="rounded border-[#2a343c] bg-[#0e1518] accent-[#f5c518]"
+                        />
+                        <span>Çıkarırken bilgisayara ZIP olarak da indir (ek ağ trafiği yok)</span>
+                    </label>
+                    <div className="flex items-center gap-2">
                     <button
                         type="button"
                         disabled={busy || preScanning || processableItems.length === 0}
@@ -860,6 +880,7 @@ export default function VideoExtractorPanel({
                             İptal
                         </button>
                     )}
+                    </div>
                 </div>
             )}
         </div>

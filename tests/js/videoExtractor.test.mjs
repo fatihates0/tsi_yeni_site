@@ -13,6 +13,7 @@ import {
 import { analyzeMkv, extractMkvTracks } from '../../resources/js/lib/video/mkvParser.js';
 import { analyzeMp4, extractMp4Tracks } from '../../resources/js/lib/video/mp4Parser.js';
 import { parseEpisodeFromPath, sortCollectedFiles } from '../../resources/js/lib/video/fileCollector.js';
+import { buildZipBlob } from '../../resources/js/lib/video/zipBuilder.js';
 
 // --- Helpers to build minimal valid MKV (EBML) & MP4 (ISOBMFF) binary fixtures ---
 
@@ -366,4 +367,19 @@ test('MP4 esds parser ignores 0x05 bytes inside bitrate fields and reads real Au
     const analysis = await analyzeMp4(new StreamingFileReader(concatBytes(ftyp, moov)));
     assert.equal(analysis.audioTracks[0].sampleRate, '44.1 kHz');
     assert.equal(analysis.audioTracks[0].channels, '2.0');
+});
+
+test('Client-side ZIP builder creates valid STORE ZIP archive with local & central headers', async () => {
+    const zipBlob = await buildZipBlob([
+        { name: 'Test.2026.TR.Audio.TSI.eac3', blob: new Blob([new Uint8Array([1, 2, 3, 4])]) },
+        { name: 'Test.2026.TR.Audio.TSI.srt', blob: new Blob(['1\n00:00:00,000 --> 00:00:01,000\nSelam\n']) },
+    ]);
+    const buf = new Uint8Array(await zipBlob.arrayBuffer());
+    const dv = new DataView(buf.buffer);
+    // Local file header signature PK\x03\x04
+    assert.equal(dv.getUint32(0, true), 0x04034b50);
+    // End of central directory signature PK\x05\x06 at buf.length - 22
+    assert.equal(dv.getUint32(buf.length - 22, true), 0x06054b50);
+    // Entry count = 2
+    assert.equal(dv.getUint16(buf.length - 12, true), 2);
 });
