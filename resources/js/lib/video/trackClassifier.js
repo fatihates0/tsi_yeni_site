@@ -248,3 +248,53 @@ export function buildTsiSubtitleFileName({ audioFileName, media, seasonNumber, e
 
     return `${audioStem}.Forced.${cleanExt}`;
 }
+
+function escapeRegExp(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesSourceKeyword(haystackLower, keywordLower) {
+    if (!keywordLower) return false;
+    // Short keys (e.g. "nf", "tv", "dsnp") require non-alphanumeric/+ boundaries to avoid false hits like "info" or "tv+".
+    if (keywordLower.length <= 3) {
+        const re = new RegExp(`(?:^|[^a-z0-9+])${escapeRegExp(keywordLower)}(?=$|[^a-z0-9+])`, 'i');
+        return re.test(haystackLower);
+    }
+    return haystackLower.includes(keywordLower);
+}
+
+/**
+ * Match an audio source from a filename or path against AudioSource records,
+ * mirroring App\Services\TrackTaxonomyMatcher::matchAudioSource().
+ */
+export function matchAudioSourceFromText(audioSources = [], haystack = '') {
+    const normalized = String(haystack || '').toLowerCase().trim();
+    if (!normalized || !Array.isArray(audioSources) || audioSources.length === 0) {
+        return null;
+    }
+
+    let bestItem = null;
+    let bestLen = -1;
+
+    for (const item of audioSources) {
+        if (!item || item.is_active === false) continue;
+
+        const candidates = [];
+        if (Array.isArray(item.matching_keys)) {
+            candidates.push(...item.matching_keys);
+        }
+        if (item.name) candidates.push(item.name);
+        if (item.file_label) candidates.push(item.file_label);
+
+        for (const rawKey of candidates) {
+            const key = String(rawKey || '').toLowerCase().trim();
+            if (!key) continue;
+            if (key.length > bestLen && matchesSourceKeyword(normalized, key)) {
+                bestItem = item;
+                bestLen = key.length;
+            }
+        }
+    }
+
+    return bestItem;
+}

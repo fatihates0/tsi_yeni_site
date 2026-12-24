@@ -19,6 +19,7 @@ import {
     buildTsiSubtitleFileName,
     formatLanguageBadge,
     isTurkishLanguage,
+    matchAudioSourceFromText,
     sanitizeDotToken,
     suggestAudioTrackSelection,
     suggestSubtitleSelections,
@@ -89,6 +90,7 @@ export default function VideoExtractorPanel({
     const clientRef = useRef(null);
     const batchAbortRef = useRef(false);
     const folderInputRef = useRef(null);
+    const manualSourceOverrideRef = useRef(false);
 
     const [queue, setQueue] = useState([]);
     const [activeItemId, setActiveItemId] = useState(null);
@@ -169,6 +171,17 @@ export default function VideoExtractorPanel({
         setQueue((prev) => [...prev, ...newItems]);
         setActiveItemId((prevId) => prevId || newItems[0].id);
 
+        if (!manualSourceOverrideRef.current && !selectedAudioSourceId && audioSources.length > 0) {
+            for (const entry of videoEntries) {
+                const haystack = [entry.file?.name, entry.relativePath].filter(Boolean).join(' ');
+                const matched = matchAudioSourceFromText(audioSources, haystack);
+                if (matched) {
+                    setSelectedAudioSourceId(String(matched.id));
+                    break;
+                }
+            }
+        }
+
         // Sequentially pre-scan headers in the background (reads only metadata, <100ms/file)
         setPreScanning(true);
         try {
@@ -182,6 +195,20 @@ export default function VideoExtractorPanel({
             setPreScanning(false);
         }
     };
+
+    useEffect(() => {
+        if (manualSourceOverrideRef.current || selectedAudioSourceId || queue.length === 0 || audioSources.length === 0) {
+            return;
+        }
+        for (const item of queue) {
+            const haystack = [item.file?.name, item.relativePath].filter(Boolean).join(' ');
+            const matched = matchAudioSourceFromText(audioSources, haystack);
+            if (matched) {
+                setSelectedAudioSourceId(String(matched.id));
+                break;
+            }
+        }
+    }, [audioSources, queue, selectedAudioSourceId]);
 
     useEffect(() => {
         if (initialVideoEntries && initialVideoEntries.length > 0) {
@@ -581,7 +608,10 @@ export default function VideoExtractorPanel({
                         <select
                             value={selectedAudioSourceId}
                             disabled={busy}
-                            onChange={(e) => setSelectedAudioSourceId(e.target.value)}
+                            onChange={(e) => {
+                                manualSourceOverrideRef.current = true;
+                                setSelectedAudioSourceId(e.target.value);
+                            }}
                             className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
                         >
                             <option value="">Belirtilmedi</option>
@@ -618,6 +648,8 @@ export default function VideoExtractorPanel({
                                 onClick={() => {
                                     batchAbortRef.current = true;
                                     clientRef.current?.cancel();
+                                    manualSourceOverrideRef.current = false;
+                                    setSelectedAudioSourceId('');
                                     setQueue([]);
                                     setActiveItemId(null);
                                 }}
