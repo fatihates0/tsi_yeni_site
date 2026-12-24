@@ -140,8 +140,10 @@ export default function Layout({ children }) {
     const searchBoxRef = useRef(null);
     const searchInputRef = useRef(null);
     const mobileSearchBtnRef = useRef(null);
+    const catBoxRef = useRef(null);
     const notifBoxRef = useRef(null);
     const downloadListBoxRef = useRef(null);
+    const profileBoxRef = useRef(null);
 
     useEffect(() => {
         api.get('/media')
@@ -249,6 +251,8 @@ export default function Layout({ children }) {
     }, [refreshInbox]);
 
     const openNotifDropdown = useCallback(() => {
+        setCatMenuOpen(false);
+        setProfileMenuOpen(false);
         setDownloadListOpen(false);
         setNotifOpen(true);
         refreshInbox();
@@ -323,19 +327,27 @@ export default function Layout({ children }) {
                 setSearchOpen(false);
                 setMobileSearchOpen(false);
             }
+            if (catMenuOpen && catBoxRef.current && !catBoxRef.current.contains(e.target)) {
+                setCatMenuOpen(false);
+            }
             if (notifOpen && notifBoxRef.current && !notifBoxRef.current.contains(e.target)) {
                 closeNotifDropdown();
             }
             if (downloadListOpen && downloadListBoxRef.current && !downloadListBoxRef.current.contains(e.target)) {
                 setDownloadListOpen(false);
             }
+            if (profileMenuOpen && profileBoxRef.current && !profileBoxRef.current.contains(e.target)) {
+                setProfileMenuOpen(false);
+            }
         };
         const onKeyDown = (e) => {
             if (e.key === 'Escape') {
                 setSearchOpen(false);
                 setMobileSearchOpen(false);
+                if (catMenuOpen) setCatMenuOpen(false);
                 if (notifOpen) closeNotifDropdown();
                 if (downloadListOpen) setDownloadListOpen(false);
+                if (profileMenuOpen) setProfileMenuOpen(false);
             }
         };
         document.addEventListener('mousedown', onClickOutside);
@@ -344,7 +356,7 @@ export default function Layout({ children }) {
             document.removeEventListener('mousedown', onClickOutside);
             document.removeEventListener('keydown', onKeyDown);
         };
-    }, [notifOpen, closeNotifDropdown, downloadListOpen]);
+    }, [catMenuOpen, notifOpen, closeNotifDropdown, downloadListOpen, profileMenuOpen]);
 
     useEffect(() => {
         const q = searchQuery.trim();
@@ -585,12 +597,12 @@ export default function Layout({ children }) {
             {mobileOpen && (
                 <div className="fixed inset-0 z-50 lg:hidden flex">
                     <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
-                    <div className="relative z-10 h-full">
+                    <div className="relative z-10 h-full max-w-[82vw] overflow-x-hidden">
                         {sidebarContent}
                     </div>
                     <button
                         onClick={() => setMobileOpen(false)}
-                        className="relative z-10 m-3 size-10 rounded-full bg-[#1f2830] flex items-center justify-center text-[#f9f8ff]"
+                        className="relative z-10 m-3 size-10 shrink-0 rounded-full bg-[#1f2830] flex items-center justify-center text-[#f9f8ff]"
                     >
                         <X className="size-5" />
                     </button>
@@ -600,32 +612,37 @@ export default function Layout({ children }) {
             {/* Main Content */}
             <main className="flex-1 min-w-0 w-full overflow-x-clip flex flex-col gap-4 lg:gap-5 px-3.5 sm:px-[16px] lg:pl-[20px] lg:pr-[32px] py-4 lg:py-5">
                 {/* TopBar */}
-                <header className="flex flex-wrap md:flex-nowrap gap-2 md:gap-[16px] min-h-[46px] items-center w-full relative z-30">
+                <header className="flex flex-wrap md:flex-nowrap gap-1.5 sm:gap-2 md:gap-[16px] min-h-[42px] md:min-h-[46px] items-center w-full relative z-30">
                     <button
                         onClick={() => setMobileOpen(true)}
-                        className="lg:hidden bg-[#1f2830] size-[42px] md:size-[46px] rounded-[14px] flex items-center justify-center shrink-0"
+                        aria-label="Menüyü Aç"
+                        className="lg:hidden bg-[#1f2830] size-[40px] sm:size-[42px] md:size-[46px] rounded-[12px] md:rounded-[14px] flex items-center justify-center shrink-0"
                     >
                         <Menu className="size-5 text-[#f9f8ff]" />
                     </button>
 
-                    <Link to="/" className="lg:hidden shrink-0 flex items-center justify-center" aria-label="Ana Sayfa">
+                    <Link to="/" className="lg:hidden min-w-0 flex-1 md:flex-none flex items-center justify-start overflow-hidden" aria-label="Ana Sayfa">
                         <img
                             src={siteLogo}
                             alt={siteBrandName || 'Site Logosu'}
                             style={{
-                                height: `${Math.min(siteLogoHeight, 44)}px`,
+                                height: `${Math.min(siteLogoHeight, 36)}px`,
                                 width: 'auto',
-                                maxWidth: '140px',
                             }}
-                            className="object-contain"
+                            className="object-contain object-left max-w-[125px] sm:max-w-[150px] w-auto"
                         />
                     </Link>
 
-                    {/* Category Dropdown */}
-                    <div className="relative shrink-0 ml-auto md:ml-0">
+                    {/* Category Dropdown (desktop/tablet; mobile uses sidebar navigation) */}
+                    <div ref={catBoxRef} className="hidden md:block relative shrink-0">
                         <button
-                            onClick={() => setCatMenuOpen((v) => !v)}
-                            className="bg-[#1f2830] flex gap-2 md:gap-[16px] items-center px-3 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
+                            onClick={() => {
+                                setProfileMenuOpen(false);
+                                setDownloadListOpen(false);
+                                if (notifOpen) closeNotifDropdown();
+                                setCatMenuOpen((v) => !v);
+                            }}
+                            className="bg-[#1f2830] flex gap-[16px] items-center px-[18px] h-[46px] rounded-[14px] hover:bg-[#263038] transition-colors cursor-pointer"
                         >
                             <span className="font-medium text-[#f9f8ff] text-[13px] md:text-[14px] whitespace-nowrap">
                                 {categoryLabel}
@@ -771,7 +788,7 @@ export default function Layout({ children }) {
                         }}
                         aria-label="Ara"
                         aria-expanded={mobileSearchOpen}
-                        className="md:hidden bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] cursor-pointer shrink-0"
+                        className="md:hidden bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] size-[40px] sm:size-[42px] cursor-pointer shrink-0"
                     >
                         <img src="/assets/images/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
                     </button>
@@ -784,6 +801,8 @@ export default function Layout({ children }) {
                                     if (downloadListOpen) {
                                         setDownloadListOpen(false);
                                     } else {
+                                        setCatMenuOpen(false);
+                                        setProfileMenuOpen(false);
                                         if (notifOpen) closeNotifDropdown();
                                         setDownloadListOpen(true);
                                     }
@@ -791,7 +810,7 @@ export default function Layout({ children }) {
                                 aria-label="İndirme Listesi"
                                 title="İndirme Listesi"
                                 aria-expanded={downloadListOpen}
-                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] cursor-pointer relative"
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] md:rounded-[14px] size-[40px] sm:size-[42px] md:size-[46px] cursor-pointer relative"
                             >
                                 <FolderArchive className="size-[18px] text-[#f9f8ff]" />
                                 {downloadListSummary?.total_items > 0 && (
@@ -918,7 +937,7 @@ export default function Layout({ children }) {
                                 }}
                                 aria-label={inbox.unread_count ? 'Bildirimler, ' + inbox.unread_count + ' okunmamış' : 'Bildirimler'}
                                 aria-expanded={notifOpen}
-                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] cursor-pointer relative"
+                                className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] md:rounded-[14px] size-[40px] sm:size-[42px] md:size-[46px] cursor-pointer relative"
                             >
                                 <img src="/assets/images/e94229b96cb30cd3.svg" alt="" className="size-[18px]" />
                                 {inbox.unread_count > 0 && <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />}
@@ -987,15 +1006,20 @@ export default function Layout({ children }) {
 
                     {/* Profile Pill or Auth Buttons */}
                     {user ? (
-                        <div className="relative shrink-0">
+                        <div ref={profileBoxRef} className="relative shrink-0">
                             <button
-                                onClick={() => setProfileMenuOpen((v) => !v)}
-                                className="bg-[#1f2830] hover:bg-[#263038] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px] transition-colors cursor-pointer"
+                                onClick={() => {
+                                    setCatMenuOpen(false);
+                                    setDownloadListOpen(false);
+                                    if (notifOpen) closeNotifDropdown();
+                                    setProfileMenuOpen((v) => !v);
+                                }}
+                                className="bg-[#1f2830] hover:bg-[#263038] flex gap-1.5 sm:gap-[10px] items-center pl-1 sm:pl-[8px] pr-2 sm:pr-[14px] h-[40px] sm:h-auto sm:py-[6px] rounded-[24px] transition-colors cursor-pointer"
                             >
                                 <img
                                     src={user.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                     alt={user.name}
-                                    className="size-[34px] rounded-full object-cover"
+                                    className="size-[30px] sm:size-[34px] rounded-full object-cover shrink-0"
                                 />
                                 <div className="hidden sm:flex flex-col items-start whitespace-nowrap">
                                     <span className="font-semibold text-[#f9f8ff] text-[13px] leading-tight">
@@ -1005,10 +1029,10 @@ export default function Layout({ children }) {
                                         {user.role === 'admin' ? 'Yönetici (Admin)' : user.vip_plan}
                                     </span>
                                 </div>
-                                <img src="/assets/images/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
+                                <img src="/assets/images/6770fa641923b6e7.svg" alt="" className="size-[12px] sm:size-[14px] shrink-0" />
                             </button>
                             {profileMenuOpen && (
-                                <div className="absolute right-0 mt-2 w-52 bg-[#161e24] border border-[#2a343c] rounded-[16px] py-2 shadow-2xl z-40">
+                                <div className="absolute right-0 mt-2 w-52 max-w-[calc(100vw-28px)] bg-[#161e24] border border-[#2a343c] rounded-[16px] py-2 shadow-2xl z-40">
                                     <Link
                                         to="/profil"
                                         onClick={() => setProfileMenuOpen(false)}
@@ -1047,19 +1071,19 @@ export default function Layout({ children }) {
                             )}
                         </div>
                     ) : authLoading ? (
-                        <div className="h-[42px] md:h-[46px] w-[140px] rounded-[24px] bg-[#1f2830]/60 animate-pulse shrink-0" />
+                        <div className="h-[40px] sm:h-[42px] md:h-[46px] w-[104px] sm:w-[140px] rounded-[24px] bg-[#1f2830]/60 animate-pulse shrink-0" />
                     ) : (
                         <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
                             <Link
                                 to="/login"
-                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] px-3 md:px-4 h-[42px] md:h-[46px] rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] font-medium text-[13px] px-2.5 sm:px-3 md:px-4 h-[40px] sm:h-[42px] md:h-[46px] rounded-[12px] md:rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
                             >
                                 <LogIn className="size-4 text-[#f5c518]" />
                                 <span className="hidden sm:inline">Giriş Yap</span>
                             </Link>
                             <Link
                                 to="/register"
-                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[12px] md:text-[13px] px-3 md:px-4 h-[42px] md:h-[46px] rounded-[14px] flex items-center transition-all whitespace-nowrap"
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[12px] md:text-[13px] px-2.5 sm:px-3 md:px-4 h-[40px] sm:h-[42px] md:h-[46px] rounded-[12px] md:rounded-[14px] flex items-center transition-all whitespace-nowrap"
                             >
                                 Kayıt Ol
                             </Link>

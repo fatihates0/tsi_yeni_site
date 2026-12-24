@@ -469,35 +469,35 @@ export default function AdminLayout({ children, title, subtitle }) {
             {mobileOpen && (
                 <div className="fixed inset-0 z-50 lg:hidden flex">
                     <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
-                    <div className="relative z-10 h-full">
+                    <div className="relative z-10 h-full max-w-[82vw] overflow-x-hidden">
                         {sidebarContent}
                     </div>
                     <button
                         onClick={() => setMobileOpen(false)}
-                        className="relative z-10 m-3 size-10 rounded-full bg-[#1f2830] flex items-center justify-center text-[#f9f8ff]"
+                        className="relative z-10 m-3 size-10 shrink-0 rounded-full bg-[#1f2830] flex items-center justify-center text-[#f9f8ff]"
                     >
                         <X className="size-5" />
                     </button>
                 </div>
             )}
 
-            <main className="flex-1 min-w-0 w-full flex flex-col gap-[24px] px-[16px] lg:px-[32px] py-[24px]">
+            <main className="flex-1 min-w-0 w-full overflow-x-clip flex flex-col gap-[24px] px-[16px] lg:px-[32px] py-[24px]">
                 {/* Admin Header */}
-                <header className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
+                <header className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                         <button
                             onClick={() => setMobileOpen(true)}
-                            className="lg:hidden bg-[#1f2830] size-[42px] rounded-[12px] flex items-center justify-center"
+                            className="lg:hidden bg-[#1f2830] size-[42px] rounded-[12px] flex items-center justify-center shrink-0"
                         >
                             <Menu className="size-5 text-[#f9f8ff]" />
                         </button>
-                        <div>
-                            <h1 className="font-bold text-[24px] text-[#f9f8ff] leading-tight">{title}</h1>
-                            {subtitle && <p className="text-[13px] text-[#959ca3]">{subtitle}</p>}
+                        <div className="min-w-0">
+                            <h1 className="font-bold text-[19px] sm:text-[24px] text-[#f9f8ff] leading-tight truncate">{title}</h1>
+                            {subtitle && <p className="text-[12px] sm:text-[13px] text-[#959ca3] truncate">{subtitle}</p>}
                         </div>
                     </div>
 
-                    <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
+                    <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[10px] sm:pr-[14px] py-[6px] rounded-[24px] shrink-0">
                         <img
                             src={user?.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                             alt=""
