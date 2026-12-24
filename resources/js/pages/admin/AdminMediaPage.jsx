@@ -2573,7 +2573,7 @@ export default function AdminMediaPage() {
                                         <VideoExtractorPanel
                                             media={tracksModalItem}
                                             isSeries={isSeries}
-                                            sourceReleaseOptions={SOURCE_RELEASE_OPTIONS}
+                                            audioSources={audioSources}
                                             subtitleExtensions={subtitleExtensions}
                                             initialVideoEntries={pendingVideoEntries}
                                             onConsumedInitialVideos={() => setPendingVideoEntries(null)}

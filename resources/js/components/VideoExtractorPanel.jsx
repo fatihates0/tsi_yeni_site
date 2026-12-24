@@ -71,7 +71,7 @@ function createQueueItem({ file, relativePath }, isSeries) {
 export default function VideoExtractorPanel({
     media,
     isSeries,
-    sourceReleaseOptions = [],
+    audioSources = [],
     subtitleExtensions = ['srt', 'ass', 'ssa', 'vtt'],
     initialVideoEntries = null,
     onConsumedInitialVideos,
@@ -91,8 +91,14 @@ export default function VideoExtractorPanel({
     const [activeItemId, setActiveItemId] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
 
-    const [sourceRelease, setSourceRelease] = useState('');
+    const [selectedAudioSourceId, setSelectedAudioSourceId] = useState('');
     const [edition, setEdition] = useState('');
+
+    const selectedAudioSource = useMemo(
+        () => audioSources.find((s) => String(s.id) === String(selectedAudioSourceId)) || null,
+        [audioSources, selectedAudioSourceId]
+    );
+    const sourceFileToken = selectedAudioSource?.file_label || selectedAudioSource?.name || '';
 
     const [batchRunning, setBatchRunning] = useState(false);
     const [currentStageLabel, setCurrentStageLabel] = useState('');
@@ -220,11 +226,11 @@ export default function VideoExtractorPanel({
             fps: activeItem.analysis?.video?.fps || '23.976 FPS',
             channels: selectedAudioTrack.channels,
             codec: selectedAudioTrack.codec,
-            sourceRelease,
+            sourceRelease: sourceFileToken,
             edition,
             ext: selectedAudioTrack.ext,
         });
-    }, [activeItem, selectedAudioTrack, media, sourceRelease, edition]);
+    }, [activeItem, selectedAudioTrack, media, sourceFileToken, edition]);
 
     const previewSubtitleNames = useMemo(() => {
         if (!activeItem?.analysis || !previewAudioFileName) return [];
@@ -370,7 +376,7 @@ export default function VideoExtractorPanel({
                     fps: detectedFps,
                     channels: audioMeta.channels,
                     codec: audioMeta.codec,
-                    sourceRelease,
+                    sourceRelease: sourceFileToken,
                     edition,
                     ext: audioMeta.ext,
                 });
@@ -412,7 +418,6 @@ export default function VideoExtractorPanel({
                     files: filesToUpload,
                     options: {
                         fps: detectedFps,
-                        source_release: sourceRelease,
                         season_number: item.seasonNumber,
                         episode_number: item.episodeNumber,
                     },
@@ -519,16 +524,16 @@ export default function VideoExtractorPanel({
             {queue.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 text-[10.5px] text-[#d1d5db] shrink-0">
                     <label className="flex flex-col gap-0.5">
-                        Kaynak (Tümü)
+                        Ses Kaynağı (Tümü)
                         <select
-                            value={sourceRelease}
+                            value={selectedAudioSourceId}
                             disabled={busy}
-                            onChange={(e) => setSourceRelease(e.target.value)}
+                            onChange={(e) => setSelectedAudioSourceId(e.target.value)}
                             className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
                         >
                             <option value="">Belirtilmedi</option>
-                            {sourceReleaseOptions.map((s) => (
-                                <option key={s} value={s}>{s}</option>
+                            {audioSources.map((s) => (
+                                <option key={s.id} value={String(s.id)}>{s.name}</option>
                             ))}
                         </select>
                     </label>
