@@ -117,6 +117,12 @@ class AdminController extends Controller
     public function mediaIndex(Request $request): JsonResponse
     {
         $includeTracks = $request->boolean('include_tracks', true);
+        $unanalyzedTracksFilter = function ($tq) {
+            $tq->whereIn('probe_status', ['pending', 'scanning', 'cancelled'])
+                ->orWhere('bitrate', 'Analiz bekleniyor')
+                ->orWhere('channels', '-');
+        };
+
         $query = ($includeTracks
             ? MediaItem::with([
                 'tracks.gatewayServer:id,name,status',
@@ -127,7 +133,10 @@ class AdminController extends Controller
                 'pendingSubtitles',
             ])
             : MediaItem::query())
-            ->withCount(['tracks as failed_tracks_count' => fn ($q) => $q->where('probe_status', 'failed')]);
+            ->withCount([
+                'tracks as failed_tracks_count' => fn ($q) => $q->where('probe_status', 'failed'),
+                'tracks as unanalyzed_tracks_count' => $unanalyzedTracksFilter,
+            ]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
             $query->orderBy('sort_order')->orderByDesc('id');
@@ -157,11 +166,14 @@ class AdminController extends Controller
             $query->where('status', $request->string('status')->toString());
         }
         $probeStatus = $request->string('probe_status')->toString();
-        if ($probeStatus !== '' && $probeStatus !== 'all' && in_array($probeStatus, ['failed', 'pending', 'scanning', 'cancelled', 'done'], true)) {
+        if ($probeStatus === 'unanalyzed') {
+            $query->whereHas('tracks', $unanalyzedTracksFilter);
+        } elseif ($probeStatus !== '' && $probeStatus !== 'all' && in_array($probeStatus, ['failed', 'pending', 'scanning', 'cancelled', 'done'], true)) {
             $query->whereHas('tracks', fn ($tq) => $tq->where('probe_status', $probeStatus));
         }
 
         $failedMediaCount = MediaItem::whereHas('tracks', fn ($tq) => $tq->where('probe_status', 'failed'))->count();
+        $unanalyzedMediaCount = MediaItem::whereHas('tracks', $unanalyzedTracksFilter)->count();
 
         if ($request->filled('page') || $request->filled('per_page')) {
             $perPage = max(1, min(100, $request->integer('per_page', 15)));
@@ -174,12 +186,14 @@ class AdminController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'failed_media_count' => $failedMediaCount,
+                'unanalyzed_media_count' => $unanalyzedMediaCount,
             ]);
         }
 
         return response()->json([
             'data' => $query->get(),
             'failed_media_count' => $failedMediaCount,
+            'unanalyzed_media_count' => $unanalyzedMediaCount,
         ]);
     }
 

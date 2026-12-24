@@ -54,7 +54,9 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         return self::queueForSize($fileSizeBytes) === self::QUEUE_LARGE ? 1 : 10;
     }
 
-    public int $tries = 2;
+    public int $tries = 20;
+
+    public int $maxExceptions = 2;
 
     public bool $failOnTimeout = true;
 
@@ -140,6 +142,17 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
                 return;
             } catch (Throwable $gatewayError) {
+                if ($this->isGatewayQueueFullError($gatewayError) && $this->job && $this->attempts() < $this->tries) {
+                    Cache::forget("track_probe_started_at:{$this->audioTrackId}");
+                    $track->update([
+                        'probe_status' => 'pending',
+                        'probe_stage' => 'Gateway kuyruğu dolu, bekleniyor...',
+                    ]);
+                    $this->release(30);
+
+                    return;
+                }
+
                 report($gatewayError);
                 $this->failed($gatewayError);
 
@@ -318,5 +331,14 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 @unlink($tmpFile);
             }
         }
+    }
+
+    private function isGatewayQueueFullError(Throwable $e): bool
+    {
+        $msg = strtolower($e->getMessage());
+
+        return str_contains($msg, 'analysis queue is full')
+            || str_contains($msg, 'http 429')
+            || str_contains($msg, 'http 503');
     }
 }

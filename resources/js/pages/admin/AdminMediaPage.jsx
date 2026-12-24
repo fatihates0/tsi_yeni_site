@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock } from 'lucide-react';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
 import { collectFilesFromDataTransfer, isExtractableVideoFile } from '../../lib/video/fileCollector';
 import AdminLayout from './AdminLayout';
@@ -147,16 +147,31 @@ const MediaTableRow = React.memo(
                         <div>
                             <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
-                            {Number(item.failed_tracks_count) > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={() => onOpenTracks(item, { statusFilter: 'failed' })}
-                                    title="Tarama hatası veren dosyaları gör"
-                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#f87171] text-[10.5px] font-semibold cursor-pointer transition-colors"
-                                >
-                                    <AlertTriangle className="size-3 shrink-0" />
-                                    {item.failed_tracks_count} Tarama Hatası
-                                </button>
+                            {(Number(item.failed_tracks_count) > 0 || Number(item.unanalyzed_tracks_count) > 0) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                    {Number(item.failed_tracks_count) > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenTracks(item, { statusFilter: 'failed' })}
+                                            title="Tarama hatası veren dosyaları gör"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#f87171] text-[10.5px] font-semibold cursor-pointer transition-colors"
+                                        >
+                                            <AlertTriangle className="size-3 shrink-0" />
+                                            {item.failed_tracks_count} Tarama Hatası
+                                        </button>
+                                    )}
+                                    {Number(item.unanalyzed_tracks_count) > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onOpenTracks(item, { statusFilter: 'unanalyzed' })}
+                                            title="Analiz yapılmamış dosyaları gör"
+                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10.5px] font-semibold cursor-pointer transition-colors"
+                                        >
+                                            <Clock className="size-3 shrink-0" />
+                                            {item.unanalyzed_tracks_count} Analiz Yapılmamış
+                                        </button>
+                                    )}
+                                </div>
                             )}
                         </div>
                     </div>
@@ -265,6 +280,7 @@ export default function AdminMediaPage() {
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [probeStatusFilter, setProbeStatusFilter] = useState('all');
     const [failedMediaCount, setFailedMediaCount] = useState(0);
+    const [unanalyzedMediaCount, setUnanalyzedMediaCount] = useState(0);
     const [searchParams, setSearchParams] = useSearchParams();
     const [page, setPage] = usePageParam();
     const prevSearchRef = useRef(search);
@@ -572,6 +588,7 @@ export default function AdminMediaPage() {
             setItems(res.data || []);
             setTotalPages(Math.max(1, Number(res.last_page || 1)));
             setFailedMediaCount(Number(res.failed_media_count || 0));
+            setUnanalyzedMediaCount(Number(res.unanalyzed_media_count || 0));
         });
     };
 
@@ -1170,10 +1187,18 @@ export default function AdminMediaPage() {
         const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
         const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
         const failedTrackCount = allTracks.filter((t) => t.probe_status === 'failed').length;
+        const isUnanalyzedTrack = (t) =>
+            ['pending', 'scanning', 'cancelled'].includes(t.probe_status)
+            || t.bitrate === 'Analiz bekleniyor'
+            || t.channels === '-';
+        const unanalyzedTrackCount = allTracks.filter(isUnanalyzedTrack).length;
         const q = trackSearch.trim().toLowerCase();
         const filteredTracks = allTracks
             .filter((t) => {
                 if (trackStatusFilter === 'failed' && t.probe_status !== 'failed') {
+                    return false;
+                }
+                if (trackStatusFilter === 'unanalyzed' && !isUnanalyzedTrack(t)) {
                     return false;
                 }
                 if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
@@ -1193,7 +1218,7 @@ export default function AdminMediaPage() {
                 if (eDiff !== 0) return eDiff;
                 return (Number(a.id) || 0) - (Number(b.id) || 0);
             });
-        return { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, filteredTracks };
+        return { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, unanalyzedTrackCount, filteredTracks };
     }, [tracksModalItem?.tracks, trackSearch, trackSeasonFilter, trackStatusFilter]);
 
     return (
@@ -1231,6 +1256,30 @@ export default function AdminMediaPage() {
                                     : 'bg-[#ef4444]/15 text-[#f87171]'
                             }`}>
                                 {failedMediaCount}
+                            </span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setProbeStatusFilter((prev) => (prev === 'unanalyzed' ? 'all' : 'unanalyzed'));
+                            setPage(1, { replace: true });
+                        }}
+                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${
+                            probeStatusFilter === 'unanalyzed'
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
+                        }`}
+                    >
+                        <Clock className={`size-4 ${probeStatusFilter === 'unanalyzed' || unanalyzedMediaCount > 0 ? 'text-amber-300' : 'text-[#959ca3]'}`} />
+                        <span>Analiz Yapılmamışlar</span>
+                        {unanalyzedMediaCount > 0 && (
+                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
+                                probeStatusFilter === 'unanalyzed'
+                                    ? 'bg-amber-500/30 text-amber-100'
+                                    : 'bg-amber-500/15 text-amber-300'
+                            }`}>
+                                {unanalyzedMediaCount}
                             </span>
                         )}
                     </button>
@@ -1805,7 +1854,7 @@ export default function AdminMediaPage() {
 
             {/* Tracks / Episodes Modal */}
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
-                const { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, filteredTracks } = tracksModalMeta;
+                const { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, unanalyzedTrackCount, filteredTracks } = tracksModalMeta;
                 const isSeries = tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary';
                 const uploadExtensions = [...new Set([...allowedExtensions, ...subtitleExtensions])];
                 const queuedBytes = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
@@ -2004,7 +2053,7 @@ export default function AdminMediaPage() {
                                                 )}
                                             </div>
 
-                                            {(failedTrackCount > 0 || trackStatusFilter !== 'all') && (
+                                            {(failedTrackCount > 0 || unanalyzedTrackCount > 0 || trackStatusFilter !== 'all') && (
                                                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                                                     <button
                                                         type="button"
@@ -2016,17 +2065,32 @@ export default function AdminMediaPage() {
                                                     >
                                                         Tümü ({allTracks.length})
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setTrackStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'))}
-                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'failed'
-                                                                ? 'bg-[#ef4444] text-[#ffffff]'
-                                                                : 'bg-[#ef4444]/15 text-[#f87171] hover:bg-[#ef4444]/25 border border-[#ef4444]/25'
-                                                            }`}
-                                                    >
-                                                        <AlertTriangle className="size-3 shrink-0" />
-                                                        Tarama Hatası ({failedTrackCount})
-                                                    </button>
+                                                    {(failedTrackCount > 0 || trackStatusFilter === 'failed') && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTrackStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'))}
+                                                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'failed'
+                                                                    ? 'bg-[#ef4444] text-[#ffffff]'
+                                                                    : 'bg-[#ef4444]/15 text-[#f87171] hover:bg-[#ef4444]/25 border border-[#ef4444]/25'
+                                                                }`}
+                                                        >
+                                                            <AlertTriangle className="size-3 shrink-0" />
+                                                            Tarama Hatası ({failedTrackCount})
+                                                        </button>
+                                                    )}
+                                                    {(unanalyzedTrackCount > 0 || trackStatusFilter === 'unanalyzed') && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTrackStatusFilter((prev) => (prev === 'unanalyzed' ? 'all' : 'unanalyzed'))}
+                                                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'unanalyzed'
+                                                                    ? 'bg-amber-400 text-[#0e1518]'
+                                                                    : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/25'
+                                                                }`}
+                                                        >
+                                                            <Clock className="size-3 shrink-0" />
+                                                            Analiz Yapılmamış ({unanalyzedTrackCount})
+                                                        </button>
+                                                    )}
                                                 </div>
                                             )}
 

@@ -174,4 +174,47 @@ class AdminMediaPaginationTest extends TestCase
 
         \Illuminate\Support\Facades\Queue::assertPushedOn('buyuk_analiz', \App\Jobs\ScanAudioTrackMetadataJob::class);
     }
+
+    public function test_admin_media_index_filters_unanalyzed_contents(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $doneMedia = MediaItem::create([
+            'slug' => 'done-movie',
+            'type' => 'movie',
+            'title' => 'Done Movie',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $doneMedia->id,
+            'title' => '5.1 AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'done.ac3',
+            'probe_status' => 'done',
+        ]);
+
+        $unanalyzedMedia = MediaItem::create([
+            'slug' => 'unanalyzed-movie',
+            'type' => 'movie',
+            'title' => 'Unanalyzed Movie',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $unanalyzedMedia->id,
+            'title' => 'Raw MLP',
+            'channels' => '-',
+            'bitrate' => 'Analiz bekleniyor',
+            'file_name' => 'raw.mlp',
+            'probe_status' => 'cancelled',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?include_tracks=0&probe_status=unanalyzed')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('unanalyzed_media_count', 1)
+            ->assertJsonPath('data.0.id', $unanalyzedMedia->id)
+            ->assertJsonPath('data.0.unanalyzed_tracks_count', 1);
+    }
 }
