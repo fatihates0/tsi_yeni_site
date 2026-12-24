@@ -36,7 +36,9 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
     public static function queueForTrack(AudioTrack $track): string
     {
-        $size = $track->gatewayReplicas()->whereNotNull('file_size_bytes')->value('file_size_bytes');
+        $size = $track->relationLoaded('replicas')
+            ? $track->replicas->first(fn ($r) => $r->file_size_bytes !== null)?->file_size_bytes
+            : $track->replicas()->whereNotNull('file_size_bytes')->value('file_size_bytes');
         if ($size === null && $track->file_path && ! $track->gatewayServer) {
             $localPath = Storage::disk('local')->path($track->file_path);
             if (is_file($localPath)) {
@@ -66,6 +68,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
     public function failed(?Throwable $error): void
     {
+        Cache::forget("track_probe_started_at:{$this->audioTrackId}");
         AudioTrack::whereKey($this->audioTrackId)->whereIn('probe_status', ['pending', 'scanning'])->update([
             'probe_status' => 'failed',
             'probe_stage' => $error ? 'Analiz hatası: '.mb_substr($error->getMessage(), 0, 64) : 'Kaynak dosya bulunamadı',
@@ -103,6 +106,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 'probe_progress' => 2,
                 'probe_stage' => 'Başlık okunuyor...',
             ]);
+        Cache::add("track_probe_started_at:{$this->audioTrackId}", now()->toIso8601String(), 86400);
 
         if ($claimed === 0) {
             return;
@@ -288,6 +292,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 'probe_progress' => 100,
                 'probe_stage' => $finalStage,
             ]);
+            Cache::forget("track_probe_started_at:{$this->audioTrackId}");
 
             $track->mediaItem?->syncPrimaryFormatFromTracks();
         } catch (Throwable $e) {
@@ -297,6 +302,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     'probe_progress' => 0,
                     'probe_stage' => 'İptal edildi',
                 ]);
+                Cache::forget("track_probe_started_at:{$this->audioTrackId}");
 
                 return;
             }
@@ -305,6 +311,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 'probe_status' => 'failed',
                 'probe_stage' => 'Hata: '.mb_substr($errMsg, 0, 72),
             ]);
+            Cache::forget("track_probe_started_at:{$this->audioTrackId}");
             report($e);
         } finally {
             if ($tmpFile && is_file($tmpFile)) {

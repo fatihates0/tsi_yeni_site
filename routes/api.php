@@ -177,7 +177,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore'])->middleware('permission:media.subtitles.manage');
     Route::post('/media/{mediaId}/subtitles', [AdminController::class, 'seriesSubtitleStore'])->middleware('permission:media.subtitles.manage');
     Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy'])->middleware('permission:media.subtitles.manage');
-    Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis'])->middleware('permission:media.tracks.manage');
+    Route::post('/tracks/{trackId}/cancel-analysis', [AdminController::class, 'trackCancelAnalysis'])->middleware('permission:media.tracks.manage|jobs.stop');
     Route::delete('/tracks/{trackId}', [AdminController::class, 'trackDestroy'])->middleware('permission:media.tracks.manage');
     Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes'])->middleware('permission:media.view|jobs.view');
 

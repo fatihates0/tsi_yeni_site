@@ -992,6 +992,7 @@ class AdminController extends Controller
                 }
 
                 try {
+                    Cache::add("track_probe_started_at:{$t->id}", now()->toIso8601String(), 86400);
                     $t->update([
                         'probe_status' => 'scanning',
                         'probe_progress' => 5,
@@ -1642,6 +1643,7 @@ class AdminController extends Controller
         }
 
         Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+        Cache::forget("track_probe_started_at:{$track->id}");
 
         if ($track->gateway_server_id) {
             $gateway = GatewayServer::find($track->gateway_server_id);
@@ -2316,13 +2318,40 @@ class AdminController extends Controller
 
     public function jobsIndex(): JsonResponse
     {
+        $probes = AudioTrack::with([
+            'mediaItem:id,title',
+            'gatewayServer:id,name',
+            'replicas:id,fileable_id,fileable_type,file_size_bytes',
+        ])
+            ->whereIn('probe_status', ['pending', 'scanning', 'failed', 'cancelled'])
+            ->latest('updated_at')
+            ->limit(100)
+            ->get([
+                'id',
+                'media_item_id',
+                'gateway_server_id',
+                'file_name',
+                'file_path',
+                'file_size_text',
+                'probe_status',
+                'probe_progress',
+                'probe_stage',
+                'created_at',
+                'updated_at',
+            ])
+            ->map(function (AudioTrack $track) {
+                $item = $track->toArray();
+                unset($item['replicas']);
+                $item['queue_name'] = ScanAudioTrackMetadataJob::queueForTrack($track);
+                $item['probe_started_at'] = Cache::get("track_probe_started_at:{$track->id}");
+
+                return $item;
+            })
+            ->values();
+
         return response()->json([
             'data' => ConversionJob::with('user:id,name')->latest()->limit(100)->get(),
-            'probes' => AudioTrack::with('mediaItem:id,title')
-                ->whereIn('probe_status', ['pending', 'scanning', 'failed', 'cancelled'])
-                ->latest('updated_at')
-                ->limit(100)
-                ->get(['id', 'media_item_id', 'file_name', 'probe_status', 'probe_progress', 'probe_stage', 'created_at', 'updated_at']),
+            'probes' => $probes,
         ]);
     }
 
@@ -2397,6 +2426,7 @@ class AdminController extends Controller
         abort_unless($queued, 409, 'Analiz durumu değişti.');
 
         Cache::forget("track_probe_cancel:{$trackId}");
+        Cache::forget("track_probe_started_at:{$trackId}");
         $job = (new ScanAudioTrackMetadataJob($trackId))->onQueue(ScanAudioTrackMetadataJob::queueForTrack($track));
         try {
             Bus::dispatch($job);

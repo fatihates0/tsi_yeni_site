@@ -148,6 +148,7 @@ class GatewayCallbackController extends Controller
         $status = $validated['status'];
 
         if ($status === 'scanning') {
+            Cache::add("track_probe_started_at:{$track->id}", now()->toIso8601String(), 86400);
             $track->update([
                 'probe_status' => 'scanning',
                 'probe_progress' => max((int) $track->probe_progress, (int) ($validated['progress'] ?? 0)),
@@ -158,6 +159,7 @@ class GatewayCallbackController extends Controller
         }
 
         if ($status === 'failed') {
+            Cache::forget("track_probe_started_at:{$track->id}");
             $track->update([
                 'probe_status' => 'failed',
                 'probe_stage' => mb_substr((string) ($validated['error'] ?: ($validated['stage'] ?: 'Analiz tamamlanamadı')), 0, 120),
@@ -167,6 +169,7 @@ class GatewayCallbackController extends Controller
         }
 
         if ($status === 'cancelled') {
+            Cache::forget("track_probe_started_at:{$track->id}");
             $track->update([
                 'probe_status' => 'cancelled',
                 'probe_progress' => 0,
@@ -245,6 +248,7 @@ class GatewayCallbackController extends Controller
             'probe_progress' => 100,
             'probe_stage' => 'Tamamlandı',
         ]));
+        Cache::forget("track_probe_started_at:{$track->id}");
 
         // Ask Gateway to rename to canonical TSI path if needed (non-fatal on error).
         $track->refresh();

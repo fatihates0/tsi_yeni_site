@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\AudioTrack;
+use App\Models\GatewayFileReplica;
+use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class AdminMediaPaginationTest extends TestCase
@@ -111,5 +114,55 @@ class AdminMediaPaginationTest extends TestCase
             ->assertJsonPath('failed_media_count', 1)
             ->assertJsonPath('data.0.id', $failedMedia->id)
             ->assertJsonPath('data.0.failed_tracks_count', 2);
+    }
+
+    public function test_admin_jobs_returns_probe_queue_name_and_started_at_and_allows_cancel(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $media = MediaItem::create([
+            'slug' => 'thd-movie',
+            'type' => 'movie',
+            'title' => 'THD Movie',
+            'status' => 'published',
+        ]);
+        $gateway = GatewayServer::create([
+            'name' => 'GW-1',
+            'status' => GatewayServer::STATUS_ACTIVE,
+            'base_url' => 'http://127.0.0.1:18080',
+            'public_url' => 'http://127.0.0.1:18080',
+            'api_secret' => str_repeat('a', 64),
+            'signing_secret' => str_repeat('b', 64),
+        ]);
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'title' => 'TrueHD',
+            'file_name' => 'movie.thd',
+            'file_path' => 'files/tt1/movie.thd',
+            'probe_status' => 'scanning',
+            'probe_progress' => 25,
+            'probe_stage' => 'Tam paket taraması',
+        ]);
+        GatewayFileReplica::create([
+            'gateway_server_id' => $gateway->id,
+            'fileable_type' => $track->getMorphClass(),
+            'fileable_id' => $track->id,
+            'file_path' => 'files/tt1/movie.thd',
+            'file_size_bytes' => 2 * 1024 * 1024 * 1024,
+            'status' => GatewayFileReplica::STATUS_READY,
+        ]);
+        Cache::put("track_probe_started_at:{$track->id}", '2026-12-24T12:00:00+03:00', 3600);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/jobs')
+            ->assertOk()
+            ->assertJsonPath('probes.0.id', $track->id)
+            ->assertJsonPath('probes.0.queue_name', 'buyuk_analiz')
+            ->assertJsonPath('probes.0.probe_started_at', '2026-12-24T12:00:00+03:00');
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/tracks/{$track->id}/cancel-analysis")
+            ->assertOk()
+            ->assertJsonPath('data.probe_status', 'cancelled');
     }
 }
