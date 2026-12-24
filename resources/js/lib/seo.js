@@ -132,7 +132,7 @@ export function applySeoMeta({
     const resolvedTitle = title || seo.brand_title;
     const resolvedDescription = description ?? seo.default_description;
     const origin = window.location.origin;
-    const defaultImage = `${origin}/assets/figma/84c0ec94d6e945da.png`;
+    const defaultImage = `${origin}/assets/images/84c0ec94d6e945da.png`;
     const resolvedImage = ogImage
         ? (ogImage.startsWith('http://') || ogImage.startsWith('https://')
             ? ogImage

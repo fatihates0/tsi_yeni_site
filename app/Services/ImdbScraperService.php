@@ -379,7 +379,7 @@ class ImdbScraperService
             ], $actors);
 
             $description = html_entity_decode((string) ($ld['description'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $poster = $ld['image'] ?? '/assets/figma/84c0ec94d6e945da.png';
+            $poster = $ld['image'] ?? '/assets/images/84c0ec94d6e945da.png';
 
             return [
                 'imdb_id' => $imdbId,
@@ -445,7 +445,7 @@ class ImdbScraperService
             }
         }
 
-        $poster = $item['i']['imageUrl'] ?? '/assets/figma/84c0ec94d6e945da.png';
+        $poster = $item['i']['imageUrl'] ?? '/assets/images/84c0ec94d6e945da.png';
 
         $title = (string) ($item['l'] ?? $imdbId);
 
@@ -553,7 +553,7 @@ class ImdbScraperService
                     $base['cast_list'] = $castList;
                 }
             }
-            $placeholder = '/assets/figma/84c0ec94d6e945da.png';
+            $placeholder = '/assets/images/84c0ec94d6e945da.png';
             if ((empty($base['poster_url']) || $base['poster_url'] === $placeholder) && ($poster = $clean($json['Poster'] ?? null)) && str_starts_with($poster, 'http')) {
                 $base['poster_url'] = $poster;
             }

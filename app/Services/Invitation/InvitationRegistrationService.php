@@ -75,7 +75,7 @@ class InvitationRegistrationService
                 'vip_status' => 'none',
                 'vip_starts_at' => null,
                 'vip_expires_at' => null,
-                'avatar_url' => '/assets/figma/d504ae5316acbd04.png',
+                'avatar_url' => '/assets/images/d504ae5316acbd04.png',
             ]);
 
             $this->balanceService->getOrCreateBalance($newUser);

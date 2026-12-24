@@ -330,8 +330,8 @@ class AdminController extends Controller
             'file_size_text' => $validated['file_size_text'] ?? '',
             'dubbing_studio' => $validated['dubbing_studio'] ?? '',
             'compatible_releases' => $validated['compatible_releases'] ?? '',
-            'poster_url' => $validated['poster_url'] ?: '/assets/figma/84c0ec94d6e945da.png',
-            'backdrop_url' => $validated['backdrop_url'] ?: ($validated['poster_url'] ?: '/assets/figma/84c0ec94d6e945da.png'),
+            'poster_url' => $validated['poster_url'] ?: '/assets/images/84c0ec94d6e945da.png',
+            'backdrop_url' => $validated['backdrop_url'] ?: ($validated['poster_url'] ?: '/assets/images/84c0ec94d6e945da.png'),
         ]));
 
         if (! empty($item->imdb_id)) {

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 final class MigrationPlanner
 {
-    public const DEFAULT_AVATAR_URL = '/assets/figma/d504ae5316acbd04.png';
+    public const DEFAULT_AVATAR_URL = '/assets/images/d504ae5316acbd04.png';
 
     /**
      * Discovers all unique primary/secondary XenForo group IDs seen across fetched users.

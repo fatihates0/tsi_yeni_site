@@ -46,14 +46,14 @@ export default function LoginPage() {
             {/* Left: Brand Showcase (Figma 24:3 - %10 küçültülmüş) */}
             <div className="relative lg:w-[752px] lg:min-h-screen h-[363px] shrink-0 overflow-hidden">
                 <img
-                    src="/assets/figma/84c0ec94d6e945da.png"
+                    src="/assets/images/84c0ec94d6e945da.png"
                     alt="TSI Brand Showcase"
                     className="absolute inset-0 size-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a73] to-[#0d141af0]" />
 
                 <Link to="/" className="absolute left-[28px] lg:left-[44px] top-[28px] lg:top-[40px] flex gap-[10px] items-center z-10">
-                    <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
+                    <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
                     <div className="flex flex-col items-start whitespace-nowrap">
                         <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
                         <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
@@ -172,7 +172,7 @@ export default function LoginPage() {
                                 {showPass ? (
                                     <EyeOff className="size-[16px] text-[#959ca3]" />
                                 ) : (
-                                    <img src="/assets/figma/87749e6518a5849c.svg" alt="Göster" className="size-[16px]" />
+                                    <img src="/assets/images/87749e6518a5849c.svg" alt="Göster" className="size-[16px]" />
                                 )}
                             </button>
                         </div>

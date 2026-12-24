@@ -344,7 +344,7 @@ export default function HomePage() {
                                 aria-label="Fragmanı oynat"
                                 className="bg-[#ffffff47] hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[40px] sm:size-[46px] shrink-0 cursor-pointer"
                             >
-                                <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-[16px] sm:size-[18px]" />
+                                <img src="/assets/images/03fd9800e96132f4.svg" alt="" className="size-[16px] sm:size-[18px]" />
                             </button>
                             <Link
                                 to={hero.type === 'series' ? `/series/${hero.slug}` : `/movie/${hero.slug}`}
@@ -371,7 +371,7 @@ export default function HomePage() {
                                     : 'bg-[#0f141a6b] border-[#ffffff8c] hover:bg-[#1f2830]/90'
                             }`}
                         >
-                            <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
+                            <img src="/assets/images/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
                         </button>
                     </div>
 
@@ -441,7 +441,7 @@ export default function HomePage() {
                                 className="flex gap-[16px] items-center text-left group cursor-pointer"
                             >
                                 <div className="bg-[#ffffff47] group-hover:bg-[#f5c518] transition-colors flex items-center justify-center rounded-[24px] size-[46px] shrink-0">
-                                    <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-[18px]" />
+                                    <img src="/assets/images/03fd9800e96132f4.svg" alt="" className="size-[18px]" />
                                 </div>
                                 <div className="flex flex-col gap-[2px] text-[#f9f8ff]">
                                     <span className="font-semibold text-[18px] leading-tight group-hover:text-[#f5c518] transition-colors">
@@ -470,7 +470,7 @@ export default function HomePage() {
                                         : 'bg-[#141a1fbf] border-[#ffffff4d] hover:bg-[#1f2830]'
                                         }`}
                                 >
-                                    <img src="/assets/figma/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
+                                    <img src="/assets/images/b4f420afae896a4a.svg" alt="Favori" className="size-[18px]" />
                                 </button>
                                 {renderCountdownRing()}
                             </div>

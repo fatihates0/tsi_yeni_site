@@ -6,7 +6,7 @@
         'robots' => 'index, follow',
         'canonical' => url()->current(),
         'og_type' => 'website',
-        'og_image' => url('/assets/figma/84c0ec94d6e945da.png'),
+        'og_image' => url('/assets/images/84c0ec94d6e945da.png'),
         'og_site_name' => 'TürkçeSesİndir',
         'og_locale' => 'tr_TR',
         'twitter_card' => 'summary_large_image',

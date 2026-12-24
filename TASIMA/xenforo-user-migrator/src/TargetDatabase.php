@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 final class TargetDatabase
 {
-    private const DEFAULT_AVATAR_URL = '/assets/figma/d504ae5316acbd04.png';
+    private const DEFAULT_AVATAR_URL = '/assets/images/d504ae5316acbd04.png';
 
     private const DEFAULT_FORMAT = 'EAC3 5.1 / AC3';
 

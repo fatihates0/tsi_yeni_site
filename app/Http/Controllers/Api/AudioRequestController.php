@@ -397,7 +397,7 @@ class AudioRequestController extends Controller
         if (! $media) {
             $title = $record->title ?: strtoupper($imdbId);
             $releaseYear = $record->release_year ?: (string) date('Y');
-            $placeholder = '/assets/figma/84c0ec94d6e945da.png';
+            $placeholder = '/assets/images/84c0ec94d6e945da.png';
             $poster = $record->poster_url ?: $placeholder;
             $media = MediaItem::create([
                 'title' => $title,

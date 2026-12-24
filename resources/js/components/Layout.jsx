@@ -378,7 +378,7 @@ export default function Layout({ children }) {
     const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 overflow-y-auto border-r border-[#2a343c]/40">
             <Link to="/" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
-                <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
+                <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
                 <div className="flex flex-col items-start whitespace-nowrap">
                     <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
                     <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
@@ -504,7 +504,7 @@ export default function Layout({ children }) {
                             className="group relative h-[108px] w-[212px] rounded-[14px] overflow-hidden shrink-0 border border-[#2a343c]/50 hover:border-[#f5c518]/50 transition-colors"
                         >
                             <img
-                                src={posterThumbUrl(item.backdrop_url || item.poster_url) || '/assets/figma/56ca3981c8fc24a9.png'}
+                                src={posterThumbUrl(item.backdrop_url || item.poster_url) || '/assets/images/56ca3981c8fc24a9.png'}
                                 alt={item.title}
                                 className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover:scale-105"
                             />
@@ -593,7 +593,7 @@ export default function Layout({ children }) {
                     </button>
 
                     <Link to="/" className="lg:hidden shrink-0 flex items-center justify-center" aria-label="Ana Sayfa">
-                        <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[26px] w-[30px]" />
+                        <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[26px] w-[30px]" />
                     </Link>
 
                     {/* Category Dropdown */}
@@ -605,7 +605,7 @@ export default function Layout({ children }) {
                             <span className="font-medium text-[#f9f8ff] text-[13px] md:text-[14px] whitespace-nowrap">
                                 {categoryLabel}
                             </span>
-                            <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[13px] md:size-[14px]" />
+                            <img src="/assets/images/6770fa641923b6e7.svg" alt="" className="size-[13px] md:size-[14px]" />
                         </button>
                         {catMenuOpen && (
                             <div className="absolute left-0 mt-2 w-40 bg-[#1f2830] border border-[#2a343c] rounded-[14px] py-1.5 shadow-xl z-40">
@@ -652,7 +652,7 @@ export default function Layout({ children }) {
                         className={`relative order-last md:order-none w-full md:w-auto md:flex-1 min-w-0 ${mobileSearchOpen ? 'block' : 'hidden md:block'}`}
                     >
                         <div className="bg-[#1f2830] flex gap-[12px] items-center min-w-0 px-3.5 md:px-[18px] h-[42px] md:h-[46px] rounded-[14px] border border-transparent focus-within:border-[#f5c518]/40 transition-colors">
-                            <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
+                            <img src="/assets/images/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px] shrink-0" />
                             <input
                                 ref={searchInputRef}
                                 type="text"
@@ -705,7 +705,7 @@ export default function Layout({ children }) {
                                                 className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-[#1f2830] transition-colors"
                                             >
                                                 <img
-                                                    src={posterThumbUrl(item.poster_url || item.backdrop_url) || '/assets/figma/56ca3981c8fc24a9.png'}
+                                                    src={posterThumbUrl(item.poster_url || item.backdrop_url) || '/assets/images/56ca3981c8fc24a9.png'}
                                                     alt={item.title}
                                                     className="w-[36px] h-[52px] rounded-[6px] object-cover shrink-0 bg-[#0e1518]"
                                                 />
@@ -748,7 +748,7 @@ export default function Layout({ children }) {
                         aria-expanded={mobileSearchOpen}
                         className="md:hidden bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] cursor-pointer shrink-0"
                     >
-                        <img src="/assets/figma/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
+                        <img src="/assets/images/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
                     </button>
 
                     {user && (
@@ -895,7 +895,7 @@ export default function Layout({ children }) {
                                 aria-expanded={notifOpen}
                                 className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[14px] size-[42px] md:size-[46px] cursor-pointer relative"
                             >
-                                <img src="/assets/figma/e94229b96cb30cd3.svg" alt="" className="size-[18px]" />
+                                <img src="/assets/images/e94229b96cb30cd3.svg" alt="" className="size-[18px]" />
                                 {inbox.unread_count > 0 && <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />}
                             </button>
                             {notifOpen && (
@@ -968,7 +968,7 @@ export default function Layout({ children }) {
                                 className="bg-[#1f2830] hover:bg-[#263038] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px] transition-colors cursor-pointer"
                             >
                                 <img
-                                    src={user.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                    src={user.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                     alt={user.name}
                                     className="size-[34px] rounded-full object-cover"
                                 />
@@ -980,7 +980,7 @@ export default function Layout({ children }) {
                                         {user.role === 'admin' ? 'Yönetici (Admin)' : user.vip_plan}
                                     </span>
                                 </div>
-                                <img src="/assets/figma/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
+                                <img src="/assets/images/6770fa641923b6e7.svg" alt="" className="size-[14px]" />
                             </button>
                             {profileMenuOpen && (
                                 <div className="absolute right-0 mt-2 w-52 bg-[#161e24] border border-[#2a343c] rounded-[16px] py-2 shadow-2xl z-40">

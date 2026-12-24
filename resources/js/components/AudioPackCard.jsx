@@ -12,7 +12,7 @@ export default function AudioPackCard({ item }) {
         >
             <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60">
                 <img
-                    src={posterThumbUrl(item.poster_url) || '/assets/figma/84c0ec94d6e945da.png'}
+                    src={posterThumbUrl(item.poster_url) || '/assets/images/84c0ec94d6e945da.png'}
                     alt={item.title}
                     className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
@@ -83,7 +83,7 @@ export default function AudioPackCard({ item }) {
                 </p>
                 <div className="flex items-center gap-[6px]">
                     <span className="text-[12px] text-[#959ca3]">{item.release_year} •</span>
-                    <img src="/assets/figma/5638eab4da1dce8d.svg" alt="" className="size-[12px]" />
+                    <img src="/assets/images/5638eab4da1dce8d.svg" alt="" className="size-[12px]" />
                     <span className="font-semibold text-[12px] text-[#f5c518]">
                         {Number(item.imdb_rating).toFixed(1)}
                     </span>

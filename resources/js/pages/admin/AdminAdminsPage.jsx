@@ -547,7 +547,7 @@ export default function AdminAdminsPage() {
                                         <td className="py-3.5 px-4">
                                             <div className="flex items-center gap-3">
                                                 <img
-                                                    src={admin.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                                    src={admin.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                                     alt=""
                                                     className="size-9 rounded-full object-cover border border-[#2a343c]"
                                                 />

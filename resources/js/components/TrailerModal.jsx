@@ -78,7 +78,7 @@ export default function TrailerModal({ media, onClose }) {
                         />
                         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
                             <div className="size-16 rounded-full bg-[#f5c518] flex items-center justify-center shadow-lg">
-                                <img src="/assets/figma/03fd9800e96132f4.svg" alt="" className="size-6 invert" />
+                                <img src="/assets/images/03fd9800e96132f4.svg" alt="" className="size-6 invert" />
                             </div>
                             <p className="text-[#f9f8ff] font-semibold text-[15px]">
                                 Bu içerik için fragman videosu bulunamadı

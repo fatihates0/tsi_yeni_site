@@ -266,7 +266,7 @@ export default function AdminLayout({ children, title, subtitle }) {
     const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[22px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 border-r border-[#2a343c]/60 overflow-y-auto">
             <Link to="/admin" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
-                <img src="/assets/figma/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
+                <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
                 <div className="flex flex-col items-start whitespace-nowrap">
                     <div className="flex items-center gap-2">
                         <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
@@ -478,7 +478,7 @@ export default function AdminLayout({ children, title, subtitle }) {
 
                     <div className="bg-[#1f2830] flex gap-[10px] items-center pl-[8px] pr-[14px] py-[6px] rounded-[24px]">
                         <img
-                            src={user?.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                            src={user?.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                             alt=""
                             className="size-[32px] rounded-full object-cover"
                         />

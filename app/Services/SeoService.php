@@ -66,7 +66,7 @@ class SeoService
         }
 
         $baseUrl = rtrim($request->getSchemeAndHttpHost(), '/');
-        $defaultImage = $this->absoluteUrl('/assets/figma/84c0ec94d6e945da.png', $baseUrl);
+        $defaultImage = $this->absoluteUrl('/assets/images/84c0ec94d6e945da.png', $baseUrl);
         $seo = $this->siteSettings->seoSettings();
 
         if ($privacyMode) {

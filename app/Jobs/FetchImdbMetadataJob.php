@@ -75,7 +75,7 @@ class FetchImdbMetadataJob implements ShouldQueue
                 return;
             }
 
-            $placeholder = '/assets/figma/84c0ec94d6e945da.png';
+            $placeholder = '/assets/images/84c0ec94d6e945da.png';
             $updates = [];
 
             foreach (['director_or_creators', 'writers', 'duration_text', 'original_title'] as $field) {

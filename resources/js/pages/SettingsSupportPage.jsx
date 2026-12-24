@@ -329,7 +329,7 @@ export default function SettingsSupportPage() {
             <div className="bg-[#161e24] border border-[#2a343c]/50 flex flex-wrap sm:flex-nowrap gap-[20px] items-center px-[24px] py-[22px] rounded-[20px] w-full">
                 <div className="relative shrink-0">
                     <img
-                        src={user.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                        src={user.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                         alt={user.name}
                         className="size-[72px] rounded-full object-cover border-2 border-[#2a343c]"
                     />

@@ -340,8 +340,8 @@ class RbacSystemTest extends TestCase
             'file_size_text' => '500 MB',
             'dubbing_studio' => 'Test Studio',
             'compatible_releases' => 'BluRay',
-            'poster_url' => '/assets/figma/84c0ec94d6e945da.png',
-            'backdrop_url' => '/assets/figma/84c0ec94d6e945da.png',
+            'poster_url' => '/assets/images/84c0ec94d6e945da.png',
+            'backdrop_url' => '/assets/images/84c0ec94d6e945da.png',
             'status' => 'published',
         ]);
         $author = User::factory()->create(['role' => 'user']);

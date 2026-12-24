@@ -334,7 +334,7 @@ export default function AdminUsersPage() {
                                             className="flex items-center gap-3 text-left group cursor-pointer"
                                         >
                                             <img
-                                                src={u.avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                                src={u.avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                                 alt=""
                                                 className="size-9 rounded-full object-cover"
                                             />
@@ -530,7 +530,7 @@ export default function AdminUsersPage() {
                         <div className="flex items-start justify-between gap-4">
                             <div className="flex items-center gap-3.5">
                                 <img
-                                    src={(detailData || detailTarget).avatar_url || '/assets/figma/d504ae5316acbd04.png'}
+                                    src={(detailData || detailTarget).avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                     alt=""
                                     className="size-12 rounded-full object-cover border border-[#2a343c]"
                                 />
