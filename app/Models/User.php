@@ -8,6 +8,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -62,6 +63,8 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    public const string DEFAULT_AVATAR_URL = '/assets/images/d504ae5316acbd04.png';
+
     /**
      * @var array<string, bool>
      */
@@ -102,6 +105,23 @@ class User extends Authenticatable implements MustVerifyEmail
             'banned_until' => 'datetime',
             'auto_extract' => 'boolean',
         ];
+    }
+
+    protected function avatarUrl(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value): string {
+                if (! is_string($value) || trim($value) === '') {
+                    return self::DEFAULT_AVATAR_URL;
+                }
+
+                if (str_starts_with($value, '/assets/figma/')) {
+                    return '/assets/images/' . substr($value, strlen('/assets/figma/'));
+                }
+
+                return $value;
+            },
+        );
     }
 
     public function roles(): BelongsToMany
