@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle } from 'lucide-react';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
 import { collectFilesFromDataTransfer, isExtractableVideoFile } from '../../lib/video/fileCollector';
 import AdminLayout from './AdminLayout';
@@ -147,6 +147,17 @@ const MediaTableRow = React.memo(
                         <div>
                             <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
+                            {Number(item.failed_tracks_count) > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => onOpenTracks(item, { statusFilter: 'failed' })}
+                                    title="Tarama hatası veren dosyaları gör"
+                                    className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/30 text-[#f87171] text-[10.5px] font-semibold cursor-pointer transition-colors"
+                                >
+                                    <AlertTriangle className="size-3 shrink-0" />
+                                    {item.failed_tracks_count} Tarama Hatası
+                                </button>
+                            )}
                         </div>
                     </div>
                 </td>
@@ -252,6 +263,8 @@ export default function AdminMediaPage() {
     const [audioCodecs, setAudioCodecs] = useState(adminTaxonomyCache.audioCodecs || []);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [probeStatusFilter, setProbeStatusFilter] = useState('all');
+    const [failedMediaCount, setFailedMediaCount] = useState(0);
     const [searchParams, setSearchParams] = useSearchParams();
     const [page, setPage] = usePageParam();
     const prevSearchRef = useRef(search);
@@ -270,6 +283,7 @@ export default function AdminMediaPage() {
             const track = trackId && found.tracks?.find((item) => String(item.id) === trackId);
             setTrackSearch(track?.file_name || '');
             setTrackSeasonFilter('all');
+            setTrackStatusFilter('all');
             const next = new URLSearchParams(searchParams);
             next.delete('tracks');
             next.delete('track');
@@ -324,6 +338,7 @@ export default function AdminMediaPage() {
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
     const [trackSearch, setTrackSearch] = useState('');
     const [trackSeasonFilter, setTrackSeasonFilter] = useState('all');
+    const [trackStatusFilter, setTrackStatusFilter] = useState('all');
     const [trackRenderLimit, setTrackRenderLimit] = useState(40);
     const [allowedExtensions, setAllowedExtensions] = useState(adminTaxonomyCache.allowedExtensions || DEFAULT_ALLOWED_AUDIO_EXTENSIONS);
     const [subtitleExtensions, setSubtitleExtensions] = useState(adminTaxonomyCache.subtitleExtensions || DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
@@ -525,8 +540,12 @@ export default function AdminMediaPage() {
         return updated;
     };
 
-    const openTracksModal = (media) => {
+    const openTracksModal = (media, options = {}) => {
         setLoadingTracksModal(true);
+        setSelectedTrackIds([]);
+        setTrackSearch('');
+        setTrackSeasonFilter('all');
+        setTrackStatusFilter(options.statusFilter || 'all');
         setTracksModalItem({
             ...media,
             tracks: media.tracks || [],
@@ -541,16 +560,18 @@ export default function AdminMediaPage() {
             });
     };
 
-    const loadMedia = (targetPage = page, targetSearch = debouncedSearch) => {
+    const loadMedia = (targetPage = page, targetSearch = debouncedSearch, targetProbeStatus = probeStatusFilter) => {
         const params = new URLSearchParams({
             include_tracks: '0',
             page: String(targetPage),
             per_page: String(MEDIA_PER_PAGE),
         });
         if (targetSearch) params.set('search', targetSearch);
+        if (targetProbeStatus && targetProbeStatus !== 'all') params.set('probe_status', targetProbeStatus);
         api.get(`/admin/media?${params.toString()}`).then((res) => {
             setItems(res.data || []);
             setTotalPages(Math.max(1, Number(res.last_page || 1)));
+            setFailedMediaCount(Number(res.failed_media_count || 0));
         });
     };
 
@@ -586,8 +607,8 @@ export default function AdminMediaPage() {
     };
 
     useEffect(() => {
-        loadMedia(page, debouncedSearch);
-    }, [page, debouncedSearch]);
+        loadMedia(page, debouncedSearch, probeStatusFilter);
+    }, [page, debouncedSearch, probeStatusFilter]);
 
     const hasRenamingTrack = Boolean(tracksModalItem?.tracks?.some((t) => t.is_renaming));
     useEffect(() => {
@@ -1109,7 +1130,9 @@ export default function AdminMediaPage() {
     };
 
     const toggleAllTracksSelection = () => {
-        const allIds = (tracksModalItem?.tracks || []).filter((t) => !t.is_renaming).map((t) => t.id);
+        const allIds = tracksModalMeta.filteredTracks
+            .filter((t) => !t.is_renaming)
+            .map((t) => t.id);
         setSelectedTrackIds((prev) => (prev.length === allIds.length && allIds.length > 0 ? [] : allIds));
     };
 
@@ -1140,20 +1163,24 @@ export default function AdminMediaPage() {
 
     useEffect(() => {
         setTrackRenderLimit(40);
-    }, [tracksModalItem?.id, trackSearch, trackSeasonFilter]);
+    }, [tracksModalItem?.id, trackSearch, trackSeasonFilter, trackStatusFilter]);
 
     const tracksModalMeta = useMemo(() => {
         const allTracks = tracksModalItem?.tracks || [];
         const seasonNumbers = [...new Set(allTracks.map((t) => t.season_number).filter(Boolean))].sort((a, b) => a - b);
         const activeProbeCount = allTracks.filter((t) => t.probe_status === 'pending' || t.probe_status === 'scanning').length;
+        const failedTrackCount = allTracks.filter((t) => t.probe_status === 'failed').length;
         const q = trackSearch.trim().toLowerCase();
         const filteredTracks = allTracks
             .filter((t) => {
+                if (trackStatusFilter === 'failed' && t.probe_status !== 'failed') {
+                    return false;
+                }
                 if (trackSeasonFilter !== 'all' && Number(t.season_number) !== Number(trackSeasonFilter)) {
                     return false;
                 }
                 if (!q) return true;
-                return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''}`
+                return `${t.title || ''} ${t.episode_code || ''} ${t.file_name || ''} ${t.codec || ''} ${t.channels || ''} ${t.bitrate || ''} ${t.audio_source || ''} ${t.edition || ''} ${t.probe_stage || ''}`
                     .toLowerCase()
                     .includes(q);
             })
@@ -1166,8 +1193,8 @@ export default function AdminMediaPage() {
                 if (eDiff !== 0) return eDiff;
                 return (Number(a.id) || 0) - (Number(b.id) || 0);
             });
-        return { allTracks, seasonNumbers, activeProbeCount, filteredTracks };
-    }, [tracksModalItem?.tracks, trackSearch, trackSeasonFilter]);
+        return { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, filteredTracks };
+    }, [tracksModalItem?.tracks, trackSearch, trackSeasonFilter, trackStatusFilter]);
 
     return (
         <AdminLayout
@@ -1175,13 +1202,39 @@ export default function AdminMediaPage() {
             subtitle="Film ve dizi içeriklerini ekleyin, düzenleyin, IMDb künyelerini ve ses sürümlerini yönetin"
         >
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="İçerik, IMDb ID veya ses dosyası ara..."
-                    className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
-                />
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto flex-1">
+                    <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="İçerik, IMDb ID veya ses dosyası ara..."
+                        className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] px-4 py-2.5 text-[14px] text-[#f9f8ff] placeholder-[#959ca3] outline-none focus:border-[#f5c518] w-full sm:w-96"
+                    />
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setProbeStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'));
+                            setPage(1, { replace: true });
+                        }}
+                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${
+                            probeStatusFilter === 'failed'
+                                ? 'bg-[#ef4444]/20 border-[#ef4444]/50 text-[#f87171]'
+                                : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
+                        }`}
+                    >
+                        <AlertTriangle className={`size-4 ${probeStatusFilter === 'failed' || failedMediaCount > 0 ? 'text-[#f87171]' : 'text-[#959ca3]'}`} />
+                        <span>Tarama Hatası Olanlar</span>
+                        {failedMediaCount > 0 && (
+                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
+                                probeStatusFilter === 'failed'
+                                    ? 'bg-[#ef4444]/30 text-[#fecaca]'
+                                    : 'bg-[#ef4444]/15 text-[#f87171]'
+                            }`}>
+                                {failedMediaCount}
+                            </span>
+                        )}
+                    </button>
+                </div>
                 <div className="flex flex-wrap items-center gap-2.5">
                     {canDeleteMedia && selectedMediaIds.length > 0 && (
                         <button
@@ -1752,7 +1805,7 @@ export default function AdminMediaPage() {
 
             {/* Tracks / Episodes Modal */}
             {tracksModalItem && !(uploadingTracks && uploadMinimized && uploadTargetMedia?.id === tracksModalItem?.id) && (() => {
-                const { allTracks, seasonNumbers, activeProbeCount, filteredTracks } = tracksModalMeta;
+                const { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, filteredTracks } = tracksModalMeta;
                 const isSeries = tracksModalItem.type === 'series' || tracksModalItem.type === 'documentary';
                 const uploadExtensions = [...new Set([...allowedExtensions, ...subtitleExtensions])];
                 const queuedBytes = selectedFiles.reduce((sum, f) => sum + (f.size || 0), 0);
@@ -1910,13 +1963,13 @@ export default function AdminMediaPage() {
                                                             type="checkbox"
                                                             checked={
                                                                 selectedTrackIds.length > 0 &&
-                                                                selectedTrackIds.length === allTracks.length
+                                                                selectedTrackIds.length === filteredTracks.filter((t) => !t.is_renaming).length
                                                             }
                                                             onChange={toggleAllTracksSelection}
                                                             disabled={bulkDeletingTracks}
                                                             className="accent-[#f5c518] size-3.5 cursor-pointer"
                                                         />
-                                                        <span>Tümünü Seç ({allTracks.length})</span>
+                                                        <span>Tümünü Seç ({filteredTracks.length})</span>
                                                     </label>
                                                 )}
                                                 {canManageTracks && selectedTrackIds.length > 0 && (
@@ -1937,6 +1990,32 @@ export default function AdminMediaPage() {
                                                     </button>
                                                 )}
                                             </div>
+
+                                            {(failedTrackCount > 0 || trackStatusFilter !== 'all') && (
+                                                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTrackStatusFilter('all')}
+                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${trackStatusFilter === 'all'
+                                                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                            }`}
+                                                    >
+                                                        Tümü ({allTracks.length})
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setTrackStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'))}
+                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'failed'
+                                                                ? 'bg-[#ef4444] text-[#ffffff]'
+                                                                : 'bg-[#ef4444]/15 text-[#f87171] hover:bg-[#ef4444]/25 border border-[#ef4444]/25'
+                                                            }`}
+                                                    >
+                                                        <AlertTriangle className="size-3 shrink-0" />
+                                                        Tarama Hatası ({failedTrackCount})
+                                                    </button>
+                                                </div>
+                                            )}
 
                                             {seasonNumbers.length > 1 && (
                                                 <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -1984,10 +2063,10 @@ export default function AdminMediaPage() {
                                             </div>
                                         ) : filteredTracks.length === 0 ? (
                                             <div className="text-[12px] text-[#959ca3] text-center py-10 bg-[#1f2830]/40 rounded-[14px] flex flex-col items-center gap-2">
-                                                <p>Arama veya sezon filtresiyle eşleşen sürüm bulunamadı.</p>
+                                                <p>Arama veya filtrelerle eşleşen sürüm bulunamadı.</p>
                                                 <button
                                                     type="button"
-                                                    onClick={() => { setTrackSearch(''); setTrackSeasonFilter('all'); }}
+                                                    onClick={() => { setTrackSearch(''); setTrackSeasonFilter('all'); setTrackStatusFilter('all'); }}
                                                     className="text-[#f5c518] hover:underline font-semibold text-[11px] cursor-pointer"
                                                 >
                                                     Filtreleri Temizle
@@ -2353,6 +2432,11 @@ export default function AdminMediaPage() {
                                                                     style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
                                                                 />
                                                             </div>
+                                                        )}
+                                                        {t.probe_status === 'failed' && (
+                                                            <p className="mt-1.5 text-[11px] text-[#f87171] bg-[#ef4444]/10 border border-[#ef4444]/25 rounded-[8px] px-2.5 py-1 break-words">
+                                                                Sebep: {t.probe_stage || 'Bilinmeyen tarama hatası (detay kaydedilmedi)'}
+                                                            </p>
                                                         )}
                                                         {t.note && (
                                                             <p className="mt-1.5 text-[11px] text-[#f5c518]/90 bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1 whitespace-pre-line">

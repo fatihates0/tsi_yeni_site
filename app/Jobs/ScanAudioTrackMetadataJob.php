@@ -37,7 +37,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
     {
         AudioTrack::whereKey($this->audioTrackId)->whereIn('probe_status', ['pending', 'scanning'])->update([
             'probe_status' => 'failed',
-            'probe_stage' => $error ? 'Analiz tamamlanamadı' : 'Kaynak dosya bulunamadı',
+            'probe_stage' => $error ? 'Analiz hatası: '.mb_substr($error->getMessage(), 0, 64) : 'Kaynak dosya bulunamadı',
         ]);
     }
 
@@ -268,9 +268,10 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
 
                 return;
             }
+            $errMsg = trim($e->getMessage()) !== '' ? $e->getMessage() : (string) $track->probe_stage;
             $track->update([
                 'probe_status' => 'failed',
-                'probe_stage' => 'Hata: '.mb_substr((string) $track->probe_stage, 0, 100),
+                'probe_stage' => 'Hata: '.mb_substr($errMsg, 0, 72),
             ]);
             report($e);
         } finally {

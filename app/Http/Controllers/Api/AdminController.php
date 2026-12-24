@@ -117,7 +117,7 @@ class AdminController extends Controller
     public function mediaIndex(Request $request): JsonResponse
     {
         $includeTracks = $request->boolean('include_tracks', true);
-        $query = $includeTracks
+        $query = ($includeTracks
             ? MediaItem::with([
                 'tracks.gatewayServer:id,name,status',
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
@@ -126,7 +126,8 @@ class AdminController extends Controller
                 'tracks.subtitles',
                 'pendingSubtitles',
             ])
-            : MediaItem::query();
+            : MediaItem::query())
+            ->withCount(['tracks as failed_tracks_count' => fn ($q) => $q->where('probe_status', 'failed')]);
 
         if ($request->string('status')->toString() === 'coming_soon') {
             $query->orderBy('sort_order')->orderByDesc('id');
@@ -155,6 +156,12 @@ class AdminController extends Controller
         if ($request->filled('status') && $request->string('status')->toString() !== 'all') {
             $query->where('status', $request->string('status')->toString());
         }
+        $probeStatus = $request->string('probe_status')->toString();
+        if ($probeStatus !== '' && $probeStatus !== 'all' && in_array($probeStatus, ['failed', 'pending', 'scanning', 'cancelled', 'done'], true)) {
+            $query->whereHas('tracks', fn ($tq) => $tq->where('probe_status', $probeStatus));
+        }
+
+        $failedMediaCount = MediaItem::whereHas('tracks', fn ($tq) => $tq->where('probe_status', 'failed'))->count();
 
         if ($request->filled('page') || $request->filled('per_page')) {
             $perPage = max(1, min(100, $request->integer('per_page', 15)));
@@ -166,10 +173,14 @@ class AdminController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
+                'failed_media_count' => $failedMediaCount,
             ]);
         }
 
-        return response()->json(['data' => $query->get()]);
+        return response()->json([
+            'data' => $query->get(),
+            'failed_media_count' => $failedMediaCount,
+        ]);
     }
 
     public function mediaShow(int $id): JsonResponse

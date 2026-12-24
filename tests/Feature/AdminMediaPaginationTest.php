@@ -65,4 +65,51 @@ class AdminMediaPaginationTest extends TestCase
             ->assertJsonPath('data.id', $media->id)
             ->assertJsonPath('data.tracks.0.id', $track->id);
     }
+
+    public function test_admin_media_index_filters_by_probe_status_and_returns_failed_counts(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $okMedia = MediaItem::create([
+            'slug' => 'ok-movie',
+            'type' => 'movie',
+            'title' => 'OK Movie',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $okMedia->id,
+            'title' => 'OK Track',
+            'file_name' => 'ok.ac3',
+            'probe_status' => 'done',
+        ]);
+
+        $failedMedia = MediaItem::create([
+            'slug' => 'failed-movie',
+            'type' => 'movie',
+            'title' => 'Failed Movie',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $failedMedia->id,
+            'title' => 'Failed Track 1',
+            'file_name' => 'failed1.ac3',
+            'probe_status' => 'failed',
+            'probe_stage' => 'Gateway hatası: dosya bulunamadı',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $failedMedia->id,
+            'title' => 'Failed Track 2',
+            'file_name' => 'failed2.ac3',
+            'probe_status' => 'failed',
+            'probe_stage' => 'ffprobe timeout',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?include_tracks=0&probe_status=failed')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('failed_media_count', 1)
+            ->assertJsonPath('data.0.id', $failedMedia->id)
+            ->assertJsonPath('data.0.failed_tracks_count', 2);
+    }
 }
