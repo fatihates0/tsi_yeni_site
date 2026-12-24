@@ -885,7 +885,7 @@ export default function VideoExtractorPanel({
                     onChange={(e) => setAlsoDownloadZip(e.target.checked)}
                     className="rounded border-[#2a343c] bg-[#0e1518] accent-[#f5c518]"
                 />
-                <span>Çıkarırken bilgisayara ZIP olarak da indir (0 ağ trafiği)</span>
+                <span>Çıkarırken bilgisayara ZIP olarak da indir</span>
             </label>
 
             {/* Start / Cancel Batch */}
