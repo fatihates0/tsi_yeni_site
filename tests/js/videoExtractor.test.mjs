@@ -335,3 +335,35 @@ test('MP4 exact 24.000 FPS is not misclassified as 23.976 FPS', async () => {
     const analysis = await analyzeMp4(new StreamingFileReader(concatBytes(ftyp, moov)));
     assert.equal(analysis.video.fps, '24 FPS');
 });
+
+test('MP4 esds parser ignores 0x05 bytes inside bitrate fields and reads real AudioSpecificConfig', async () => {
+    const ftyp = mp4Box('ftyp', new TextEncoder().encode('isom\x00\x00\x02\x00isom'));
+    const mvhd = mp4Box('mvhd', new Uint8Array(96));
+    const tkhd = mp4Box('tkhd', new Uint8Array(80));
+    const mdhdPayload = new Uint8Array(24);
+    mdhdPayload.set(u32be(48000), 12);
+    const mdhd = mp4Box('mdhd', mdhdPayload);
+    const hdlrPayload = new Uint8Array(24);
+    hdlrPayload.set(new TextEncoder().encode('soun'), 8);
+    const hdlr = mp4Box('hdlr', hdlrPayload);
+
+    // esds with 0x05 inside maxBitrate/avgBitrate before real tag 0x05 (0x12 0x10 = AAC-LC 44.1kHz 2ch)
+    const esdsPayload = new Uint8Array([
+        0, 0, 0, 0, // version + flags
+        0x03, 0x19, 0x00, 0x01, 0x00, // ES_Descriptor
+        0x04, 0x11, 0x40, 0x15, 0x00, 0x05, 0x00, // bufferSizeDB contains 0x05!
+        0x00, 0x05, 0x00, 0x00, // maxBitrate contains 0x05!
+        0x00, 0x05, 0x00, 0x00, // avgBitrate contains 0x05!
+        0x05, 0x02, 0x12, 0x10, // real DecoderSpecificInfo: AAC-LC, 44100 Hz, 2ch
+    ]);
+    const esds = mp4Box('esds', esdsPayload);
+    const mp4aPayload = concatBytes(new Uint8Array(28), esds);
+    const stsd = mp4Box('stsd', concatBytes(new Uint8Array([0, 0, 0, 0, 0, 0, 0, 1]), mp4Box('mp4a', mp4aPayload)));
+    const stbl = mp4Box('stbl', concatBytes(stsd, mp4Box('stts', new Uint8Array(8)), mp4Box('stsc', new Uint8Array(8)), mp4Box('stsz', new Uint8Array(12)), mp4Box('stco', new Uint8Array(8))));
+    const trak = mp4Box('trak', concatBytes(tkhd, mp4Box('mdia', concatBytes(mdhd, hdlr, mp4Box('minf', stbl)))));
+    const moov = mp4Box('moov', concatBytes(mvhd, trak));
+
+    const analysis = await analyzeMp4(new StreamingFileReader(concatBytes(ftyp, moov)));
+    assert.equal(analysis.audioTracks[0].sampleRate, '44.1 kHz');
+    assert.equal(analysis.audioTracks[0].channels, '2.0');
+});

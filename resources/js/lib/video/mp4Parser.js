@@ -55,21 +55,49 @@ function findBox(buf, start, end, type) {
     return iterBoxes(buf, start, end).find((b) => b.type === type) || null;
 }
 
+function readDescrSize(buf, pos, end) {
+    let len = 0;
+    let bytesRead = 0;
+    while (bytesRead < 4 && pos + bytesRead < end) {
+        const b = buf[pos + bytesRead++];
+        len = (len << 7) | (b & 0x7f);
+        if (!(b & 0x80)) break;
+    }
+    return { len, bytesRead };
+}
+
 function parseEsdsAudioSpecificConfig(buf, start, end) {
-    // Scan for DecoderSpecificInfo tag (0x05) inside esds
-    for (let i = start + 4; i + 4 < end; i++) {
-        if (buf[i] === 0x05) {
-            let pos = i + 1;
-            let len = 0;
-            for (let k = 0; k < 4 && pos < end; k++) {
-                const b = buf[pos++];
-                len = (len << 7) | (b & 0x7f);
-                if (!(b & 0x80)) break;
-            }
+    let pos = start + 4; // skip version + flags
+    while (pos + 2 < end) {
+        const tag = buf[pos++];
+        const { len, bytesRead } = readDescrSize(buf, pos, end);
+        pos += bytesRead;
+        const descrEnd = Math.min(end, pos + len);
+
+        if (tag === 0x03) {
+            // ES_Descriptor
+            if (pos + 3 > descrEnd) break;
+            pos += 2; // ES_ID
+            const flags = buf[pos++];
+            if (flags & 0x80) pos += 2; // streamDependenceFlag
+            if (flags & 0x40 && pos < descrEnd) pos += 1 + buf[pos]; // URL_Flag
+            if (flags & 0x20) pos += 2; // OCRstreamFlag
+            continue;
+        }
+        if (tag === 0x04) {
+            // DecoderConfigDescriptor (13 fixed bytes before sub-descriptors)
+            if (pos + 13 > descrEnd) break;
+            pos += 13;
+            continue;
+        }
+        if (tag === 0x05) {
+            // DecoderSpecificInfo = AudioSpecificConfig
             if (len >= 2 && pos + len <= end) {
                 return new Uint8Array(buf.subarray(pos, pos + len));
             }
+            break;
         }
+        pos = descrEnd;
     }
     return null;
 }
@@ -98,6 +126,11 @@ function parseStsd(buf, start, end) {
         for (const sub of iterBoxes(buf, e.start + 28, e.end)) {
             if (sub.type === 'esds') {
                 codecPrivate = parseEsdsAudioSpecificConfig(buf, sub.start, sub.end);
+            } else if (sub.type === 'wave') {
+                const innerEsds = findBox(buf, sub.start, sub.end, 'esds');
+                if (innerEsds) {
+                    codecPrivate = parseEsdsAudioSpecificConfig(buf, innerEsds.start, innerEsds.end);
+                }
             } else if (sub.type === 'dec3' && sub.start + 2 <= sub.end) {
                 // Dolby Digital Plus Specific Box: check flag_ec3_extension_type_a (Atmos JOC)
                 if (sub.end - sub.start >= 6) {

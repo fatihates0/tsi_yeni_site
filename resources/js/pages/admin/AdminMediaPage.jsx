@@ -2333,7 +2333,10 @@ export default function AdminMediaPage() {
                                                                 </span>
                                                             )}
                                                             {t.probe_status === 'failed' && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0">
+                                                                <span
+                                                                    title={t.probe_stage || 'Tarama hatası'}
+                                                                    className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0"
+                                                                >
                                                                     Tarama hatası
                                                                 </span>
                                                             )}
