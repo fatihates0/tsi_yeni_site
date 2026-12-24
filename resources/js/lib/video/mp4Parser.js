@@ -327,13 +327,25 @@ export async function analyzeMp4(reader, onProgress) {
             : (stcoBox ? parseStco(moov, stcoBox.start, stcoBox.end, false) : []);
 
         if (handlerType === 'vide' && !videoInfo) {
+            let dominantEntry = null;
             let totalSamples = 0;
             let totalDelta = 0;
             for (const s of stts) {
                 totalSamples += s.sampleCount;
                 totalDelta += s.sampleCount * s.sampleDelta;
+                if (!dominantEntry || s.sampleCount > dominantEntry.sampleCount) {
+                    dominantEntry = s;
+                }
             }
-            const avgFps = (totalDelta > 0 && totalSamples > 0) ? (totalSamples * mdiaTimescale) / totalDelta : 0;
+            let avgFps = 0;
+            if (dominantEntry && dominantEntry.sampleDelta > 0 && dominantEntry.sampleCount > 0) {
+                avgFps = mdiaTimescale / dominantEntry.sampleDelta;
+            } else if (totalDelta > 0 && totalSamples > 0) {
+                avgFps = (totalSamples * mdiaTimescale) / totalDelta;
+            } else if (stsz.count > 0) {
+                const trDur = mdiaDuration > 0 ? mdiaDuration / mdiaTimescale : durationSec;
+                if (trDur > 0) avgFps = stsz.count / trDur;
+            }
             videoInfo = {
                 codec: stsd?.type?.toUpperCase() || 'VIDEO',
                 width: stsd?.width || 0,

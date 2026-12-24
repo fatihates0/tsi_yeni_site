@@ -59,6 +59,7 @@ function createQueueItem({ file, relativePath }, isSeries) {
         status: 'pending', // 'pending' | 'analyzing' | 'ready' | 'needs_choice' | 'extracting' | 'uploading' | 'done' | 'error'
         error: '',
         analysis: null,
+        fpsOverride: '',
         selectedAudioNum: null,
         audioHintStatus: '',
         subtitleChoices: new Map(),
@@ -135,6 +136,7 @@ export default function VideoExtractorPanel({
 
             updateItem(item.id, {
                 analysis: res,
+                fpsOverride: res.video?.fps || '',
                 selectedAudioNum: audioSuggestion.selectedTrackNumber,
                 audioHintStatus: audioSuggestion.status,
                 subtitleChoices: subChoices,
@@ -223,7 +225,7 @@ export default function VideoExtractorPanel({
             seasonNumber: activeItem.seasonNumber,
             episodeNumber: activeItem.episodeNumber,
             bitrate: selectedAudioTrack.bitrateBps ? `${Math.round(selectedAudioTrack.bitrateBps / 1000)} kbps` : selectedAudioTrack.bitrate,
-            fps: activeItem.analysis?.video?.fps || '23.976 FPS',
+            fps: activeItem.fpsOverride || activeItem.analysis?.video?.fps || '23.976 FPS',
             channels: selectedAudioTrack.channels,
             codec: selectedAudioTrack.codec,
             sourceRelease: sourceFileToken,
@@ -345,7 +347,7 @@ export default function VideoExtractorPanel({
                     continue;
                 }
 
-                const detectedFps = analysis.video?.fps || '23.976 FPS';
+                const detectedFps = item.fpsOverride || analysis.video?.fps || '23.976 FPS';
                 const subNums = Array.from(item.subtitleChoices.keys());
 
                 updateItem(item.id, { status: 'extracting' });
@@ -633,13 +635,29 @@ export default function VideoExtractorPanel({
             {/* Active Item Inspector */}
             {activeItem && activeItem.analysis && (
                 <div className="flex flex-col gap-2 border-t border-[#2a343c] pt-2 shrink-0">
-                    <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[9px] px-2.5 py-1.5 text-[10px] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[#d1d5db]">
-                        <span className="font-bold text-[#f5c518]">{activeItem.analysis.container}</span>
-                        {activeItem.analysis.video?.fps && <span>{activeItem.analysis.video.fps}</span>}
-                        {activeItem.analysis.video?.width > 0 && (
-                            <span>{activeItem.analysis.video.width}x{activeItem.analysis.video.height}</span>
-                        )}
-                        {activeItem.analysis.durationSec > 0 && <span>{formatDuration(activeItem.analysis.durationSec)}</span>}
+                    <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[9px] px-2.5 py-1.5 text-[10px] flex flex-wrap items-center justify-between gap-2 text-[#d1d5db]">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                            <span className="font-bold text-[#f5c518]">{activeItem.analysis.container}</span>
+                            {activeItem.analysis.video?.width > 0 && (
+                                <span>{activeItem.analysis.video.width}x{activeItem.analysis.video.height}</span>
+                            )}
+                            {activeItem.analysis.durationSec > 0 && <span>{formatDuration(activeItem.analysis.durationSec)}</span>}
+                        </div>
+                        <select
+                            value={activeItem.fpsOverride || activeItem.analysis.video?.fps || '23.976 FPS'}
+                            disabled={busy}
+                            onChange={(e) => updateItem(activeItem.id, { fpsOverride: e.target.value })}
+                            className="rounded-[6px] border border-[#2a343c] bg-[#0e1518] px-1.5 py-0.5 text-[10px] font-semibold text-[#f5c518]"
+                            title="Tespit edilen FPS (gerekirse değiştirebilirsiniz)"
+                        >
+                            {['23.976 FPS', '24 FPS', '25 FPS', '29.97 FPS', '30 FPS', '50 FPS', '59.94 FPS', '60 FPS'].map((f) => (
+                                <option key={f} value={f}>{f}</option>
+                            ))}
+                            {activeItem.analysis.video?.fps &&
+                                !['23.976 FPS', '24 FPS', '25 FPS', '29.97 FPS', '30 FPS', '50 FPS', '59.94 FPS', '60 FPS'].includes(activeItem.analysis.video.fps) && (
+                                    <option value={activeItem.analysis.video.fps}>{activeItem.analysis.video.fps}</option>
+                                )}
+                        </select>
                     </div>
 
                     {isSeries && (

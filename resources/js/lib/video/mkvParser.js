@@ -129,9 +129,8 @@ function parseEbmlChildren(buf, start, end) {
     return items;
 }
 
-function formatFpsFromDefaultDuration(ns) {
-    if (!ns || ns <= 0) return null;
-    const fps = 1e9 / ns;
+function formatFpsFromNumber(fps) {
+    if (!fps || !Number.isFinite(fps) || fps < 10 || fps > 240) return null;
     if (Math.abs(fps - 23.976) < 0.05) return '23.976 FPS';
     if (Math.abs(fps - 24) < 0.05) return '24 FPS';
     if (Math.abs(fps - 25) < 0.05) return '25 FPS';
@@ -141,6 +140,11 @@ function formatFpsFromDefaultDuration(ns) {
     if (Math.abs(fps - 59.94) < 0.1) return '59.94 FPS';
     if (Math.abs(fps - 60) < 0.1) return '60 FPS';
     return `${fps.toFixed(3).replace(/\.?0+$/, '')} FPS`;
+}
+
+function formatFpsFromDefaultDuration(ns) {
+    if (!ns || ns <= 0) return null;
+    return formatFpsFromNumber(1e9 / ns);
 }
 
 function extractFramesFromBlock(blockBytes) {
@@ -384,7 +388,10 @@ export async function analyzeMkv(reader, onProgress) {
     }
 
     onProgress?.(60, 'Ses kare başlıkları inceleniyor...');
-    // Sample first ~2 MB of first Cluster to inspect audio frame headers (TrueHD Atmos, DTS-HD, bitrate, etc.)
+    const videoTrackNum = tracks.find((t) => t.trackType === 1)?.trackNumber || null;
+    const videoTimestampsNs = [];
+
+    // Sample first ~2 MB of first Cluster to inspect audio frame headers & fallback video FPS
     const sampleFramesByTrack = new Map();
     if (firstClusterOffset >= 0) {
         const sampleLimit = Math.min(segmentEnd, firstClusterOffset + 2 * 1024 * 1024);
@@ -395,7 +402,12 @@ export async function analyzeMkv(reader, onProgress) {
             const cLen = Math.min(cEl.dataEnd - cEl.dataStart, sampleLimit - cEl.dataStart);
             if (cLen <= 0) break;
             const cBuf = await reader.readBytes(cEl.dataStart, cLen);
+            let clusterTc = 0;
             for (const child of parseEbmlChildren(cBuf, 0, cBuf.length)) {
+                if (child.id === ID_CLUSTER_TIMECODE) {
+                    clusterTc = readUint(cBuf.subarray(child.start, child.end));
+                    continue;
+                }
                 let blk = null;
                 if (child.id === ID_SIMPLE_BLOCK) {
                     blk = extractFramesFromBlock(cBuf.subarray(child.start, child.end));
@@ -407,10 +419,14 @@ export async function analyzeMkv(reader, onProgress) {
                     }
                 }
                 if (blk && blk.frames.length > 0) {
-                    const arr = sampleFramesByTrack.get(blk.trackNumber) || [];
-                    if (arr.length < 8) {
-                        arr.push(new Uint8Array(blk.frames[0]));
-                        sampleFramesByTrack.set(blk.trackNumber, arr);
+                    if (videoTrackNum && blk.trackNumber === videoTrackNum && videoTimestampsNs.length < 60) {
+                        videoTimestampsNs.push((clusterTc + blk.timecodeOffset) * info.timecodeScale);
+                    } else if (blk.trackNumber !== videoTrackNum) {
+                        const arr = sampleFramesByTrack.get(blk.trackNumber) || [];
+                        if (arr.length < 8) {
+                            arr.push(new Uint8Array(blk.frames[0]));
+                            sampleFramesByTrack.set(blk.trackNumber, arr);
+                        }
                     }
                 }
             }
@@ -420,11 +436,25 @@ export async function analyzeMkv(reader, onProgress) {
 
     onProgress?.(95, 'Analiz tamamlanıyor...');
     const videoTrack = tracks.find((t) => t.trackType === 1) || null;
+    let detectedVideoFps = formatFpsFromDefaultDuration(videoTrack?.video?.defaultDuration);
+    if (!detectedVideoFps && videoTimestampsNs.length >= 6) {
+        const sortedTs = [...videoTimestampsNs].sort((a, b) => a - b);
+        const deltas = [];
+        for (let i = 1; i < sortedTs.length; i++) {
+            const d = sortedTs[i] - sortedTs[i - 1];
+            if (d > 4000000 && d < 200000000) deltas.push(d);
+        }
+        if (deltas.length >= 4) {
+            deltas.sort((a, b) => a - b);
+            const medianNs = deltas[Math.floor(deltas.length / 2)];
+            detectedVideoFps = formatFpsFromDefaultDuration(medianNs);
+        }
+    }
     const videoInfo = videoTrack ? {
         codec: videoTrack.codecId.replace(/^V_/, ''),
         width: videoTrack.video?.width || 0,
         height: videoTrack.video?.height || 0,
-        fps: formatFpsFromDefaultDuration(videoTrack.video?.defaultDuration),
+        fps: detectedVideoFps,
     } : null;
 
     const audioTracks = tracks
