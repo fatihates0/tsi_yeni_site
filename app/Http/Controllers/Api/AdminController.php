@@ -2343,42 +2343,96 @@ class AdminController extends Controller
         return response()->json(['message' => 'Destek talebi kalıcı olarak silindi.']);
     }
 
-    public function jobsIndex(): JsonResponse
+    public function jobsIndex(Request $request): JsonResponse
     {
-        $probes = AudioTrack::with([
+        $perPage = max(5, min(100, (int) $request->integer('per_page', 10)));
+        $paginator = ConversionJob::with('user:id,name')
+            ->latest()
+            ->paginate($perPage);
+
+        return response()->json([
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+        ]);
+    }
+
+    public function analysisQueueIndex(Request $request): JsonResponse
+    {
+        $perPage = max(10, min(100, (int) $request->integer('per_page', 20)));
+        $queue = $request->string('queue')->toString();
+        $status = $request->string('status')->toString();
+
+        $statuses = ['pending', 'scanning', 'failed', 'cancelled'];
+        $activeStatuses = ['pending', 'scanning'];
+        $failedStatuses = ['failed', 'cancelled'];
+
+        $applyQueueFilter = function ($query, string $queueName) {
+            if ($queueName === ScanAudioTrackMetadataJob::QUEUE_LARGE) {
+                $query->whereHas('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+            } elseif ($queueName === ScanAudioTrackMetadataJob::QUEUE_SMALL) {
+                $query->whereDoesntHave('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+            }
+        };
+
+        $baseCountQuery = AudioTrack::whereIn('probe_status', $statuses);
+        $totalAll = (clone $baseCountQuery)->count();
+        $totalLarge = (clone $baseCountQuery)->tap(fn ($q) => $applyQueueFilter($q, ScanAudioTrackMetadataJob::QUEUE_LARGE))->count();
+        $totalSmall = max(0, $totalAll - $totalLarge);
+
+        $queueScopedQuery = (clone $baseCountQuery);
+        $applyQueueFilter($queueScopedQuery, $queue);
+        $statusAll = (clone $queueScopedQuery)->count();
+        $statusActive = (clone $queueScopedQuery)->whereIn('probe_status', $activeStatuses)->count();
+        $statusFailed = (clone $queueScopedQuery)->whereIn('probe_status', $failedStatuses)->count();
+
+        $query = AudioTrack::with([
             'mediaItem:id,title',
             'gatewayServer:id,name',
             'replicas:id,fileable_id,fileable_type,file_size_bytes',
         ])
-            ->whereIn('probe_status', ['pending', 'scanning', 'failed', 'cancelled'])
-            ->latest('updated_at')
-            ->limit(200)
-            ->get([
-                'id',
-                'media_item_id',
-                'gateway_server_id',
-                'file_name',
-                'file_path',
-                'file_size_text',
-                'probe_status',
-                'probe_progress',
-                'probe_stage',
-                'created_at',
-                'updated_at',
-            ])
-            ->map(function (AudioTrack $track) {
-                $item = $track->toArray();
-                unset($item['replicas']);
-                $item['queue_name'] = ScanAudioTrackMetadataJob::queueForTrack($track);
-                $item['probe_started_at'] = Cache::get("track_probe_started_at:{$track->id}");
+            ->whereIn('probe_status', $statuses)
+            ->latest('updated_at');
 
-                return $item;
-            })
-            ->values();
+        $applyQueueFilter($query, $queue);
+
+        if ($status === 'active') {
+            $query->whereIn('probe_status', $activeStatuses);
+        } elseif ($status === 'failed') {
+            $query->whereIn('probe_status', $failedStatuses);
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        $items = $paginator->getCollection()->map(function (AudioTrack $track) {
+            $item = $track->toArray();
+            unset($item['replicas']);
+            $item['queue_name'] = ScanAudioTrackMetadataJob::queueForTrack($track);
+            $item['probe_started_at'] = Cache::get("track_probe_started_at:{$track->id}");
+
+            return $item;
+        })->values();
 
         return response()->json([
-            'data' => ConversionJob::with('user:id,name')->latest()->limit(100)->get(),
-            'probes' => $probes,
+            'data' => $items,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+            'counts' => [
+                'all' => $totalAll,
+                'kucuk_analiz' => $totalSmall,
+                'buyuk_analiz' => $totalLarge,
+                'status_all' => $statusAll,
+                'status_active' => $statusActive,
+                'status_failed' => $statusFailed,
+            ],
         ]);
     }
 
@@ -2471,15 +2525,33 @@ class AdminController extends Controller
     public function bulkRetryTrackAnalysis(Request $request, MediaDownloadService $downloads): JsonResponse
     {
         $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids' => ['required_without:retry_all', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer'],
+            'retry_all' => ['sometimes', 'boolean'],
+            'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
         ]);
 
-        $tracks = AudioTrack::with(['gatewayServer', 'replicas:id,fileable_id,fileable_type,file_size_bytes'])
-            ->whereIn('id', $validated['ids'])
-            ->whereIn('probe_status', ['done', 'failed', 'cancelled'])
-            ->whereNotNull('file_path')
-            ->get();
+        if (! empty($validated['retry_all'])) {
+            @set_time_limit(0);
+            $query = AudioTrack::with(['gatewayServer', 'replicas:id,fileable_id,fileable_type,file_size_bytes'])
+                ->whereIn('probe_status', ['failed', 'cancelled'])
+                ->whereNotNull('file_path');
+
+            $queue = $validated['queue'] ?? 'all';
+            if ($queue === ScanAudioTrackMetadataJob::QUEUE_LARGE) {
+                $query->whereHas('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+            } elseif ($queue === ScanAudioTrackMetadataJob::QUEUE_SMALL) {
+                $query->whereDoesntHave('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+            }
+
+            $tracks = $query->get();
+        } else {
+            $tracks = AudioTrack::with(['gatewayServer', 'replicas:id,fileable_id,fileable_type,file_size_bytes'])
+                ->whereIn('id', $validated['ids'])
+                ->whereIn('probe_status', ['done', 'failed', 'cancelled'])
+                ->whereNotNull('file_path')
+                ->get();
+        }
 
         $queuedCount = 0;
         $skippedCount = 0;

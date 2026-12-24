@@ -236,6 +236,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::delete('/audio-requests/{id}', [AudioRequestController::class, 'adminDestroy'])->middleware('permission:audio_requests.delete');
 
     Route::get('/jobs', [AdminController::class, 'jobsIndex'])->middleware('permission:jobs.view');
+    Route::get('/analysis-queue', [AdminController::class, 'analysisQueueIndex'])->middleware('permission:jobs.view');
     Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware(['throttle:user-writes', 'permission:jobs.retry']);
     Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
 Route::post('/tracks/bulk-retry-analysis', [AdminController::class, 'bulkRetryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);

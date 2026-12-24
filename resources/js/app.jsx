@@ -35,6 +35,7 @@ const AdminMediaPage = lazy(() => import('./pages/admin/AdminMediaPage'));
 const AdminComingSoonPage = lazy(() => import('./pages/admin/AdminComingSoonPage'));
 const AdminSourcesPage = lazy(() => import('./pages/admin/AdminSourcesPage'));
 const AdminJobsPage = lazy(() => import('./pages/admin/AdminJobsPage'));
+const AdminAnalysisQueuePage = lazy(() => import('./pages/admin/AdminAnalysisQueuePage'));
 const AdminRequestsPage = lazy(() => import('./pages/admin/AdminRequestsPage'));
 const AdminAudioRequestsPage = lazy(() => import('./pages/admin/AdminAudioRequestsPage'));
 const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
@@ -81,6 +82,7 @@ function App() {
                     <Route path="/admin/coming-soon" element={<ProtectedAdminRoute permission="coming_soon.view"><AdminComingSoonPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/sources" element={<ProtectedAdminRoute permission="sources.view"><AdminSourcesPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/jobs" element={<ProtectedAdminRoute permission="jobs.view"><AdminJobsPage /></ProtectedAdminRoute>} />
+                    <Route path="/admin/analysis-queue" element={<ProtectedAdminRoute permission="jobs.view"><AdminAnalysisQueuePage /></ProtectedAdminRoute>} />
                     <Route path="/admin/support" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/support/:uuid" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
                     <Route path="/admin/knowledge-base" element={<ProtectedAdminRoute permission="knowledge_base.view"><AdminKnowledgeBasePage /></ProtectedAdminRoute>} />

@@ -33,6 +33,7 @@ import {
     Trash2,
     FileText,
     Check,
+    ListOrdered,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -56,6 +57,7 @@ const ADMIN_NAV_GROUPS = [
             { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock, permission: 'coming_soon.view' },
             { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags, permission: 'sources.view' },
             { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu, permission: 'jobs.view' },
+            { to: '/admin/analysis-queue', label: 'Analiz Kuyruğu', icon: ListOrdered, permission: 'jobs.view' },
         ],
     },
     {
