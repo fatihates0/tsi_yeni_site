@@ -3266,6 +3266,9 @@ class AdminController extends Controller
             'carousel_version' => ['sometimes', 'in:v1,v2'],
             'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
             'site_privacy_mode' => ['sometimes', 'boolean'],
+            'site_brand_name' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'site_brand_tagline' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'site_logo_height' => ['sometimes', 'integer', 'min:20', 'max:120'],
             'allowed_audio_extensions' => ['sometimes', 'array', 'min:1'],
             'allowed_audio_extensions.*' => ['string', 'max:20'],
             'audio_extension_groups' => ['sometimes', 'array', 'min:1'],
@@ -3323,6 +3326,72 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => 'Site ayarları güncellendi.',
+            'data' => $next,
+        ]);
+    }
+
+    public function uploadSiteLogo(Request $request, SiteSettingsService $siteSettings): JsonResponse
+    {
+        $request->validate([
+            'logo' => ['required', 'file', 'mimes:png,jpg,jpeg,webp,gif,svg', 'max:2048'],
+        ]);
+
+        $file = $request->file('logo');
+        if (strtolower((string) $file->getClientOriginalExtension()) === 'svg') {
+            $svgContent = (string) file_get_contents($file->getRealPath());
+            if (preg_match('/<script\b|javascript:|on[a-z]+\s*=/i', $svgContent) === 1) {
+                return response()->json([
+                    'message' => 'Güvenlik nedeniyle betik içeren SVG dosyaları yüklenemez.',
+                ], 422);
+            }
+        }
+
+        $oldLogoUrl = $siteSettings->siteLogo();
+        if ($oldLogoUrl && str_starts_with($oldLogoUrl, '/storage/branding/')) {
+            $oldPath = substr($oldLogoUrl, strlen('/storage/'));
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $path = $file->store('branding', 'public');
+        $newLogoUrl = '/storage/'.$path;
+        $next = $siteSettings->update(['site_logo' => $newLogoUrl]);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.settings.logo_updated',
+            module: 'settings',
+            oldValues: ['site_logo' => $oldLogoUrl],
+            newValues: ['site_logo' => $newLogoUrl],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => 'Site logosu güncellendi.',
+            'data' => $next,
+        ]);
+    }
+
+    public function resetSiteLogo(Request $request, SiteSettingsService $siteSettings): JsonResponse
+    {
+        $oldLogoUrl = $siteSettings->siteLogo();
+        if ($oldLogoUrl && str_starts_with($oldLogoUrl, '/storage/branding/')) {
+            $oldPath = substr($oldLogoUrl, strlen('/storage/'));
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $next = $siteSettings->update(['site_logo' => null]);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.settings.logo_reset',
+            module: 'settings',
+            oldValues: ['site_logo' => $oldLogoUrl],
+            newValues: ['site_logo' => null],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => 'Site logosu varsayılana döndürüldü.',
             'data' => $next,
         ]);
     }

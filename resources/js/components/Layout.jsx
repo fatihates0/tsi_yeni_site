@@ -104,7 +104,8 @@ function isNavItemActive(pathname, item) {
 }
 
 export default function Layout({ children }) {
-    const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter } = useApp();
+    const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter, siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight } = useApp();
+    const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
     const {
         items: downloadListItems,
         summary: downloadListSummary,
@@ -377,12 +378,27 @@ export default function Layout({ children }) {
 
     const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[26px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 overflow-y-auto border-r border-[#2a343c]/40">
-            <Link to="/" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
-                <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
-                <div className="flex flex-col items-start whitespace-nowrap">
-                    <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
-                    <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
-                </div>
+            <Link to="/" className="flex gap-[10px] items-center shrink-0 w-full" onClick={() => setMobileOpen(false)}>
+                <img
+                    src={siteLogo}
+                    alt={siteBrandName || 'Site Logosu'}
+                    style={{
+                        height: `${siteLogoHeight}px`,
+                        width: 'auto',
+                        maxWidth: hasBrandText ? '140px' : '212px',
+                    }}
+                    className="object-contain object-left shrink-0"
+                />
+                {hasBrandText && (
+                    <div className="flex flex-col items-start whitespace-nowrap min-w-0">
+                        {siteBrandName && (
+                            <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">{siteBrandName}</span>
+                        )}
+                        {siteBrandTagline && (
+                            <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">{siteBrandTagline}</span>
+                        )}
+                    </div>
+                )}
             </Link>
 
             <nav className="flex flex-col gap-[12px] w-full">
@@ -593,7 +609,16 @@ export default function Layout({ children }) {
                     </button>
 
                     <Link to="/" className="lg:hidden shrink-0 flex items-center justify-center" aria-label="Ana Sayfa">
-                        <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[26px] w-[30px]" />
+                        <img
+                            src={siteLogo}
+                            alt={siteBrandName || 'Site Logosu'}
+                            style={{
+                                height: `${Math.min(siteLogoHeight, 44)}px`,
+                                width: 'auto',
+                                maxWidth: '140px',
+                            }}
+                            className="object-contain"
+                        />
                     </Link>
 
                     {/* Category Dropdown */}

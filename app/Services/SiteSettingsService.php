@@ -9,6 +9,14 @@ class SiteSettingsService
 {
     public const string SETTINGS_PATH = 'site_settings.json';
 
+    public const string DEFAULT_SITE_LOGO = '/assets/images/8b78a133a3b44fdd.svg';
+
+    public const string DEFAULT_SITE_BRAND_NAME = 'TSI';
+
+    public const string DEFAULT_SITE_BRAND_TAGLINE = 'TürkçeSesİndir.com';
+
+    public const int DEFAULT_SITE_LOGO_HEIGHT = 32;
+
     /** @var list<string> */
     public const array ALLOWED_SOCIAL_PLATFORMS = [
         'facebook',
@@ -188,6 +196,16 @@ class SiteSettingsService
     public function isPrivacyModeEnabled(): bool
     {
         return (bool) ($this->get()['site_privacy_mode'] ?? false);
+    }
+
+    public function siteLogo(): ?string
+    {
+        return $this->get()['site_logo'] ?? null;
+    }
+
+    public function resolvedSiteLogo(): string
+    {
+        return $this->siteLogo() ?? self::DEFAULT_SITE_LOGO;
     }
 
     /**
@@ -460,15 +478,59 @@ class SiteSettingsService
             $groups = self::DEFAULT_AUDIO_EXTENSION_GROUPS;
         }
 
+        $brandName = array_key_exists('site_brand_name', $raw)
+            ? $this->normalizeBrandText($raw['site_brand_name'], 40)
+            : self::DEFAULT_SITE_BRAND_NAME;
+
+        $brandTagline = array_key_exists('site_brand_tagline', $raw)
+            ? $this->normalizeBrandText($raw['site_brand_tagline'], 80)
+            : self::DEFAULT_SITE_BRAND_TAGLINE;
+
+        $logoHeight = (int) ($raw['site_logo_height'] ?? self::DEFAULT_SITE_LOGO_HEIGHT);
+        if ($logoHeight < 20 || $logoHeight > 120) {
+            $logoHeight = self::DEFAULT_SITE_LOGO_HEIGHT;
+        }
+
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
             'site_privacy_mode' => (bool) ($raw['site_privacy_mode'] ?? false),
+            'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),
+            'site_logo_height' => $logoHeight,
+            'site_brand_name' => $brandName,
+            'site_brand_tagline' => $brandTagline,
             'allowed_audio_extensions' => $extensions,
             'audio_extension_groups' => $groups,
             'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
             'social_channels' => $this->normalizeSocialChannels($raw['social_channels'] ?? null),
         ];
+    }
+
+    private function normalizeBrandText(mixed $raw, int $maxLen): string
+    {
+        if (! is_string($raw)) {
+            return '';
+        }
+
+        return mb_substr(trim($raw), 0, $maxLen);
+    }
+
+    private function normalizeSiteLogo(mixed $raw): ?string
+    {
+        if (! is_string($raw)) {
+            return null;
+        }
+
+        $trimmed = trim($raw);
+        if ($trimmed === '' || str_contains($trimmed, '..')) {
+            return null;
+        }
+
+        if (str_starts_with($trimmed, '/storage/branding/') || str_starts_with($trimmed, '/assets/images/')) {
+            return mb_substr($trimmed, 0, 255);
+        }
+
+        return null;
     }
 
     /**

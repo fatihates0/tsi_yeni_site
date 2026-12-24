@@ -2,6 +2,10 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { api, getRecentApiError } from '../lib/api';
 
 const AppContext = createContext(null);
+export const DEFAULT_SITE_LOGO = '/assets/images/8b78a133a3b44fdd.svg';
+export const DEFAULT_SITE_BRAND_NAME = 'TSI';
+export const DEFAULT_SITE_BRAND_TAGLINE = 'TürkçeSesİndir.com';
+export const DEFAULT_SITE_LOGO_HEIGHT = 32;
 const ERROR_LOG_STORAGE_KEY = 'tsi_admin_error_logs';
 const MAX_ERROR_LOGS = 50;
 
@@ -34,10 +38,47 @@ function readInitialAuth() {
     return { hasInitial: false, user: null };
 }
 
+function readInitialSiteLogo() {
+    if (typeof window === 'undefined') return null;
+    const val = window.__SITE_LOGO__;
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+}
+
+function readInitialSiteBranding() {
+    if (typeof window === 'undefined') {
+        return {
+            brandName: DEFAULT_SITE_BRAND_NAME,
+            brandTagline: DEFAULT_SITE_BRAND_TAGLINE,
+            logoHeight: DEFAULT_SITE_LOGO_HEIGHT,
+        };
+    }
+    const raw = window.__SITE_BRANDING__;
+    if (raw && typeof raw === 'object') {
+        const parsedHeight = Number.parseInt(raw.logo_height, 10);
+        return {
+            brandName: typeof raw.brand_name === 'string' ? raw.brand_name : DEFAULT_SITE_BRAND_NAME,
+            brandTagline: typeof raw.brand_tagline === 'string' ? raw.brand_tagline : DEFAULT_SITE_BRAND_TAGLINE,
+            logoHeight: Number.isFinite(parsedHeight) && parsedHeight >= 20 && parsedHeight <= 120
+                ? parsedHeight
+                : DEFAULT_SITE_LOGO_HEIGHT,
+        };
+    }
+    return {
+        brandName: DEFAULT_SITE_BRAND_NAME,
+        brandTagline: DEFAULT_SITE_BRAND_TAGLINE,
+        logoHeight: DEFAULT_SITE_LOGO_HEIGHT,
+    };
+}
+
 export function AppProvider({ children }) {
     const initialAuth = readInitialAuth();
+    const initialBranding = readInitialSiteBranding();
     const [user, setUser] = useState(initialAuth.user);
     const [authLoading, setAuthLoading] = useState(!initialAuth.hasInitial);
+    const [customSiteLogo, setCustomSiteLogo] = useState(readInitialSiteLogo);
+    const [siteBrandName, setSiteBrandNameState] = useState(initialBranding.brandName);
+    const [siteBrandTagline, setSiteBrandTaglineState] = useState(initialBranding.brandTagline);
+    const [siteLogoHeight, setSiteLogoHeightState] = useState(initialBranding.logoHeight);
     const [recentDownloads, setRecentDownloads] = useState([]);
     const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'movie' | 'series'
     const [toasts, setToasts] = useState([]);
@@ -128,11 +169,47 @@ export function AppProvider({ children }) {
         }
     }, [refreshUser, refreshRecentDownloads]);
 
+    const setSiteLogo = useCallback((logoUrl) => {
+        const normalized = typeof logoUrl === 'string' && logoUrl.trim() ? logoUrl.trim() : null;
+        setCustomSiteLogo(normalized);
+        if (typeof window !== 'undefined') {
+            window.__SITE_LOGO__ = normalized;
+        }
+    }, []);
+
+    const setSiteBranding = useCallback(({ brandName, brandTagline, logoHeight }) => {
+        const nextName = typeof brandName === 'string' ? brandName.trim() : '';
+        const nextTagline = typeof brandTagline === 'string' ? brandTagline.trim() : '';
+        const parsedHeight = Number.parseInt(logoHeight, 10);
+        const nextHeight = Number.isFinite(parsedHeight) && parsedHeight >= 20 && parsedHeight <= 120
+            ? parsedHeight
+            : DEFAULT_SITE_LOGO_HEIGHT;
+        setSiteBrandNameState(nextName);
+        setSiteBrandTaglineState(nextTagline);
+        setSiteLogoHeightState(nextHeight);
+        if (typeof window !== 'undefined') {
+            window.__SITE_BRANDING__ = {
+                brand_name: nextName,
+                brand_tagline: nextTagline,
+                logo_height: nextHeight,
+            };
+        }
+    }, []);
+
+    const siteLogo = customSiteLogo || DEFAULT_SITE_LOGO;
+
     const contextValue = useMemo(
         () => ({
             user,
             setUser,
             authLoading,
+            siteLogo,
+            customSiteLogo,
+            setSiteLogo,
+            siteBrandName,
+            siteBrandTagline,
+            siteLogoHeight,
+            setSiteBranding,
             logout,
             refreshUser,
             recentDownloads,
@@ -147,6 +224,13 @@ export function AppProvider({ children }) {
         [
             user,
             authLoading,
+            siteLogo,
+            customSiteLogo,
+            setSiteLogo,
+            siteBrandName,
+            siteBrandTagline,
+            siteLogoHeight,
+            setSiteBranding,
             logout,
             refreshUser,
             recentDownloads,

@@ -186,9 +186,17 @@ class SeoController extends Controller
         $privacyMode = $siteSettings->isPrivacyModeEnabled();
         $seo = $seoService->resolveForRequest($request, $privacyMode);
 
+        $allSettings = $siteSettings->get();
+
         $response = response()->view('app', [
             'seo' => $seo,
-            'seoSettings' => $siteSettings->seoSettings(),
+            'seoSettings' => $allSettings['seo_settings'],
+            'siteLogo' => $allSettings['site_logo'],
+            'siteBranding' => [
+                'brand_name' => $allSettings['site_brand_name'],
+                'brand_tagline' => $allSettings['site_brand_tagline'],
+                'logo_height' => $allSettings['site_logo_height'],
+            ],
         ], $seo['status']);
 
         if ($privacyMode) {

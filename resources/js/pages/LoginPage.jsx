@@ -6,7 +6,8 @@ import { useApp } from '../context/AppContext';
 
 export default function LoginPage() {
     const navigate = useNavigate();
-    const { setUser, notify } = useApp();
+    const { setUser, notify, siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight } = useApp();
+    const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
 
     const [login, setLogin] = useState('');
     const [password, setPassword] = useState('');
@@ -53,11 +54,26 @@ export default function LoginPage() {
                 <div className="absolute inset-0 bg-gradient-to-b from-[#0d141a73] to-[#0d141af0]" />
 
                 <Link to="/" className="absolute left-[28px] lg:left-[44px] top-[28px] lg:top-[40px] flex gap-[10px] items-center z-10">
-                    <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
-                    <div className="flex flex-col items-start whitespace-nowrap">
-                        <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
-                        <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">TürkçeSesİndir.com</span>
-                    </div>
+                    <img
+                        src={siteLogo}
+                        alt={siteBrandName || 'Site Logosu'}
+                        style={{
+                            height: `${siteLogoHeight}px`,
+                            width: 'auto',
+                            maxWidth: hasBrandText ? '160px' : '240px',
+                        }}
+                        className="object-contain object-left shrink-0"
+                    />
+                    {hasBrandText && (
+                        <div className="flex flex-col items-start whitespace-nowrap">
+                            {siteBrandName && (
+                                <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">{siteBrandName}</span>
+                            )}
+                            {siteBrandTagline && (
+                                <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">{siteBrandTagline}</span>
+                            )}
+                        </div>
+                    )}
                 </Link>
 
                 <div className="hidden lg:flex absolute left-[44px] right-[44px] bottom-[56px] flex-col gap-[16px] items-start z-10">

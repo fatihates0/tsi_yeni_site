@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     CheckCircle2,
     AlertTriangle,
@@ -24,6 +24,7 @@ import {
     KeyRound,
     Share2,
     ExternalLink,
+    Image as ImageIcon,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
@@ -126,7 +127,7 @@ const SEO_TITLE_FIELDS = [
 ];
 
 export default function AdminSettingsPage() {
-    const { notify } = useApp();
+    const { notify, siteLogo, customSiteLogo, setSiteLogo, siteBrandName, siteBrandTagline, siteLogoHeight, setSiteBranding } = useApp();
     const { hasPermission } = usePermission();
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
@@ -142,6 +143,13 @@ export default function AdminSettingsPage() {
     const [extensionGroups, setExtensionGroups] = useState(DEFAULT_AUDIO_EXTENSION_GROUPS);
     const [groupExtInputs, setGroupExtInputs] = useState({});
     const [savingExtensions, setSavingExtensions] = useState(false);
+    const [uploadingLogo, setUploadingLogo] = useState(false);
+    const [resettingLogo, setResettingLogo] = useState(false);
+    const [brandNameInput, setBrandNameInput] = useState(siteBrandName);
+    const [brandTaglineInput, setBrandTaglineInput] = useState(siteBrandTagline);
+    const [logoHeightInput, setLogoHeightInput] = useState(siteLogoHeight);
+    const [savingBranding, setSavingBranding] = useState(false);
+    const logoInputRef = useRef(null);
 
     // System Tools state
     const [status, setStatus] = useState(null);
@@ -207,6 +215,20 @@ export default function AdminSettingsPage() {
                 if (Array.isArray(data.social_channels)) {
                     setSocialChannels(data.social_channels);
                 }
+                setSiteLogo(data.site_logo || null);
+                if (
+                    typeof data.site_brand_name === 'string' ||
+                    typeof data.site_brand_tagline === 'string' ||
+                    Number.isInteger(data.site_logo_height)
+                ) {
+                    const nextName = typeof data.site_brand_name === 'string' ? data.site_brand_name : '';
+                    const nextTagline = typeof data.site_brand_tagline === 'string' ? data.site_brand_tagline : '';
+                    const nextHeight = Number.isInteger(data.site_logo_height) ? data.site_logo_height : 32;
+                    setBrandNameInput(nextName);
+                    setBrandTaglineInput(nextTagline);
+                    setLogoHeightInput(nextHeight);
+                    setSiteBranding({ brandName: nextName, brandTagline: nextTagline, logoHeight: nextHeight });
+                }
             })
             .catch((err) => {
                 notify(err.message || 'Site ayarları yüklenemedi.', 'error');
@@ -219,6 +241,78 @@ export default function AdminSettingsPage() {
             .then((res) => setStatus(res.data))
             .catch((err) => notify(err.message, 'error'))
             .finally(() => setLoadingStatus(false));
+    };
+
+    const handleLogoUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file || !canEditSettings || uploadingLogo) return;
+
+        if (file.size > 2 * 1024 * 1024) {
+            notify('Logo dosyası en fazla 2 MB olabilir.', 'error');
+            if (logoInputRef.current) logoInputRef.current.value = '';
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('logo', file);
+
+        setUploadingLogo(true);
+        try {
+            const res = await api.upload('/admin/system/site-logo', formData);
+            setSiteLogo(res.data?.site_logo || null);
+            notify(res.message || 'Site logosu güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Logo yüklenemedi.', 'error');
+        } finally {
+            setUploadingLogo(false);
+            if (logoInputRef.current) {
+                logoInputRef.current.value = '';
+            }
+        }
+    };
+
+    const handleLogoReset = async () => {
+        if (!canEditSettings || resettingLogo || !customSiteLogo) return;
+        setResettingLogo(true);
+        try {
+            const res = await api.delete('/admin/system/site-logo');
+            setSiteLogo(res.data?.site_logo || null);
+            notify(res.message || 'Site logosu varsayılana döndürüldü.');
+        } catch (err) {
+            notify(err.message || 'Logo sıfırlanamadı.', 'error');
+        } finally {
+            setResettingLogo(false);
+        }
+    };
+
+    const handleBrandingSave = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingBranding) return;
+        setSavingBranding(true);
+        try {
+            const parsedHeight = Number.parseInt(logoHeightInput, 10);
+            const clampedHeight = Number.isFinite(parsedHeight)
+                ? Math.min(120, Math.max(20, parsedHeight))
+                : 32;
+            const payload = {
+                site_brand_name: brandNameInput.trim(),
+                site_brand_tagline: brandTaglineInput.trim(),
+                site_logo_height: clampedHeight,
+            };
+            const res = await api.put('/admin/system/site-settings', payload);
+            const nextName = typeof res.data?.site_brand_name === 'string' ? res.data.site_brand_name : payload.site_brand_name;
+            const nextTagline = typeof res.data?.site_brand_tagline === 'string' ? res.data.site_brand_tagline : payload.site_brand_tagline;
+            const nextHeight = Number.isInteger(res.data?.site_logo_height) ? res.data.site_logo_height : clampedHeight;
+            setBrandNameInput(nextName);
+            setBrandTaglineInput(nextTagline);
+            setLogoHeightInput(nextHeight);
+            setSiteBranding({ brandName: nextName, brandTagline: nextTagline, logoHeight: nextHeight });
+            notify(res.message || 'Logo ve marka görünümü güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Marka yazıları kaydedilemedi.', 'error');
+        } finally {
+            setSavingBranding(false);
+        }
     };
 
     const handleCarouselChange = async (version) => {
@@ -623,6 +717,185 @@ export default function AdminSettingsPage() {
 
             {activeTab === 'site' && (
                 <div className="flex flex-col gap-5">
+                    {/* Site Logosu */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <ImageIcon className="size-4 text-[#f5c518]" />
+                                    Site Logosu
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Yan menü, admin paneli ve giriş/kayıt sayfalarında görünen site logosunu yükleyin (PNG, JPG, WebP, GIF, SVG — maks. 2 MB).
+                                </p>
+                            </div>
+                            <span
+                                className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                    customSiteLogo
+                                        ? 'bg-[#f5c518]/10 border-[#f5c518]/30 text-[#f5c518]'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
+                                }`}
+                            >
+                                {customSiteLogo ? 'Özel Logo Aktif' : 'Varsayılan Logo'}
+                            </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-4">
+                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] px-5 py-4 flex items-center gap-[10px] w-[260px] shrink-0 overflow-hidden">
+                                <img
+                                    src={siteLogo}
+                                    alt="Aktif Site Logosu"
+                                    style={{
+                                        height: `${logoHeightInput}px`,
+                                        width: 'auto',
+                                        maxWidth: brandNameInput.trim() || brandTaglineInput.trim() ? '140px' : '212px',
+                                    }}
+                                    className="object-contain object-left shrink-0"
+                                />
+                                {(brandNameInput.trim() || brandTaglineInput.trim()) && (
+                                    <div className="flex flex-col min-w-0">
+                                        {brandNameInput.trim() && (
+                                            <span className="font-bold text-[19px] text-[#f9f8ff] leading-[22px] truncate">
+                                                {brandNameInput.trim()}
+                                            </span>
+                                        )}
+                                        {brandTaglineInput.trim() && (
+                                            <span className="font-medium text-[10px] text-[#959ca3] leading-[13px] truncate">
+                                                {brandTaglineInput.trim()}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
+                            </div>
+
+                            {canEditSettings && (
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <input
+                                        ref={logoInputRef}
+                                        type="file"
+                                        accept=".png,.jpg,.jpeg,.webp,.gif,.svg,image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                                        onChange={handleLogoUpload}
+                                        className="hidden"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => logoInputRef.current?.click()}
+                                        disabled={uploadingLogo || resettingLogo}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                    >
+                                        {uploadingLogo ? (
+                                            <Loader2 className="size-4 animate-spin" />
+                                        ) : (
+                                            <Upload className="size-4" />
+                                        )}
+                                        {uploadingLogo ? 'Yükleniyor...' : 'Logo Yükle'}
+                                    </button>
+
+                                    {customSiteLogo && (
+                                        <button
+                                            type="button"
+                                            onClick={handleLogoReset}
+                                            disabled={uploadingLogo || resettingLogo}
+                                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                        >
+                                            {resettingLogo ? (
+                                                <Loader2 className="size-4 animate-spin" />
+                                            ) : (
+                                                <RotateCcw className="size-4" />
+                                            )}
+                                            {resettingLogo ? 'Sıfırlanıyor...' : 'Varsayılana Sıfırla'}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        <form
+                            onSubmit={handleBrandingSave}
+                            className="border-t border-[#2a343c] pt-4 flex flex-col gap-3"
+                        >
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <label htmlFor="site-brand-name" className="text-[12.5px] font-semibold text-[#f9f8ff]">
+                                        Logo Yanı Başlık
+                                    </label>
+                                    <input
+                                        id="site-brand-name"
+                                        type="text"
+                                        maxLength={40}
+                                        value={brandNameInput}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => setBrandNameInput(e.target.value)}
+                                        placeholder="Boş bırakılırsa gizlenir (örn: TSI)"
+                                        className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13.5px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <label htmlFor="site-brand-tagline" className="text-[12.5px] font-semibold text-[#f9f8ff]">
+                                        Logo Yanı Alt Yazı
+                                    </label>
+                                    <input
+                                        id="site-brand-tagline"
+                                        type="text"
+                                        maxLength={80}
+                                        value={brandTaglineInput}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => setBrandTaglineInput(e.target.value)}
+                                        placeholder="Boş bırakılırsa gizlenir (örn: TürkçeSesİndir.com)"
+                                        className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13.5px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex flex-col gap-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <label htmlFor="site-logo-height" className="text-[12.5px] font-semibold text-[#f9f8ff]">
+                                        Logo Boyutu (Yükseklik)
+                                    </label>
+                                    <span className="text-[12px] font-mono font-semibold text-[#f5c518]">
+                                        {logoHeightInput} px
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-3">
+                                    <input
+                                        id="site-logo-height"
+                                        type="range"
+                                        min={20}
+                                        max={120}
+                                        step={2}
+                                        value={logoHeightInput}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => setLogoHeightInput(Number(e.target.value))}
+                                        className="flex-1 accent-[#f5c518] cursor-pointer disabled:opacity-60"
+                                    />
+                                    <input
+                                        type="number"
+                                        min={20}
+                                        max={120}
+                                        value={logoHeightInput}
+                                        disabled={!canEditSettings}
+                                        onChange={(e) => setLogoHeightInput(Number(e.target.value) || 32)}
+                                        aria-label="Logo yüksekliği piksel"
+                                        className="w-20 bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-2.5 py-1.5 text-[13px] text-[#f9f8ff] outline-none disabled:opacity-60"
+                                    />
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-[12px] text-[#959ca3]">
+                                    Her iki yazı alanı da boş bırakılırsa yazı gizlenir ve logo geniş alana yayılır.
+                                </p>
+                                {canEditSettings && (
+                                    <button
+                                        type="submit"
+                                        disabled={savingBranding}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2 rounded-[10px] cursor-pointer disabled:opacity-60"
+                                    >
+                                        {savingBranding ? 'Kaydediliyor...' : 'Görünüm Ayarlarını Kaydet'}
+                                    </button>
+                                )}
+                            </div>
+                        </form>
+                    </div>
+
                     {/* Görünüm & Ana Sayfa */}
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
                         <div>

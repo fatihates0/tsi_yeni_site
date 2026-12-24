@@ -132,7 +132,8 @@ function formatErrorTime(iso) {
 }
 
 export default function AdminLayout({ children, title, subtitle }) {
-    const { user, authLoading, errorLogs, dismissErrorLog, clearErrorLogs } = useApp();
+    const { user, authLoading, errorLogs, dismissErrorLog, clearErrorLogs, siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight } = useApp();
+    const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
     const { isSuperAdmin, roles, hasPermission, hasAnyPermission } = usePermission();
     const location = useLocation();
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -265,17 +266,37 @@ export default function AdminLayout({ children, title, subtitle }) {
 
     const sidebarContent = (
         <div className="bg-[#0e1518] flex flex-col gap-[22px] h-full items-start pt-[28px] pb-[24px] px-[24px] w-[260px] shrink-0 border-r border-[#2a343c]/60 overflow-y-auto">
-            <Link to="/admin" className="flex gap-[10px] items-center shrink-0" onClick={() => setMobileOpen(false)}>
-                <img src="/assets/images/8b78a133a3b44fdd.svg" alt="TSI" className="h-[32px] w-[36px]" />
-                <div className="flex flex-col items-start whitespace-nowrap">
+            <Link to="/admin" className={hasBrandText ? 'flex gap-[10px] items-center shrink-0 w-full' : 'flex flex-col gap-2 items-start shrink-0 w-full'} onClick={() => setMobileOpen(false)}>
+                <img
+                    src={siteLogo}
+                    alt={siteBrandName || 'Site Logosu'}
+                    style={{
+                        height: `${siteLogoHeight}px`,
+                        width: 'auto',
+                        maxWidth: hasBrandText ? '140px' : '212px',
+                    }}
+                    className="object-contain object-left shrink-0"
+                />
+                {hasBrandText ? (
+                    <div className="flex flex-col items-start whitespace-nowrap min-w-0">
+                        <div className="flex items-center gap-2">
+                            {siteBrandName && (
+                                <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">{siteBrandName}</span>
+                            )}
+                            <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
+                                {isSuperAdmin ? 'SUPER ADMIN' : 'ADMIN'}
+                            </span>
+                        </div>
+                        <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">Yönetim Konsolu</span>
+                    </div>
+                ) : (
                     <div className="flex items-center gap-2">
-                        <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px]">TSI</span>
                         <span className="bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
                             {isSuperAdmin ? 'SUPER ADMIN' : 'ADMIN'}
                         </span>
+                        <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">Yönetim Konsolu</span>
                     </div>
-                    <span className="font-medium leading-[13px] text-[#959ca3] text-[10px]">Yönetim Konsolu</span>
-                </div>
+                )}
             </Link>
 
             <nav className="flex flex-col gap-[6px] w-full flex-1">
