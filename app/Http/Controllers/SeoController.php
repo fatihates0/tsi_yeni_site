@@ -13,6 +13,20 @@ class SeoController extends Controller
 {
     public function robots(Request $request, SiteSettingsService $siteSettings): Response
     {
+        if ($siteSettings->isFullyPrivate()) {
+            $content = implode("\n", [
+                'User-agent: *',
+                'Disallow: /',
+                '',
+            ]);
+
+            return response($content, 200, [
+                'Content-Type' => 'text/plain; charset=utf-8',
+                'X-Robots-Tag' => 'noindex, nofollow, noarchive, nosnippet',
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            ]);
+        }
+
         if ($siteSettings->isPrivacyModeEnabled()) {
             $content = implode("\n", [
                 'User-agent: *',
@@ -184,13 +198,16 @@ class SeoController extends Controller
     public function spa(Request $request, SiteSettingsService $siteSettings, SeoService $seoService): Response
     {
         $privacyMode = $siteSettings->isPrivacyModeEnabled();
+        $visibilityMode = $siteSettings->visibilityMode();
         $seo = $seoService->resolveForRequest($request, $privacyMode);
 
         $allSettings = $siteSettings->get();
+        $exposeSeoSettings = ! ($visibilityMode === SiteSettingsService::VISIBILITY_PRIVATE && ! $request->user());
 
         $response = response()->view('app', [
             'seo' => $seo,
-            'seoSettings' => $allSettings['seo_settings'],
+            'visibilityMode' => $visibilityMode,
+            'seoSettings' => $exposeSeoSettings ? $allSettings['seo_settings'] : null,
             'siteLogo' => $allSettings['site_logo'],
             'siteBranding' => [
                 'brand_name' => $allSettings['site_brand_name'],

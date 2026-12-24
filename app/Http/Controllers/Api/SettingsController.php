@@ -510,10 +510,23 @@ class SettingsController extends Controller
         ]);
     }
 
-    public function siteSettings(SiteSettingsService $siteSettings): JsonResponse
+    public function siteSettings(Request $request, SiteSettingsService $siteSettings): JsonResponse
     {
+        $settings = $siteSettings->get();
+
+        if ($siteSettings->isFullyPrivate() && ! $request->user()) {
+            $settings = [
+                'site_visibility_mode' => $settings['site_visibility_mode'],
+                'site_privacy_mode' => $settings['site_privacy_mode'],
+                'site_logo' => $settings['site_logo'],
+                'site_logo_height' => $settings['site_logo_height'],
+                'site_brand_name' => $settings['site_brand_name'],
+                'site_brand_tagline' => $settings['site_brand_tagline'],
+            ];
+        }
+
         return response()->json([
-            'data' => $siteSettings->get(),
+            'data' => $settings,
         ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
             ->header('Pragma', 'no-cache');
     }

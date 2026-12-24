@@ -61,7 +61,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'api/gateway/v1/*',
         ]);
 
-        $middleware->append(EnforceSitePrivacyMiddleware::class);
+        $middleware->web(append: [
+            EnforceSitePrivacyMiddleware::class,
+        ]);
 
         $middleware->api(prepend: [
             EncryptCookies::class,
@@ -71,6 +73,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->api(append: [
             EnsureUserIsNotBanned::class,
+            EnforceSitePrivacyMiddleware::class,
         ]);
         $middleware->alias([
             'admin' => EnsureUserIsAdmin::class,

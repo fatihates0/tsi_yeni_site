@@ -25,6 +25,8 @@ import {
     Share2,
     ExternalLink,
     Image as ImageIcon,
+    Shield,
+    Home,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
@@ -127,7 +129,7 @@ const SEO_TITLE_FIELDS = [
 ];
 
 export default function AdminSettingsPage() {
-    const { notify, siteLogo, customSiteLogo, setSiteLogo, siteBrandName, siteBrandTagline, siteLogoHeight, setSiteBranding } = useApp();
+    const { notify, siteLogo, customSiteLogo, setSiteLogo, siteBrandName, siteBrandTagline, siteLogoHeight, setSiteBranding, siteVisibilityMode, setSiteVisibilityMode } = useApp();
     const { hasPermission } = usePermission();
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
@@ -158,9 +160,9 @@ export default function AdminSettingsPage() {
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState(null);
 
-    // SEO Settings state
-    const [sitePrivacyMode, setSitePrivacyMode] = useState(false);
-    const [savingPrivacyMode, setSavingPrivacyMode] = useState(false);
+    // SEO & Visibility Settings state
+    const [savingVisibilityMode, setSavingVisibilityMode] = useState(false);
+    const sitePrivacyMode = siteVisibilityMode !== 'public';
     const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
     const [savingSeo, setSavingSeo] = useState(false);
     const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
@@ -196,9 +198,10 @@ export default function AdminSettingsPage() {
                 if (Array.isArray(data.audio_extension_groups) && data.audio_extension_groups.length > 0) {
                     setExtensionGroups(data.audio_extension_groups);
                 }
-                if (typeof data.site_privacy_mode === 'boolean') {
-                    setSitePrivacyMode(data.site_privacy_mode);
-                    window.__SITE_PRIVACY_MODE__ = data.site_privacy_mode;
+                if (data.site_visibility_mode === 'public' || data.site_visibility_mode === 'home_only' || data.site_visibility_mode === 'private') {
+                    setSiteVisibilityMode(data.site_visibility_mode);
+                } else if (typeof data.site_privacy_mode === 'boolean') {
+                    setSiteVisibilityMode(data.site_privacy_mode ? 'home_only' : 'public');
                 }
                 if (data.seo_settings && typeof data.seo_settings === 'object') {
                     setSeoSettings({
@@ -486,24 +489,24 @@ export default function AdminSettingsPage() {
         notify('Komut kopyalandı.');
     };
 
-    const handlePrivacyModeToggle = async () => {
-        if (!canEditSettings || savingPrivacyMode) return;
-        const nextValue = !sitePrivacyMode;
-        setSavingPrivacyMode(true);
+    const handleVisibilityModeChange = async (nextMode) => {
+        if (!canEditSettings || savingVisibilityMode || nextMode === siteVisibilityMode) return;
+        setSavingVisibilityMode(true);
         try {
-            const res = await api.put('/admin/system/site-settings', { site_privacy_mode: nextValue });
-            const saved = Boolean(res.data?.site_privacy_mode ?? nextValue);
-            setSitePrivacyMode(saved);
-            window.__SITE_PRIVACY_MODE__ = saved;
-            notify(
-                saved
-                    ? 'Tam gizlilik modu aktifleştirildi. Arama motorları artık yalnızca ana sayfayı görebilir.'
-                    : 'Tam gizlilik modu kapatıldı. SEO ve site haritaları yeniden aktif.'
-            );
+            const res = await api.put('/admin/system/site-settings', { site_visibility_mode: nextMode });
+            const savedMode = res.data?.site_visibility_mode || nextMode;
+            setSiteVisibilityMode(savedMode);
+            if (savedMode === 'private') {
+                notify('Komple gizli mod aktifleştirildi. Üye olmayanlar ve arama motorları yalnızca özel giriş sayfasını görebilir.');
+            } else if (savedMode === 'home_only') {
+                notify('Sadece anasayfa modu aktifleştirildi. Üye olmayanlar yalnızca ana sayfayı görebilir; diğer sayfalar ve arama motorları gizlendi.');
+            } else {
+                notify('Site komple açık moda alındı. Halka açık sayfalar ve SEO haritaları aktif.');
+            }
         } catch (err) {
-            notify(err.message || 'Gizlilik ayarı kaydedilemedi.', 'error');
+            notify(err.message || 'Görünürlük ayarı kaydedilemedi.', 'error');
         } finally {
-            setSavingPrivacyMode(false);
+            setSavingVisibilityMode(false);
         }
     };
 
@@ -717,6 +720,97 @@ export default function AdminSettingsPage() {
 
             {activeTab === 'site' && (
                 <div className="flex flex-col gap-5">
+                    {/* Site Görünürlük & Gizlilik Modu */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Shield className="size-4 text-[#f5c518]" />
+                                    Site Görünürlük &amp; Gizlilik Modu
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Üye olmayan ziyaretçilerin ve Google dahil tüm arama motorlarının siteyi nasıl göreceğini belirleyin.
+                                </p>
+                            </div>
+                            <span
+                                className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold border ${
+                                    siteVisibilityMode === 'private'
+                                        ? 'bg-[#ef4444]/15 border-[#ef4444]/40 text-[#fca5a5]'
+                                        : siteVisibilityMode === 'home_only'
+                                            ? 'bg-[#f5c518]/15 border-[#f5c518]/40 text-[#f5c518]'
+                                            : 'bg-[#22c55e]/15 border-[#22c55e]/40 text-[#86efac]'
+                                }`}
+                            >
+                                {siteVisibilityMode === 'private'
+                                    ? 'Komple Gizli (Özel)'
+                                    : siteVisibilityMode === 'home_only'
+                                        ? 'Sadece Anasayfa'
+                                        : 'Komple Açık'}
+                            </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {[
+                                {
+                                    id: 'public',
+                                    title: 'Komple Açık',
+                                    badge: 'Varsayılan',
+                                    icon: Globe,
+                                    desc: 'Tüm halka açık sayfalar ve arama motoru indekslemesi (SEO) açıktır. Üyelik gerektiren sayfalar aynı mantıkla korunmaya devam eder.',
+                                    activeClass: 'border-[#22c55e] bg-[#22c55e]/[0.07]',
+                                    iconClass: 'text-[#86efac]',
+                                },
+                                {
+                                    id: 'home_only',
+                                    title: 'Sadece Anasayfa',
+                                    badge: 'Kısmi Gizli',
+                                    icon: Home,
+                                    desc: 'Ziyaretçiler yalnızca mevcut ana sayfayı, giriş yap ve kayıt ol sayfalarını görebilir. Diğer tüm sayfalar gizlenir, arama motorları engellenir.',
+                                    activeClass: 'border-[#f5c518] bg-[#f5c518]/[0.07]',
+                                    iconClass: 'text-[#f5c518]',
+                                },
+                                {
+                                    id: 'private',
+                                    title: 'Komple Gizli (Özel)',
+                                    badge: 'Torrent Tarzı',
+                                    icon: EyeOff,
+                                    desc: 'Google botları dahil kimse içeriği bilemez. Üye olmayanlar yalnızca temel tanıtım sayfasını, giriş yap ve kayıt ol sayfalarını görebilir.',
+                                    activeClass: 'border-[#ef4444] bg-[#ef4444]/[0.08]',
+                                    iconClass: 'text-[#f87171]',
+                                },
+                            ].map((opt) => {
+                                const Icon = opt.icon;
+                                const isSelected = siteVisibilityMode === opt.id;
+                                return (
+                                    <button
+                                        key={opt.id}
+                                        type="button"
+                                        disabled={!canEditSettings || savingVisibilityMode}
+                                        onClick={() => handleVisibilityModeChange(opt.id)}
+                                        className={`text-left rounded-[14px] border p-4 flex flex-col gap-2 transition-all cursor-pointer disabled:opacity-60 ${
+                                            isSelected
+                                                ? opt.activeClass
+                                                : 'border-[#2a343c] bg-[#0e1518]/60 hover:bg-[#1f2830]/60'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="flex items-center gap-2 font-bold text-[14px] text-[#f9f8ff]">
+                                                <Icon className={`size-4 ${isSelected ? opt.iconClass : 'text-[#959ca3]'}`} />
+                                                {opt.title}
+                                            </span>
+                                            <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-[6px] bg-[#1f2830] text-[#959ca3] border border-[#2a343c]">
+                                                {opt.badge}
+                                            </span>
+                                        </div>
+                                        <p className="text-[12px] text-[#959ca3] leading-relaxed">
+                                            {opt.desc}
+                                        </p>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
                     {/* Site Logosu */}
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
                         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1404,34 +1498,51 @@ export default function AdminSettingsPage() {
                         <div className="max-w-2xl">
                             <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
                                 <EyeOff className={`size-4 ${sitePrivacyMode ? 'text-[#f87171]' : 'text-[#f5c518]'}`} />
-                                Siteyi Komple Gizle (Tam Arama Motoru Gizliliği)
+                                {siteVisibilityMode === 'private'
+                                    ? 'Komple Gizli Mod Aktif (Özel Platform)'
+                                    : siteVisibilityMode === 'home_only'
+                                        ? 'Sadece Anasayfa Modu Aktif (Kısmi Gizlilik)'
+                                        : 'Arama Motoru Gizliliği Kapalı (Komple Açık)'}
                             </h2>
                             <p className="text-[12.5px] text-[#959ca3] mt-0.5 leading-relaxed">
-                                {sitePrivacyMode
-                                    ? 'Aktif: Arama motorları yalnızca ana sayfayı görebilir; tüm alt sayfalar ve sitemap.xml engellidir.'
-                                    : 'Kapalı: Arama motorları halka açık tüm sayfaları ve sitemap.xml haritasını normal şekilde tarayabilir.'}
+                                {siteVisibilityMode === 'private'
+                                    ? 'Tüm arama motorları (Googlebot dahil) ve üye olmayan ziyaretçiler engellenmiştir; yalnızca özel giriş sayfası ve giriş/kayıt sayfaları aktiftir.'
+                                    : siteVisibilityMode === 'home_only'
+                                        ? 'Arama motorları engellenmiştir; üye olmayan ziyaretçiler yalnızca ana sayfayı ve giriş/kayıt sayfalarını görebilir.'
+                                        : 'Arama motorları halka açık tüm sayfaları ve sitemap.xml haritasını normal şekilde tarayabilir.'}
                             </p>
                         </div>
 
-                        <button
-                            type="button"
-                            role="switch"
-                            aria-checked={sitePrivacyMode}
-                            disabled={!canEditSettings || savingPrivacyMode}
-                            onClick={handlePrivacyModeToggle}
-                            className={`inline-flex items-center gap-2 px-4 py-2 rounded-[12px] font-bold text-[13px] border transition-all cursor-pointer disabled:opacity-50 shrink-0 ${
-                                sitePrivacyMode
-                                    ? 'bg-[#ef4444] hover:bg-[#dc2626] border-[#ef4444] text-white'
-                                    : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#f9f8ff]'
-                            }`}
-                        >
-                            {savingPrivacyMode ? (
-                                <Loader2 className="size-4 animate-spin" />
+                        <div className="flex items-center gap-2 shrink-0">
+                            {sitePrivacyMode ? (
+                                <button
+                                    type="button"
+                                    disabled={!canEditSettings || savingVisibilityMode}
+                                    onClick={() => handleVisibilityModeChange('public')}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[12px] font-bold text-[13px] border bg-[#ef4444] hover:bg-[#dc2626] border-[#ef4444] text-white transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                    {savingVisibilityMode && <Loader2 className="size-4 animate-spin" />}
+                                    Komple Açık Moda Geç
+                                </button>
                             ) : (
-                                <span className={`size-2 rounded-full ${sitePrivacyMode ? 'bg-white' : 'bg-[#6b7280]'}`} />
+                                <button
+                                    type="button"
+                                    disabled={!canEditSettings || savingVisibilityMode}
+                                    onClick={() => handleVisibilityModeChange('private')}
+                                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[12px] font-bold text-[13px] border bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#f9f8ff] transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                    {savingVisibilityMode && <Loader2 className="size-4 animate-spin" />}
+                                    Komple Gizli Moda Geç
+                                </button>
                             )}
-                            {sitePrivacyMode ? 'Gizlilik Modu Aktif (Kapat)' : 'Gizlilik Modunu Aç'}
-                        </button>
+                            <button
+                                type="button"
+                                onClick={() => setActiveTab('site')}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[12px] font-semibold text-[12.5px] border bg-[#161e24] hover:bg-[#1f2830] border-[#2a343c] text-[#d5dbe0] cursor-pointer"
+                            >
+                                Site Ayarlarında Seç
+                            </button>
+                        </div>
                     </div>
 
                     {/* SEO & Başlık Şablonları Formu */}

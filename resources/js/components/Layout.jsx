@@ -104,7 +104,8 @@ function isNavItemActive(pathname, item) {
 }
 
 export default function Layout({ children }) {
-    const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter, siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight } = useApp();
+    const { user, authLoading, logout, notify, categoryFilter, setCategoryFilter, siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight, siteVisibilityMode } = useApp();
+    const isHomeOnlyGuest = !user && siteVisibilityMode === 'home_only';
     const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
     const {
         items: downloadListItems,
@@ -415,7 +416,12 @@ export default function Layout({ children }) {
 
             <nav className="flex flex-col gap-[12px] w-full">
                 {NAV_SECTIONS.filter((section) => !section.requiresAuth || user).map((section) => {
-                    const visibleItems = section.items.filter((item) => !item.requiresAuth || user);
+                    const visibleItems = section.items.filter((item) => {
+                        if (isHomeOnlyGuest && item.to !== '/') {
+                            return false;
+                        }
+                        return !item.requiresAuth || user;
+                    });
                     if (visibleItems.length === 0) return null;
                     const isCollapsible = Boolean(section.collapsible);
                     const isOpen = !isCollapsible || Boolean(openSections[section.id]);
@@ -521,6 +527,7 @@ export default function Layout({ children }) {
                 )}
             </nav>
 
+            {!isHomeOnlyGuest && (
             <div className="flex flex-col gap-[12px] w-full">
                 <p className="font-semibold text-[#959ca3] text-[14px]">Önerilenler</p>
                 <div className="flex flex-col gap-[12px]">
@@ -556,6 +563,7 @@ export default function Layout({ children }) {
                     ))}
                 </div>
             </div>
+            )}
 
             {socialChannels.length > 0 && (
                 <div className="mt-auto pt-4 border-t border-[#2a343c]/50 w-full flex flex-col gap-2.5">
@@ -680,6 +688,8 @@ export default function Layout({ children }) {
                     </div>
 
                     {/* Search Input */}
+                    {!isHomeOnlyGuest && (
+                    <>
                     <div
                         ref={searchBoxRef}
                         onBlur={(e) => {
@@ -792,6 +802,8 @@ export default function Layout({ children }) {
                     >
                         <img src="/assets/images/dfdcd832d4f2ea0a.svg" alt="" className="size-[18px]" />
                     </button>
+                    </>
+                    )}
 
                     {user && (
                         <div ref={downloadListBoxRef} className="static sm:relative shrink-0">

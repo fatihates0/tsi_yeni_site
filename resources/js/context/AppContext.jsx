@@ -44,6 +44,15 @@ function readInitialSiteLogo() {
     return typeof val === 'string' && val.trim() ? val.trim() : null;
 }
 
+function readInitialVisibilityMode() {
+    if (typeof window === 'undefined') return 'public';
+    const val = window.__SITE_VISIBILITY_MODE__;
+    if (val === 'private' || val === 'home_only' || val === 'public') {
+        return val;
+    }
+    return window.__SITE_PRIVACY_MODE__ ? 'home_only' : 'public';
+}
+
 function readInitialSiteBranding() {
     if (typeof window === 'undefined') {
         return {
@@ -79,6 +88,16 @@ export function AppProvider({ children }) {
     const [siteBrandName, setSiteBrandNameState] = useState(initialBranding.brandName);
     const [siteBrandTagline, setSiteBrandTaglineState] = useState(initialBranding.brandTagline);
     const [siteLogoHeight, setSiteLogoHeightState] = useState(initialBranding.logoHeight);
+    const [siteVisibilityMode, setSiteVisibilityModeState] = useState(readInitialVisibilityMode);
+
+    const setSiteVisibilityMode = useCallback((mode) => {
+        const nextMode = mode === 'private' || mode === 'home_only' ? mode : 'public';
+        setSiteVisibilityModeState(nextMode);
+        if (typeof window !== 'undefined') {
+            window.__SITE_VISIBILITY_MODE__ = nextMode;
+            window.__SITE_PRIVACY_MODE__ = nextMode !== 'public';
+        }
+    }, []);
     const [recentDownloads, setRecentDownloads] = useState([]);
     const [categoryFilter, setCategoryFilter] = useState('all'); // 'all' | 'movie' | 'series'
     const [toasts, setToasts] = useState([]);
@@ -210,6 +229,8 @@ export function AppProvider({ children }) {
             siteBrandTagline,
             siteLogoHeight,
             setSiteBranding,
+            siteVisibilityMode,
+            setSiteVisibilityMode,
             logout,
             refreshUser,
             recentDownloads,
@@ -231,6 +252,8 @@ export function AppProvider({ children }) {
             siteBrandTagline,
             siteLogoHeight,
             setSiteBranding,
+            siteVisibilityMode,
+            setSiteVisibilityMode,
             logout,
             refreshUser,
             recentDownloads,

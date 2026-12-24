@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useApp } from './AppContext';
 
 const MediaCacheContext = createContext(null);
 
@@ -33,6 +34,11 @@ export function MediaCacheProvider({ children }) {
         documentary: true,
     });
 
+    const { user, authLoading, siteVisibilityMode, setSiteVisibilityMode } = useApp();
+    const isBlockedGuest = !authLoading && !user && siteVisibilityMode === 'private';
+    const isBlockedGuestRef = useRef(isBlockedGuest);
+    isBlockedGuestRef.current = isBlockedGuest;
+
     const location = useLocation();
     const isAdminRoute = location.pathname.startsWith('/admin');
     const isAdminRouteRef = useRef(isAdminRoute);
@@ -53,6 +59,9 @@ export function MediaCacheProvider({ children }) {
             dirtyOnAdminRef.current = true;
             return;
         }
+        if (isBlockedGuestRef.current) {
+            return;
+        }
         if (isRefreshingRef.current) return;
         isRefreshingRef.current = true;
         dirtyOnAdminRef.current = false;
@@ -61,6 +70,9 @@ export function MediaCacheProvider({ children }) {
             const sitePromise = api
                 .get('/settings/site')
                 .then((res) => {
+                    if (res.data?.site_visibility_mode) {
+                        setSiteVisibilityMode(res.data.site_visibility_mode);
+                    }
                     const version = res.data?.carousel_version;
                     if (version === 'v2' || version === 'v1') {
                         setCarouselVersion(version);
@@ -142,7 +154,11 @@ export function MediaCacheProvider({ children }) {
     }, []);
 
     useEffect(() => {
-        if (isAdminRoute) return;
+        if (isAdminRoute || authLoading) return;
+
+        if (isBlockedGuest) {
+            return;
+        }
 
         if (!hasLoadedOnceRef.current.home || dirtyOnAdminRef.current) {
             refreshAll({ silent: hasLoadedOnceRef.current.home });
@@ -168,7 +184,7 @@ export function MediaCacheProvider({ children }) {
             clearInterval(intervalId);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [isAdminRoute, refreshAll]);
+    }, [isAdminRoute, authLoading, isBlockedGuest, user?.id, refreshAll]);
 
     const setCachedQuery = useCallback((key, data) => {
         setQueryCache((prev) => ({

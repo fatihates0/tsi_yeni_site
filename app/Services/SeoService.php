@@ -68,19 +68,21 @@ class SeoService
         $baseUrl = rtrim($request->getSchemeAndHttpHost(), '/');
         $defaultImage = $this->absoluteUrl('/assets/images/84c0ec94d6e945da.png', $baseUrl);
         $seo = $this->siteSettings->seoSettings();
+        $visibilityMode = $this->siteSettings->visibilityMode();
 
-        if ($privacyMode) {
+        if ($privacyMode || $visibilityMode !== SiteSettingsService::VISIBILITY_PUBLIC) {
+            $isFullyPrivate = $visibilityMode === SiteSettingsService::VISIBILITY_PRIVATE;
             $isHome = $path === '/';
 
             return [
                 'status' => 200,
-                'title' => $seo['brand_title'],
-                'description' => $isHome ? $seo['default_description'] : '',
+                'title' => $isFullyPrivate ? ($seo['brand_title'] ?: $seo['site_name']) : $seo['brand_title'],
+                'description' => (! $isFullyPrivate && $isHome) ? $seo['default_description'] : '',
                 'keywords' => '',
                 'robots' => 'noindex, nofollow, noarchive, nosnippet',
-                'canonical' => $isHome ? $baseUrl.'/' : null,
+                'canonical' => (! $isFullyPrivate && $isHome) ? $baseUrl.'/' : null,
                 'og_type' => 'website',
-                'og_image' => $defaultImage,
+                'og_image' => $isFullyPrivate ? '' : $defaultImage,
                 'og_site_name' => $seo['site_name'],
                 'og_locale' => 'tr_TR',
                 'twitter_card' => 'summary',

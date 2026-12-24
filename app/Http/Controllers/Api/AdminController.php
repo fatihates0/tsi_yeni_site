@@ -3265,6 +3265,7 @@ class AdminController extends Controller
         $validated = $request->validate([
             'carousel_version' => ['sometimes', 'in:v1,v2'],
             'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'site_visibility_mode' => ['sometimes', 'string', Rule::in(SiteSettingsService::ALLOWED_VISIBILITY_MODES)],
             'site_privacy_mode' => ['sometimes', 'boolean'],
             'site_brand_name' => ['sometimes', 'nullable', 'string', 'max:40'],
             'site_brand_tagline' => ['sometimes', 'nullable', 'string', 'max:80'],

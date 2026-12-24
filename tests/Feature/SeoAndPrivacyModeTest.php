@@ -184,11 +184,142 @@ class SeoAndPrivacyModeTest extends TestCase
                 ->assertStatus(403);
         }
 
-        // Regular browser still receives strict noindex/nofollow protection
+        // Log out admin so subsequent requests are tested as a real guest
+        auth()->logout();
+
+        // Regular browser still receives strict noindex/nofollow protection on allowed home
         $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0 Safari/537.36'])
-            ->get('/movies')
+            ->get('/')
             ->assertOk()
             ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet')
             ->assertSee('<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">', false);
+
+        // Regular guest browser is redirected to /login on non-home pages in home_only mode
+        $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0 Safari/537.36'])
+            ->get('/movies')
+            ->assertRedirect('/login');
+    }
+
+    public function test_home_only_mode_allows_home_and_blocks_other_pages_for_guests_while_allowing_members(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create(['role' => 'user']);
+
+        MediaItem::create([
+            'slug' => 'inception-2010',
+            'type' => 'movie',
+            'title' => 'Başlangıç',
+            'release_year' => 2010,
+            'status' => 'published',
+        ]);
+
+        $this->actingAs($admin)->putJson('/api/admin/system/site-settings', [
+            'site_visibility_mode' => 'home_only',
+        ])->assertOk()
+            ->assertJsonPath('data.site_visibility_mode', 'home_only')
+            ->assertJsonPath('data.site_privacy_mode', true);
+
+        auth()->logout();
+
+        // Guest can view home, login, register, and home media list API
+        $this->get('/')->assertOk();
+        $this->get('/login')->assertOk();
+        $this->get('/register')->assertOk();
+        $this->getJson('/api/media')->assertOk();
+
+        // Guest cannot view detail pages or detail APIs
+        $this->get('/movies')->assertRedirect('/login');
+        $this->get('/movie/inception-2010')->assertRedirect('/login');
+        $this->getJson('/api/media/inception-2010')->assertStatus(401);
+        $this->getJson('/api/vip-plans')->assertStatus(401);
+
+        // Authenticated member can access all pages and detail APIs
+        $this->actingAs($member)->get('/movies')->assertOk();
+        $this->actingAs($member)->get('/movie/inception-2010')->assertOk();
+        $this->actingAs($member)->getJson('/api/media/inception-2010')->assertOk();
+    }
+
+    public function test_private_mode_hides_everything_from_bots_and_guests_except_private_landing_and_auth(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create(['role' => 'user']);
+
+        MediaItem::create([
+            'slug' => 'interstellar-2014',
+            'type' => 'movie',
+            'title' => 'Yıldızlararası',
+            'release_year' => 2014,
+            'status' => 'published',
+        ]);
+
+        $this->actingAs($admin)->putJson('/api/admin/system/site-settings', [
+            'site_visibility_mode' => 'private',
+        ])->assertOk()
+            ->assertJsonPath('data.site_visibility_mode', 'private')
+            ->assertJsonPath('data.site_privacy_mode', true);
+
+        auth()->logout();
+
+        // robots.txt disallows everything completely
+        $this->get('/robots.txt')
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet')
+            ->assertSee("User-agent: *\nDisallow: /", false)
+            ->assertDontSee('Allow: /$', false)
+            ->assertDontSee('Sitemap:', false);
+
+        // Sitemaps return 404
+        $this->get('/sitemap.xml')->assertStatus(404);
+        $this->get('/sitemap-static.xml')->assertStatus(404);
+        $this->get('/sitemap-media.xml')->assertStatus(404);
+
+        // Search engine bots are blocked even on '/' and '/login'
+        $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'])
+            ->get('/')
+            ->assertStatus(403)
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet');
+
+        $this->withHeaders(['User-Agent' => 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'])
+            ->get('/login')
+            ->assertStatus(403);
+
+        // Regular guest browser sees private landing on '/' without SEO settings leaked
+        $browserHeaders = ['User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0.0.0 Safari/537.36'];
+        $this->withHeaders($browserHeaders)
+            ->get('/')
+            ->assertOk()
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive, nosnippet')
+            ->assertSee('window.__SITE_VISIBILITY_MODE__ = "private"', false)
+            ->assertSee('window.__SEO_SETTINGS__ = null', false);
+
+        $this->withHeaders($browserHeaders)->get('/login')->assertOk();
+        $this->withHeaders($browserHeaders)->get('/register')->assertOk();
+
+        // Guest cannot access other pages, media assets, or media APIs
+        $this->get('/movies')->assertRedirect('/');
+        $this->get('/movie/interstellar-2014')->assertRedirect('/');
+        $this->get('/taxonomy-media/posters/test.jpg')->assertStatus(403);
+        $this->getJson('/api/media')->assertStatus(401);
+        $this->getJson('/api/media/interstellar-2014')->assertStatus(401);
+
+        // Guest site settings response omits internal SEO/extension configs
+        $this->getJson('/api/settings/site')
+            ->assertOk()
+            ->assertJsonPath('data.site_visibility_mode', 'private')
+            ->assertJsonMissingPath('data.seo_settings')
+            ->assertJsonMissingPath('data.audio_extension_groups');
+
+        // Authenticated member can access full site and full settings
+        $this->actingAs($member)->get('/movies')->assertOk();
+        $this->actingAs($member)->getJson('/api/media')->assertOk();
+        $this->actingAs($member)->getJson('/api/media/interstellar-2014')->assertOk();
+        $this->actingAs($member)->getJson('/api/settings/site')
+            ->assertOk()
+            ->assertJsonPath('data.site_visibility_mode', 'private')
+            ->assertJsonStructure(['data' => ['seo_settings', 'audio_extension_groups']]);
     }
 }

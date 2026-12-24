@@ -75,6 +75,7 @@
     <script>
         window.__INITIAL_AUTH__ = @json(['user' => auth()->user()]);
         window.__SITE_PRIVACY_MODE__ = @json((bool) ($seo['privacy_mode'] ?? false));
+        window.__SITE_VISIBILITY_MODE__ = @json($visibilityMode ?? 'public');
         window.__SEO_SETTINGS__ = @json($seoSettings ?? null);
         window.__SITE_LOGO__ = @json($siteLogo ?? null);
         window.__SITE_BRANDING__ = @json($siteBranding ?? null);

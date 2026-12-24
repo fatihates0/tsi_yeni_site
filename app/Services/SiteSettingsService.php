@@ -17,6 +17,19 @@ class SiteSettingsService
 
     public const int DEFAULT_SITE_LOGO_HEIGHT = 32;
 
+    public const string VISIBILITY_PUBLIC = 'public';
+
+    public const string VISIBILITY_HOME_ONLY = 'home_only';
+
+    public const string VISIBILITY_PRIVATE = 'private';
+
+    /** @var list<string> */
+    public const array ALLOWED_VISIBILITY_MODES = [
+        self::VISIBILITY_PUBLIC,
+        self::VISIBILITY_HOME_ONLY,
+        self::VISIBILITY_PRIVATE,
+    ];
+
     /** @var list<string> */
     public const array ALLOWED_SOCIAL_PLATFORMS = [
         'facebook',
@@ -174,6 +187,14 @@ class SiteSettingsService
             );
         }
 
+        if (array_key_exists('site_visibility_mode', $changes)) {
+            $changes['site_privacy_mode'] = $changes['site_visibility_mode'] !== self::VISIBILITY_PUBLIC;
+        } elseif (array_key_exists('site_privacy_mode', $changes)) {
+            $changes['site_visibility_mode'] = $changes['site_privacy_mode']
+                ? self::VISIBILITY_HOME_ONLY
+                : self::VISIBILITY_PUBLIC;
+        }
+
         $merged = array_merge($current, $changes);
         $next = $this->normalizeSettings($merged);
 
@@ -193,9 +214,24 @@ class SiteSettingsService
         return $this->get()['allowed_audio_extensions'];
     }
 
+    public function visibilityMode(): string
+    {
+        return (string) ($this->get()['site_visibility_mode'] ?? self::VISIBILITY_PUBLIC);
+    }
+
     public function isPrivacyModeEnabled(): bool
     {
-        return (bool) ($this->get()['site_privacy_mode'] ?? false);
+        return $this->visibilityMode() !== self::VISIBILITY_PUBLIC;
+    }
+
+    public function isFullyPrivate(): bool
+    {
+        return $this->visibilityMode() === self::VISIBILITY_PRIVATE;
+    }
+
+    public function isHomeOnly(): bool
+    {
+        return $this->visibilityMode() === self::VISIBILITY_HOME_ONLY;
     }
 
     public function siteLogo(): ?string
@@ -491,10 +527,13 @@ class SiteSettingsService
             $logoHeight = self::DEFAULT_SITE_LOGO_HEIGHT;
         }
 
+        $visibilityMode = $this->normalizeVisibilityMode($raw);
+
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
-            'site_privacy_mode' => (bool) ($raw['site_privacy_mode'] ?? false),
+            'site_visibility_mode' => $visibilityMode,
+            'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
             'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),
             'site_logo_height' => $logoHeight,
             'site_brand_name' => $brandName,
@@ -504,6 +543,20 @@ class SiteSettingsService
             'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
             'social_channels' => $this->normalizeSocialChannels($raw['social_channels'] ?? null),
         ];
+    }
+
+    private function normalizeVisibilityMode(array $raw): string
+    {
+        $rawMode = $raw['site_visibility_mode'] ?? null;
+        if (is_string($rawMode) && in_array($rawMode, self::ALLOWED_VISIBILITY_MODES, true)) {
+            return $rawMode;
+        }
+
+        if (! empty($raw['site_privacy_mode'])) {
+            return self::VISIBILITY_HOME_ONLY;
+        }
+
+        return self::VISIBILITY_PUBLIC;
     }
 
     private function normalizeBrandText(mixed $raw, int $maxLen): string
