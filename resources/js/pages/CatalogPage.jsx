@@ -52,7 +52,7 @@ export default function CatalogPage({ type }) {
         ? 'Türkçe dublajlı ve senkronlu belgesel arşivleri'
         : isSeries
         ? 'Sezon ve bölüm bazlı senkronlu Türkçe dublaj arşivleri'
-        : 'BluRay, Remux ve WEB-DL sürümleriyle tam senkronlu film dublajları';
+        : 'BluRay, Remux veya WEB-DL sürümleriyle tam senkronlu film dublajları';
     const unitLabel = isDocumentary ? 'belgesel' : isSeries ? 'dizi' : 'film';
 
     useEffect(() => {

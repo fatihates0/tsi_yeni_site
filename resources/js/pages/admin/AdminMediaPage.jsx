@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film } from 'lucide-react';
+import VideoExtractorPanel from '../../components/VideoExtractorPanel';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -327,6 +328,7 @@ export default function AdminMediaPage() {
     const [subtitleExtensions, setSubtitleExtensions] = useState(adminTaxonomyCache.subtitleExtensions || DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS);
     const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
     const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
+    const [uploadMode, setUploadMode] = useState('direct'); // 'direct' | 'video'
 
     useEffect(() => {
         if (adminTaxonomyCache.allowedExtensions && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
@@ -874,6 +876,7 @@ export default function AdminMediaPage() {
         setTrackSearch('');
         setTrackSeasonFilter('all');
         setLoadingTracksModal(false);
+        setUploadMode('direct');
         setTracksModalItem(null);
     };
 
@@ -2513,7 +2516,52 @@ export default function AdminMediaPage() {
                                 </div>
 
                                 {/* Right: Always-Visible Upload Panel */}
-                                <form onSubmit={handleAddTrack} className="lg:w-[330px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#2a343c] pt-4 lg:pt-0 lg:pl-5 flex flex-col gap-3 min-h-0">
+                                <div className="lg:w-[330px] xl:w-[360px] shrink-0 border-t lg:border-t-0 lg:border-l border-[#2a343c] pt-4 lg:pt-0 lg:pl-5 flex flex-col gap-3 min-h-0">
+                                    <div className="grid grid-cols-2 gap-1 bg-[#0e1518] border border-[#2a343c] rounded-[10px] p-1 shrink-0">
+                                        <button
+                                            type="button"
+                                            disabled={uploadingTracks}
+                                            onClick={() => setUploadMode('direct')}
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                                uploadMode === 'direct'
+                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                    : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                            }`}
+                                        >
+                                            <Upload className="size-3.5" />
+                                            Doğrudan Yükle
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={uploadingTracks}
+                                            onClick={() => setUploadMode('video')}
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                                                uploadMode === 'video'
+                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                    : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                                            }`}
+                                        >
+                                            <Film className="size-3.5" />
+                                            Videodan Çıkar
+                                        </button>
+                                    </div>
+
+                                    {uploadMode === 'video' ? (
+                                        <VideoExtractorPanel
+                                            media={tracksModalItem}
+                                            isSeries={isSeries}
+                                            sourceReleaseOptions={SOURCE_RELEASE_OPTIONS}
+                                            subtitleExtensions={subtitleExtensions}
+                                            uploadingTracks={uploadingTracks}
+                                            uploadProgress={uploadProgress}
+                                            uploadStats={uploadStats}
+                                            uploadStatusText={uploadStatusText}
+                                            onCancelUpload={handleCancelUpload}
+                                            startUpload={startUpload}
+                                            notify={notify}
+                                        />
+                                    ) : (
+                                        <form onSubmit={handleAddTrack} className="flex-1 flex flex-col gap-3 min-h-0">
                                     <div className="shrink-0">
                                         <p className="font-semibold text-[13px] text-[#f5c518]">{isSeries ? 'Ses ve Altyazı Yükle' : 'Ses Dosyası Yükle'}</p>
                                         <p className="text-[11px] text-[#959ca3] mt-0.5 leading-relaxed">
@@ -2704,7 +2752,9 @@ export default function AdminMediaPage() {
                                             </button>
                                         )}
                                     </div>
-                                </form>
+                                        </form>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>

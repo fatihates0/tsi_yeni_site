@@ -4,18 +4,22 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 export default function Pagination({
     page,
     totalPages,
+    currentPage,
+    lastPage,
     onPageChange,
     disabled = false,
     scrollToTop = true,
     compact = false,
     className = '',
 }) {
-    if (!totalPages || totalPages <= 1) return null;
+    const resolvedPage = page ?? currentPage ?? 1;
+    const resolvedTotalPages = totalPages ?? lastPage ?? 0;
+    if (!resolvedTotalPages || resolvedTotalPages <= 1) return null;
 
-    const current = Math.max(1, Math.min(totalPages, page));
+    const current = Math.max(1, Math.min(resolvedTotalPages, resolvedPage));
     const go = (next) => {
         if (disabled) return;
-        const clamped = Math.max(1, Math.min(totalPages, next));
+        const clamped = Math.max(1, Math.min(resolvedTotalPages, next));
         if (clamped === current) return;
         onPageChange(clamped);
         if (scrollToTop) {
@@ -23,8 +27,8 @@ export default function Pagination({
         }
     };
 
-    const pages = Array.from({ length: totalPages }, (_, i) => i + 1).filter(
-        (p) => p === 1 || p === totalPages || Math.abs(p - current) <= 1
+    const pages = Array.from({ length: resolvedTotalPages }, (_, i) => i + 1).filter(
+        (p) => p === 1 || p === resolvedTotalPages || Math.abs(p - current) <= 1
     );
 
     const tokens = [];
@@ -80,7 +84,7 @@ export default function Pagination({
             <button
                 type="button"
                 onClick={() => go(current + 1)}
-                disabled={disabled || current >= totalPages}
+                disabled={disabled || current >= resolvedTotalPages}
                 className={navBtnCls}
             >
                 Sonraki

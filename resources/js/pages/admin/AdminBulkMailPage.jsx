@@ -795,9 +795,10 @@ export default function AdminBulkMailPage() {
                                     </table>
                                     <div className="p-4 border-t border-[#2a343c]">
                                         <Pagination
-                                            currentPage={queueData.pending_recipients.current_page}
-                                            lastPage={queueData.pending_recipients.last_page}
+                                            page={queueData.pending_recipients.current_page}
+                                            totalPages={queueData.pending_recipients.last_page}
                                             onPageChange={(p) => setQueuePage(p)}
+                                            className="pt-0"
                                         />
                                     </div>
                                 </>
@@ -881,9 +882,10 @@ export default function AdminBulkMailPage() {
                                 </table>
                                 <div className="p-4 border-t border-[#2a343c]">
                                     <Pagination
-                                        currentPage={historyData.current_page}
-                                        lastPage={historyData.last_page}
+                                        page={historyData.current_page}
+                                        totalPages={historyData.last_page}
                                         onPageChange={(p) => setHistoryPage(p)}
+                                        className="pt-0"
                                     />
                                 </div>
                             </>
@@ -1002,9 +1004,11 @@ export default function AdminBulkMailPage() {
                                             </table>
                                         </div>
                                         <Pagination
-                                            currentPage={previewModal.recipients.current_page}
-                                            lastPage={previewModal.recipients.last_page}
+                                            page={previewModal.recipients.current_page}
+                                            totalPages={previewModal.recipients.last_page}
                                             onPageChange={(p) => loadPreviewModalRecipients(p)}
+                                            scrollToTop={false}
+                                            compact
                                         />
                                     </>
                                 )}
@@ -1167,9 +1171,11 @@ export default function AdminBulkMailPage() {
                                         </table>
                                     </div>
                                     <Pagination
-                                        currentPage={detailModal.recipients.current_page}
-                                        lastPage={detailModal.recipients.last_page}
+                                        page={detailModal.recipients.current_page}
+                                        totalPages={detailModal.recipients.last_page}
                                         onPageChange={(p) => openCampaignDetail(detailModal.campaign.id, p, detailModal.statusFilter, detailModal.search)}
+                                        scrollToTop={false}
+                                        compact
                                     />
                                 </>
                             )}

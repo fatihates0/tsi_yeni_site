@@ -374,17 +374,16 @@ export default function AdminAuditLogsPage() {
 
             {/* Pagination */}
             {pagination.last_page > 1 && (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[12px] text-[#959ca3]">
-                    <span>
-                        {pagination.from || 0}–{pagination.to || 0} / {pagination.total} kayıt gösteriliyor
-                    </span>
+                <div className="flex flex-col items-center gap-2 text-[12px] text-[#959ca3]">
                     <Pagination
                         page={pagination.current_page}
                         totalPages={pagination.last_page}
                         onPageChange={setPage}
                         disabled={loading}
-                        className="pt-0"
                     />
+                    <span>
+                        {pagination.from || 0}–{pagination.to || 0} / {pagination.total} kayıt gösteriliyor
+                    </span>
                 </div>
             )}
 

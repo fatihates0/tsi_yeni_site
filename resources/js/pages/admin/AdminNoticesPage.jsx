@@ -506,8 +506,8 @@ export default function AdminNoticesPage() {
                     })}
 
                     <Pagination
-                        currentPage={list.current_page}
-                        lastPage={list.last_page}
+                        page={list.current_page}
+                        totalPages={list.last_page}
                         onPageChange={(p) => setPage(p)}
                     />
                 </div>

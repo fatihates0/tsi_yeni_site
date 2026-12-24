@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -30,10 +30,13 @@ export default function MediaDetailPage() {
     const [listModalOpen, setListModalOpen] = useState(false);
     const [userListCount, setUserListCount] = useState(0);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
+    const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+    const [descriptionOverflowing, setDescriptionOverflowing] = useState(false);
     const castScrollRef = useRef(null);
     const posterRef = useRef(null);
     const modalPosterRef = useRef(null);
     const closeTimerRef = useRef(null);
+    const descriptionRef = useRef(null);
 
     const getPosterInvertTransform = () => {
         const from = posterRef.current?.getBoundingClientRect();
@@ -119,6 +122,27 @@ export default function MediaDetailPage() {
             // ignore transient polling error
         }
     }, 3000, hasRenamingTrack || hasAnalyzingTrack);
+
+    useEffect(() => {
+        setDescriptionExpanded(false);
+        setDescriptionOverflowing(false);
+    }, [slug]);
+
+    useEffect(() => {
+        const el = descriptionRef.current;
+        if (!el || descriptionExpanded) return;
+
+        const checkOverflow = () => {
+            setDescriptionOverflowing(el.scrollHeight > el.clientHeight + 1);
+        };
+
+        checkOverflow();
+
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(checkOverflow);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [media?.description, descriptionExpanded]);
 
     useEffect(() => {
         if (authLoading) return;
@@ -430,9 +454,32 @@ export default function MediaDetailPage() {
                     {media.original_title && media.original_title !== media.title && (
                         <p className="text-[13px] text-[#d1d5db]">{media.original_title}</p>
                     )}
-                    <p className="text-[#d1d5db] text-[13px] leading-[20px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                        {media.description}
-                    </p>
+                    {media.description && (
+                        <div className="flex flex-col items-start gap-1.5 w-full">
+                            <p
+                                ref={descriptionRef}
+                                className={`text-[#d1d5db] text-[13px] leading-[20px] drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] ${
+                                    descriptionExpanded ? '' : 'line-clamp-5'
+                                }`}
+                            >
+                                {media.description}
+                            </p>
+                            {(descriptionOverflowing || descriptionExpanded) && (
+                                <button
+                                    type="button"
+                                    onClick={() => setDescriptionExpanded((prev) => !prev)}
+                                    className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#f5c518] hover:text-[#ffd54f] cursor-pointer transition-colors"
+                                >
+                                    <span>{descriptionExpanded ? 'Daha az göster' : 'Devamını oku'}</span>
+                                    {descriptionExpanded ? (
+                                        <ChevronUp className="size-3.5" />
+                                    ) : (
+                                        <ChevronDown className="size-3.5" />
+                                    )}
+                                </button>
+                            )}
+                        </div>
+                    )}
                     <div className="flex flex-wrap gap-[12px] items-center pt-1">
                         <button
                             onClick={() => setTrailerOpen(true)}
