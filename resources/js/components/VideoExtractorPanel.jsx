@@ -458,10 +458,6 @@ export default function VideoExtractorPanel({
 
     return (
         <div className="flex flex-col gap-2.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
-            <div className="flex items-center gap-1.5 text-[10.5px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-[10px] px-2.5 py-1.5 shrink-0">
-                <ShieldCheck className="size-3.5 shrink-0" />
-                <span>Tamamı tarayıcıda işlenir — videolar sunucuya yüklenmez.</span>
-            </div>
 
             {/* Dropzone (accepts single/multiple videos AND nested season folders) */}
             <div
