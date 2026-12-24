@@ -326,17 +326,18 @@ export default function VideoExtractorPanel({
         batchAbortRef.current = false;
         setBatchRunning(true);
         let completedInBatch = 0;
+        const extractedQueue = [];
         const batchZipEntries = [];
         const batchSeasons = new Set();
 
         try {
+            // Phase 1: Extract all queued videos sequentially (fast, local, zero network)
             for (let i = 0; i < targets.length; i++) {
                 if (batchAbortRef.current) break;
                 const item = targets[i];
                 setActiveItemId(item.id);
                 const prefix = targets.length > 1 ? `[${i + 1}/${targets.length}] ` : '';
 
-                // Ensure worker has this exact file analyzed
                 setCurrentStageLabel(`${prefix}${item.file.name} hazırlanıyor...`);
                 const analysis = await getClient().analyze(item.file);
                 if (batchAbortRef.current) break;
@@ -418,25 +419,46 @@ export default function VideoExtractorPanel({
                 }
 
                 if (alsoDownloadZip || !uploadToServer) {
-                    if (targets.length === 1) {
-                        setCurrentStageLabel(`${prefix}ZIP hazırlanıyor (yerel indirme)...`);
-                        const zipBlob = await buildZipBlob(filesToUpload.map((f) => ({ name: f.name, blob: f })));
-                        const zipName = `${finalAudioName.replace(/\.[^.]+$/, '')}.zip`;
-                        triggerLocalDownload(zipBlob, zipName);
-                    } else {
-                        for (const f of filesToUpload) {
-                            batchZipEntries.push({ name: f.name, blob: f });
-                        }
-                        if (item.seasonNumber) batchSeasons.add(String(item.seasonNumber).padStart(2, '0'));
+                    for (const f of filesToUpload) {
+                        batchZipEntries.push({ name: f.name, blob: f });
                     }
+                    if (item.seasonNumber) batchSeasons.add(String(item.seasonNumber).padStart(2, '0'));
                 }
 
                 if (!uploadToServer) {
                     completedInBatch++;
                     updateItem(item.id, { status: 'done' });
-                    continue;
+                } else {
+                    extractedQueue.push({ item, filesToUpload, finalAudioName, detectedFps });
+                    updateItem(item.id, { status: 'ready' });
                 }
+            }
 
+            // Download single ZIP immediately after all local extractions (before slow uploads)
+            if (!batchAbortRef.current && (alsoDownloadZip || !uploadToServer) && batchZipEntries.length > 0) {
+                setCurrentStageLabel(`ZIP hazırlanıyor (${batchZipEntries.length} dosya)...`);
+                let zipName;
+                if (targets.length === 1) {
+                    const firstAudio = batchZipEntries[0]?.name || 'TSI';
+                    zipName = `${firstAudio.replace(/\.[^.]+$/, '')}.zip`;
+                } else {
+                    const titleTok = sanitizeDotToken(media?.title || 'TSI') || 'TSI';
+                    const seasonTag = batchSeasons.size === 1 ? `.S${Array.from(batchSeasons)[0]}` : '';
+                    zipName = `${titleTok}${seasonTag}.TR.Audio.TSI.zip`;
+                }
+                const zipBlob = await buildZipBlob(batchZipEntries);
+                triggerLocalDownload(zipBlob, zipName);
+                batchZipEntries.length = 0;
+            }
+
+            // Phase 2: Upload extracted files sequentially and free each item right after upload
+            for (let i = 0; i < extractedQueue.length; i++) {
+                if (batchAbortRef.current) break;
+                const entry = extractedQueue[i];
+                const { item, filesToUpload, finalAudioName, detectedFps } = entry;
+                const prefix = extractedQueue.length > 1 ? `[${i + 1}/${extractedQueue.length}] ` : '';
+
+                setActiveItemId(item.id);
                 updateItem(item.id, { status: 'uploading' });
                 setCurrentStageLabel(`${prefix}Sunucuya yükleniyor: ${finalAudioName}`);
 
@@ -451,6 +473,8 @@ export default function VideoExtractorPanel({
                     subtitleExtensions,
                 });
 
+                entry.filesToUpload = null;
+
                 if (ok) {
                     completedInBatch++;
                     updateItem(item.id, { status: 'done' });
@@ -458,15 +482,6 @@ export default function VideoExtractorPanel({
                     if (batchAbortRef.current) break;
                     updateItem(item.id, { status: 'error', error: 'Yükleme başarısız veya iptal edildi.' });
                 }
-            }
-
-            if ((alsoDownloadZip || !uploadToServer) && targets.length > 1 && batchZipEntries.length > 0) {
-                setCurrentStageLabel(`Toplu ZIP hazırlanıyor (${batchZipEntries.length} dosya)...`);
-                const titleTok = sanitizeDotToken(media?.title || 'TSI') || 'TSI';
-                const seasonTag = batchSeasons.size === 1 ? `.S${Array.from(batchSeasons)[0]}` : '';
-                const zipName = `${titleTok}${seasonTag}.TR.Audio.TSI.zip`;
-                const zipBlob = await buildZipBlob(batchZipEntries);
-                triggerLocalDownload(zipBlob, zipName);
             }
 
             if (completedInBatch > 1) {
