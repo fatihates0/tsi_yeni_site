@@ -1857,9 +1857,22 @@ export default function AdminMediaPage() {
                                                 </span>
                                             )}
                                         </div>
-                                        <p className="text-[11px] text-[#959ca3] truncate mt-0.5">
-                                            {[tracksModalItem.release_year, tracksModalItem.imdb_id].filter(Boolean).join(' • ') || 'Ses sürümlerini görüntüleyin, düzenleyin ve yeni dosyalar yükleyin'}
-                                        </p>
+                                        <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                                            <p className="text-[11px] text-[#959ca3] truncate">
+                                                {[tracksModalItem.release_year, tracksModalItem.imdb_id].filter(Boolean).join(' • ') || 'Ses sürümlerini görüntüleyin, düzenleyin ve yeni dosyalar yükleyin'}
+                                            </p>
+                                            {tracksModalItem.slug && (
+                                                <a
+                                                    href={`/${tracksModalItem.type === 'series' ? 'series' : 'movie'}/${tracksModalItem.slug}`}
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/30 text-[#38bdf8] text-[10.5px] font-semibold transition-colors shrink-0"
+                                                >
+                                                    <ExternalLink className="size-3" />
+                                                    <span>Sitede Gör</span>
+                                                </a>
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-1.5 shrink-0">
