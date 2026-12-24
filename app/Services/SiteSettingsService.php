@@ -11,6 +11,8 @@ class SiteSettingsService
 
     public const string DEFAULT_SITE_LOGO = '/assets/images/8b78a133a3b44fdd.svg';
 
+    public const string DEFAULT_SITE_FAVICON = '/favicon.ico';
+
     public const string DEFAULT_SITE_BRAND_NAME = 'TSI';
 
     public const string DEFAULT_SITE_BRAND_TAGLINE = 'TürkçeSesİndir.com';
@@ -242,6 +244,16 @@ class SiteSettingsService
     public function resolvedSiteLogo(): string
     {
         return $this->siteLogo() ?? self::DEFAULT_SITE_LOGO;
+    }
+
+    public function siteFavicon(): ?string
+    {
+        return $this->get()['site_favicon'] ?? null;
+    }
+
+    public function resolvedSiteFavicon(): string
+    {
+        return $this->siteFavicon() ?? self::DEFAULT_SITE_FAVICON;
     }
 
     /**
@@ -535,6 +547,7 @@ class SiteSettingsService
             'site_visibility_mode' => $visibilityMode,
             'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
             'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),
+            'site_favicon' => $this->normalizeSiteLogo($raw['site_favicon'] ?? null),
             'site_logo_height' => $logoHeight,
             'site_brand_name' => $brandName,
             'site_brand_tagline' => $brandTagline,

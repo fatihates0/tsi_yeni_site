@@ -129,7 +129,7 @@ const SEO_TITLE_FIELDS = [
 ];
 
 export default function AdminSettingsPage() {
-    const { notify, siteLogo, customSiteLogo, setSiteLogo, siteBrandName, siteBrandTagline, siteLogoHeight, setSiteBranding, siteVisibilityMode, setSiteVisibilityMode } = useApp();
+    const { notify, siteLogo, customSiteLogo, setSiteLogo, siteFavicon, customSiteFavicon, setSiteFavicon, siteBrandName, siteBrandTagline, siteLogoHeight, setSiteBranding, siteVisibilityMode, setSiteVisibilityMode } = useApp();
     const { hasPermission } = usePermission();
     const canEditSettings = hasPermission('settings.edit');
     const canUseSystemTools = hasPermission('settings.system_tools');
@@ -147,11 +147,14 @@ export default function AdminSettingsPage() {
     const [savingExtensions, setSavingExtensions] = useState(false);
     const [uploadingLogo, setUploadingLogo] = useState(false);
     const [resettingLogo, setResettingLogo] = useState(false);
+    const [uploadingFavicon, setUploadingFavicon] = useState(false);
+    const [resettingFavicon, setResettingFavicon] = useState(false);
     const [brandNameInput, setBrandNameInput] = useState(siteBrandName);
     const [brandTaglineInput, setBrandTaglineInput] = useState(siteBrandTagline);
     const [logoHeightInput, setLogoHeightInput] = useState(siteLogoHeight);
     const [savingBranding, setSavingBranding] = useState(false);
     const logoInputRef = useRef(null);
+    const faviconInputRef = useRef(null);
 
     // System Tools state
     const [status, setStatus] = useState(null);
@@ -219,6 +222,7 @@ export default function AdminSettingsPage() {
                     setSocialChannels(data.social_channels);
                 }
                 setSiteLogo(data.site_logo || null);
+                setSiteFavicon(data.site_favicon || null);
                 if (
                     typeof data.site_brand_name === 'string' ||
                     typeof data.site_brand_tagline === 'string' ||
@@ -285,6 +289,48 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Logo sıfırlanamadı.', 'error');
         } finally {
             setResettingLogo(false);
+        }
+    };
+
+    const handleFaviconUpload = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file || !canEditSettings || uploadingFavicon) return;
+
+        if (file.size > 512 * 1024) {
+            notify('Favicon dosyası en fazla 512 KB olabilir.', 'error');
+            if (faviconInputRef.current) faviconInputRef.current.value = '';
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('favicon', file);
+
+        setUploadingFavicon(true);
+        try {
+            const res = await api.upload('/admin/system/site-favicon', formData);
+            setSiteFavicon(res.data?.site_favicon || null);
+            notify(res.message || 'Site faviconu güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Favicon yüklenemedi.', 'error');
+        } finally {
+            setUploadingFavicon(false);
+            if (faviconInputRef.current) {
+                faviconInputRef.current.value = '';
+            }
+        }
+    };
+
+    const handleFaviconReset = async () => {
+        if (!canEditSettings || resettingFavicon || !customSiteFavicon) return;
+        setResettingFavicon(true);
+        try {
+            const res = await api.delete('/admin/system/site-favicon');
+            setSiteFavicon(res.data?.site_favicon || null);
+            notify(res.message || 'Site faviconu varsayılana döndürüldü.');
+        } catch (err) {
+            notify(err.message || 'Favicon sıfırlanamadı.', 'error');
+        } finally {
+            setResettingFavicon(false);
         }
     };
 
@@ -988,6 +1034,91 @@ export default function AdminSettingsPage() {
                                 )}
                             </div>
                         </form>
+                    </div>
+
+                    {/* Site Favicon */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Globe className="size-4 text-[#f5c518]" />
+                                    Site Faviconu
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Tarayıcı sekmesinde ve yer imlerinde görünen site ikonunu yükleyin (ICO, PNG, SVG, WebP — önerilen 32×32 veya 64×64 px, maks. 512 KB).
+                                </p>
+                            </div>
+                            <span
+                                className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                    customSiteFavicon
+                                        ? 'bg-[#f5c518]/10 border-[#f5c518]/30 text-[#f5c518]'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
+                                }`}
+                            >
+                                {customSiteFavicon ? 'Özel Favicon Aktif' : 'Varsayılan Favicon'}
+                            </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-4">
+                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] px-4 py-3 flex items-center gap-3">
+                                <div className="size-10 rounded-[10px] bg-[#1f2830] border border-[#2a343c] flex items-center justify-center shrink-0">
+                                    <img
+                                        src={siteFavicon}
+                                        alt="Aktif Favicon"
+                                        className="size-6 object-contain"
+                                    />
+                                </div>
+                                <div className="flex flex-col min-w-0">
+                                    <span className="text-[12.5px] font-semibold text-[#f9f8ff] truncate">
+                                        {brandNameInput.trim() || 'TSI'} — Sekme Önizleme
+                                    </span>
+                                    <span className="text-[11px] text-[#959ca3] font-mono truncate max-w-[200px]">
+                                        {siteFavicon}
+                                    </span>
+                                </div>
+                            </div>
+
+                            {canEditSettings && (
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                    <input
+                                        ref={faviconInputRef}
+                                        type="file"
+                                        accept=".ico,.png,.svg,.webp,.jpg,.jpeg,.gif,image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,image/webp"
+                                        onChange={handleFaviconUpload}
+                                        className="hidden"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => faviconInputRef.current?.click()}
+                                        disabled={uploadingFavicon || resettingFavicon}
+                                        className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                    >
+                                        {uploadingFavicon ? (
+                                            <Loader2 className="size-4 animate-spin" />
+                                        ) : (
+                                            <Upload className="size-4" />
+                                        )}
+                                        {uploadingFavicon ? 'Yükleniyor...' : 'Favicon Yükle'}
+                                    </button>
+
+                                    {customSiteFavicon && (
+                                        <button
+                                            type="button"
+                                            onClick={handleFaviconReset}
+                                            disabled={uploadingFavicon || resettingFavicon}
+                                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d5dbe0] font-semibold text-[13px] px-4 py-2.5 rounded-[12px] flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                                        >
+                                            {resettingFavicon ? (
+                                                <Loader2 className="size-4 animate-spin" />
+                                            ) : (
+                                                <RotateCcw className="size-4" />
+                                            )}
+                                            {resettingFavicon ? 'Sıfırlanıyor...' : 'Varsayılana Sıfırla'}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </div>
 
                     {/* Görünüm & Ana Sayfa */}

@@ -3,6 +3,7 @@ import { api, getRecentApiError } from '../lib/api';
 
 const AppContext = createContext(null);
 export const DEFAULT_SITE_LOGO = '/assets/images/8b78a133a3b44fdd.svg';
+export const DEFAULT_SITE_FAVICON = '/favicon.ico';
 export const DEFAULT_SITE_BRAND_NAME = 'TSI';
 export const DEFAULT_SITE_BRAND_TAGLINE = 'TürkçeSesİndir.com';
 export const DEFAULT_SITE_LOGO_HEIGHT = 32;
@@ -41,6 +42,12 @@ function readInitialAuth() {
 function readInitialSiteLogo() {
     if (typeof window === 'undefined') return null;
     const val = window.__SITE_LOGO__;
+    return typeof val === 'string' && val.trim() ? val.trim() : null;
+}
+
+function readInitialSiteFavicon() {
+    if (typeof window === 'undefined') return null;
+    const val = window.__SITE_FAVICON__;
     return typeof val === 'string' && val.trim() ? val.trim() : null;
 }
 
@@ -85,6 +92,7 @@ export function AppProvider({ children }) {
     const [user, setUser] = useState(initialAuth.user);
     const [authLoading, setAuthLoading] = useState(!initialAuth.hasInitial);
     const [customSiteLogo, setCustomSiteLogo] = useState(readInitialSiteLogo);
+    const [customSiteFavicon, setCustomSiteFavicon] = useState(readInitialSiteFavicon);
     const [siteBrandName, setSiteBrandNameState] = useState(initialBranding.brandName);
     const [siteBrandTagline, setSiteBrandTaglineState] = useState(initialBranding.brandTagline);
     const [siteLogoHeight, setSiteLogoHeightState] = useState(initialBranding.logoHeight);
@@ -196,6 +204,26 @@ export function AppProvider({ children }) {
         }
     }, []);
 
+    const setSiteFavicon = useCallback((faviconUrl) => {
+        const normalized = typeof faviconUrl === 'string' && faviconUrl.trim() ? faviconUrl.trim() : null;
+        setCustomSiteFavicon(normalized);
+        if (typeof window !== 'undefined') {
+            window.__SITE_FAVICON__ = normalized;
+            const resolved = normalized || DEFAULT_SITE_FAVICON;
+            const links = document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]');
+            if (links.length > 0) {
+                links.forEach((link) => {
+                    link.setAttribute('href', resolved);
+                });
+            } else {
+                const link = document.createElement('link');
+                link.rel = 'icon';
+                link.href = resolved;
+                document.head.appendChild(link);
+            }
+        }
+    }, []);
+
     const setSiteBranding = useCallback(({ brandName, brandTagline, logoHeight }) => {
         const nextName = typeof brandName === 'string' ? brandName.trim() : '';
         const nextTagline = typeof brandTagline === 'string' ? brandTagline.trim() : '';
@@ -216,6 +244,7 @@ export function AppProvider({ children }) {
     }, []);
 
     const siteLogo = customSiteLogo || DEFAULT_SITE_LOGO;
+    const siteFavicon = customSiteFavicon || DEFAULT_SITE_FAVICON;
 
     const contextValue = useMemo(
         () => ({
@@ -225,6 +254,9 @@ export function AppProvider({ children }) {
             siteLogo,
             customSiteLogo,
             setSiteLogo,
+            siteFavicon,
+            customSiteFavicon,
+            setSiteFavicon,
             siteBrandName,
             siteBrandTagline,
             siteLogoHeight,
@@ -248,6 +280,9 @@ export function AppProvider({ children }) {
             siteLogo,
             customSiteLogo,
             setSiteLogo,
+            siteFavicon,
+            customSiteFavicon,
+            setSiteFavicon,
             siteBrandName,
             siteBrandTagline,
             siteLogoHeight,

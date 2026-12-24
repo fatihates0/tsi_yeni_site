@@ -260,6 +260,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/system/site-settings', [AdminController::class, 'updateSiteSettings'])->middleware('permission:settings.edit');
     Route::post('/system/site-logo', [AdminController::class, 'uploadSiteLogo'])->middleware('permission:settings.edit');
     Route::delete('/system/site-logo', [AdminController::class, 'resetSiteLogo'])->middleware('permission:settings.edit');
+    Route::post('/system/site-favicon', [AdminController::class, 'uploadSiteFavicon'])->middleware('permission:settings.edit');
+    Route::delete('/system/site-favicon', [AdminController::class, 'resetSiteFavicon'])->middleware('permission:settings.edit');
 
     Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex'])->middleware('permission:sources.view');
     Route::post('/audio-sources', [AdminController::class, 'audioSourceStore'])->middleware('permission:sources.create');

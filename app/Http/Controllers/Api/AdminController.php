@@ -3396,4 +3396,70 @@ class AdminController extends Controller
             'data' => $next,
         ]);
     }
+
+    public function uploadSiteFavicon(Request $request, SiteSettingsService $siteSettings): JsonResponse
+    {
+        $request->validate([
+            'favicon' => ['required', 'file', 'mimes:ico,png,svg,webp,jpg,jpeg,gif', 'max:512'],
+        ]);
+
+        $file = $request->file('favicon');
+        if (strtolower((string) $file->getClientOriginalExtension()) === 'svg') {
+            $svgContent = (string) file_get_contents($file->getRealPath());
+            if (preg_match('/<script\b|javascript:|on[a-z]+\s*=/i', $svgContent) === 1) {
+                return response()->json([
+                    'message' => 'Güvenlik nedeniyle betik içeren SVG dosyaları yüklenemez.',
+                ], 422);
+            }
+        }
+
+        $oldFaviconUrl = $siteSettings->siteFavicon();
+        if ($oldFaviconUrl && str_starts_with($oldFaviconUrl, '/storage/branding/')) {
+            $oldPath = substr($oldFaviconUrl, strlen('/storage/'));
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $path = $file->store('branding', 'public');
+        $newFaviconUrl = '/storage/'.$path;
+        $next = $siteSettings->update(['site_favicon' => $newFaviconUrl]);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.settings.favicon_updated',
+            module: 'settings',
+            oldValues: ['site_favicon' => $oldFaviconUrl],
+            newValues: ['site_favicon' => $newFaviconUrl],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => 'Site faviconu güncellendi.',
+            'data' => $next,
+        ]);
+    }
+
+    public function resetSiteFavicon(Request $request, SiteSettingsService $siteSettings): JsonResponse
+    {
+        $oldFaviconUrl = $siteSettings->siteFavicon();
+        if ($oldFaviconUrl && str_starts_with($oldFaviconUrl, '/storage/branding/')) {
+            $oldPath = substr($oldFaviconUrl, strlen('/storage/'));
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        $next = $siteSettings->update(['site_favicon' => null]);
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.settings.favicon_reset',
+            module: 'settings',
+            oldValues: ['site_favicon' => $oldFaviconUrl],
+            newValues: ['site_favicon' => null],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => 'Site faviconu varsayılana döndürüldü.',
+            'data' => $next,
+        ]);
+    }
 }

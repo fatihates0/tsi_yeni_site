@@ -209,6 +209,8 @@ class SeoController extends Controller
             'visibilityMode' => $visibilityMode,
             'seoSettings' => $exposeSeoSettings ? $allSettings['seo_settings'] : null,
             'siteLogo' => $allSettings['site_logo'],
+            'siteFavicon' => $allSettings['site_favicon'],
+            'resolvedFavicon' => $siteSettings->resolvedSiteFavicon(),
             'siteBranding' => [
                 'brand_name' => $allSettings['site_brand_name'],
                 'brand_tagline' => $allSettings['site_brand_tagline'],

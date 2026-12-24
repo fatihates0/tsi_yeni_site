@@ -140,4 +140,55 @@ class SiteLogoSettingsTest extends TestCase
             ->assertJsonPath('data.site_brand_name', '')
             ->assertJsonPath('data.site_brand_tagline', '');
     }
+
+    public function test_admin_can_upload_serve_and_reset_site_favicon(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $first = UploadedFile::fake()->image('favicon1.png', 32, 32);
+
+        $uploadRes = $this->actingAs($admin)->postJson('/api/admin/system/site-favicon', [
+            'favicon' => $first,
+        ]);
+
+        $uploadRes->assertOk();
+        $firstUrl = $uploadRes->json('data.site_favicon');
+        $this->assertNotNull($firstUrl);
+        $this->assertStringStartsWith('/storage/branding/', $firstUrl);
+
+        $firstRelPath = substr($firstUrl, strlen('/storage/'));
+        Storage::disk('public')->assertExists($firstRelPath);
+
+        $this->get($firstUrl)->assertOk();
+        $this->get('/')->assertSee($firstUrl, false);
+
+        $resetRes = $this->actingAs($admin)->deleteJson('/api/admin/system/site-favicon');
+        $resetRes->assertOk()->assertJsonPath('data.site_favicon', null);
+        Storage::disk('public')->assertMissing($firstRelPath);
+    }
+
+    public function test_malicious_svg_favicon_is_rejected_and_non_admin_is_forbidden(): void
+    {
+        Storage::fake('local');
+        Storage::fake('public');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $badSvg = UploadedFile::fake()->createWithContent(
+            'evil.svg',
+            '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'
+        );
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/system/site-favicon', ['favicon' => $badSvg])
+            ->assertStatus(422);
+
+        $member = User::factory()->create(['role' => 'member']);
+        $valid = UploadedFile::fake()->image('fav.png', 32, 32);
+
+        $this->actingAs($member)
+            ->postJson('/api/admin/system/site-favicon', ['favicon' => $valid])
+            ->assertStatus(403);
+    }
 }

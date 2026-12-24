@@ -22,6 +22,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="theme-color" content="#0e1518">
+    <link rel="icon" href="{{ $resolvedFavicon ?? '/favicon.ico' }}">
+    <link rel="shortcut icon" href="{{ $resolvedFavicon ?? '/favicon.ico' }}">
     <title>{{ $seo['title'] }}</title>
     @if(!empty($seo['description']))
         <meta name="description" content="{{ $seo['description'] }}">
@@ -78,6 +80,7 @@
         window.__SITE_VISIBILITY_MODE__ = @json($visibilityMode ?? 'public');
         window.__SEO_SETTINGS__ = @json($seoSettings ?? null);
         window.__SITE_LOGO__ = @json($siteLogo ?? null);
+        window.__SITE_FAVICON__ = @json($siteFavicon ?? null);
         window.__SITE_BRANDING__ = @json($siteBranding ?? null);
     </script>
     @viteReactRefresh
