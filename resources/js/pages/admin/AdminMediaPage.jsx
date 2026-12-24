@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film } from 'lucide-react';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
+import { collectFilesFromDataTransfer, isExtractableVideoFile } from '../../lib/video/fileCollector';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
@@ -20,7 +21,6 @@ const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
 ];
 
 const DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'vtt'];
-const VIDEO_EXTRACT_EXTENSIONS = ['mkv', 'mp4', 'm4v', 'mov'];
 
 const SOURCE_RELEASE_OPTIONS = [
     'BluRay',
@@ -330,7 +330,7 @@ export default function AdminMediaPage() {
     const [uploadingSubtitleTrackId, setUploadingSubtitleTrackId] = useState(null);
     const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
     const [uploadMode, setUploadMode] = useState('direct'); // 'direct' | 'video'
-    const [pendingVideoFile, setPendingVideoFile] = useState(null);
+    const [pendingVideoEntries, setPendingVideoEntries] = useState(null);
 
     useEffect(() => {
         if (adminTaxonomyCache.allowedExtensions && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
@@ -879,7 +879,7 @@ export default function AdminMediaPage() {
         setTrackSeasonFilter('all');
         setLoadingTracksModal(false);
         setUploadMode('direct');
-        setPendingVideoFile(null);
+        setPendingVideoEntries(null);
         setTracksModalItem(null);
     };
 
@@ -887,31 +887,24 @@ export default function AdminMediaPage() {
     useEscapeKey(Boolean(tracksModalItem), closeTracksModal);
     useEscapeKey(Boolean(deleteConfirm), () => !deletingSingleMedia && !bulkDeletingMedia && setDeleteConfirm(null));
 
-    const handleDirectFilesAdded = (fileList) => {
-        const picked = Array.from(fileList || []);
-        if (picked.length === 0) return;
+    const handleDirectEntriesAdded = (entries) => {
+        if (!entries || entries.length === 0) return;
 
-        const isVideoFile = (f) => {
-            const ext = f.name.split('.').pop()?.toLowerCase() || '';
-            return VIDEO_EXTRACT_EXTENSIONS.includes(ext);
-        };
+        const videoEntries = entries.filter((item) => isExtractableVideoFile(item.file));
+        const otherFiles = entries.filter((item) => !isExtractableVideoFile(item.file)).map((item) => item.file);
 
-        const videoFiles = picked.filter(isVideoFile);
-        const otherFiles = picked.filter((f) => !isVideoFile(f));
-
-        if (videoFiles.length > 0) {
+        if (videoEntries.length > 0) {
             if (otherFiles.length > 0) {
                 setSelectedFiles((prev) => [...prev, ...otherFiles]);
             }
-            if (videoFiles.length > 1) {
-                notify('Tek seferde bir video dosyası analiz edilebilir; ilk video seçildi.');
-            }
-            setPendingVideoFile(videoFiles[0]);
+            setPendingVideoEntries(videoEntries);
             setUploadMode('video');
             return;
         }
 
-        setSelectedFiles((prev) => [...prev, ...picked]);
+        if (otherFiles.length > 0) {
+            setSelectedFiles((prev) => [...prev, ...otherFiles]);
+        }
     };
 
     const handleAddTrack = async (e) => {
@@ -2582,8 +2575,8 @@ export default function AdminMediaPage() {
                                             isSeries={isSeries}
                                             sourceReleaseOptions={SOURCE_RELEASE_OPTIONS}
                                             subtitleExtensions={subtitleExtensions}
-                                            initialVideoFile={pendingVideoFile}
-                                            onConsumedInitialVideoFile={() => setPendingVideoFile(null)}
+                                            initialVideoEntries={pendingVideoEntries}
+                                            onConsumedInitialVideos={() => setPendingVideoEntries(null)}
                                             uploadingTracks={uploadingTracks}
                                             uploadProgress={uploadProgress}
                                             uploadStats={uploadStats}
@@ -2640,11 +2633,12 @@ export default function AdminMediaPage() {
                                                 setIsDraggingFiles(false);
                                             }
                                         }}
-                                        onDrop={(e) => {
+                                        onDrop={async (e) => {
                                             e.preventDefault();
                                             e.stopPropagation();
                                             setIsDraggingFiles(false);
-                                            handleDirectFilesAdded(e.dataTransfer?.files);
+                                            const collected = await collectFilesFromDataTransfer(e.dataTransfer);
+                                            handleDirectEntriesAdded(collected);
                                         }}
                                         className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${isDraggingFiles
                                                 ? 'border-[#f5c518] bg-[#f5c518]/10'
@@ -2669,7 +2663,11 @@ export default function AdminMediaPage() {
                                             multiple
                                             accept={uploadExtensions.map((ext) => `.${ext}`).join(',')}
                                             onChange={(e) => {
-                                                handleDirectFilesAdded(e.target.files);
+                                                const picked = Array.from(e.target.files || []).map((file) => ({
+                                                    file,
+                                                    relativePath: file.webkitRelativePath || file.name,
+                                                }));
+                                                handleDirectEntriesAdded(picked);
                                                 e.target.value = '';
                                             }}
                                             className="hidden"

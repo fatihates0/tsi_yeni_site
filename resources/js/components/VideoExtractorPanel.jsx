@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Film,
+    FolderOpen,
     Loader2,
-    Upload,
     X,
     CheckCircle2,
     AlertTriangle,
@@ -10,6 +10,8 @@ import {
     Subtitles,
     ShieldCheck,
     FileAudio,
+    Trash2,
+    Play,
 } from 'lucide-react';
 import { VideoExtractorClient } from '../lib/video/videoExtractorClient';
 import {
@@ -17,13 +19,17 @@ import {
     buildTsiSubtitleFileName,
     formatLanguageBadge,
     isTurkishLanguage,
-    parseEpisodeFromFileName,
     suggestAudioTrackSelection,
     suggestSubtitleSelections,
 } from '../lib/video/trackClassifier';
 import { classifySubtitles } from '../lib/video/subtitleFormatter';
-
-const VIDEO_EXTENSIONS = ['mkv', 'mp4', 'm4v', 'mov'];
+import {
+    collectFilesFromDataTransfer,
+    isExtractableVideoFile,
+    parseEpisodeFromPath,
+    sortCollectedFiles,
+    VIDEO_EXTRACT_EXTENSIONS,
+} from '../lib/video/fileCollector';
 
 function formatDuration(sec) {
     if (!sec || !Number.isFinite(sec)) return '-';
@@ -42,13 +48,33 @@ function formatBytes(bytes) {
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+let itemUid = 0;
+
+function createQueueItem({ file, relativePath }, isSeries) {
+    const ep = isSeries ? parseEpisodeFromPath(file.name, relativePath) : { seasonNumber: '', episodeNumber: '' };
+    return {
+        id: `vid_${++itemUid}`,
+        file,
+        relativePath: relativePath || file.name,
+        status: 'pending', // 'pending' | 'analyzing' | 'ready' | 'needs_choice' | 'extracting' | 'uploading' | 'done' | 'error'
+        error: '',
+        analysis: null,
+        selectedAudioNum: null,
+        audioHintStatus: '',
+        subtitleChoices: new Map(),
+        manualSubOverrides: new Set(),
+        seasonNumber: ep.seasonNumber,
+        episodeNumber: ep.episodeNumber,
+    };
+}
+
 export default function VideoExtractorPanel({
     media,
     isSeries,
     sourceReleaseOptions = [],
     subtitleExtensions = ['srt', 'ass', 'ssa', 'vtt'],
-    initialVideoFile = null,
-    onConsumedInitialVideoFile,
+    initialVideoEntries = null,
+    onConsumedInitialVideos,
     uploadingTracks,
     uploadProgress,
     uploadStats,
@@ -58,41 +84,28 @@ export default function VideoExtractorPanel({
     notify,
 }) {
     const clientRef = useRef(null);
-    const [videoFile, setVideoFile] = useState(null);
+    const batchAbortRef = useRef(false);
+    const folderInputRef = useRef(null);
+
+    const [queue, setQueue] = useState([]);
+    const [activeItemId, setActiveItemId] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
 
-    const [analyzing, setAnalyzing] = useState(false);
-    const [analyzeProgress, setAnalyzeProgress] = useState({ percent: 0, stage: '' });
-    const [analysis, setAnalysis] = useState(null);
-    const [analyzeError, setAnalyzeError] = useState('');
-
-    const [selectedAudioNum, setSelectedAudioNum] = useState(null);
-    const [audioHintStatus, setAudioHintStatus] = useState('');
-    const [subtitleChoices, setSubtitleChoices] = useState(() => new Map()); // trackNumber -> 'full' | 'forced'
-    const [manualSubOverrides, setManualSubOverrides] = useState(() => new Set());
-
-    const [seasonNumber, setSeasonNumber] = useState('');
-    const [episodeNumber, setEpisodeNumber] = useState('');
     const [sourceRelease, setSourceRelease] = useState('');
     const [edition, setEdition] = useState('');
 
-    const [extracting, setExtracting] = useState(false);
+    const [batchRunning, setBatchRunning] = useState(false);
+    const [currentStageLabel, setCurrentStageLabel] = useState('');
     const [extractProgress, setExtractProgress] = useState({ percent: 0, processedBytes: 0, totalBytes: 0 });
+    const [preScanning, setPreScanning] = useState(false);
 
     useEffect(() => {
         return () => {
+            batchAbortRef.current = true;
             clientRef.current?.terminate();
             clientRef.current = null;
         };
     }, []);
-
-    useEffect(() => {
-        if (initialVideoFile) {
-            handlePickVideo(initialVideoFile);
-            onConsumedInitialVideoFile?.();
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [initialVideoFile]);
 
     const getClient = () => {
         if (!clientRef.current) {
@@ -101,498 +114,641 @@ export default function VideoExtractorPanel({
         return clientRef.current;
     };
 
-    const resetVideoState = () => {
-        clientRef.current?.cancel();
-        setVideoFile(null);
-        setAnalyzing(false);
-        setAnalyzeProgress({ percent: 0, stage: '' });
-        setAnalysis(null);
-        setAnalyzeError('');
-        setSelectedAudioNum(null);
-        setAudioHintStatus('');
-        setSubtitleChoices(new Map());
-        setManualSubOverrides(new Set());
-        setExtracting(false);
-        setExtractProgress({ percent: 0, processedBytes: 0, totalBytes: 0 });
+    const updateItem = (id, updater) => {
+        setQueue((prev) => prev.map((it) => (it.id === id ? (typeof updater === 'function' ? updater(it) : { ...it, ...updater }) : it)));
     };
 
-    const handlePickVideo = async (file) => {
-        if (!file) return;
-        const ext = file.name.split('.').pop()?.toLowerCase() || '';
-        if (!VIDEO_EXTENSIONS.includes(ext)) {
-            notify(`Desteklenmeyen video uzantısı (.${ext}). Desteklenenler: ${VIDEO_EXTENSIONS.map((e) => `.${e}`).join(', ')}`, 'error');
+    const analyzeSingleItem = async (item) => {
+        updateItem(item.id, { status: 'analyzing', error: '' });
+        try {
+            const res = await getClient().analyze(item.file);
+            const audioSuggestion = suggestAudioTrackSelection(res.audioTracks);
+            const subChoices = suggestSubtitleSelections(res.subtitleTracks);
+            const hasAudio = audioSuggestion.selectedTrackNumber !== null;
+            const missingEp = isSeries && (!item.seasonNumber || !item.episodeNumber);
+
+            updateItem(item.id, {
+                analysis: res,
+                selectedAudioNum: audioSuggestion.selectedTrackNumber,
+                audioHintStatus: audioSuggestion.status,
+                subtitleChoices: subChoices,
+                manualSubOverrides: new Set(),
+                status: hasAudio && !missingEp ? 'ready' : 'needs_choice',
+            });
+        } catch (err) {
+            if (err?.name === 'AbortError') {
+                updateItem(item.id, { status: 'pending' });
+                throw err;
+            }
+            updateItem(item.id, {
+                status: 'error',
+                error: err?.message || 'Video analiz edilemedi.',
+            });
+        }
+    };
+
+    const enqueueEntries = async (entries) => {
+        const videoEntries = sortCollectedFiles(entries.filter((e) => isExtractableVideoFile(e.file)));
+        if (videoEntries.length === 0) {
+            notify(`Desteklenen video dosyası bulunamadı (${VIDEO_EXTRACT_EXTENSIONS.map((e) => `.${e}`).join(', ')}).`, 'error');
             return;
         }
 
-        setVideoFile(file);
-        setAnalysis(null);
-        setAnalyzeError('');
-        setAnalyzing(true);
-        setAnalyzeProgress({ percent: 5, stage: 'Video başlığı okunuyor...' });
+        const newItems = videoEntries.map((e) => createQueueItem(e, isSeries));
+        setQueue((prev) => [...prev, ...newItems]);
+        setActiveItemId((prevId) => prevId || newItems[0].id);
 
-        if (isSeries) {
-            const ep = parseEpisodeFromFileName(file.name);
-            if (ep.seasonNumber) setSeasonNumber(ep.seasonNumber);
-            if (ep.episodeNumber) setEpisodeNumber(ep.episodeNumber);
-        }
-
+        // Sequentially pre-scan headers in the background (reads only metadata, <100ms/file)
+        setPreScanning(true);
         try {
-            const res = await getClient().analyze(file, (p) => {
-                setAnalyzeProgress({ percent: p.percent || 0, stage: p.stage || 'Analiz ediliyor...' });
-            });
-            setAnalysis(res);
-
-            const audioSuggestion = suggestAudioTrackSelection(res.audioTracks);
-            setSelectedAudioNum(audioSuggestion.selectedTrackNumber);
-            setAudioHintStatus(audioSuggestion.status);
-
-            setSubtitleChoices(suggestSubtitleSelections(res.subtitleTracks));
-            setManualSubOverrides(new Set());
-        } catch (err) {
-            if (err?.name === 'AbortError') {
-                notify('Video analizi iptal edildi.');
-                setVideoFile(null);
-            } else {
-                const msg = err?.message || 'Video dosyası tarayıcıda analiz edilemedi.';
-                setAnalyzeError(msg);
-                notify(msg, 'error');
+            for (const item of newItems) {
+                if (batchAbortRef.current) break;
+                await analyzeSingleItem(item);
             }
+        } catch {
+            // Cancelled
         } finally {
-            setAnalyzing(false);
+            setPreScanning(false);
         }
     };
 
-    const selectedAudioTrack = useMemo(
-        () => analysis?.audioTracks?.find((t) => t.trackNumber === selectedAudioNum) || null,
-        [analysis, selectedAudioNum]
+    useEffect(() => {
+        if (initialVideoEntries && initialVideoEntries.length > 0) {
+            batchAbortRef.current = false;
+            enqueueEntries(initialVideoEntries);
+            onConsumedInitialVideos?.();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [initialVideoEntries]);
+
+    const handleDrop = async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setIsDragging(false);
+        if (batchRunning) return;
+        const collected = await collectFilesFromDataTransfer(e.dataTransfer);
+        if (collected.length > 0) {
+            batchAbortRef.current = false;
+            enqueueEntries(collected);
+        }
+    };
+
+    const handleFileInput = (fileList) => {
+        const files = Array.from(fileList || []);
+        if (files.length === 0) return;
+        batchAbortRef.current = false;
+        enqueueEntries(files.map((file) => ({ file, relativePath: file.webkitRelativePath || file.name })));
+    };
+
+    const activeItem = useMemo(
+        () => queue.find((it) => it.id === activeItemId) || queue[0] || null,
+        [queue, activeItemId]
     );
 
-    const detectedFps = analysis?.video?.fps || '23.976 FPS';
+    const selectedAudioTrack = useMemo(
+        () => activeItem?.analysis?.audioTracks?.find((t) => t.trackNumber === activeItem.selectedAudioNum) || null,
+        [activeItem]
+    );
 
     const previewAudioFileName = useMemo(() => {
-        if (!selectedAudioTrack) return '';
+        if (!activeItem || !selectedAudioTrack) return '';
         return buildTsiAudioFileName({
             media,
-            seasonNumber,
-            episodeNumber,
+            seasonNumber: activeItem.seasonNumber,
+            episodeNumber: activeItem.episodeNumber,
             bitrate: selectedAudioTrack.bitrateBps ? `${Math.round(selectedAudioTrack.bitrateBps / 1000)} kbps` : selectedAudioTrack.bitrate,
-            fps: detectedFps,
+            fps: activeItem.analysis?.video?.fps || '23.976 FPS',
             channels: selectedAudioTrack.channels,
             codec: selectedAudioTrack.codec,
             sourceRelease,
             edition,
             ext: selectedAudioTrack.ext,
         });
-    }, [selectedAudioTrack, media, seasonNumber, episodeNumber, detectedFps, sourceRelease, edition]);
+    }, [activeItem, selectedAudioTrack, media, sourceRelease, edition]);
 
     const previewSubtitleNames = useMemo(() => {
-        if (!analysis || !previewAudioFileName) return [];
+        if (!activeItem?.analysis || !previewAudioFileName) return [];
         const list = [];
-        for (const sub of analysis.subtitleTracks) {
-            const mode = subtitleChoices.get(sub.trackNumber);
+        for (const sub of activeItem.analysis.subtitleTracks) {
+            const mode = activeItem.subtitleChoices.get(sub.trackNumber);
             if (!mode) continue;
             list.push({
                 trackNumber: sub.trackNumber,
-                mode,
                 fileName: buildTsiSubtitleFileName({
                     audioFileName: previewAudioFileName,
                     media,
-                    seasonNumber,
-                    episodeNumber,
+                    seasonNumber: activeItem.seasonNumber,
+                    episodeNumber: activeItem.episodeNumber,
                     subtitleExt: sub.format,
                     isForced: mode === 'forced',
                 }),
             });
         }
         return list;
-    }, [analysis, subtitleChoices, previewAudioFileName, media, seasonNumber, episodeNumber]);
+    }, [activeItem, previewAudioFileName, media]);
 
-    const handleSubtitleModeChange = (trackNumber, mode) => {
-        setManualSubOverrides((prev) => new Set(prev).add(trackNumber));
-        setSubtitleChoices((prev) => {
-            const next = new Map(prev);
-            if (!mode) next.delete(trackNumber);
-            else next.set(trackNumber, mode);
+    const handleSelectAudio = (itemId, trackNum) => {
+        updateItem(itemId, (it) => {
+            const missingEp = isSeries && (!it.seasonNumber || !it.episodeNumber);
+            return {
+                ...it,
+                selectedAudioNum: trackNum,
+                status: trackNum && !missingEp ? 'ready' : 'needs_choice',
+            };
+        });
+    };
+
+    const handleUpdateEpisodeField = (itemId, field, value) => {
+        updateItem(itemId, (it) => {
+            const next = { ...it, [field]: value };
+            const missingEp = isSeries && (!next.seasonNumber || !next.episodeNumber);
+            if (it.analysis) {
+                next.status = next.selectedAudioNum && !missingEp ? 'ready' : 'needs_choice';
+            }
             return next;
         });
     };
 
-    const handleExtractAndUpload = async () => {
-        if (!analysis || !selectedAudioTrack) {
-            notify('Lütfen çıkarılacak ses parçasını seçin.', 'error');
-            return;
-        }
-        if (isSeries && (!seasonNumber || !episodeNumber)) {
-            notify('Dizi/belgesel içerikleri için lütfen sezon ve bölüm numarası girin.', 'error');
+    const handleSubtitleModeChange = (itemId, trackNumber, mode) => {
+        updateItem(itemId, (it) => {
+            const nextChoices = new Map(it.subtitleChoices);
+            if (!mode) nextChoices.delete(trackNumber);
+            else nextChoices.set(trackNumber, mode);
+            const nextOverrides = new Set(it.manualSubOverrides);
+            nextOverrides.add(trackNumber);
+            return { ...it, subtitleChoices: nextChoices, manualSubOverrides: nextOverrides };
+        });
+    };
+
+    const processableItems = useMemo(
+        () => queue.filter((it) => it.status !== 'done' && it.status !== 'error'),
+        [queue]
+    );
+
+    const readyCount = useMemo(
+        () => queue.filter((it) => it.status === 'ready').length,
+        [queue]
+    );
+
+    const doneCount = useMemo(
+        () => queue.filter((it) => it.status === 'done').length,
+        [queue]
+    );
+
+    const handleRunBatch = async () => {
+        const targets = queue.filter((it) => it.status === 'ready' || it.status === 'pending' || it.status === 'needs_choice');
+        if (targets.length === 0) return;
+
+        // Check if any item is missing required audio selection or episode code
+        const invalid = targets.find((it) => it.analysis && (!it.selectedAudioNum || (isSeries && (!it.seasonNumber || !it.episodeNumber))));
+        if (invalid) {
+            setActiveItemId(invalid.id);
+            notify(
+                !invalid.selectedAudioNum
+                    ? `"${invalid.file.name}" için lütfen ses parçası seçin.`
+                    : `"${invalid.file.name}" için sezon ve bölüm numarası girin.`,
+                'error'
+            );
             return;
         }
 
-        const subTrackNums = Array.from(subtitleChoices.keys());
-        setExtracting(true);
-        setExtractProgress({ percent: 0, processedBytes: 0, totalBytes: videoFile?.size || 0 });
+        batchAbortRef.current = false;
+        setBatchRunning(true);
+        let completedInBatch = 0;
 
         try {
-            const extracted = await getClient().extract([selectedAudioTrack.trackNumber], subTrackNums, (p) => {
-                setExtractProgress({
-                    percent: p.percent || 0,
-                    processedBytes: p.processedBytes || 0,
-                    totalBytes: p.totalBytes || videoFile?.size || 0,
-                });
-            });
+            for (let i = 0; i < targets.length; i++) {
+                if (batchAbortRef.current) break;
+                const item = targets[i];
+                setActiveItemId(item.id);
+                const prefix = targets.length > 1 ? `[${i + 1}/${targets.length}] ` : '';
 
-            const extAudio = extracted.audio[0];
-            if (!extAudio || !extAudio.blob || extAudio.blob.size === 0) {
-                throw new Error('Seçilen ses parçası çıkarılamadı (boş veri).');
-            }
+                // Ensure worker has this exact file analyzed
+                setCurrentStageLabel(`${prefix}${item.file.name} hazırlanıyor...`);
+                const analysis = await getClient().analyze(item.file);
+                if (batchAbortRef.current) break;
 
-            const finalAudioName = buildTsiAudioFileName({
-                media,
-                seasonNumber,
-                episodeNumber,
-                bitrate: extAudio.bitrateBps ? `${Math.round(extAudio.bitrateBps / 1000)} kbps` : selectedAudioTrack.bitrate,
-                fps: detectedFps,
-                channels: selectedAudioTrack.channels,
-                codec: selectedAudioTrack.codec,
-                sourceRelease,
-                edition,
-                ext: extAudio.ext,
-            });
-
-            const filesToUpload = [new File([extAudio.blob], finalAudioName, { type: 'application/octet-stream' })];
-
-            // Re-evaluate heuristic subtitle classification using actual extracted cueCount if user didn't override
-            const subTrackMetaMap = new Map(analysis.subtitleTracks.map((t) => [t.trackNumber, t]));
-            const extractedWithMeta = extracted.subtitles.map((s) => {
-                const orig = subTrackMetaMap.get(s.trackNumber) || {};
-                return { ...orig, cueCount: s.cueCount, byteSize: s.blob.size };
-            });
-            const reclassified = classifySubtitles(extractedWithMeta, analysis.durationSec);
-            const reclassifiedMap = new Map(reclassified.map((t) => [t.trackNumber, t]));
-
-            for (const extSub of extracted.subtitles) {
-                if (!extSub.blob || extSub.blob.size === 0) continue;
-                let chosenMode = subtitleChoices.get(extSub.trackNumber) || 'full';
-                const origMeta = subTrackMetaMap.get(extSub.trackNumber);
-                const reMeta = reclassifiedMap.get(extSub.trackNumber);
-                if (!manualSubOverrides.has(extSub.trackNumber) && origMeta?.classificationSource === 'default' && reMeta?.subtitleType) {
-                    chosenMode = reMeta.subtitleType;
+                const audioTrackNum = item.selectedAudioNum ?? suggestAudioTrackSelection(analysis.audioTracks).selectedTrackNumber;
+                const audioMeta = analysis.audioTracks.find((t) => t.trackNumber === audioTrackNum);
+                if (!audioMeta) {
+                    updateItem(item.id, { status: 'error', error: 'Ses parçası seçilmediği için atlandı.' });
+                    continue;
+                }
+                if (isSeries && (!item.seasonNumber || !item.episodeNumber)) {
+                    updateItem(item.id, { status: 'error', error: 'Sezon/bölüm numarası eksik.' });
+                    continue;
                 }
 
-                const subFileName = buildTsiSubtitleFileName({
-                    audioFileName: finalAudioName,
-                    media,
-                    seasonNumber,
-                    episodeNumber,
-                    subtitleExt: extSub.format,
-                    isForced: chosenMode === 'forced',
+                const detectedFps = analysis.video?.fps || '23.976 FPS';
+                const subNums = Array.from(item.subtitleChoices.keys());
+
+                updateItem(item.id, { status: 'extracting' });
+                setCurrentStageLabel(`${prefix}Tarayıcıda çıkarılıyor: ${item.file.name}`);
+                setExtractProgress({ percent: 0, processedBytes: 0, totalBytes: item.file.size });
+
+                const extracted = await getClient().extract([audioTrackNum], subNums, (p) => {
+                    setExtractProgress({
+                        percent: p.percent || 0,
+                        processedBytes: p.processedBytes || 0,
+                        totalBytes: p.totalBytes || item.file.size,
+                    });
                 });
-                filesToUpload.push(new File([extSub.blob], subFileName, { type: 'text/plain;charset=utf-8' }));
+
+                if (batchAbortRef.current) break;
+
+                const extAudio = extracted.audio[0];
+                if (!extAudio || !extAudio.blob || extAudio.blob.size === 0) {
+                    updateItem(item.id, { status: 'error', error: 'Ses parçası çıkarılamadı (boş veri).' });
+                    continue;
+                }
+
+                const finalAudioName = buildTsiAudioFileName({
+                    media,
+                    seasonNumber: item.seasonNumber,
+                    episodeNumber: item.episodeNumber,
+                    bitrate: extAudio.bitrateBps ? `${Math.round(extAudio.bitrateBps / 1000)} kbps` : audioMeta.bitrate,
+                    fps: detectedFps,
+                    channels: audioMeta.channels,
+                    codec: audioMeta.codec,
+                    sourceRelease,
+                    edition,
+                    ext: audioMeta.ext,
+                });
+
+                const filesToUpload = [new File([extAudio.blob], finalAudioName, { type: 'application/octet-stream' })];
+
+                const subTrackMetaMap = new Map(analysis.subtitleTracks.map((t) => [t.trackNumber, t]));
+                const extractedWithMeta = extracted.subtitles.map((s) => ({
+                    ...(subTrackMetaMap.get(s.trackNumber) || {}),
+                    cueCount: s.cueCount,
+                    byteSize: s.blob.size,
+                }));
+                const reclassifiedMap = new Map(classifySubtitles(extractedWithMeta, analysis.durationSec).map((t) => [t.trackNumber, t]));
+
+                for (const extSub of extracted.subtitles) {
+                    if (!extSub.blob || extSub.blob.size === 0) continue;
+                    let chosenMode = item.subtitleChoices.get(extSub.trackNumber) || 'full';
+                    const origMeta = subTrackMetaMap.get(extSub.trackNumber);
+                    const reMeta = reclassifiedMap.get(extSub.trackNumber);
+                    if (!item.manualSubOverrides.has(extSub.trackNumber) && origMeta?.classificationSource === 'default' && reMeta?.subtitleType) {
+                        chosenMode = reMeta.subtitleType;
+                    }
+                    const subFileName = buildTsiSubtitleFileName({
+                        audioFileName: finalAudioName,
+                        media,
+                        seasonNumber: item.seasonNumber,
+                        episodeNumber: item.episodeNumber,
+                        subtitleExt: extSub.format,
+                        isForced: chosenMode === 'forced',
+                    });
+                    filesToUpload.push(new File([extSub.blob], subFileName, { type: 'text/plain;charset=utf-8' }));
+                }
+
+                updateItem(item.id, { status: 'uploading' });
+                setCurrentStageLabel(`${prefix}Sunucuya yükleniyor: ${finalAudioName}`);
+
+                const ok = await startUpload({
+                    media,
+                    files: filesToUpload,
+                    options: {
+                        fps: detectedFps,
+                        source_release: sourceRelease,
+                        season_number: item.seasonNumber,
+                        episode_number: item.episodeNumber,
+                    },
+                    subtitleExtensions,
+                });
+
+                if (ok) {
+                    completedInBatch++;
+                    updateItem(item.id, { status: 'done' });
+                } else {
+                    if (batchAbortRef.current) break;
+                    updateItem(item.id, { status: 'error', error: 'Yükleme başarısız veya iptal edildi.' });
+                }
             }
 
-            setExtracting(false);
-
-            const ok = await startUpload({
-                media,
-                files: filesToUpload,
-                options: {
-                    fps: detectedFps,
-                    source_release: sourceRelease,
-                    season_number: seasonNumber,
-                    episode_number: episodeNumber,
-                },
-                subtitleExtensions,
-            });
-
-            if (ok) {
-                resetVideoState();
+            if (completedInBatch > 1) {
+                notify(`${completedInBatch} video başarıyla çıkarılıp yüklendi.`);
             }
         } catch (err) {
-            setExtracting(false);
             if (err?.name === 'AbortError') {
-                notify('Dosya çıkarma işlemi iptal edildi.');
+                notify('Toplu video işlemi iptal edildi.');
             } else {
-                notify(err?.message || 'Ses ve altyazı çıkarılırken hata oluştu.', 'error');
+                notify(err?.message || 'Toplu işlem sırasında hata oluştu.', 'error');
             }
+        } finally {
+            setBatchRunning(false);
+            setCurrentStageLabel('');
         }
     };
 
-    const busy = analyzing || extracting || uploadingTracks;
+    const handleCancelAll = () => {
+        batchAbortRef.current = true;
+        clientRef.current?.cancel();
+        if (uploadingTracks) onCancelUpload?.();
+    };
+
+    const busy = batchRunning || uploadingTracks;
 
     return (
-        <div className="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5">
+        <div className="flex flex-col gap-2.5 flex-1 min-h-0 overflow-y-auto pr-0.5">
+            <div className="flex items-center gap-1.5 text-[10.5px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-[10px] px-2.5 py-1.5 shrink-0">
+                <ShieldCheck className="size-3.5 shrink-0" />
+                <span>Tamamı tarayıcıda işlenir — videolar sunucuya yüklenmez.</span>
+            </div>
 
-            {!videoFile && (
-                <label
-                    onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
-                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); if (!isDragging) setIsDragging(true); }}
-                    onDragLeave={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false);
-                    }}
-                    onDrop={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setIsDragging(false);
-                        const dropped = e.dataTransfer?.files?.[0];
-                        if (dropped) handlePickVideo(dropped);
-                    }}
-                    className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${
-                        isDragging
-                            ? 'border-[#f5c518] bg-[#f5c518]/10'
-                            : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/50'
-                    }`}
-                >
-                    <div className="size-10 rounded-full bg-[#f5c518]/15 flex items-center justify-center">
-                        <Film className="size-5 text-[#f5c518]" />
-                    </div>
-                    <span className="text-[12.5px] font-semibold text-[#f9f8ff]">
-                        {isDragging ? 'Video dosyasını bırakın' : 'MKV veya MP4 video seçin'}
-                    </span>
-                    <span className="text-[10.5px] text-[#959ca3]">
-                        .mkv, .mp4, .m4v, .mov • Parçalı bellek dostu okuma
-                    </span>
-                    <input
-                        type="file"
-                        accept={VIDEO_EXTENSIONS.map((e) => `.${e}`).join(',')}
-                        onChange={(e) => {
-                            const picked = e.target.files?.[0];
-                            if (picked) handlePickVideo(picked);
-                            e.target.value = '';
-                        }}
-                        className="hidden"
-                    />
-                </label>
-            )}
-
-            {videoFile && (
-                <div className="flex items-center justify-between gap-2 bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-2 text-[11px] shrink-0">
-                    <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-[#f9f8ff] truncate" title={videoFile.name}>{videoFile.name}</p>
-                        <p className="text-[10px] text-[#959ca3]">{formatBytes(videoFile.size)}</p>
-                    </div>
-                    {!busy && (
-                        <button
-                            type="button"
-                            onClick={resetVideoState}
-                            className="text-[#959ca3] hover:text-[#ef4444] p-1 cursor-pointer"
-                            title="Videoyu değiştir"
-                        >
-                            <X className="size-4" />
-                        </button>
-                    )}
+            {/* Dropzone (accepts single/multiple videos AND nested season folders) */}
+            <div
+                onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setIsDragging(true); }}
+                onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); if (!isDragging) setIsDragging(true); }}
+                onDragLeave={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false);
+                }}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed transition-colors rounded-[14px] p-3.5 flex flex-col items-center justify-center gap-2 text-center shrink-0 ${
+                    isDragging
+                        ? 'border-[#f5c518] bg-[#f5c518]/10'
+                        : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/50'
+                }`}
+            >
+                <div className="size-8 rounded-full bg-[#f5c518]/15 flex items-center justify-center">
+                    <Film className="size-4 text-[#f5c518]" />
                 </div>
-            )}
-
-            {analyzing && (
-                <div className="bg-[#0e1518]/70 border border-[#2a343c] rounded-[12px] p-3 flex flex-col gap-2 shrink-0">
-                    <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#d1d5db] flex items-center gap-1.5">
-                            <Loader2 className="size-3.5 animate-spin text-[#f5c518]" />
-                            {analyzeProgress.stage || 'Analiz ediliyor...'}
-                        </span>
-                        <span className="font-bold text-[#f5c518]">%{analyzeProgress.percent}</span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#1f2830] rounded-full overflow-hidden">
-                        <div className="h-full bg-[#f5c518] transition-all" style={{ width: `${analyzeProgress.percent}%` }} />
-                    </div>
+                <span className="text-[12px] font-semibold text-[#f9f8ff]">
+                    {isDragging ? 'Video veya sezon klasörünü bırakın' : 'Video veya Klasör Sürükleyin'}
+                </span>
+                <span className="text-[10px] text-[#959ca3]">
+                    Tek video, çoklu seçim veya 3 sezonluk klasör (.mkv, .mp4, .m4v, .mov)
+                </span>
+                <div className="flex items-center gap-2 mt-0.5">
+                    <label className={`px-2.5 py-1 rounded-[8px] bg-[#263038] hover:bg-[#313e48] text-[10.5px] font-semibold text-[#f9f8ff] cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>
+                        Dosya Seç
+                        <input
+                            type="file"
+                            multiple
+                            accept={VIDEO_EXTRACT_EXTENSIONS.map((e) => `.${e}`).join(',')}
+                            onChange={(e) => { handleFileInput(e.target.files); e.target.value = ''; }}
+                            className="hidden"
+                        />
+                    </label>
                     <button
                         type="button"
-                        onClick={() => clientRef.current?.cancel()}
-                        className="self-end text-[11px] text-[#f87171] hover:underline cursor-pointer"
+                        disabled={busy}
+                        onClick={() => folderInputRef.current?.click()}
+                        className="px-2.5 py-1 rounded-[8px] bg-[#263038] hover:bg-[#313e48] text-[10.5px] font-semibold text-[#f5c518] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
-                        Analizi İptal Et
+                        <FolderOpen className="size-3" />
+                        Klasör Seç
                     </button>
+                    <input
+                        ref={folderInputRef}
+                        type="file"
+                        webkitdirectory=""
+                        directory=""
+                        multiple
+                        onChange={(e) => { handleFileInput(e.target.files); e.target.value = ''; }}
+                        className="hidden"
+                    />
+                </div>
+            </div>
+
+            {/* Global Source & Edition options */}
+            {queue.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 text-[10.5px] text-[#d1d5db] shrink-0">
+                    <label className="flex flex-col gap-0.5">
+                        Kaynak (Tümü)
+                        <select
+                            value={sourceRelease}
+                            disabled={busy}
+                            onChange={(e) => setSourceRelease(e.target.value)}
+                            className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
+                        >
+                            <option value="">Belirtilmedi</option>
+                            {sourceReleaseOptions.map((s) => (
+                                <option key={s} value={s}>{s}</option>
+                            ))}
+                        </select>
+                    </label>
+                    <label className="flex flex-col gap-0.5">
+                        Sürüm (Tümü)
+                        <input
+                            type="text"
+                            placeholder="ör. Extended"
+                            value={edition}
+                            disabled={busy}
+                            onChange={(e) => setEdition(e.target.value)}
+                            className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
+                        />
+                    </label>
                 </div>
             )}
 
-            {analyzeError && (
-                <div className="bg-[#ef4444]/10 border border-[#ef4444]/30 rounded-[12px] p-3 text-[11px] text-[#fca5a5] flex items-start gap-2 shrink-0">
-                    <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[#f87171]" />
-                    <span>{analyzeError}</span>
-                </div>
-            )}
-
-            {analysis && !analyzing && (
-                <>
-                    {/* Video Technical Summary */}
-                    <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[10px] px-2.5 py-2 text-[10.5px] flex flex-wrap items-center gap-x-3 gap-y-1 text-[#d1d5db] shrink-0">
-                        <span className="font-bold text-[#f5c518]">{analysis.container}</span>
-                        {analysis.video?.fps && <span>{analysis.video.fps}</span>}
-                        {analysis.video?.width > 0 && <span>{analysis.video.width}x{analysis.video.height}</span>}
-                        {analysis.durationSec > 0 && <span>{formatDuration(analysis.durationSec)}</span>}
-                    </div>
-
-                    {/* Series Season / Episode & Optional Release/Edition */}
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-[#d1d5db] shrink-0">
-                        {isSeries && (
-                            <>
-                                <label className="flex flex-col gap-1">
-                                    Sezon
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="65535"
-                                        value={seasonNumber}
-                                        disabled={busy}
-                                        onChange={(e) => setSeasonNumber(e.target.value)}
-                                        className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
-                                    />
-                                </label>
-                                <label className="flex flex-col gap-1">
-                                    Bölüm
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="65535"
-                                        value={episodeNumber}
-                                        disabled={busy}
-                                        onChange={(e) => setEpisodeNumber(e.target.value)}
-                                        className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
-                                    />
-                                </label>
-                            </>
-                        )}
-                        <label className="flex flex-col gap-1">
-                            Kaynak (Opsiyonel)
-                            <select
-                                value={sourceRelease}
-                                disabled={busy}
-                                onChange={(e) => setSourceRelease(e.target.value)}
-                                className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
+            {/* Video Queue List */}
+            {queue.length > 0 && (
+                <div className="flex flex-col gap-1 shrink-0">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                        <span className="font-semibold text-[#d1d5db]">
+                            Kuyruk ({queue.length} video) {doneCount > 0 ? `• ${doneCount} tamamlandı` : ''}
+                            {preScanning && <span className="text-[#f5c518] ml-1.5">• Taranıyor...</span>}
+                        </span>
+                        {!busy && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    batchAbortRef.current = true;
+                                    clientRef.current?.cancel();
+                                    setQueue([]);
+                                    setActiveItemId(null);
+                                }}
+                                className="text-[#ef4444] hover:underline cursor-pointer"
                             >
-                                <option value="">Belirtilmedi</option>
-                                {sourceReleaseOptions.map((s) => (
-                                    <option key={s} value={s}>{s}</option>
-                                ))}
-                            </select>
-                        </label>
-                        <label className="flex flex-col gap-1">
-                            Sürüm (Opsiyonel)
-                            <input
-                                type="text"
-                                placeholder="ör. Extended, IMAX"
-                                value={edition}
-                                disabled={busy}
-                                onChange={(e) => setEdition(e.target.value)}
-                                className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
-                            />
-                        </label>
+                                Temizle
+                            </button>
+                        )}
                     </div>
+
+                    <div className="flex flex-col gap-1 max-h-[135px] overflow-y-auto pr-0.5">
+                        {queue.map((it) => {
+                            const selected = it.id === activeItem?.id;
+                            const epLabel = (it.seasonNumber && it.episodeNumber)
+                                ? `S${String(it.seasonNumber).padStart(2, '0')}E${String(it.episodeNumber).padStart(2, '0')}`
+                                : null;
+
+                            return (
+                                <div
+                                    key={it.id}
+                                    onClick={() => setActiveItemId(it.id)}
+                                    className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-[8px] border text-[10.5px] cursor-pointer transition-colors ${
+                                        selected
+                                            ? 'border-[#f5c518] bg-[#f5c518]/10'
+                                            : 'border-[#2a343c] bg-[#1f2830]/60 hover:border-[#4b5563]'
+                                    }`}
+                                >
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                            {epLabel && (
+                                                <span className="px-1 py-0.5 rounded bg-[#0e1518] text-[#f5c518] font-mono text-[9.5px] shrink-0">
+                                                    {epLabel}
+                                                </span>
+                                            )}
+                                            <span className="text-[#f9f8ff] truncate font-medium" title={it.relativePath}>
+                                                {it.file.name}
+                                            </span>
+                                        </div>
+                                        <div className="text-[9.5px] text-[#959ca3] flex items-center gap-1.5 mt-0.5">
+                                            <span>{formatBytes(it.file.size)}</span>
+                                            {it.status === 'analyzing' && <span className="text-[#f5c518]">• Analiz ediliyor</span>}
+                                            {it.status === 'ready' && <span className="text-emerald-400">• Hazır</span>}
+                                            {it.status === 'needs_choice' && <span className="text-amber-400">• Seçim gerekli</span>}
+                                            {it.status === 'extracting' && <span className="text-[#f5c518]">• Çıkarılıyor</span>}
+                                            {it.status === 'uploading' && <span className="text-[#38bdf8]">• Yükleniyor</span>}
+                                            {it.status === 'done' && <span className="text-emerald-400">• Tamamlandı</span>}
+                                            {it.status === 'error' && <span className="text-[#f87171] truncate">• {it.error}</span>}
+                                        </div>
+                                    </div>
+                                    {!busy && (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setQueue((prev) => prev.filter((x) => x.id !== it.id));
+                                            }}
+                                            className="text-[#959ca3] hover:text-[#ef4444] p-0.5 shrink-0 cursor-pointer"
+                                            title="Kuyruktan çıkar"
+                                        >
+                                            <Trash2 className="size-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            {/* Active Item Inspector */}
+            {activeItem && activeItem.analysis && (
+                <div className="flex flex-col gap-2 border-t border-[#2a343c] pt-2 shrink-0">
+                    <div className="bg-[#0e1518]/60 border border-[#2a343c] rounded-[9px] px-2.5 py-1.5 text-[10px] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[#d1d5db]">
+                        <span className="font-bold text-[#f5c518]">{activeItem.analysis.container}</span>
+                        {activeItem.analysis.video?.fps && <span>{activeItem.analysis.video.fps}</span>}
+                        {activeItem.analysis.video?.width > 0 && (
+                            <span>{activeItem.analysis.video.width}x{activeItem.analysis.video.height}</span>
+                        )}
+                        {activeItem.analysis.durationSec > 0 && <span>{formatDuration(activeItem.analysis.durationSec)}</span>}
+                    </div>
+
+                    {isSeries && (
+                        <div className="grid grid-cols-2 gap-2 text-[10.5px] text-[#d1d5db]">
+                            <label className="flex flex-col gap-0.5">
+                                Sezon
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="65535"
+                                    value={activeItem.seasonNumber}
+                                    disabled={busy}
+                                    onChange={(e) => handleUpdateEpisodeField(activeItem.id, 'seasonNumber', e.target.value)}
+                                    className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
+                                />
+                            </label>
+                            <label className="flex flex-col gap-0.5">
+                                Bölüm
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="65535"
+                                    value={activeItem.episodeNumber}
+                                    disabled={busy}
+                                    onChange={(e) => handleUpdateEpisodeField(activeItem.id, 'episodeNumber', e.target.value)}
+                                    className="w-full rounded-[7px] border border-[#2a343c] bg-[#0e1518] px-2 py-1 text-[#f9f8ff]"
+                                />
+                            </label>
+                        </div>
+                    )}
 
                     {/* Audio Tracks */}
-                    <div className="flex flex-col gap-1.5 shrink-0">
-                        <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-semibold text-[#f9f8ff] flex items-center gap-1.5">
+                    <div className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between text-[10.5px]">
+                            <span className="font-semibold text-[#f9f8ff] flex items-center gap-1">
                                 <Volume2 className="size-3.5 text-[#f5c518]" />
-                                Ses Parçaları ({analysis.audioTracks.length})
+                                Ses ({activeItem.analysis.audioTracks.length})
                             </span>
-                            {audioHintStatus === 'multiple_turkish' && (
-                                <span className="text-[10px] text-amber-300">Birden fazla TR ses bulundu</span>
+                            {activeItem.audioHintStatus === 'multiple_turkish' && !activeItem.selectedAudioNum && (
+                                <span className="text-[10px] text-amber-300">Türkçe ses seçin</span>
                             )}
-                            {audioHintStatus === 'manual_required' && (
+                            {activeItem.audioHintStatus === 'manual_required' && !activeItem.selectedAudioNum && (
                                 <span className="text-[10px] text-amber-300">Manuel ses seçin</span>
                             )}
                         </div>
-
-                        {analysis.audioTracks.length === 0 ? (
-                            <p className="text-[11px] text-[#959ca3] bg-[#1f2830]/60 rounded-[8px] p-2">Ses parçası bulunamadı.</p>
-                        ) : (
-                            <div className="flex flex-col gap-1 max-h-[150px] overflow-y-auto pr-0.5">
-                                {analysis.audioTracks.map((t) => {
-                                    const isTr = isTurkishLanguage(t.language, t.name);
-                                    const checked = selectedAudioNum === t.trackNumber;
-                                    return (
-                                        <button
-                                            key={t.trackNumber}
-                                            type="button"
-                                            disabled={busy}
-                                            onClick={() => setSelectedAudioNum(t.trackNumber)}
-                                            className={`text-left rounded-[9px] border px-2.5 py-1.5 text-[10.5px] transition-colors cursor-pointer ${
-                                                checked
-                                                    ? 'border-[#f5c518] bg-[#f5c518]/10'
-                                                    : 'border-[#2a343c] bg-[#1f2830]/60 hover:border-[#4b5563]'
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-1.5">
-                                                <div className="flex items-center gap-1.5 min-w-0">
-                                                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
-                                                        isTr ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#2a343c] text-[#d1d5db]'
-                                                    }`}>
-                                                        {formatLanguageBadge(t.language)}
-                                                    </span>
-                                                    <span className="font-semibold text-[#f9f8ff] truncate">
-                                                        {t.codec} • {t.channels}
-                                                    </span>
-                                                </div>
-                                                <span className="text-[#959ca3] shrink-0">.{t.ext}</span>
-                                            </div>
-                                            <div className="flex items-center gap-2 text-[9.5px] text-[#959ca3] mt-0.5 truncate">
-                                                <span>{t.bitrate}</span>
-                                                <span>•</span>
-                                                <span>{t.sampleRate}</span>
-                                                {t.name && (
-                                                    <>
-                                                        <span>•</span>
-                                                        <span className="truncate">{t.name}</span>
-                                                    </>
-                                                )}
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
+                        <div className="flex flex-col gap-1 max-h-[115px] overflow-y-auto pr-0.5">
+                            {activeItem.analysis.audioTracks.map((t) => {
+                                const isTr = isTurkishLanguage(t.language, t.name);
+                                const checked = activeItem.selectedAudioNum === t.trackNumber;
+                                return (
+                                    <button
+                                        key={t.trackNumber}
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => handleSelectAudio(activeItem.id, t.trackNumber)}
+                                        className={`text-left rounded-[8px] border px-2 py-1 text-[10px] cursor-pointer ${
+                                            checked ? 'border-[#f5c518] bg-[#f5c518]/10' : 'border-[#2a343c] bg-[#1f2830]/60'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-1">
+                                            <span className="flex items-center gap-1 min-w-0">
+                                                <span className={`px-1 py-0.5 rounded text-[9px] font-bold ${isTr ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#2a343c] text-[#d1d5db]'}`}>
+                                                    {formatLanguageBadge(t.language)}
+                                                </span>
+                                                <span className="font-semibold text-[#f9f8ff] truncate">{t.codec} • {t.channels}</span>
+                                            </span>
+                                            <span className="text-[#959ca3] shrink-0">{t.bitrate} • .{t.ext}</span>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </div>
 
                     {/* Subtitle Tracks */}
-                    {analysis.subtitleTracks.length > 0 && (
-                        <div className="flex flex-col gap-1.5 shrink-0">
-                            <span className="font-semibold text-[11px] text-[#f9f8ff] flex items-center gap-1.5">
+                    {activeItem.analysis.subtitleTracks.length > 0 && (
+                        <div className="flex flex-col gap-1">
+                            <span className="font-semibold text-[10.5px] text-[#f9f8ff] flex items-center gap-1">
                                 <Subtitles className="size-3.5 text-[#38bdf8]" />
-                                Altyazı Parçaları ({analysis.subtitleTracks.length})
+                                Altyazılar ({activeItem.analysis.subtitleTracks.length})
                             </span>
-                            <div className="flex flex-col gap-1 max-h-[160px] overflow-y-auto pr-0.5">
-                                {analysis.subtitleTracks.map((sub) => {
+                            <div className="flex flex-col gap-1 max-h-[115px] overflow-y-auto pr-0.5">
+                                {activeItem.analysis.subtitleTracks.map((sub) => {
                                     const isTr = isTurkishLanguage(sub.language, sub.name);
-                                    const mode = subtitleChoices.get(sub.trackNumber) || '';
+                                    const mode = activeItem.subtitleChoices.get(sub.trackNumber) || '';
                                     return (
-                                        <div
-                                            key={sub.trackNumber}
-                                            className={`rounded-[9px] border px-2.5 py-1.5 text-[10.5px] ${
-                                                mode ? 'border-[#38bdf8]/60 bg-[#38bdf8]/5' : 'border-[#2a343c] bg-[#1f2830]/40'
-                                            }`}
-                                        >
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-1.5 min-w-0">
-                                                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold shrink-0 ${
-                                                        isTr ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#2a343c] text-[#d1d5db]'
-                                                    }`}>
+                                        <div key={sub.trackNumber} className={`rounded-[8px] border px-2 py-1 text-[10px] ${mode ? 'border-[#38bdf8]/60 bg-[#38bdf8]/5' : 'border-[#2a343c] bg-[#1f2830]/40'}`}>
+                                            <div className="flex items-center justify-between gap-1.5">
+                                                <span className="flex items-center gap-1 min-w-0">
+                                                    <span className={`px-1 py-0.5 rounded text-[9px] font-bold ${isTr ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#2a343c] text-[#d1d5db]'}`}>
                                                         {formatLanguageBadge(sub.language)}
                                                     </span>
-                                                    <span className="text-[#f9f8ff] font-medium uppercase">.{sub.format}</span>
+                                                    <span className="text-[#f9f8ff] uppercase">.{sub.format}</span>
                                                     {sub.name && <span className="text-[#959ca3] truncate">{sub.name}</span>}
-                                                </div>
+                                                </span>
                                                 {sub.supported ? (
                                                     <select
                                                         value={mode}
                                                         disabled={busy}
-                                                        onChange={(e) => handleSubtitleModeChange(sub.trackNumber, e.target.value)}
-                                                        className="rounded-[6px] border border-[#2a343c] bg-[#0e1518] px-1.5 py-0.5 text-[10px] text-[#f9f8ff]"
+                                                        onChange={(e) => handleSubtitleModeChange(activeItem.id, sub.trackNumber, e.target.value)}
+                                                        className="rounded-[6px] border border-[#2a343c] bg-[#0e1518] px-1.5 py-0.5 text-[9.5px] text-[#f9f8ff]"
                                                     >
                                                         <option value="">Atla</option>
-                                                        <option value="full">Full Altyazı</option>
-                                                        <option value="forced">Forced Altyazı</option>
+                                                        <option value="full">Full</option>
+                                                        <option value="forced">Forced</option>
                                                     </select>
                                                 ) : (
-                                                    <span className="text-[9.5px] text-amber-400" title={sub.unsupportedReason}>Görsel (Desteklenmez)</span>
+                                                    <span className="text-[9px] text-amber-400">Görsel</span>
                                                 )}
                                             </div>
-                                            {sub.supported && (
-                                                <p className="text-[9.5px] text-[#959ca3] mt-0.5 truncate" title={sub.classificationReason}>
-                                                    Tespit: {sub.subtitleType === 'forced' ? 'Forced' : 'Full'} ({sub.classificationReason})
-                                                </p>
-                                            )}
                                         </div>
                                     );
                                 })}
@@ -600,98 +756,85 @@ export default function VideoExtractorPanel({
                         </div>
                     )}
 
-                    {/* Canonical Filename Preview */}
+                    {/* Filename Preview */}
                     {previewAudioFileName && (
-                        <div className="bg-[#0e1518]/70 border border-[#2a343c] rounded-[10px] p-2.5 flex flex-col gap-1 text-[10px] shrink-0">
+                        <div className="bg-[#0e1518]/70 border border-[#2a343c] rounded-[9px] p-2 flex flex-col gap-0.5 text-[9.5px]">
                             <span className="font-semibold text-[#d1d5db] flex items-center gap-1">
                                 <FileAudio className="size-3 text-[#f5c518]" />
-                                Oluşturulacak Standart İsimler:
+                                Standart İsim Önizleme:
                             </span>
-                            <p className="text-[#f5c518] font-mono break-all leading-snug">{previewAudioFileName}</p>
+                            <p className="text-[#f5c518] font-mono break-all">{previewAudioFileName}</p>
                             {previewSubtitleNames.map((s) => (
-                                <p key={s.trackNumber} className="text-[#38bdf8] font-mono break-all leading-snug">
-                                    {s.fileName}
-                                </p>
+                                <p key={s.trackNumber} className="text-[#38bdf8] font-mono break-all">{s.fileName}</p>
                             ))}
                         </div>
                     )}
-                </>
-            )}
-
-            {/* Extraction Progress */}
-            {extracting && (
-                <div className="flex flex-col gap-1.5 bg-[#0e1518]/70 border border-[#2a343c] rounded-[12px] p-3 shrink-0">
-                    <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-[#d1d5db] flex items-center gap-1.5">
-                            <Loader2 className="size-3.5 animate-spin text-[#f5c518]" />
-                            Tarayıcıda ses/altyazı çıkarılıyor...
-                        </span>
-                        <span className="font-bold text-[#f5c518]">%{extractProgress.percent}</span>
-                    </div>
-                    <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
-                        <div className="h-full bg-[#f5c518] transition-all" style={{ width: `${extractProgress.percent}%` }} />
-                    </div>
-                    <span className="text-[10px] text-[#959ca3]">
-                        {formatBytes(extractProgress.processedBytes)} / {formatBytes(extractProgress.totalBytes)}
-                    </span>
                 </div>
             )}
 
-            {/* Upload Progress (after extraction) */}
-            {uploadingTracks && (
-                <div className="flex flex-col gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 shrink-0">
-                    <div className="flex items-center justify-between text-[11.5px] gap-2">
-                        <span className="text-[#d1d5db] truncate">
-                            {uploadStatusText || (uploadProgress < 100 ? 'Çıkarılan dosyalar yükleniyor...' : 'Sunucu analizi başlatılıyor...')}
+            {/* Progress Bars */}
+            {batchRunning && (
+                <div className="flex flex-col gap-1.5 bg-[#0e1518]/70 border border-[#2a343c] rounded-[11px] p-2.5 shrink-0">
+                    <div className="flex items-center justify-between text-[10.5px] gap-2">
+                        <span className="text-[#d1d5db] truncate flex items-center gap-1.5">
+                            <Loader2 className="size-3.5 animate-spin text-[#f5c518] shrink-0" />
+                            {currentStageLabel || 'İşleniyor...'}
                         </span>
-                        <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
-                    </div>
-                    <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
-                        <div className="h-full bg-[#f5c518] transition-all duration-150" style={{ width: `${Math.min(100, uploadProgress)}%` }} />
-                    </div>
-                    <div className="flex items-center justify-between text-[10.5px] text-[#959ca3]">
-                        <span>{uploadStats.totalMB > 0 ? `${uploadStats.loadedMB.toFixed(1)} / ${uploadStats.totalMB.toFixed(1)} MB` : ''}</span>
-                        <span className="flex items-center gap-2">
-                            {uploadStats.speedText && <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>}
-                            {uploadStats.etaText && <span>~{uploadStats.etaText}</span>}
+                        <span className="font-bold text-[#f5c518] shrink-0">
+                            %{uploadingTracks ? uploadStats.percentLabel : extractProgress.percent}
                         </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-[#1f2830] rounded-full overflow-hidden">
+                        <div
+                            className="h-full bg-[#f5c518] transition-all"
+                            style={{ width: `${uploadingTracks ? Math.min(100, uploadProgress) : extractProgress.percent}%` }}
+                        />
+                    </div>
+                    <div className="flex items-center justify-between text-[9.5px] text-[#959ca3]">
+                        <span>
+                            {uploadingTracks && uploadStats.totalMB > 0
+                                ? `${uploadStats.loadedMB.toFixed(1)} / ${uploadStats.totalMB.toFixed(1)} MB`
+                                : `${formatBytes(extractProgress.processedBytes)} / ${formatBytes(extractProgress.totalBytes)}`}
+                        </span>
+                        {uploadingTracks && uploadStats.speedText && (
+                            <span className="text-[#f5c518]">{uploadStats.speedText} {uploadStats.etaText ? `• ~${uploadStats.etaText}` : ''}</span>
+                        )}
                     </div>
                 </div>
             )}
 
-            {/* Action Buttons */}
-            {analysis && !analyzing && (
+            {/* Start / Cancel Batch */}
+            {queue.length > 0 && (
                 <div className="flex items-center gap-2 mt-auto pt-1 shrink-0">
                     <button
                         type="button"
-                        disabled={busy || !selectedAudioTrack}
-                        onClick={handleExtractAndUpload}
-                        className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12.5px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                        disabled={busy || preScanning || processableItems.length === 0}
+                        onClick={handleRunBatch}
+                        className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12px] py-2.5 rounded-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                        {extracting ? (
+                        {batchRunning ? (
                             <>
                                 <Loader2 className="size-4 animate-spin" />
-                                Çıkarılıyor (%{extractProgress.percent})...
+                                İşleniyor ({doneCount}/{queue.length})...
                             </>
-                        ) : uploadingTracks ? (
+                        ) : preScanning ? (
                             <>
                                 <Loader2 className="size-4 animate-spin" />
-                                Yükleniyor (%{uploadStats.percentLabel})...
+                                Videolar Taranıyor...
                             </>
                         ) : (
                             <>
-                                <CheckCircle2 className="size-4" />
-                                Çıkar ve Yükle
+                                <Play className="size-4" />
+                                {processableItems.length > 1
+                                    ? `Tümünü Sırayla Çıkar ve Yükle (${readyCount}/${processableItems.length})`
+                                    : 'Çıkar ve Yükle'}
                             </>
                         )}
                     </button>
-                    {(extracting || uploadingTracks) && (
+                    {busy && (
                         <button
                             type="button"
-                            onClick={() => {
-                                if (extracting) clientRef.current?.cancel();
-                                if (uploadingTracks) onCancelUpload?.();
-                            }}
+                            onClick={handleCancelAll}
                             className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[12px] px-3 py-2.5 rounded-[12px] flex items-center gap-1 cursor-pointer shrink-0"
                         >
                             <X className="size-4" />

@@ -27,9 +27,11 @@ export function TrackUploadProvider({ children }) {
     const abortRef = useRef(null);
     const activeUploadIdRef = useRef(null);
     const activeMediaIdRef = useRef(null);
+    const uploadingRef = useRef(false);
 
     const startUpload = useCallback(async ({ media, files, options, subtitleExtensions, onFileCompleted }) => {
-        if (!media || !files?.length || uploading) return false;
+        if (!media || !files?.length || uploadingRef.current) return false;
+        uploadingRef.current = true;
 
         const applyProgress = (p) => {
             if (typeof p === 'number') {
@@ -236,6 +238,7 @@ export function TrackUploadProvider({ children }) {
                 });
             }
         } finally {
+            uploadingRef.current = false;
             abortRef.current = null;
             activeUploadIdRef.current = null;
             activeMediaIdRef.current = null;
@@ -247,7 +250,7 @@ export function TrackUploadProvider({ children }) {
         }
 
         return succeeded;
-    }, [notify, uploading]);
+    }, [notify]);
 
     const cancelUpload = useCallback(() => {
         const uploadId = activeUploadIdRef.current;

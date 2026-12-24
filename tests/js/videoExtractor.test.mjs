@@ -12,6 +12,7 @@ import {
 } from '../../resources/js/lib/video/trackClassifier.js';
 import { analyzeMkv, extractMkvTracks } from '../../resources/js/lib/video/mkvParser.js';
 import { analyzeMp4, extractMp4Tracks } from '../../resources/js/lib/video/mp4Parser.js';
+import { parseEpisodeFromPath, sortCollectedFiles } from '../../resources/js/lib/video/fileCollector.js';
 
 // --- Helpers to build minimal valid MKV (EBML) & MP4 (ISOBMFF) binary fixtures ---
 
@@ -284,4 +285,19 @@ test('MP4 streaming analyzer & extractor parses moov and extracts audio', async 
     const extracted = await extractMp4Tracks(reader, analysis, [1], []);
     assert.equal(extracted.audio.length, 1);
     assert.deepEqual(new Uint8Array(await extracted.audio[0].blob.arrayBuffer()), ac3Payload);
+});
+
+test('Folder path episode parsing and natural sorting across 3 seasons', () => {
+    const ep1 = parseEpisodeFromPath('05.mkv', 'Dizi/Season 2/05.mkv');
+    assert.deepEqual(ep1, { seasonNumber: '2', episodeNumber: '5' });
+
+    const ep2 = parseEpisodeFromPath('Show.S03E10.1080p.mkv', 'Dizi/Season 3/Show.S03E10.1080p.mkv');
+    assert.deepEqual(ep2, { seasonNumber: '3', episodeNumber: '10' });
+
+    const sorted = sortCollectedFiles([
+        { file: { name: 'S01E10.mkv' }, relativePath: 'S01/S01E10.mkv' },
+        { file: { name: 'S01E02.mkv' }, relativePath: 'S01/S01E02.mkv' },
+        { file: { name: 'S03E01.mkv' }, relativePath: 'S03/S03E01.mkv' },
+    ]);
+    assert.deepEqual(sorted.map((x) => x.file.name), ['S01E02.mkv', 'S01E10.mkv', 'S03E01.mkv']);
 });
