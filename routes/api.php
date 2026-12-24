@@ -238,6 +238,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/jobs', [AdminController::class, 'jobsIndex'])->middleware('permission:jobs.view');
     Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware(['throttle:user-writes', 'permission:jobs.retry']);
     Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
+Route::post('/tracks/bulk-retry-analysis', [AdminController::class, 'bulkRetryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
     Route::get('/storage-audit', [AdminController::class, 'storageAudit'])->middleware('permission:jobs.storage_audit');
     Route::post('/storage-audit', [AdminController::class, 'startStorageAudit'])->middleware(['throttle:user-writes', 'permission:jobs.storage_audit']);
     Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop'])->middleware('permission:jobs.stop');

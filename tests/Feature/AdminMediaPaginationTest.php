@@ -164,5 +164,14 @@ class AdminMediaPaginationTest extends TestCase
             ->postJson("/api/admin/tracks/{$track->id}/cancel-analysis")
             ->assertOk()
             ->assertJsonPath('data.probe_status', 'cancelled');
+
+        \Illuminate\Support\Facades\Queue::fake([\App\Jobs\ScanAudioTrackMetadataJob::class]);
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/tracks/bulk-retry-analysis', ['ids' => [$track->id]])
+            ->assertStatus(202)
+            ->assertJsonPath('queued_count', 1);
+
+        \Illuminate\Support\Facades\Queue::assertPushedOn('buyuk_analiz', \App\Jobs\ScanAudioTrackMetadataJob::class);
     }
 }

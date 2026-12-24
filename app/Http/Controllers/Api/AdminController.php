@@ -2325,7 +2325,7 @@ class AdminController extends Controller
         ])
             ->whereIn('probe_status', ['pending', 'scanning', 'failed', 'cancelled'])
             ->latest('updated_at')
-            ->limit(100)
+            ->limit(200)
             ->get([
                 'id',
                 'media_item_id',
@@ -2438,6 +2438,71 @@ class AdminController extends Controller
         return response()->json([
             'message' => 'Analiz tekrar kuyruğa alındı.',
             'data' => $track->fresh(['gatewayServer:id,name,status', 'audioSourceRef', 'fpsProfileRef', 'audioEditionRef', 'subtitles']),
+        ], 202);
+    }
+
+    public function bulkRetryTrackAnalysis(Request $request, MediaDownloadService $downloads): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $tracks = AudioTrack::with(['gatewayServer', 'replicas:id,fileable_id,fileable_type,file_size_bytes'])
+            ->whereIn('id', $validated['ids'])
+            ->whereIn('probe_status', ['done', 'failed', 'cancelled'])
+            ->whereNotNull('file_path')
+            ->get();
+
+        $queuedCount = 0;
+        $skippedCount = 0;
+
+        foreach ($tracks as $track) {
+            if (! $track->gatewayServer) {
+                try {
+                    $downloads->assertFileExists($track->file_path);
+                } catch (\Throwable) {
+                    $skippedCount++;
+
+                    continue;
+                }
+            }
+
+            $updated = AudioTrack::whereKey($track->id)
+                ->where('probe_status', $track->probe_status)
+                ->update([
+                    'probe_status' => 'pending',
+                    'probe_progress' => 0,
+                    'probe_stage' => 'Analiz tekrar kuyruğa alındı',
+                ]);
+
+            if (! $updated) {
+                $skippedCount++;
+
+                continue;
+            }
+
+            Cache::forget("track_probe_cancel:{$track->id}");
+            Cache::forget("track_probe_started_at:{$track->id}");
+
+            $job = (new ScanAudioTrackMetadataJob($track->id))
+                ->onQueue(ScanAudioTrackMetadataJob::queueForTrack($track));
+
+            try {
+                Bus::dispatch($job);
+                $queuedCount++;
+            } catch (\Throwable $error) {
+                $job->failed($error);
+                $skippedCount++;
+            }
+        }
+
+        return response()->json([
+            'message' => $queuedCount > 0
+                ? "{$queuedCount} analiz tekrar kuyruğa alındı."
+                : 'Tekrar kuyruğa alınabilecek uygun analiz bulunamadı.',
+            'queued_count' => $queuedCount,
+            'skipped_count' => $skippedCount,
         ], 202);
     }
 

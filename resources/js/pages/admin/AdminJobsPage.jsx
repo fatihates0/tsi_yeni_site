@@ -21,6 +21,8 @@ export default function AdminJobsPage() {
     const [busyId, setBusyId] = useState(null);
     const [probeQueueFilter, setProbeQueueFilter] = useState('all');
     const [probeStatusFilter, setProbeStatusFilter] = useState('all');
+    const [selectedProbeIds, setSelectedProbeIds] = useState([]);
+    const [bulkRetryingProbes, setBulkRetryingProbes] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const [page, setPage] = usePageParam();
 
@@ -98,10 +100,43 @@ export default function AdminJobsPage() {
             if (probeStatusFilter === 'failed' && !['failed', 'cancelled'].includes(p.probe_status)) return false;
             return true;
         });
-        return { activeCount, failedCount, smallCount, largeCount, filtered };
+        const retryableFilteredIds = filtered
+            .filter((p) => ['failed', 'cancelled'].includes(p.probe_status))
+            .map((p) => p.id);
+        return { activeCount, failedCount, smallCount, largeCount, filtered, retryableFilteredIds };
     }, [probes, probeQueueFilter, probeStatusFilter]);
 
     const canCancelProbe = hasPermission('media.tracks.manage') || hasPermission('jobs.stop');
+    const canRetryProbe = hasPermission('jobs.retry') || hasPermission('media.tracks.manage');
+
+    const toggleProbeSelection = (probeId) => {
+        setSelectedProbeIds((prev) =>
+            prev.includes(probeId) ? prev.filter((id) => id !== probeId) : [...prev, probeId]
+        );
+    };
+
+    const toggleAllRetryableProbes = () => {
+        const allIds = probeMeta.retryableFilteredIds;
+        if (allIds.length === 0) return;
+        const allSelected = allIds.every((id) => selectedProbeIds.includes(id));
+        setSelectedProbeIds(allSelected ? [] : allIds);
+    };
+
+    const handleBulkRetryProbes = async (targetIds) => {
+        const ids = Array.isArray(targetIds) ? targetIds : [];
+        if (ids.length === 0 || bulkRetryingProbes) return;
+        setBulkRetryingProbes(true);
+        try {
+            const res = await api.post('/admin/tracks/bulk-retry-analysis', { ids });
+            notify(res.message || `${ids.length} analiz tekrar kuyruğa alındı.`);
+            setSelectedProbeIds([]);
+            await loadJobs();
+        } catch (error) {
+            notify(error.message || 'Toplu analiz tekrar başlatılamadı.', 'error');
+        } finally {
+            setBulkRetryingProbes(false);
+        }
+    };
 
     const handleStop = async (job) => {
         setBusyId(job.id);
@@ -185,28 +220,65 @@ export default function AdminJobsPage() {
                         </button>
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                        type="button"
-                        onClick={() => setProbeStatusFilter('all')}
-                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'all' ? 'bg-[#2a343c] text-[#f9f8ff]' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
-                    >
-                        Tümü ({probes.length})
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setProbeStatusFilter('active')}
-                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'active' ? 'bg-[#38bdf8]/20 text-[#38bdf8] border border-[#38bdf8]/40' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
-                    >
-                        Aktif ({probeMeta.activeCount})
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setProbeStatusFilter('failed')}
-                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'failed' ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
-                    >
-                        Hatalı / İptal ({probeMeta.failedCount})
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={() => setProbeStatusFilter('all')}
+                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'all' ? 'bg-[#2a343c] text-[#f9f8ff]' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
+                        >
+                            Tümü ({probes.length})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setProbeStatusFilter('active')}
+                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'active' ? 'bg-[#38bdf8]/20 text-[#38bdf8] border border-[#38bdf8]/40' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
+                        >
+                            Aktif ({probeMeta.activeCount})
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setProbeStatusFilter('failed')}
+                            className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${probeStatusFilter === 'failed' ? 'bg-red-500/20 text-red-300 border border-red-500/40' : 'bg-[#0e1518] text-[#959ca3] hover:text-[#f9f8ff]'}`}
+                        >
+                            Hatalı / İptal ({probeMeta.failedCount})
+                        </button>
+                    </div>
+                    {canRetryProbe && probeMeta.retryableFilteredIds.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2">
+                            <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#d1d5db] bg-[#1f2830] border border-[#2a343c] px-2.5 py-1 rounded-[8px] cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={probeMeta.retryableFilteredIds.every((id) => selectedProbeIds.includes(id))}
+                                    onChange={toggleAllRetryableProbes}
+                                    disabled={bulkRetryingProbes}
+                                    className="accent-[#f5c518] size-3.5 cursor-pointer"
+                                />
+                                <span>Tümünü Seç ({probeMeta.retryableFilteredIds.length})</span>
+                            </label>
+                            {selectedProbeIds.length > 0 ? (
+                                <button
+                                    type="button"
+                                    disabled={bulkRetryingProbes}
+                                    onClick={() => handleBulkRetryProbes(selectedProbeIds)}
+                                    className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:brightness-105 text-[#0e1518] px-3 py-1 rounded-[8px] text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                    {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                                    <span>Seçilenleri Tekrar Dene ({selectedProbeIds.length})</span>
+                                </button>
+                            ) : (
+                                <button
+                                    type="button"
+                                    disabled={bulkRetryingProbes}
+                                    onClick={() => handleBulkRetryProbes(probeMeta.retryableFilteredIds)}
+                                    className="inline-flex items-center gap-1.5 bg-[#263038] hover:bg-[#313e48] border border-[#38444e] text-[#f9f8ff] px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                >
+                                    {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                                    <span>Tümünü Tekrar Dene ({probeMeta.retryableFilteredIds.length})</span>
+                                </button>
+                            )}
+                        </div>
+                    )}
                 </div>
                 {probeMeta.filtered.length === 0 && (
                     <p className="text-[13px] text-[#959ca3] py-2">
@@ -233,6 +305,16 @@ export default function AdminJobsPage() {
                     return (
                         <div key={probe.id} className={`flex flex-col gap-2 border-t border-[#2a343c] pt-3 ${isProbeBusy ? 'opacity-60' : ''}`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
+                                {canRetryProbe && ['failed', 'cancelled'].includes(probe.probe_status) && (
+                                    <input
+                                        type="checkbox"
+                                        checked={selectedProbeIds.includes(probe.id)}
+                                        onChange={() => toggleProbeSelection(probe.id)}
+                                        disabled={bulkRetryingProbes || isProbeBusy}
+                                        aria-label={`${probe.file_name} seç`}
+                                        className="accent-[#f5c518] size-3.5 cursor-pointer shrink-0"
+                                    />
+                                )}
                                 <div className="min-w-0 text-[13px] flex-1">
                                     <div className="flex flex-wrap items-center gap-2">
                                         <Link to={'/admin/media?tracks=' + probe.media_item_id} className="text-[#f5c518] font-semibold hover:underline">
