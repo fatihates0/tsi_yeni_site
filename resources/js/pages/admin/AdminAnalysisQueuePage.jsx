@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Loader2, RotateCcw, XCircle } from 'lucide-react';
+import { Clock, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
@@ -27,10 +27,26 @@ export default function AdminAnalysisQueuePage() {
     const [busyId, setBusyId] = useState(null);
     const [probeQueueFilter, setProbeQueueFilter] = useState('all');
     const [probeStatusFilter, setProbeStatusFilter] = useState('all');
+    const [searchInput, setSearchInput] = useState('');
+    const [searchQuery, setSearchQuery] = useState('');
     const [selectedProbeIds, setSelectedProbeIds] = useState([]);
     const [bulkRetryingProbes, setBulkRetryingProbes] = useState(false);
+    const [bulkCancellingProbes, setBulkCancellingProbes] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const [page, setPage] = usePageParam();
+
+    useEffect(() => {
+        const trimmed = searchInput.trim();
+        const timer = setTimeout(() => {
+            setSearchQuery((prev) => {
+                if (prev === trimmed) return prev;
+                setSelectedProbeIds([]);
+                if (page !== 1) setPage(1);
+                return trimmed;
+            });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchInput, page, setPage]);
 
     const loadProbes = useCallback(async () => {
         try {
@@ -40,6 +56,9 @@ export default function AdminAnalysisQueuePage() {
                 queue: probeQueueFilter,
                 status: probeStatusFilter,
             });
+            if (searchQuery) {
+                params.set('search', searchQuery);
+            }
             const res = await api.get(`/admin/analysis-queue?${params.toString()}`);
             setProbes(res.data || []);
             if (res.meta) {
@@ -51,7 +70,7 @@ export default function AdminAnalysisQueuePage() {
         } catch {
             // ignore transient polling errors
         }
-    }, [page, probeQueueFilter, probeStatusFilter]);
+    }, [page, probeQueueFilter, probeStatusFilter, searchQuery]);
 
     useEffect(() => {
         loadProbes();
@@ -158,6 +177,7 @@ export default function AdminAnalysisQueuePage() {
             const res = await api.post('/admin/tracks/bulk-retry-analysis', {
                 retry_all: true,
                 queue: probeQueueFilter,
+                ...(searchQuery ? { search: searchQuery } : {}),
             });
             notify(res.message || 'Tüm hatalı analizler tekrar kuyruğa alındı.');
             setSelectedProbeIds([]);
@@ -169,6 +189,27 @@ export default function AdminAnalysisQueuePage() {
         }
     };
 
+    const handleBulkCancelAll = async () => {
+        if (counts.status_active === 0 || bulkCancellingProbes) return;
+        if (!window.confirm(`${counts.status_active} aktif analiz işini iptal etmek istiyor musunuz?`)) {
+            return;
+        }
+        setBulkCancellingProbes(true);
+        try {
+            const res = await api.post('/admin/tracks/bulk-cancel-analysis', {
+                cancel_all: true,
+                queue: probeQueueFilter,
+                ...(searchQuery ? { search: searchQuery } : {}),
+            });
+            notify(res.message || 'Aktif analizler iptal edildi.');
+            await loadProbes();
+        } catch (error) {
+            notify(error.message || 'Toplu analiz iptal edilemedi.', 'error');
+        } finally {
+            setBulkCancellingProbes(false);
+        }
+    };
+
     return (
         <AdminLayout
             title="Analiz Kuyruğu"
@@ -177,7 +218,28 @@ export default function AdminAnalysisQueuePage() {
             <section className="bg-[#161e24] border border-[#2a343c] p-4 rounded-[16px] flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="font-semibold text-[#f9f8ff]">Analiz ve depolamaya aktarım</h2>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <div className="relative">
+                            <Search className="size-3.5 text-[#959ca3] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                                type="text"
+                                value={searchInput}
+                                onChange={(e) => setSearchInput(e.target.value)}
+                                placeholder="İçerik, dosya, gateway veya hata ara..."
+                                className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[8px] pl-8 pr-7 py-1 text-[12px] text-[#f9f8ff] placeholder:text-[#6b7280] outline-none w-[240px] sm:w-[280px] transition-colors"
+                            />
+                            {searchInput && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchInput('')}
+                                    aria-label="Aramayı temizle"
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
                         <button
                             type="button"
                             onClick={() => handleQueueFilterChange('all')}
@@ -199,6 +261,7 @@ export default function AdminAnalysisQueuePage() {
                         >
                             buyuk_analiz ({counts.buyuk_analiz})
                         </button>
+                        </div>
                     </div>
                 </div>
 
@@ -227,34 +290,45 @@ export default function AdminAnalysisQueuePage() {
                         </button>
                     </div>
 
-                    {canRetryProbe && (retryablePageIds.length > 0 || counts.status_failed > 0) && (
+                    {(canCancelProbe && counts.status_active > 0 || (canRetryProbe && (retryablePageIds.length > 0 || counts.status_failed > 0))) && (
                         <div className="flex flex-wrap items-center gap-2">
-                            {retryablePageIds.length > 0 && (
+                            {canCancelProbe && counts.status_active > 0 && (
+                                <button
+                                    type="button"
+                                    disabled={bulkCancellingProbes || bulkRetryingProbes}
+                                    onClick={handleBulkCancelAll}
+                                    className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                    {bulkCancellingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <XCircle className="size-3.5" />}
+                                    <span>Tümünü İptal Et ({counts.status_active})</span>
+                                </button>
+                            )}
+                            {canRetryProbe && retryablePageIds.length > 0 && (
                                 <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#d1d5db] bg-[#1f2830] border border-[#2a343c] px-2.5 py-1 rounded-[8px] cursor-pointer select-none">
                                     <input
                                         type="checkbox"
                                         checked={retryablePageIds.every((id) => selectedProbeIds.includes(id))}
                                         onChange={toggleAllRetryableOnPage}
-                                        disabled={bulkRetryingProbes}
+                                        disabled={bulkRetryingProbes || bulkCancellingProbes}
                                         className="accent-[#f5c518] size-3.5 cursor-pointer"
                                     />
                                     <span>Sayfadakileri Seç ({retryablePageIds.length})</span>
                                 </label>
                             )}
-                            {selectedProbeIds.length > 0 ? (
+                            {canRetryProbe && selectedProbeIds.length > 0 ? (
                                 <button
                                     type="button"
-                                    disabled={bulkRetryingProbes}
+                                    disabled={bulkRetryingProbes || bulkCancellingProbes}
                                     onClick={handleBulkRetrySelected}
                                     className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:brightness-105 text-[#0e1518] px-3 py-1 rounded-[8px] text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
                                 >
                                     {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
                                     <span>Seçilenleri Tekrar Dene ({selectedProbeIds.length})</span>
                                 </button>
-                            ) : counts.status_failed > 0 && (
+                            ) : canRetryProbe && counts.status_failed > 0 && (
                                 <button
                                     type="button"
-                                    disabled={bulkRetryingProbes}
+                                    disabled={bulkRetryingProbes || bulkCancellingProbes}
                                     onClick={handleBulkRetryAll}
                                     className="inline-flex items-center gap-1.5 bg-[#263038] hover:bg-[#313e48] border border-[#38444e] text-[#f9f8ff] px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
                                 >

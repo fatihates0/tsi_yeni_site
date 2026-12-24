@@ -343,6 +343,7 @@ export default function AdminMediaPage() {
     const [deletingSingleMedia, setDeletingSingleMedia] = useState(false);
     const [selectedTrackIds, setSelectedTrackIds] = useState([]);
     const [bulkDeletingTracks, setBulkDeletingTracks] = useState(false);
+    const [bulkRetryingTracks, setBulkRetryingTracks] = useState(false);
     const [cancellingTrackId, setCancellingTrackId] = useState(null);
     const [reanalyzingTrackId, setReanalyzingTrackId] = useState(null);
     const [editingTrackId, setEditingTrackId] = useState(null);
@@ -1175,6 +1176,49 @@ export default function AdminMediaPage() {
             notify(err.message, 'error');
         } finally {
             setBulkDeletingTracks(false);
+        }
+    };
+
+    const handleBulkRetryTracks = async (mode = 'failed') => {
+        if (!tracksModalItem || bulkRetryingTracks) return;
+        const useSelected = mode === 'selected';
+        if (useSelected && selectedTrackIds.length === 0) return;
+        setBulkRetryingTracks(true);
+        try {
+            const payload = useSelected
+                ? { ids: selectedTrackIds }
+                : { retry_all: true, media_item_id: tracksModalItem.id };
+            const res = await api.post('/admin/tracks/bulk-retry-analysis', payload);
+            const targetIdSet = useSelected ? new Set(selectedTrackIds) : null;
+            setTracksModalItem((prev) =>
+                prev
+                    ? {
+                        ...prev,
+                        tracks: (prev.tracks || []).map((t) => {
+                            const shouldUpdate = useSelected
+                                ? targetIdSet.has(t.id)
+                                : ['failed', 'cancelled'].includes(t.probe_status);
+                            return shouldUpdate
+                                ? {
+                                    ...t,
+                                    probe_status: 'pending',
+                                    probe_progress: 0,
+                                    probe_stage: 'Analiz tekrar kuyruğa alındı',
+                                }
+                                : t;
+                        }),
+                    }
+                    : prev,
+            );
+            if (useSelected) {
+                setSelectedTrackIds([]);
+            }
+            notify(res.message || 'Analiz tekrar kuyruğa alındı.');
+            loadMedia();
+        } catch (err) {
+            notify(err.message || 'Toplu analiz tekrar başlatılamadı.', 'error');
+        } finally {
+            setBulkRetryingTracks(false);
         }
     };
 
@@ -2035,21 +2079,36 @@ export default function AdminMediaPage() {
                                                     </label>
                                                 )}
                                                 {canManageTracks && selectedTrackIds.length > 0 && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleBulkDeleteTracks}
-                                                        disabled={bulkDeletingTracks}
-                                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
-                                                    >
-                                                        {bulkDeletingTracks ? (
-                                                            <Loader2 className="size-3.5 animate-spin" />
-                                                        ) : (
-                                                            <Trash2 className="size-3.5" />
-                                                        )}
-                                                        {bulkDeletingTracks
-                                                            ? 'Siliniyor...'
-                                                            : `Seçilenleri Sil (${selectedTrackIds.length})`}
-                                                    </button>
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleBulkRetryTracks('selected')}
+                                                            disabled={bulkRetryingTracks || bulkDeletingTracks}
+                                                            className="bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/35 text-[#38bdf8] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                                        >
+                                                            {bulkRetryingTracks ? (
+                                                                <Loader2 className="size-3.5 animate-spin" />
+                                                            ) : (
+                                                                <RefreshCw className="size-3.5" />
+                                                            )}
+                                                            <span>Seçilenleri Analiz Et ({selectedTrackIds.length})</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleBulkDeleteTracks}
+                                                            disabled={bulkDeletingTracks || bulkRetryingTracks}
+                                                            className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                                        >
+                                                            {bulkDeletingTracks ? (
+                                                                <Loader2 className="size-3.5 animate-spin" />
+                                                            ) : (
+                                                                <Trash2 className="size-3.5" />
+                                                            )}
+                                                            {bulkDeletingTracks
+                                                                ? 'Siliniyor...'
+                                                                : `Seçilenleri Sil (${selectedTrackIds.length})`}
+                                                        </button>
+                                                    </>
                                                 )}
                                             </div>
 
@@ -2076,6 +2135,21 @@ export default function AdminMediaPage() {
                                                         >
                                                             <AlertTriangle className="size-3 shrink-0" />
                                                             Tarama Hatası ({failedTrackCount})
+                                                        </button>
+                                                    )}
+                                                    {(canManageTracks || hasPermission('jobs.retry')) && failedTrackCount > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={bulkRetryingTracks}
+                                                            onClick={() => handleBulkRetryTracks('failed')}
+                                                            className="px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 bg-[#f5c518]/15 hover:bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/30 disabled:opacity-50"
+                                                        >
+                                                            {bulkRetryingTracks ? (
+                                                                <Loader2 className="size-3 animate-spin shrink-0" />
+                                                            ) : (
+                                                                <RefreshCw className="size-3 shrink-0" />
+                                                            )}
+                                                            Hatalıları Tekrar Analiz Et ({failedTrackCount})
                                                         </button>
                                                     )}
                                                     {(unanalyzedTrackCount > 0 || trackStatusFilter === 'unanalyzed') && (

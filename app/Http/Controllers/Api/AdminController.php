@@ -2361,31 +2361,44 @@ class AdminController extends Controller
         ]);
     }
 
+    private function applyAnalysisQueueFilters($query, string $queue, string $search): void
+    {
+        if ($queue === ScanAudioTrackMetadataJob::QUEUE_LARGE) {
+            $query->whereHas('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+        } elseif ($queue === ScanAudioTrackMetadataJob::QUEUE_SMALL) {
+            $query->whereDoesntHave('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+        }
+
+        if ($search !== '') {
+            $like = '%'.addcslashes($search, '%_\\').'%';
+            $query->where(function ($sq) use ($like) {
+                $sq->where('file_name', 'like', $like)
+                    ->orWhere('probe_stage', 'like', $like)
+                    ->orWhereHas('mediaItem', fn ($mq) => $mq->where('title', 'like', $like))
+                    ->orWhereHas('gatewayServer', fn ($gq) => $gq->where('name', 'like', $like));
+            });
+        }
+    }
+
     public function analysisQueueIndex(Request $request): JsonResponse
     {
         $perPage = max(10, min(100, (int) $request->integer('per_page', 20)));
         $queue = $request->string('queue')->toString();
         $status = $request->string('status')->toString();
+        $search = trim($request->string('search')->toString());
 
         $statuses = ['pending', 'scanning', 'failed', 'cancelled'];
         $activeStatuses = ['pending', 'scanning'];
         $failedStatuses = ['failed', 'cancelled'];
 
-        $applyQueueFilter = function ($query, string $queueName) {
-            if ($queueName === ScanAudioTrackMetadataJob::QUEUE_LARGE) {
-                $query->whereHas('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
-            } elseif ($queueName === ScanAudioTrackMetadataJob::QUEUE_SMALL) {
-                $query->whereDoesntHave('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
-            }
-        };
-
         $baseCountQuery = AudioTrack::whereIn('probe_status', $statuses);
+        $this->applyAnalysisQueueFilters($baseCountQuery, 'all', $search);
         $totalAll = (clone $baseCountQuery)->count();
-        $totalLarge = (clone $baseCountQuery)->tap(fn ($q) => $applyQueueFilter($q, ScanAudioTrackMetadataJob::QUEUE_LARGE))->count();
+        $totalLarge = (clone $baseCountQuery)->tap(fn ($q) => $this->applyAnalysisQueueFilters($q, ScanAudioTrackMetadataJob::QUEUE_LARGE, ''))->count();
         $totalSmall = max(0, $totalAll - $totalLarge);
 
         $queueScopedQuery = (clone $baseCountQuery);
-        $applyQueueFilter($queueScopedQuery, $queue);
+        $this->applyAnalysisQueueFilters($queueScopedQuery, $queue, '');
         $statusAll = (clone $queueScopedQuery)->count();
         $statusActive = (clone $queueScopedQuery)->whereIn('probe_status', $activeStatuses)->count();
         $statusFailed = (clone $queueScopedQuery)->whereIn('probe_status', $failedStatuses)->count();
@@ -2398,7 +2411,7 @@ class AdminController extends Controller
             ->whereIn('probe_status', $statuses)
             ->latest('updated_at');
 
-        $applyQueueFilter($query, $queue);
+        $this->applyAnalysisQueueFilters($query, $queue, $search);
 
         if ($status === 'active') {
             $query->whereIn('probe_status', $activeStatuses);
@@ -2529,6 +2542,8 @@ class AdminController extends Controller
             'ids.*' => ['integer'],
             'retry_all' => ['sometimes', 'boolean'],
             'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
+            'search' => ['nullable', 'string', 'max:200'],
+            'media_item_id' => ['nullable', 'integer'],
         ]);
 
         if (! empty($validated['retry_all'])) {
@@ -2537,12 +2552,13 @@ class AdminController extends Controller
                 ->whereIn('probe_status', ['failed', 'cancelled'])
                 ->whereNotNull('file_path');
 
-            $queue = $validated['queue'] ?? 'all';
-            if ($queue === ScanAudioTrackMetadataJob::QUEUE_LARGE) {
-                $query->whereHas('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
-            } elseif ($queue === ScanAudioTrackMetadataJob::QUEUE_SMALL) {
-                $query->whereDoesntHave('replicas', fn ($rq) => $rq->where('file_size_bytes', '>', ScanAudioTrackMetadataJob::LARGE_FILE_THRESHOLD_BYTES));
+            if (! empty($validated['media_item_id'])) {
+                $query->where('media_item_id', (int) $validated['media_item_id']);
             }
+
+            $queue = $validated['queue'] ?? 'all';
+            $search = trim((string) ($validated['search'] ?? ''));
+            $this->applyAnalysisQueueFilters($query, $queue, $search);
 
             $tracks = $query->get();
         } else {
@@ -2603,6 +2619,82 @@ class AdminController extends Controller
             'queued_count' => $queuedCount,
             'skipped_count' => $skippedCount,
         ], 202);
+    }
+
+    public function bulkCancelTrackAnalysis(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required_without:cancel_all', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
+            'cancel_all' => ['sometimes', 'boolean'],
+            'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
+            'search' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        if (! empty($validated['cancel_all'])) {
+            @set_time_limit(0);
+            $query = AudioTrack::whereIn('probe_status', ['pending', 'scanning']);
+            $this->applyAnalysisQueueFilters(
+                $query,
+                $validated['queue'] ?? 'all',
+                trim((string) ($validated['search'] ?? ''))
+            );
+            $tracks = $query->get(['id', 'gateway_server_id', 'probe_status']);
+        } else {
+            $tracks = AudioTrack::whereIn('id', $validated['ids'])
+                ->whereIn('probe_status', ['pending', 'scanning'])
+                ->get(['id', 'gateway_server_id', 'probe_status']);
+        }
+
+        if ($tracks->isEmpty()) {
+            return response()->json([
+                'message' => 'İptal edilecek aktif analiz bulunamadı.',
+                'cancelled_count' => 0,
+            ]);
+        }
+
+        $gatewayIds = $tracks->pluck('gateway_server_id')->filter()->unique()->values();
+        $gateways = $gatewayIds->isNotEmpty()
+            ? GatewayServer::whereIn('id', $gatewayIds)->get()->keyBy('id')
+            : collect();
+        $gatewayClient = app(GatewayClientService::class);
+
+        $cancelledCount = 0;
+
+        foreach ($tracks as $track) {
+            Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+            Cache::forget("track_probe_started_at:{$track->id}");
+
+            if ($track->gateway_server_id) {
+                $gateway = $gateways->get($track->gateway_server_id);
+                if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
+                    try {
+                        $gatewayClient->cancelAnalysis($gateway, (int) $track->id);
+                    } catch (\Throwable $error) {
+                        report($error);
+                    }
+                }
+            }
+
+            $updated = AudioTrack::whereKey($track->id)
+                ->whereIn('probe_status', ['pending', 'scanning'])
+                ->update([
+                    'probe_status' => 'cancelled',
+                    'probe_progress' => 0,
+                    'probe_stage' => 'İptal edildi',
+                ]);
+
+            if ($updated) {
+                $cancelledCount++;
+            }
+        }
+
+        return response()->json([
+            'message' => $cancelledCount > 0
+                ? "{$cancelledCount} analiz iptal edildi."
+                : 'İptal edilecek aktif analiz bulunamadı.',
+            'cancelled_count' => $cancelledCount,
+        ]);
     }
 
     public function storageAudit(): JsonResponse
