@@ -1685,11 +1685,26 @@ class AdminController extends Controller
     public function trackBulkDestroy(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'ids' => ['required', 'array', 'min:1'],
+            'ids' => ['required_without:delete_all', 'array', 'min:1'],
             'ids.*' => ['integer', 'distinct'],
+            'delete_all' => ['sometimes', 'boolean'],
+            'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
+            'search' => ['nullable', 'string', 'max:200'],
         ]);
 
-        $tracks = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->whereIn('id', $validated['ids'])->get();
+        if (! empty($validated['delete_all'])) {
+            @set_time_limit(0);
+            $query = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])
+                ->whereIn('probe_status', ['failed', 'cancelled']);
+            $this->applyAnalysisQueueFilters(
+                $query,
+                $validated['queue'] ?? 'all',
+                trim((string) ($validated['search'] ?? ''))
+            );
+            $tracks = $query->get();
+        } else {
+            $tracks = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->whereIn('id', $validated['ids'])->get();
+        }
         $deletedIds = [];
         $failed = [];
 

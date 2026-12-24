@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Clock, Loader2, RotateCcw, Search, X, XCircle } from 'lucide-react';
+import { Clock, Loader2, RotateCcw, Search, Trash2, X, XCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
@@ -32,6 +32,7 @@ export default function AdminAnalysisQueuePage() {
     const [selectedProbeIds, setSelectedProbeIds] = useState([]);
     const [bulkRetryingProbes, setBulkRetryingProbes] = useState(false);
     const [bulkCancellingProbes, setBulkCancellingProbes] = useState(false);
+    const [bulkDeletingProbes, setBulkDeletingProbes] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const [page, setPage] = usePageParam();
 
@@ -142,6 +143,7 @@ export default function AdminAnalysisQueuePage() {
 
     const canCancelProbe = hasPermission('media.tracks.manage') || hasPermission('jobs.stop');
     const canRetryProbe = hasPermission('jobs.retry') || hasPermission('media.tracks.manage');
+    const canDeleteTrack = hasPermission('media.tracks.manage');
 
     const toggleProbeSelection = (probeId) => {
         setSelectedProbeIds((prev) =>
@@ -207,6 +209,63 @@ export default function AdminAnalysisQueuePage() {
             notify(error.message || 'Toplu analiz iptal edilemedi.', 'error');
         } finally {
             setBulkCancellingProbes(false);
+        }
+    };
+
+    const handleDeleteProbe = async (probe) => {
+        if (!window.confirm(`"${probe.file_name}" ses sürümünü ve sunucudaki dosyasını kalıcı olarak silmek istiyor musunuz?`)) {
+            return;
+        }
+        setBusyId('probe-' + probe.id);
+        try {
+            const res = await api.delete(`/admin/tracks/${probe.id}`);
+            setSelectedProbeIds((prev) => prev.filter((id) => id !== probe.id));
+            notify(res.message || 'Dosya silindi.');
+            await loadProbes();
+        } catch (error) {
+            notify(error.message || 'Dosya silinemedi.', 'error');
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleBulkDeleteSelected = async () => {
+        if (selectedProbeIds.length === 0 || bulkDeletingProbes) return;
+        if (!window.confirm(`Seçili ${selectedProbeIds.length} ses sürümünü ve sunucudaki dosyalarını kalıcı olarak silmek istiyor musunuz?`)) {
+            return;
+        }
+        setBulkDeletingProbes(true);
+        try {
+            const res = await api.post('/admin/tracks/bulk-delete', { ids: selectedProbeIds });
+            setSelectedProbeIds([]);
+            notify(res.message || 'Seçili dosyalar silindi.');
+            await loadProbes();
+        } catch (error) {
+            notify(error.message || 'Toplu silme başarısız oldu.', 'error');
+        } finally {
+            setBulkDeletingProbes(false);
+        }
+    };
+
+    const handleBulkDeleteAllFailed = async () => {
+        if (counts.status_failed === 0 || bulkDeletingProbes) return;
+        if (!window.confirm(`Dikkat: Listelenen ${counts.status_failed} hatalı/iptal edilmiş ses sürümü VE sunucudaki/gateway'deki dosyaları kalıcı olarak silinecek. Onaylıyor musunuz?`)) {
+            return;
+        }
+        setBulkDeletingProbes(true);
+        try {
+            const res = await api.post('/admin/tracks/bulk-delete', {
+                delete_all: true,
+                queue: probeQueueFilter,
+                ...(searchQuery ? { search: searchQuery } : {}),
+            });
+            setSelectedProbeIds([]);
+            notify(res.message || 'Hatalı dosyalar silindi.');
+            await loadProbes();
+        } catch (error) {
+            notify(error.message || 'Toplu silme başarısız oldu.', 'error');
+        } finally {
+            setBulkDeletingProbes(false);
         }
     };
 
@@ -290,12 +349,12 @@ export default function AdminAnalysisQueuePage() {
                         </button>
                     </div>
 
-                    {(canCancelProbe && counts.status_active > 0 || (canRetryProbe && (retryablePageIds.length > 0 || counts.status_failed > 0))) && (
+                    {(canCancelProbe && counts.status_active > 0 || ((canRetryProbe || canDeleteTrack) && (retryablePageIds.length > 0 || counts.status_failed > 0))) && (
                         <div className="flex flex-wrap items-center gap-2">
                             {canCancelProbe && counts.status_active > 0 && (
                                 <button
                                     type="button"
-                                    disabled={bulkCancellingProbes || bulkRetryingProbes}
+                                    disabled={bulkCancellingProbes || bulkRetryingProbes || bulkDeletingProbes}
                                     onClick={handleBulkCancelAll}
                                     className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                                 >
@@ -303,38 +362,68 @@ export default function AdminAnalysisQueuePage() {
                                     <span>Tümünü İptal Et ({counts.status_active})</span>
                                 </button>
                             )}
-                            {canRetryProbe && retryablePageIds.length > 0 && (
+                            {(canRetryProbe || canDeleteTrack) && retryablePageIds.length > 0 && (
                                 <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[#d1d5db] bg-[#1f2830] border border-[#2a343c] px-2.5 py-1 rounded-[8px] cursor-pointer select-none">
                                     <input
                                         type="checkbox"
                                         checked={retryablePageIds.every((id) => selectedProbeIds.includes(id))}
                                         onChange={toggleAllRetryableOnPage}
-                                        disabled={bulkRetryingProbes || bulkCancellingProbes}
+                                        disabled={bulkRetryingProbes || bulkCancellingProbes || bulkDeletingProbes}
                                         className="accent-[#f5c518] size-3.5 cursor-pointer"
                                     />
                                     <span>Sayfadakileri Seç ({retryablePageIds.length})</span>
                                 </label>
                             )}
-                            {canRetryProbe && selectedProbeIds.length > 0 ? (
-                                <button
-                                    type="button"
-                                    disabled={bulkRetryingProbes || bulkCancellingProbes}
-                                    onClick={handleBulkRetrySelected}
-                                    className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:brightness-105 text-[#0e1518] px-3 py-1 rounded-[8px] text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
-                                >
-                                    {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
-                                    <span>Seçilenleri Tekrar Dene ({selectedProbeIds.length})</span>
-                                </button>
-                            ) : canRetryProbe && counts.status_failed > 0 && (
-                                <button
-                                    type="button"
-                                    disabled={bulkRetryingProbes || bulkCancellingProbes}
-                                    onClick={handleBulkRetryAll}
-                                    className="inline-flex items-center gap-1.5 bg-[#263038] hover:bg-[#313e48] border border-[#38444e] text-[#f9f8ff] px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
-                                >
-                                    {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
-                                    <span>Tümünü Tekrar Dene ({counts.status_failed})</span>
-                                </button>
+                            {selectedProbeIds.length > 0 ? (
+                                <>
+                                    {canRetryProbe && (
+                                        <button
+                                            type="button"
+                                            disabled={bulkRetryingProbes || bulkCancellingProbes || bulkDeletingProbes}
+                                            onClick={handleBulkRetrySelected}
+                                            className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:brightness-105 text-[#0e1518] px-3 py-1 rounded-[8px] text-[11.5px] font-bold cursor-pointer disabled:opacity-50"
+                                        >
+                                            {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                                            <span>Seçilenleri Tekrar Dene ({selectedProbeIds.length})</span>
+                                        </button>
+                                    )}
+                                    {canDeleteTrack && (
+                                        <button
+                                            type="button"
+                                            disabled={bulkDeletingProbes || bulkRetryingProbes || bulkCancellingProbes}
+                                            onClick={handleBulkDeleteSelected}
+                                            className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                                        >
+                                            {bulkDeletingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                            <span>Seçilenleri Sil ({selectedProbeIds.length})</span>
+                                        </button>
+                                    )}
+                                </>
+                            ) : counts.status_failed > 0 && (
+                                <>
+                                    {canRetryProbe && (
+                                        <button
+                                            type="button"
+                                            disabled={bulkRetryingProbes || bulkCancellingProbes || bulkDeletingProbes}
+                                            onClick={handleBulkRetryAll}
+                                            className="inline-flex items-center gap-1.5 bg-[#263038] hover:bg-[#313e48] border border-[#38444e] text-[#f9f8ff] px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                                        >
+                                            {bulkRetryingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                                            <span>Tümünü Tekrar Dene ({counts.status_failed})</span>
+                                        </button>
+                                    )}
+                                    {canDeleteTrack && (
+                                        <button
+                                            type="button"
+                                            disabled={bulkDeletingProbes || bulkRetryingProbes || bulkCancellingProbes}
+                                            onClick={handleBulkDeleteAllFailed}
+                                            className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                                        >
+                                            {bulkDeletingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                            <span>Hatalıları Sil ({counts.status_failed})</span>
+                                        </button>
+                                    )}
+                                </>
                             )}
                         </div>
                     )}
@@ -366,12 +455,12 @@ export default function AdminAnalysisQueuePage() {
                     return (
                         <div key={probe.id} className={`flex flex-col gap-2 border-t border-[#2a343c] pt-3 ${isProbeBusy ? 'opacity-60' : ''}`}>
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                {canRetryProbe && ['failed', 'cancelled'].includes(probe.probe_status) && (
+                                {(canRetryProbe || canDeleteTrack) && ['failed', 'cancelled'].includes(probe.probe_status) && (
                                     <input
                                         type="checkbox"
                                         checked={selectedProbeIds.includes(probe.id)}
                                         onChange={() => toggleProbeSelection(probe.id)}
-                                        disabled={bulkRetryingProbes || isProbeBusy}
+                                        disabled={bulkRetryingProbes || bulkDeletingProbes || isProbeBusy}
                                         aria-label={`${probe.file_name} seç`}
                                         className="accent-[#f5c518] size-3.5 cursor-pointer shrink-0"
                                     />
@@ -432,6 +521,17 @@ export default function AdminAnalysisQueuePage() {
                                         >
                                             <RotateCcw className="size-3" />
                                             <span>Tekrar Dene</span>
+                                        </button>
+                                    )}
+                                    {['failed', 'cancelled'].includes(probe.probe_status) && canDeleteTrack && (
+                                        <button
+                                            type="button"
+                                            disabled={isProbeBusy}
+                                            onClick={() => handleDeleteProbe(probe)}
+                                            className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 rounded-[10px] px-3 py-1 text-[12px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                                        >
+                                            <Trash2 className="size-3" />
+                                            <span>Sil</span>
                                         </button>
                                     )}
                                 </div>
