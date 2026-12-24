@@ -254,6 +254,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');
     Route::get('/system/export', [AdminController::class, 'systemExport'])->middleware('permission:settings.system_tools');
     Route::post('/system/import', [AdminController::class, 'systemImport'])->middleware('permission:settings.system_tools');
+    Route::post('/system/reset-media', [AdminController::class, 'systemResetMedia'])->middleware(['throttle:user-writes', 'permission:settings.system_tools']);
     Route::put('/system/site-settings', [AdminController::class, 'updateSiteSettings'])->middleware('permission:settings.edit');
 
     Route::get('/audio-sources', [AdminController::class, 'audioSourcesIndex'])->middleware('permission:sources.view');

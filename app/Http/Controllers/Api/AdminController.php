@@ -49,6 +49,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -2958,6 +2959,72 @@ class AdminController extends Controller
         } catch (\RuntimeException $e) {
             return response()->json(['message' => $e->getMessage()], 422);
         }
+    }
+
+    public function systemResetMedia(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'password' => ['required', 'string'],
+        ]);
+
+        $actor = $request->user();
+        if (! $actor || ! Hash::check($validated['password'], (string) $actor->password)) {
+            return response()->json(['message' => 'Girdiğiniz yönetici parolası hatalı.'], 422);
+        }
+
+        @set_time_limit(0);
+
+        $deletedMediaCount = 0;
+        $failedCount = 0;
+
+        MediaItem::with([
+            'tracks.gatewayServer',
+            'tracks.subtitles.gatewayServer',
+            'pendingSubtitles.gatewayServer',
+        ])->chunkById(50, function (Collection $mediaItems) use ($actor, &$deletedMediaCount, &$failedCount): void {
+            foreach ($mediaItems as $media) {
+                try {
+                    $this->performMediaDestroy($media, true, $actor);
+                    $deletedMediaCount++;
+                } catch (\Throwable $e) {
+                    $failedCount++;
+                    report($e);
+                }
+            }
+        });
+
+        AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->chunkById(50, function (Collection $tracks) use (&$failedCount): void {
+            foreach ($tracks as $track) {
+                try {
+                    $this->deleteTrackFiles($track);
+                    $track->delete();
+                } catch (\Throwable $e) {
+                    $failedCount++;
+                    report($e);
+                }
+            }
+        });
+
+        GatewayFileReplica::where('fileable_type', AudioTrack::class)->delete();
+
+        $this->auditLog->log(
+            actor: $actor,
+            action: 'admin.system.media_reset',
+            module: 'settings',
+            newValues: [
+                'deleted_media_count' => $deletedMediaCount,
+                'failed_count' => $failedCount,
+            ],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => $failedCount > 0
+                ? "{$deletedMediaCount} içerik ve gateway dosyaları silindi ({$failedCount} hata)."
+                : "{$deletedMediaCount} içerik ve tüm gateway dosyaları kalıcı olarak silindi.",
+            'deleted_media_count' => $deletedMediaCount,
+            'failed_count' => $failedCount,
+        ]);
     }
 
     public function forcePasswordResetAll(Request $request): JsonResponse

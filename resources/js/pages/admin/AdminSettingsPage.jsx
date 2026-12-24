@@ -28,6 +28,7 @@ import {
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { usePermission } from '../../hooks/usePermission';
 import { DEFAULT_SEO_SETTINGS, formatSeoTitle, applySeoMeta } from '../../lib/seo';
 import { SOCIAL_PLATFORMS, SocialPlatformIcon, getSocialPlatformMeta } from '../../components/SocialPlatformIcon';
@@ -156,6 +157,19 @@ export default function AdminSettingsPage() {
     const [savingSeo, setSavingSeo] = useState(false);
     const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
     const [forceResetResult, setForceResetResult] = useState(null);
+    const [resetMediaModalOpen, setResetMediaModalOpen] = useState(false);
+    const [resetMediaPassword, setResetMediaPassword] = useState('');
+    const [resettingMedia, setResettingMedia] = useState(false);
+    const [resetMediaError, setResetMediaError] = useState('');
+    const [resetMediaResult, setResetMediaResult] = useState(null);
+
+    useEscapeKey(resetMediaModalOpen, () => {
+        if (!resettingMedia) {
+            setResetMediaModalOpen(false);
+            setResetMediaPassword('');
+            setResetMediaError('');
+        }
+    });
 
     // Social Channels state
     const [socialChannels, setSocialChannels] = useState([]);
@@ -518,6 +532,34 @@ export default function AdminSettingsPage() {
         }
     };
 
+    const handleOpenResetMediaModal = () => {
+        setResetMediaPassword('');
+        setResetMediaError('');
+        setResetMediaModalOpen(true);
+    };
+
+    const handleResetAllMedia = async (e) => {
+        e.preventDefault();
+        if (resettingMedia) return;
+        if (!resetMediaPassword) {
+            setResetMediaError('Lütfen yönetici parolanızı girin.');
+            return;
+        }
+        setResettingMedia(true);
+        setResetMediaError('');
+        try {
+            const res = await api.post('/admin/system/reset-media', { password: resetMediaPassword });
+            setResetMediaResult(res);
+            setResetMediaModalOpen(false);
+            setResetMediaPassword('');
+            notify(res.message || 'Tüm içerikler ve gateway dosyaları sıfırlandı.');
+        } catch (err) {
+            setResetMediaError(err.message || 'İçerikler sıfırlanamadı.');
+        } finally {
+            setResettingMedia(false);
+        }
+    };
+
     const commands = [
         { label: 'Proje İçi Otomatik Kurulum (Önerilen, root gerekmez)', cmd: 'php artisan system:install-ffprobe' },
         { label: 'Ubuntu / Debian (apt)', cmd: 'sudo apt update && sudo apt install -y ffmpeg' },
@@ -855,6 +897,37 @@ export default function AdminSettingsPage() {
                             {forceResetResult && (
                                 <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 text-[#86efac] text-[12.5px] px-3.5 py-2.5 rounded-[10px]">
                                     {forceResetResult.message}
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* İçerikleri Sıfırla (Tehlikeli Bölge) */}
+                    {canUseSystemTools && (
+                        <div className="bg-[#161e24] border border-[#ef4444]/35 rounded-[18px] p-5 flex flex-col gap-3">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h2 className="font-bold text-[16px] text-[#fca5a5] flex items-center gap-2">
+                                        <AlertTriangle className="size-4 text-[#ef4444]" />
+                                        İçerikleri Sıfırla (Tehlikeli Bölge)
+                                    </h2>
+                                    <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                        Tüm film/dizi içeriklerini, ses sürümlerini, altyazıları ve bağlı gateway sunucularındaki tüm dosyaları kalıcı olarak siler. İşlem için mevcut yönetici parolanız istenir.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleOpenResetMediaModal}
+                                    disabled={resettingMedia}
+                                    className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#fca5a5] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors shrink-0"
+                                >
+                                    <Trash2 className="size-3.5" />
+                                    Tüm İçerikleri Sıfırla
+                                </button>
+                            </div>
+                            {resetMediaResult && (
+                                <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 text-[#86efac] text-[12.5px] px-3.5 py-2.5 rounded-[10px]">
+                                    {resetMediaResult.message}
                                 </div>
                             )}
                         </div>
@@ -1365,6 +1438,98 @@ export default function AdminSettingsPage() {
                         )}
                     </div>
                 </form>
+            )}
+
+            {resetMediaModalOpen && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+                    onClick={() => {
+                        if (!resettingMedia) {
+                            setResetMediaModalOpen(false);
+                            setResetMediaPassword('');
+                            setResetMediaError('');
+                        }
+                    }}
+                >
+                    <div
+                        className="w-full max-w-[440px] bg-[#161e24] border border-[#ef4444]/40 rounded-[18px] p-5 flex flex-col gap-4 shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-2.5">
+                                <div className="size-9 rounded-[10px] bg-[#ef4444]/15 border border-[#ef4444]/30 flex items-center justify-center shrink-0">
+                                    <AlertTriangle className="size-4 text-[#ef4444]" />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-[15px] text-[#f9f8ff]">Tüm İçerikleri Sıfırla</h3>
+                                    <p className="text-[12px] text-[#959ca3]">Bu işlem geri alınamaz</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={resettingMedia}
+                                onClick={() => {
+                                    setResetMediaModalOpen(false);
+                                    setResetMediaPassword('');
+                                    setResetMediaError('');
+                                }}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer disabled:opacity-50"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+
+                        <p className="text-[12.5px] text-[#d1d5db] leading-relaxed">
+                            Sistemdeki tüm içerikler, ses sürümleri, altyazılar ve gateway sunucularındaki ilgili tüm medya dosyaları kalıcı olarak silinecektir. Devam etmek için yönetici parolanızı doğrulayın.
+                        </p>
+
+                        <form onSubmit={handleResetAllMedia} className="flex flex-col gap-3">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12px] font-semibold text-[#d1d5db]">
+                                    Yönetici Parolanız
+                                </label>
+                                <input
+                                    type="password"
+                                    autoFocus
+                                    value={resetMediaPassword}
+                                    onChange={(e) => {
+                                        setResetMediaPassword(e.target.value);
+                                        if (resetMediaError) setResetMediaError('');
+                                    }}
+                                    placeholder="Mevcut parolanızı girin..."
+                                    disabled={resettingMedia}
+                                    className="bg-[#0e1518] border border-[#2a343c] focus:border-[#ef4444] rounded-[10px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] placeholder:text-[#6b7280] outline-none"
+                                />
+                                {resetMediaError && (
+                                    <p className="text-[12px] text-[#fca5a5]">{resetMediaError}</p>
+                                )}
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    disabled={resettingMedia}
+                                    onClick={() => {
+                                        setResetMediaModalOpen(false);
+                                        setResetMediaPassword('');
+                                        setResetMediaError('');
+                                    }}
+                                    className="px-4 py-2 rounded-[10px] text-[12.5px] font-semibold bg-[#1f2830] hover:bg-[#263038] text-[#d1d5db] cursor-pointer disabled:opacity-50"
+                                >
+                                    Vazgeç
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={resettingMedia || !resetMediaPassword}
+                                    className="px-4 py-2 rounded-[10px] text-[12.5px] font-bold bg-[#ef4444] hover:bg-[#dc2626] text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                                >
+                                    {resettingMedia ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                    {resettingMedia ? 'Sıfırlanıyor...' : 'Onayla ve Tümünü Sil'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
             )}
         </AdminLayout>
     );
