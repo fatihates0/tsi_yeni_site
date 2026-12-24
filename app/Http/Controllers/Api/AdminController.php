@@ -1734,6 +1734,19 @@ class AdminController extends Controller
 
     private function deleteTrackFiles(AudioTrack $track): void
     {
+        Cache::forget("track_probe_started_at:{$track->id}");
+        if (in_array($track->probe_status, ['pending', 'scanning'], true) && $track->gateway_server_id) {
+            Cache::put("track_probe_cancel:{$track->id}", true, 3600);
+            $gateway = $track->gatewayServer ?? GatewayServer::find($track->gateway_server_id);
+            if ($gateway && $gateway->effectiveBaseUrl() && $gateway->api_secret) {
+                try {
+                    app(GatewayClientService::class)->cancelAnalysis($gateway, (int) $track->id);
+                } catch (\Throwable $error) {
+                    report($error);
+                }
+            }
+        }
+
         foreach ($track->subtitles as $subtitle) {
             $this->deleteStoredFile($subtitle->gatewayServer, $subtitle->file_path);
         }
