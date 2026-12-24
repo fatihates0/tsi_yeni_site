@@ -1685,26 +1685,11 @@ class AdminController extends Controller
     public function trackBulkDestroy(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'ids' => ['required_without:delete_all', 'array', 'min:1'],
+            'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer', 'distinct'],
-            'delete_all' => ['sometimes', 'boolean'],
-            'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
-            'search' => ['nullable', 'string', 'max:200'],
         ]);
 
-        if (! empty($validated['delete_all'])) {
-            @set_time_limit(0);
-            $query = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])
-                ->whereIn('probe_status', ['failed', 'cancelled']);
-            $this->applyAnalysisQueueFilters(
-                $query,
-                $validated['queue'] ?? 'all',
-                trim((string) ($validated['search'] ?? ''))
-            );
-            $tracks = $query->get();
-        } else {
-            $tracks = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->whereIn('id', $validated['ids'])->get();
-        }
+        $tracks = AudioTrack::with(['gatewayServer', 'subtitles.gatewayServer'])->whereIn('id', $validated['ids'])->get();
         $deletedIds = [];
         $failed = [];
 
@@ -2709,6 +2694,42 @@ class AdminController extends Controller
                 ? "{$cancelledCount} analiz iptal edildi."
                 : 'İptal edilecek aktif analiz bulunamadı.',
             'cancelled_count' => $cancelledCount,
+        ]);
+    }
+
+    public function bulkDismissTrackAnalysis(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required_without:dismiss_all', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer'],
+            'dismiss_all' => ['sometimes', 'boolean'],
+            'queue' => ['sometimes', 'string', 'in:all,kucuk_analiz,buyuk_analiz'],
+            'search' => ['nullable', 'string', 'max:200'],
+        ]);
+
+        $query = AudioTrack::whereIn('probe_status', ['failed', 'cancelled']);
+
+        if (! empty($validated['dismiss_all'])) {
+            $this->applyAnalysisQueueFilters(
+                $query,
+                $validated['queue'] ?? 'all',
+                trim((string) ($validated['search'] ?? ''))
+            );
+        } else {
+            $query->whereIn('id', $validated['ids']);
+        }
+
+        $dismissedCount = $query->update([
+            'probe_status' => 'dismissed',
+            'probe_progress' => 0,
+            'probe_stage' => 'Analiz yapılmadı',
+        ]);
+
+        return response()->json([
+            'message' => $dismissedCount > 0
+                ? "{$dismissedCount} kayıt dosyalar silinmeden kuyruktan kaldırıldı."
+                : 'Kuyruktan kaldırılacak kayıt bulunamadı.',
+            'dismissed_count' => $dismissedCount,
         ]);
     }
 

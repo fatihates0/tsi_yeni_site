@@ -143,7 +143,7 @@ export default function AdminAnalysisQueuePage() {
 
     const canCancelProbe = hasPermission('media.tracks.manage') || hasPermission('jobs.stop');
     const canRetryProbe = hasPermission('jobs.retry') || hasPermission('media.tracks.manage');
-    const canDeleteTrack = hasPermission('media.tracks.manage');
+    const canDeleteTrack = canRetryProbe;
 
     const toggleProbeSelection = (probeId) => {
         setSelectedProbeIds((prev) =>
@@ -213,17 +213,14 @@ export default function AdminAnalysisQueuePage() {
     };
 
     const handleDeleteProbe = async (probe) => {
-        if (!window.confirm(`"${probe.file_name}" ses sürümünü ve sunucudaki dosyasını kalıcı olarak silmek istiyor musunuz?`)) {
-            return;
-        }
         setBusyId('probe-' + probe.id);
         try {
-            const res = await api.delete(`/admin/tracks/${probe.id}`);
+            const res = await api.post('/admin/tracks/bulk-dismiss-analysis', { ids: [probe.id] });
             setSelectedProbeIds((prev) => prev.filter((id) => id !== probe.id));
-            notify(res.message || 'Dosya silindi.');
+            notify(res.message || 'Kayıt kuyruktan kaldırıldı.');
             await loadProbes();
         } catch (error) {
-            notify(error.message || 'Dosya silinemedi.', 'error');
+            notify(error.message || 'Kayıt kuyruktan kaldırılamadı.', 'error');
         } finally {
             setBusyId(null);
         }
@@ -231,17 +228,14 @@ export default function AdminAnalysisQueuePage() {
 
     const handleBulkDeleteSelected = async () => {
         if (selectedProbeIds.length === 0 || bulkDeletingProbes) return;
-        if (!window.confirm(`Seçili ${selectedProbeIds.length} ses sürümünü ve sunucudaki dosyalarını kalıcı olarak silmek istiyor musunuz?`)) {
-            return;
-        }
         setBulkDeletingProbes(true);
         try {
-            const res = await api.post('/admin/tracks/bulk-delete', { ids: selectedProbeIds });
+            const res = await api.post('/admin/tracks/bulk-dismiss-analysis', { ids: selectedProbeIds });
             setSelectedProbeIds([]);
-            notify(res.message || 'Seçili dosyalar silindi.');
+            notify(res.message || 'Seçili kayıtlar kuyruktan kaldırıldı.');
             await loadProbes();
         } catch (error) {
-            notify(error.message || 'Toplu silme başarısız oldu.', 'error');
+            notify(error.message || 'Kuyruktan kaldırma başarısız oldu.', 'error');
         } finally {
             setBulkDeletingProbes(false);
         }
@@ -249,21 +243,21 @@ export default function AdminAnalysisQueuePage() {
 
     const handleBulkDeleteAllFailed = async () => {
         if (counts.status_failed === 0 || bulkDeletingProbes) return;
-        if (!window.confirm(`Dikkat: Listelenen ${counts.status_failed} hatalı/iptal edilmiş ses sürümü VE sunucudaki/gateway'deki dosyaları kalıcı olarak silinecek. Onaylıyor musunuz?`)) {
+        if (!window.confirm(`${counts.status_failed} hatalı/iptal edilmiş kaydı analiz kuyruğundan kaldırmak istiyor musunuz? (Ses dosyaları silinmez)`)) {
             return;
         }
         setBulkDeletingProbes(true);
         try {
-            const res = await api.post('/admin/tracks/bulk-delete', {
-                delete_all: true,
+            const res = await api.post('/admin/tracks/bulk-dismiss-analysis', {
+                dismiss_all: true,
                 queue: probeQueueFilter,
                 ...(searchQuery ? { search: searchQuery } : {}),
             });
             setSelectedProbeIds([]);
-            notify(res.message || 'Hatalı dosyalar silindi.');
+            notify(res.message || 'Hatalı kayıtlar kuyruktan kaldırıldı.');
             await loadProbes();
         } catch (error) {
-            notify(error.message || 'Toplu silme başarısız oldu.', 'error');
+            notify(error.message || 'Kuyruktan kaldırma başarısız oldu.', 'error');
         } finally {
             setBulkDeletingProbes(false);
         }
@@ -395,7 +389,7 @@ export default function AdminAnalysisQueuePage() {
                                             className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                                         >
                                             {bulkDeletingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                                            <span>Seçilenleri Sil ({selectedProbeIds.length})</span>
+                                            <span>Seçilenleri Kuyruktan Kaldır ({selectedProbeIds.length})</span>
                                         </button>
                                     )}
                                 </>
@@ -420,7 +414,7 @@ export default function AdminAnalysisQueuePage() {
                                             className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 px-3 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                                         >
                                             {bulkDeletingProbes ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
-                                            <span>Hatalıları Sil ({counts.status_failed})</span>
+                                            <span>Hatalıları Kuyruktan Kaldır ({counts.status_failed})</span>
                                         </button>
                                     )}
                                 </>
@@ -531,7 +525,7 @@ export default function AdminAnalysisQueuePage() {
                                             className="inline-flex items-center gap-1.5 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 rounded-[10px] px-3 py-1 text-[12px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
                                         >
                                             <Trash2 className="size-3" />
-                                            <span>Sil</span>
+                                            <span>Kuyruktan Kaldır</span>
                                         </button>
                                     )}
                                 </div>
