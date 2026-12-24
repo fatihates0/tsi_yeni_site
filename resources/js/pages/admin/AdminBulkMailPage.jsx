@@ -20,6 +20,7 @@ import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { usePageParam } from '../../hooks/usePageParam';
 import { usePolling } from '../../lib/usePolling';
 
 const CAMPAIGN_STATUS_META = {
@@ -96,11 +97,11 @@ export default function AdminBulkMailPage() {
         active_campaigns: [],
         pending_recipients: { data: [], current_page: 1, last_page: 1, total: 0 },
     });
-    const [queuePage, setQueuePage] = useState(1);
+    const [queuePage, setQueuePage] = usePageParam('queue_page');
 
     // History state
     const [historyData, setHistoryData] = useState({ data: [], current_page: 1, last_page: 1, total: 0 });
-    const [historyPage, setHistoryPage] = useState(1);
+    const [historyPage, setHistoryPage] = usePageParam('history_page');
     const [loadingHistory, setLoadingHistory] = useState(false);
 
     // Detail modal state

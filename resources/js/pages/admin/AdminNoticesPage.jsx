@@ -18,6 +18,7 @@ import Pagination from '../../components/Pagination';
 import { NoticeCard } from '../../components/SiteNoticeManager';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
+import { usePageParam } from '../../hooks/usePageParam';
 import { usePermission } from '../../hooks/usePermission';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 
@@ -116,7 +117,7 @@ export default function AdminNoticesPage() {
 
     const [list, setList] = useState({ data: [], current_page: 1, last_page: 1, total: 0 });
     const [loading, setLoading] = useState(true);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [search, setSearch] = useState('');
     const [filterDisplayType, setFilterDisplayType] = useState('');
     const [filterStatus, setFilterStatus] = useState('');

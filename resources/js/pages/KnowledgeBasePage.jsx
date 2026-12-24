@@ -14,13 +14,14 @@ import {
 import { api } from '../lib/api';
 import { formatKbDate, getKbCategoryIcon } from '../lib/kbMeta';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 
 export default function KnowledgeBasePage() {
     const [searchParams, setSearchParams] = useSearchParams();
     const activeCategory = searchParams.get('category') || '';
     const [searchInput, setSearchInput] = useState(searchParams.get('search') || '');
     const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
 
     const [categories, setCategories] = useState([]);
     const [articles, setArticles] = useState([]);
@@ -51,8 +52,8 @@ export default function KnowledgeBasePage() {
     }, [fetchArticles]);
 
     const selectCategory = (slug) => {
-        setPage(1);
         const next = new URLSearchParams(searchParams);
+        next.delete('page');
         if (slug) {
             next.set('category', slug);
         } else {
@@ -63,9 +64,9 @@ export default function KnowledgeBasePage() {
 
     const handleSearchSubmit = (e) => {
         e.preventDefault();
-        setPage(1);
         setSearchQuery(searchInput);
         const next = new URLSearchParams(searchParams);
+        next.delete('page');
         if (searchInput.trim()) {
             next.set('search', searchInput.trim());
         } else {
@@ -77,7 +78,6 @@ export default function KnowledgeBasePage() {
     const clearFilters = () => {
         setSearchInput('');
         setSearchQuery('');
-        setPage(1);
         setSearchParams({});
     };
 

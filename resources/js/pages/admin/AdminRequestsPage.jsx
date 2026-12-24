@@ -21,6 +21,7 @@ import UserVipModal from '../../components/UserVipModal';
 import { usePolling } from '../../lib/usePolling';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { usePageParam } from '../../hooks/usePageParam';
 import AttachmentPreviewModal from '../../components/AttachmentPreviewModal';
 import {
     ATTACHMENT_ACCEPT,
@@ -82,8 +83,9 @@ export default function AdminRequestsPage() {
 
     const [statusFilter, setStatusFilter] = useState('active');
     const [search, setSearch] = useState('');
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
+    const prevFilterRef = useRef(`${statusFilter}:${search}`);
 
     const [activeRequest, setActiveRequest] = useState(null);
     const [loadingDetail, setLoadingDetail] = useState(false);
@@ -116,8 +118,12 @@ export default function AdminRequestsPage() {
     }, [statusFilter, search, page, notify]);
 
     useEffect(() => {
-        setPage(1);
-    }, [statusFilter, search]);
+        const key = `${statusFilter}:${search}`;
+        if (prevFilterRef.current !== key) {
+            prevFilterRef.current = key;
+            setPage(1, { replace: true });
+        }
+    }, [statusFilter, search, setPage]);
 
     useEffect(() => {
         if (routeUuid) return;

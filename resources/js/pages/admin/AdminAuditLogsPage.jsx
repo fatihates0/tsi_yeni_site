@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
     Search,
@@ -16,6 +16,7 @@ import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { usePageParam } from '../../hooks/usePageParam';
 
 export default function AdminAuditLogsPage() {
     const { notify } = useApp();
@@ -24,7 +25,7 @@ export default function AdminAuditLogsPage() {
 
     const [logs, setLogs] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [pagination, setPagination] = useState({
         current_page: 1,
         last_page: 1,
@@ -41,6 +42,7 @@ export default function AdminAuditLogsPage() {
 
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
+    const prevSearchRef = useRef(search);
     const [actorId, setActorId] = useState('');
     const [moduleFilter, setModuleFilter] = useState('');
     const [actionFilter, setActionFilter] = useState('');
@@ -53,10 +55,13 @@ export default function AdminAuditLogsPage() {
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(search);
-            setPage(1);
+            if (prevSearchRef.current !== search) {
+                prevSearchRef.current = search;
+                setPage(1, { replace: true });
+            }
         }, 300);
         return () => clearTimeout(timer);
-    }, [search]);
+    }, [search, setPage]);
 
     useEffect(() => {
         let mounted = true;

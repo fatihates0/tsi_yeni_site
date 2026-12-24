@@ -21,6 +21,7 @@ import KbRichEditor from '../../components/KbRichEditor';
 import Pagination from '../../components/Pagination';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { usePageParam } from '../../hooks/usePageParam';
 import { api } from '../../lib/api';
 import { KB_CATEGORY_ICONS, formatKbBytes, formatKbDate, getKbCategoryIcon } from '../../lib/kbMeta';
 
@@ -66,7 +67,7 @@ export default function AdminKnowledgeBasePage() {
     const [search, setSearch] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
 
     // Article editor modal state
     const [editorOpen, setEditorOpen] = useState(false);

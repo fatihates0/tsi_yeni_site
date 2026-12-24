@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { usePageParam } from '../../hooks/usePageParam';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
@@ -250,7 +251,8 @@ export default function AdminMediaPage() {
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [searchParams, setSearchParams] = useSearchParams();
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
+    const prevSearchRef = useRef(search);
     const [totalPages, setTotalPages] = useState(1);
     const MEDIA_PER_PAGE = 15;
 
@@ -277,10 +279,13 @@ export default function AdminMediaPage() {
     useEffect(() => {
         const timer = setTimeout(() => {
             setDebouncedSearch(search);
-            setPage(1);
+            if (prevSearchRef.current !== search) {
+                prevSearchRef.current = search;
+                setPage(1, { replace: true });
+            }
         }, 250);
         return () => clearTimeout(timer);
-    }, [search]);
+    }, [search, setPage]);
     const [modalOpen, setModalOpen] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
+import { usePageParam } from '../../hooks/usePageParam';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -30,7 +31,8 @@ export default function AdminUsersPage() {
     const [plans, setPlans] = useState([]);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
+    const prevSearchRef = useRef(search);
     const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 });
     const [loadingUsers, setLoadingUsers] = useState(false);
     const [vipModalUser, setVipModalUser] = useState(null);
@@ -249,11 +251,14 @@ export default function AdminUsersPage() {
 
     useEffect(() => {
         const timer = setTimeout(() => {
-            setPage(1);
+            if (prevSearchRef.current !== search) {
+                prevSearchRef.current = search;
+                setPage(1, { replace: true });
+            }
             setDebouncedSearch(search);
         }, 300);
         return () => clearTimeout(timer);
-    }, [search]);
+    }, [search, setPage]);
 
     useEffect(() => {
         loadUsers(page, debouncedSearch);

@@ -12,6 +12,7 @@ import {
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 
 function formatDate(iso) {
     if (!iso) return '';
@@ -37,7 +38,7 @@ export default function NotificationsPage() {
     const [unreadCount, setUnreadCount] = useState(0);
     const [totalCount, setTotalCount] = useState(0);
     const [filter, setFilter] = useState('all'); // 'all' | 'unread'
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [bulkBusy, setBulkBusy] = useState(false);

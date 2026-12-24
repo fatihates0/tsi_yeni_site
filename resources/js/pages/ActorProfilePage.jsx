@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 import { api } from '../lib/api';
 
 const PER_PAGE = 16;
@@ -17,11 +18,15 @@ export default function ActorProfilePage() {
     );
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
+    const prevNameRef = useRef(name);
 
     useEffect(() => {
-        setPage(1);
-    }, [name]);
+        if (prevNameRef.current !== name) {
+            prevNameRef.current = name;
+            setPage(1, { replace: true });
+        }
+    }, [name, setPage]);
 
     useEffect(() => {
         setLoading(true);

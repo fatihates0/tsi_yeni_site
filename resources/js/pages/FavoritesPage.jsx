@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AudioPackCard from '../components/AudioPackCard';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 import { api } from '../lib/api';
 
 const PER_PAGE = 16;
@@ -10,11 +11,15 @@ export default function FavoritesPage() {
     const [counts, setCounts] = useState({ all: 0, movie: 0, series: 0 });
     const [filter, setFilter] = useState('all');
     const [loading, setLoading] = useState(true);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
+    const prevFilterRef = useRef(filter);
 
     useEffect(() => {
-        setPage(1);
-    }, [filter]);
+        if (prevFilterRef.current !== filter) {
+            prevFilterRef.current = filter;
+            setPage(1, { replace: true });
+        }
+    }, [filter, setPage]);
 
     useEffect(() => {
         setLoading(true);

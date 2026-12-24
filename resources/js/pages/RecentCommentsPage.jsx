@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { renderCommentBody } from '../lib/commentFormat';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 
 function formatCommentDate(iso) {
     if (!iso) return '';
@@ -28,7 +29,7 @@ export default function RecentCommentsPage() {
     const { hasPermission } = usePermission();
     const [comments, setComments] = useState([]);
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [loading, setLoading] = useState(true);
     const [deletingId, setDeletingId] = useState(null);
 

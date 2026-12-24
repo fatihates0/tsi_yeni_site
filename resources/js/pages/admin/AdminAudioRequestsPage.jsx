@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search, Trash2, Plus, Layers, Loader2, Users } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
+import { usePageParam } from '../../hooks/usePageParam';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -15,9 +16,10 @@ export default function AdminAudioRequestsPage() {
     const [counts, setCounts] = useState({ all: 0, pending: 0, reviewing: 0, in_progress: 0, completed: 0, rejected: 0 });
     const [fulfillingId, setFulfillingId] = useState(null);
     const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [statusFilter, setStatusFilter] = useState('pending');
     const [search, setSearch] = useState('');
+    const prevFilterRef = useRef(`${statusFilter}:${search}`);
     const [loading, setLoading] = useState(true);
     const [selectedIds, setSelectedIds] = useState([]);
     const [bulkStatus, setBulkStatus] = useState('reviewing');
@@ -46,8 +48,12 @@ export default function AdminAudioRequestsPage() {
     }, [load, search]);
 
     useEffect(() => {
-        setPage(1);
-    }, [statusFilter, search]);
+        const key = `${statusFilter}:${search}`;
+        if (prevFilterRef.current !== key) {
+            prevFilterRef.current = key;
+            setPage(1, { replace: true });
+        }
+    }, [statusFilter, search, setPage]);
 
     useEffect(() => {
         setSelectedIds([]);

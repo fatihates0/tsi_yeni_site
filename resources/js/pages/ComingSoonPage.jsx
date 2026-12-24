@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CalendarClock } from 'lucide-react';
 import Pagination from '../components/Pagination';
+import { usePageParam } from '../hooks/usePageParam';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 
@@ -16,7 +17,7 @@ const STAGE_STYLE = {
 export default function ComingSoonPage() {
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
 
     useEffect(() => {
         api.get('/media?status=coming_soon')

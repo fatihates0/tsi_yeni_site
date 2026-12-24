@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AudioPackCard from '../components/AudioPackCard';
 import Pagination from '../components/Pagination';
 import { useMediaCache } from '../context/MediaCacheContext';
+import { usePageParam } from '../hooks/usePageParam';
 import { api } from '../lib/api';
 
 const FILTER_LABELS = { codec: 'Codec', channels: 'Kanal', source: 'Kaynak', fps: 'FPS' };
@@ -25,10 +26,12 @@ export default function CatalogPage({ type }) {
     const [activeGenre, setActiveGenre] = useState('Tümü');
     const [filterLoading, setFilterLoading] = useState(false);
     const [cols, setCols] = useState(getGridColumns);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
     const [search, setSearch] = useState('');
     const [filters, setFilters] = useState({});
     const [loadError, setLoadError] = useState('');
+    const filterResetKey = `${type}:${activeGenre}:${search}:${JSON.stringify(filters)}`;
+    const prevFilterResetKeyRef = useRef(filterResetKey);
 
     const filterOptions = trackFilters[type] || {};
     const hasActiveFilter =
@@ -59,8 +62,11 @@ export default function CatalogPage({ type }) {
     }, []);
 
     useEffect(() => {
-        setPage(1);
-    }, [type, activeGenre, search, filters]);
+        if (prevFilterResetKeyRef.current !== filterResetKey) {
+            prevFilterResetKeyRef.current = filterResetKey;
+            setPage(1, { replace: true });
+        }
+    }, [filterResetKey, setPage]);
 
     useEffect(() => {
         setFilters({});

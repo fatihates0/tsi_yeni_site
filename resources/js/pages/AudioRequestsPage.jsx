@@ -5,6 +5,7 @@ import Pagination from '../components/Pagination';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { useApp } from '../context/AppContext';
+import { usePageParam } from '../hooks/usePageParam';
 
 const STATUS_META = {
     pending: { label: 'Yeni', cls: 'bg-[#f5c518]/15 text-[#f5c518]' },
@@ -123,12 +124,12 @@ export default function AudioRequestsPage() {
     const { user, authLoading, notify } = useApp();
     const [myItems, setMyItems] = useState([]);
     const [myMeta, setMyMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
-    const [myPage, setMyPage] = useState(1);
+    const [myPage, setMyPage] = usePageParam('my_page');
     const [myLoading, setMyLoading] = useState(true);
 
     const [otherItems, setOtherItems] = useState([]);
     const [otherMeta, setOtherMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
-    const [otherPage, setOtherPage] = useState(1);
+    const [otherPage, setOtherPage] = usePageParam('other_page');
     const [otherLoading, setOtherLoading] = useState(true);
 
     const [summary, setSummary] = useState(null);

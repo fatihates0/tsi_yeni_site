@@ -8,6 +8,7 @@ import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
+import { usePageParam } from '../../hooks/usePageParam';
 
 const PER_PAGE = 10;
 
@@ -18,7 +19,7 @@ export default function AdminJobsPage() {
     const [probes, setProbes] = useState([]);
     const { uploading, targetMedia, statusText, stats } = useTrackUpload();
     const [busyId, setBusyId] = useState(null);
-    const [page, setPage] = useState(1);
+    const [page, setPage] = usePageParam();
 
     const loadJobs = useCallback(async () => {
         try {
