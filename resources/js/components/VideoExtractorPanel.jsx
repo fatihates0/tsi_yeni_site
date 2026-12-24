@@ -477,7 +477,7 @@ export default function VideoExtractorPanel({
 
                 if (ok) {
                     completedInBatch++;
-                    updateItem(item.id, { status: 'done' });
+                    setQueue((prev) => prev.filter((x) => x.id !== item.id));
                 } else {
                     if (batchAbortRef.current) break;
                     updateItem(item.id, { status: 'error', error: 'Yükleme başarısız veya iptal edildi.' });
