@@ -54,9 +54,9 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
         return self::queueForSize($fileSizeBytes) === self::QUEUE_LARGE ? 1 : 10;
     }
 
-    public int $tries = 20;
+    public int $tries = 120;
 
-    public int $maxExceptions = 2;
+    public int $maxExceptions = 3;
 
     public bool $failOnTimeout = true;
 
@@ -129,12 +129,16 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             }
 
             try {
+                $effectiveSize = $this->fileSizeBytes
+                    ?? $track->replicas()->whereNotNull('file_size_bytes')->value('file_size_bytes');
+                $effectiveSizeInt = $effectiveSize !== null ? (int) $effectiveSize : null;
+
                 app(GatewayClientService::class)->submitAnalysis($track->gatewayServer, [
                     'track_id' => (int) $track->id,
                     'path' => (string) $track->file_path,
                     'file_name' => (string) $track->file_name,
-                    'file_size_bytes' => $this->fileSizeBytes,
-                    'priority' => self::gatewayPriorityForSize($this->fileSizeBytes),
+                    'file_size_bytes' => $effectiveSizeInt,
+                    'priority' => self::gatewayPriorityForSize($effectiveSizeInt),
                     'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
                 ]);
 
@@ -144,11 +148,12 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
             } catch (Throwable $gatewayError) {
                 if ($this->isGatewayQueueFullError($gatewayError) && $this->job && $this->attempts() < $this->tries) {
                     Cache::forget("track_probe_started_at:{$this->audioTrackId}");
+                    $delay = min(300, 30 * max(1, $this->attempts()));
                     $track->update([
                         'probe_status' => 'pending',
-                        'probe_stage' => 'Gateway kuyruğu dolu, bekleniyor...',
+                        'probe_stage' => "Gateway kuyruğu dolu, {$delay} sn bekleniyor...",
                     ]);
-                    $this->release(30);
+                    $this->release($delay);
 
                     return;
                 }

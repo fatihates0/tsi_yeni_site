@@ -1017,7 +1017,7 @@ export default function AdminAdminsPage() {
             {permTarget && (
                 <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end">
                     <div className="bg-[#161e24] border-l border-[#2a343c] w-full max-w-2xl h-full flex flex-col shadow-2xl">
-                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c]">
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c] shrink-0">
                             <div>
                                 <h3 className="font-bold text-[17px] text-[#f9f8ff]">
                                     Kişiye Özel Yetki İstisnaları
@@ -1035,7 +1035,7 @@ export default function AdminAdminsPage() {
                             </button>
                         </div>
 
-                        <div className="px-6 py-3 border-b border-[#2a343c] bg-[#0e1518]/60 flex flex-col gap-2">
+                        <div className="px-6 py-3 border-b border-[#2a343c] bg-[#0e1518]/60 flex flex-col gap-2 shrink-0">
                             {permTarget.is_super_admin && (
                                 <div className="flex items-center gap-2 bg-[#f5c518]/10 border border-[#f5c518]/30 text-[#f5c518] text-[12px] px-3 py-2 rounded-[10px]">
                                     <Crown className="size-4 shrink-0" />
@@ -1054,7 +1054,7 @@ export default function AdminAdminsPage() {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-5">
+                        <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-5">
                             {permLoading ? (
                                 <div className="py-12 text-center text-[#959ca3] text-[13px]">
                                     Yetki matrisi yükleniyor...
@@ -1153,7 +1153,7 @@ export default function AdminAdminsPage() {
                             )}
                         </div>
 
-                        <div className="px-6 py-4 border-t border-[#2a343c] flex items-center justify-end gap-2">
+                        <div className="px-6 py-4 border-t border-[#2a343c] flex items-center justify-end gap-2 shrink-0">
                             <button
                                 type="button"
                                 onClick={() => setPermTarget(null)}
