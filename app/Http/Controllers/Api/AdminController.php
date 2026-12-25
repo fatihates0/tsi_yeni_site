@@ -1848,7 +1848,7 @@ class AdminController extends Controller
         $favoritesCount = DB::table('favorites')->where('user_id', $user->id)->count();
         $commentsCount = DB::table('comments')->where('user_id', $user->id)->count();
         $audioRequestsCount = DB::table('audio_requests')->where('user_id', $user->id)->count();
-        $usage = $vip->getUsageSummary($user);
+        $usage = $vip->getUsageSnapshot($user);
         $dailyDownload = $usage['download']['daily'] ?? [];
 
         return response()->json([
