@@ -16,8 +16,8 @@ import {
 
 const NATIVE_AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'opus', 'aac', 'm4a', 'flac', 'webm']);
 const FFMPEG_CORE_BASE = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
-const MAX_PREVIEW_BYTES = 24 * 1024 * 1024; // 24 MB local slice cap to prevent browser OOM
-const DECODE_WINDOW_SEC = 150;
+const MAX_PREVIEW_BYTES = 48 * 1024 * 1024; // 48 MB local slice cap (covers ~90s even for TrueHD/DTS-HD)
+const DECODE_WINDOW_SEC = 100;
 const PEAKS_PER_SEC = 25;
 
 let ffmpegSingletonPromise = null;
@@ -236,7 +236,7 @@ export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onD
         setLoadingDub(true);
         setErrorText('');
         try {
-            setStatusText('Türkçe dublaj önizlemesi indiriliyor...');
+            setStatusText('Türkçe dublaj önizlemesi hazırlanıyor (~90 sn)...');
             const response = await fetch(`/api/converter/session/${sessionUuid}/preview`, {
                 credentials: 'same-origin',
             });

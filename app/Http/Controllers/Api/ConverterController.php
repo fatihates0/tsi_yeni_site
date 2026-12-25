@@ -116,7 +116,7 @@ class ConverterController extends Controller
         ]);
     }
 
-    public function previewSession(Request $request, string $uuid, MediaDownloadService $downloads)
+    public function previewSession(Request $request, string $uuid, MediaDownloadService $downloads, AudioConversionRules $rules)
     {
         $session = $this->getAuthorizedSession($uuid, $request);
         if ($session instanceof JsonResponse) {
@@ -126,14 +126,30 @@ class ConverterController extends Controller
         $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($session['audio_track_id']);
         $downloads->authorize($request->user(), $track, $request->ip(), false);
 
-        $maxBytes = 16 * 1024 * 1024; // 16 MB preview cap
+        $specs = $rules->parseSourceSpecs($track);
+        $targetSeconds = 90;
+        $bytesPerSec = 0;
+        if (! empty($specs['bitrate_kbps']) && $specs['bitrate_kbps'] > 0) {
+            $bytesPerSec = (int) round(($specs['bitrate_kbps'] * 1000) / 8);
+        } elseif (! empty($track->file_size_bytes) && ! empty($specs['duration_seconds']) && $specs['duration_seconds'] > 0) {
+            $bytesPerSec = (int) round($track->file_size_bytes / $specs['duration_seconds']);
+        } elseif (! empty($specs['is_lossless'])) {
+            $bytesPerSec = 500000; // ~4 Mbps fallback for lossless tracks (TrueHD / DTS-HD)
+        } else {
+            $bytesPerSec = 128000;
+        }
+
+        $minBytes = 4 * 1024 * 1024;
+        $maxCapBytes = 48 * 1024 * 1024;
+        $maxBytes = max($minBytes, min($maxCapBytes, $bytesPerSec * $targetSeconds));
         $fileName = $track->file_name ?: ($track->file_path ? basename($track->file_path) : 'preview.audio');
 
         $headers = [
             'Content-Type' => 'application/octet-stream',
             'Cache-Control' => 'private, no-store',
             'X-Audio-File-Name' => rawurlencode($fileName),
-            'Access-Control-Expose-Headers' => 'X-Audio-File-Name',
+            'X-Preview-Bytes' => (string) $maxBytes,
+            'Access-Control-Expose-Headers' => 'X-Audio-File-Name, X-Preview-Bytes',
         ];
 
         $user = $request->user();
