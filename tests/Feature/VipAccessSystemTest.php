@@ -1550,4 +1550,57 @@ class VipAccessSystemTest extends TestCase
 
         $this->assertSame(0, app(\App\Services\Invitation\InvitationBalanceService::class)->getOrCreateBalance($fresh)->available);
     }
+
+    public function test_admin_users_index_supports_multi_filters_and_sorting(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $vipPlan = VipPlan::create([
+            'name' => 'Altın VIP',
+            'slug' => 'altin-vip',
+            'description' => 'Altın VIP',
+            'features' => [],
+            'monthly_price' => 100,
+            'yearly_price' => 1000,
+            'is_active' => true,
+        ]);
+
+        $u1 = User::factory()->create([
+            'name' => 'Ali Yılmaz',
+            'vip_plan' => $vipPlan->name,
+            'vip_plan_id' => $vipPlan->id,
+            'vip_status' => 'active',
+            'vip_expires_at' => now()->addDays(10),
+            'account_status' => 'active',
+            'email_verified_at' => now(),
+            'banned_at' => null,
+        ]);
+
+        $u2 = User::factory()->create([
+            'name' => 'Zeynep Kaya',
+            'vip_plan' => 'Standart Üye',
+            'vip_plan_id' => null,
+            'vip_status' => 'expired',
+            'account_status' => 'pending_approval',
+            'email_verified_at' => null,
+            'banned_at' => now(),
+            'banned_until' => null,
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/users?vip_status=active&account_status=active&ban_status=not_banned&email_verified=verified')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $u1->id);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/users?vip_status=expired&account_status=pending_approval&ban_status=banned&email_verified=unverified')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $u2->id);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/users?sort=name_desc')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $u2->id);
+    }
 }

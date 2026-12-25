@@ -1801,8 +1801,7 @@ class AdminController extends Controller
     public function usersIndex(Request $request): JsonResponse
     {
         $query = User::with('vipPlanRef:id,name,badge,member_badge,is_active')
-            ->where('role', '!=', 'admin')
-            ->orderByDesc('id');
+            ->where('role', '!=', 'admin');
 
         if ($request->filled('search')) {
             $s = $request->string('search')->trim()->toString();
@@ -1832,6 +1831,58 @@ class AdminController extends Controller
                 $query->where('vip_plan_id', (int) $vipPlanFilter);
             }
         }
+
+        if ($request->filled('vip_status')) {
+            $vipStatus = $request->string('vip_status')->trim()->toString();
+            if (in_array($vipStatus, ['active', 'expired', 'revoked', 'none'], true)) {
+                $query->where('vip_status', $vipStatus);
+            }
+        }
+
+        if ($request->filled('account_status')) {
+            $accountStatus = $request->string('account_status')->trim()->toString();
+            if (in_array($accountStatus, ['active', 'pending_approval', 'rejected'], true)) {
+                $query->where('account_status', $accountStatus);
+            }
+        }
+
+        if ($request->filled('ban_status')) {
+            $banStatus = $request->string('ban_status')->trim()->toString();
+            if ($banStatus === 'banned') {
+                $query->whereNotNull('banned_at')
+                    ->where(function ($q) {
+                        $q->whereNull('banned_until')
+                            ->orWhere('banned_until', '>', now());
+                    });
+            } elseif ($banStatus === 'not_banned') {
+                $query->where(function ($q) {
+                    $q->whereNull('banned_at')
+                        ->orWhere(function ($sub) {
+                            $sub->whereNotNull('banned_until')
+                                ->where('banned_until', '<=', now());
+                        });
+                });
+            }
+        }
+
+        if ($request->filled('email_verified')) {
+            $emailVerified = $request->string('email_verified')->trim()->toString();
+            if ($emailVerified === 'verified') {
+                $query->whereNotNull('email_verified_at');
+            } elseif ($emailVerified === 'unverified') {
+                $query->whereNull('email_verified_at');
+            }
+        }
+
+        $sort = $request->string('sort', 'newest')->trim()->toString();
+        match ($sort) {
+            'oldest' => $query->orderBy('id'),
+            'name_asc' => $query->orderBy('name')->orderByDesc('id'),
+            'name_desc' => $query->orderByDesc('name')->orderByDesc('id'),
+            'vip_expires_asc' => $query->orderByRaw('vip_expires_at IS NULL ASC')->orderBy('vip_expires_at')->orderByDesc('id'),
+            'vip_expires_desc' => $query->orderByRaw('vip_expires_at IS NULL ASC')->orderByDesc('vip_expires_at')->orderByDesc('id'),
+            default => $query->orderByDesc('id'),
+        };
 
         $perPage = max(1, min(100, (int) $request->input('per_page', 20)));
 
