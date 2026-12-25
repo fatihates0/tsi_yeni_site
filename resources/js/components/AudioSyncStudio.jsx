@@ -584,9 +584,6 @@ export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onD
         <div className="bg-[#161e24] border border-[#2a343c]/60 rounded-[18px] overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-[22px] py-4 border-b border-[#2a343c]/50">
                 <div className="flex items-center gap-3 min-w-0">
-                    <div className="size-9 rounded-[12px] bg-[#f5c518]/15 border border-[#f5c518]/30 flex items-center justify-center shrink-0">
-                        <SlidersHorizontal className="size-4 text-[#f5c518]" />
-                    </div>
                     <div className="min-w-0">
                         <h2 className="font-semibold text-[#f9f8ff] text-[14px] flex flex-wrap items-center gap-2">
                             <span>Tarayıcı İçi Ses Senkron Stüdyosu</span>
