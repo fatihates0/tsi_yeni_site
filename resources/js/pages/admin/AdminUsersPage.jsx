@@ -1335,6 +1335,128 @@ export default function AdminUsersPage() {
                                     )}
                                 </div>
 
+                                {/* İndirdiği Dosyalar & ZIP Paketleri (Sayfada 10 dosya) */}
+                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
+                                            <Download className="size-4 text-[#f5c518]" />
+                                            İndirdiği Dosyalar &amp; ZIP Paketleri
+                                            <span className="text-[11px] font-normal text-[#959ca3]">
+                                                ({userDownloadsPagination.total} kayıt)
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            {[
+                                                { id: 'all', label: 'Tümü' },
+                                                { id: 'single', label: 'Tekil Ses' },
+                                                { id: 'zip', label: 'ZIP Paketi' },
+                                            ].map((tab) => (
+                                                <button
+                                                    key={tab.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setUserDownloadsType(tab.id);
+                                                        setUserDownloadsPage(1);
+                                                        loadUserDownloads(detailData.id, 1, userDownloadsSearch, tab.id);
+                                                    }}
+                                                    className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                                                        userDownloadsType === tab.id
+                                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                    }`}
+                                                >
+                                                    {tab.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            setUserDownloadsPage(1);
+                                            loadUserDownloads(detailData.id, 1, userDownloadsSearch, userDownloadsType);
+                                        }}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <div className="relative flex-1">
+                                            <Search className="size-3.5 text-[#959ca3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                            <input
+                                                type="text"
+                                                value={userDownloadsSearch}
+                                                onChange={(e) => setUserDownloadsSearch(e.target.value)}
+                                                placeholder="İçerik, dosya adı, ZIP veya format ara..."
+                                                className={`${inputCls} pl-8`}
+                                            />
+                                        </div>
+                                        <button
+                                            type="submit"
+                                            className="px-3 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer"
+                                        >
+                                            Ara
+                                        </button>
+                                    </form>
+
+                                    {userDownloadsLoading ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            İndirme geçmişi yükleniyor...
+                                        </div>
+                                    ) : userDownloads.length === 0 ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            Bu kullanıcıya ait indirme kaydı bulunamadı.
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-col divide-y divide-[#243038] border border-[#243038] rounded-[12px] bg-[#0e1518] overflow-hidden">
+                                            {userDownloads.map((dl) => {
+                                                const isZip = String(dl.format_label || '').startsWith('ZIP') || String(dl.title || '').includes('ZIP');
+                                                return (
+                                                    <div key={dl.id} className="p-3 flex items-center justify-between gap-3">
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div className={`size-9 rounded-[10px] flex items-center justify-center shrink-0 ${isZip ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'}`}>
+                                                                {isZip ? <Archive className="size-4" /> : <FileAudio className="size-4" />}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="text-[13px] font-semibold text-[#f9f8ff] truncate">
+                                                                        {dl.title}
+                                                                    </span>
+                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${isZip ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}`}>
+                                                                        {isZip ? 'ZIP Paketi' : 'Tekil Dosya'}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="text-[11px] text-[#959ca3] flex items-center gap-2 flex-wrap mt-0.5">
+                                                                    {dl.format_label && <span>{dl.format_label}</span>}
+                                                                    {dl.audio_track?.file_name && (
+                                                                        <span className="font-mono text-[#6c757d] truncate max-w-[340px]">
+                                                                            • {dl.audio_track.file_name}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div className="text-[11px] text-[#959ca3] whitespace-nowrap shrink-0">
+                                                            {dl.created_at ? new Date(dl.created_at).toLocaleString('tr-TR') : '—'}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <Pagination
+                                        page={userDownloadsPagination.current_page}
+                                        totalPages={userDownloadsPagination.last_page}
+                                        onPageChange={(next) => {
+                                            setUserDownloadsPage(next);
+                                            loadUserDownloads(detailData.id, next, userDownloadsSearch, userDownloadsType);
+                                        }}
+                                        disabled={userDownloadsLoading}
+                                        scrollToTop={false}
+                                        compact
+                                        className="pt-2"
+                                    />
+                                </div>
+
                                 <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
                                     <div className="flex items-center justify-between gap-2 flex-wrap">
                                         <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
@@ -1465,128 +1587,6 @@ export default function AdminUsersPage() {
                                             loadUserLogs(detailData.id, next, userLogsSearch);
                                         }}
                                         disabled={userLogsLoading}
-                                        scrollToTop={false}
-                                        compact
-                                        className="pt-2"
-                                    />
-                                </div>
-
-                                {/* En Altta: İndirdiği Dosyalar & ZIP Paketleri (Sayfada 10 dosya) */}
-                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
-                                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                                        <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
-                                            <Download className="size-4 text-[#f5c518]" />
-                                            İndirdiği Dosyalar &amp; ZIP Paketleri
-                                            <span className="text-[11px] font-normal text-[#959ca3]">
-                                                ({userDownloadsPagination.total} kayıt)
-                                            </span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5">
-                                            {[
-                                                { id: 'all', label: 'Tümü' },
-                                                { id: 'single', label: 'Tekil Ses' },
-                                                { id: 'zip', label: 'ZIP Paketi' },
-                                            ].map((tab) => (
-                                                <button
-                                                    key={tab.id}
-                                                    type="button"
-                                                    onClick={() => {
-                                                        setUserDownloadsType(tab.id);
-                                                        setUserDownloadsPage(1);
-                                                        loadUserDownloads(detailData.id, 1, userDownloadsSearch, tab.id);
-                                                    }}
-                                                    className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${
-                                                        userDownloadsType === tab.id
-                                                            ? 'bg-[#f5c518] text-[#0e1518]'
-                                                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff]'
-                                                    }`}
-                                                >
-                                                    {tab.label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-
-                                    <form
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            setUserDownloadsPage(1);
-                                            loadUserDownloads(detailData.id, 1, userDownloadsSearch, userDownloadsType);
-                                        }}
-                                        className="flex items-center gap-2"
-                                    >
-                                        <div className="relative flex-1">
-                                            <Search className="size-3.5 text-[#959ca3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                            <input
-                                                type="text"
-                                                value={userDownloadsSearch}
-                                                onChange={(e) => setUserDownloadsSearch(e.target.value)}
-                                                placeholder="İçerik, dosya adı, ZIP veya format ara..."
-                                                className={`${inputCls} pl-8`}
-                                            />
-                                        </div>
-                                        <button
-                                            type="submit"
-                                            className="px-3 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer"
-                                        >
-                                            Ara
-                                        </button>
-                                    </form>
-
-                                    {userDownloadsLoading ? (
-                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
-                                            İndirme geçmişi yükleniyor...
-                                        </div>
-                                    ) : userDownloads.length === 0 ? (
-                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
-                                            Bu kullanıcıya ait indirme kaydı bulunamadı.
-                                        </div>
-                                    ) : (
-                                        <div className="flex flex-col divide-y divide-[#243038] border border-[#243038] rounded-[12px] bg-[#0e1518] overflow-hidden">
-                                            {userDownloads.map((dl) => {
-                                                const isZip = String(dl.format_label || '').startsWith('ZIP') || String(dl.title || '').includes('ZIP');
-                                                return (
-                                                    <div key={dl.id} className="p-3 flex items-center justify-between gap-3">
-                                                        <div className="flex items-center gap-3 min-w-0">
-                                                            <div className={`size-9 rounded-[10px] flex items-center justify-center shrink-0 ${isZip ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'}`}>
-                                                                {isZip ? <Archive className="size-4" /> : <FileAudio className="size-4" />}
-                                                            </div>
-                                                            <div className="min-w-0">
-                                                                <div className="flex items-center gap-2 flex-wrap">
-                                                                    <span className="text-[13px] font-semibold text-[#f9f8ff] truncate">
-                                                                        {dl.title}
-                                                                    </span>
-                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${isZip ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}`}>
-                                                                        {isZip ? 'ZIP Paketi' : 'Tekil Dosya'}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="text-[11px] text-[#959ca3] flex items-center gap-2 flex-wrap mt-0.5">
-                                                                    {dl.format_label && <span>{dl.format_label}</span>}
-                                                                    {dl.audio_track?.file_name && (
-                                                                        <span className="font-mono text-[#6c757d] truncate max-w-[340px]">
-                                                                            • {dl.audio_track.file_name}
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                        <div className="text-[11px] text-[#959ca3] whitespace-nowrap shrink-0">
-                                                            {dl.created_at ? new Date(dl.created_at).toLocaleString('tr-TR') : '—'}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-
-                                    <Pagination
-                                        page={userDownloadsPagination.current_page}
-                                        totalPages={userDownloadsPagination.last_page}
-                                        onPageChange={(next) => {
-                                            setUserDownloadsPage(next);
-                                            loadUserDownloads(detailData.id, next, userDownloadsSearch, userDownloadsType);
-                                        }}
-                                        disabled={userDownloadsLoading}
                                         scrollToTop={false}
                                         compact
                                         className="pt-2"
