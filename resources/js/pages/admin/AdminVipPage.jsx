@@ -5,6 +5,8 @@ import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import VipMemberBadge, { DEFAULT_MEMBER_BADGE, normalizeMemberBadge } from '../../components/VipMemberBadge';
+import VipMemberBadgeDesigner from '../../components/VipMemberBadgeDesigner';
 
 const CHANNEL_OPTIONS = ['2.0', '5.1', '7.1'];
 
@@ -109,6 +111,7 @@ const EMPTY_PLAN = {
     name: '',
     slug: '',
     badge: '',
+    member_badge: { ...DEFAULT_MEMBER_BADGE },
     description: '',
     pricing_options: { ...EMPTY_PRICING_OPTIONS },
     currency: 'TRY',
@@ -264,7 +267,7 @@ export default function AdminVipPage() {
 
     const openCreate = () => {
         setEditingId(null);
-        setForm({ ...EMPTY_PLAN, pricing_options: { ...EMPTY_PRICING_OPTIONS }, cycle_overrides: {} });
+        setForm({ ...EMPTY_PLAN, member_badge: { ...DEFAULT_MEMBER_BADGE }, pricing_options: { ...EMPTY_PRICING_OPTIONS }, cycle_overrides: {} });
         setSlugTouched(false);
         setCodecFilter('');
         setActiveCycle('base');
@@ -300,6 +303,7 @@ export default function AdminVipPage() {
             name: plan.name || '',
             slug: plan.slug || '',
             badge: plan.badge || '',
+            member_badge: normalizeMemberBadge(plan.member_badge),
             description: plan.description || '',
             pricing_options: resolvedPricing,
             currency: plan.currency || 'TRY',
@@ -433,6 +437,9 @@ export default function AdminVipPage() {
                 name: form.name.trim(),
                 slug: form.slug.trim() || undefined,
                 badge: form.badge.trim() || null,
+                member_badge: form.member_badge
+                    ? { ...form.member_badge, text: (form.member_badge.text || '').trim() }
+                    : null,
                 description: form.description.trim(),
                 pricing_options: pricingOptionsPayload,
                 cycle_overrides: cycleOverridesPayload,
@@ -683,6 +690,9 @@ export default function AdminVipPage() {
                                             <span className="bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
                                                 {p.badge}
                                             </span>
+                                        )}
+                                        {p.member_badge?.enabled && (
+                                            <VipMemberBadge badge={p.member_badge} fallbackText={p.name} size="sm" />
                                         )}
                                         {p.is_lifetime && (
                                             <span className="bg-emerald-500/15 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
@@ -1161,6 +1171,13 @@ export default function AdminVipPage() {
                                 </div>
                             </Field>
                         </div>
+
+                        {/* Member Badge Designer */}
+                        <VipMemberBadgeDesigner
+                            value={form.member_badge}
+                            onChange={(member_badge) => setForm((prev) => ({ ...prev, member_badge }))}
+                            planName={form.name}
+                        />
 
                         {/* Pricing Options */}
                         <div className="border-t border-[#2a343c] pt-4">

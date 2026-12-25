@@ -1800,7 +1800,7 @@ class AdminController extends Controller
 
     public function usersIndex(Request $request): JsonResponse
     {
-        $query = User::with('vipPlanRef:id,name,badge,is_active')
+        $query = User::with('vipPlanRef:id,name,badge,member_badge,is_active')
             ->where('role', '!=', 'admin')
             ->orderByDesc('id');
 
@@ -1828,7 +1828,7 @@ class AdminController extends Controller
     {
         $user = User::query()
             ->with([
-                'vipPlanRef:id,name,badge,is_active',
+                'vipPlanRef:id,name,badge,member_badge,is_active',
                 'roles:id,name,slug',
                 'invitationBalance:user_id,available,reserved,consumed,is_blocked',
                 'invitationRedemption.inviter:id,name,email,account_status',
@@ -2179,7 +2179,7 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => "{$user->name} banlandı.",
-            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,is_active'),
+            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,member_badge,is_active'),
         ]);
     }
 
@@ -2217,7 +2217,7 @@ class AdminController extends Controller
 
         return response()->json([
             'message' => "{$user->name} banı kaldırıldı.",
-            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,is_active'),
+            'data' => $user->fresh()->load('vipPlanRef:id,name,badge,member_badge,is_active'),
         ]);
     }
 

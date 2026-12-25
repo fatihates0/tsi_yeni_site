@@ -9,6 +9,7 @@ import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { formatJson, getActionBadgeClass, summarizeAuditLog } from '../../lib/auditLogFormat';
 import UserVipModal from '../../components/UserVipModal';
+import VipMemberBadge from '../../components/VipMemberBadge';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 const STATUS_BADGE = {
@@ -385,6 +386,14 @@ export default function AdminUsersPage() {
                                                         </span>
                                                     )}
                                                 </div>
+                                                {u.vip_plan_ref?.member_badge?.enabled && (
+                                                    <VipMemberBadge
+                                                        badge={u.vip_plan_ref.member_badge}
+                                                        fallbackText={u.vip_plan_ref?.name || u.vip_plan}
+                                                        size="sm"
+                                                        className="mt-1"
+                                                    />
+                                                )}
                                                 {isUserBanned(u) && (u.ban_reason || u.banned_until) && (
                                                     <span className="text-[11px] text-red-400/80">
                                                         {u.banned_until ? `${new Date(u.banned_until).toLocaleDateString('tr-TR')} tarihine kadar` : 'Süresiz'}
@@ -563,51 +572,65 @@ export default function AdminUsersPage() {
                 <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-5xl flex flex-col max-h-[92vh] overflow-hidden shadow-2xl">
                         {/* Sticky Modal Header */}
-                        <div className="flex items-center justify-between gap-4 px-6 py-4 bg-[#11191d] border-b border-[#243038] shrink-0">
-                            <div className="flex items-center gap-3.5 min-w-0">
-                                <img
-                                    src={(detailData || detailTarget).avatar_url || '/assets/images/d504ae5316acbd04.png'}
-                                    alt=""
-                                    className="size-12 rounded-full object-cover border border-[#2a343c] shrink-0"
-                                />
-                                <div className="min-w-0">
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                        <h2 className="font-bold text-[18px] text-[#f9f8ff] truncate">
-                                            {(detailData || detailTarget).name}
-                                        </h2>
-                                        <span className="text-[12px] font-mono text-[#959ca3] bg-[#161e24] px-2 py-0.5 rounded-[6px] border border-[#243038]">
-                                            #{(detailData || detailTarget).id}
-                                        </span>
-                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${(STATUS_BADGE[(detailData || detailTarget).vip_status || 'none'] || STATUS_BADGE.none).cls}`}>
-                                            {(detailData || detailTarget).vip_plan_ref?.name || (detailData || detailTarget).vip_plan || 'Standart Üye'}
-                                        </span>
-                                        {isUserBanned(detailData || detailTarget) && (
-                                            <span className="bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
-                                                Banlı
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-[#11191d] border-b border-[#243038] shrink-0">
+                            <div className="flex items-center justify-between gap-3 min-w-0">
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                    <img
+                                        src={(detailData || detailTarget).avatar_url || '/assets/images/d504ae5316acbd04.png'}
+                                        alt=""
+                                        className="size-11 sm:size-12 rounded-full object-cover border border-[#2a343c] shrink-0"
+                                    />
+                                    <div className="min-w-0">
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                            <h2 className="font-bold text-[16px] sm:text-[18px] text-[#f9f8ff] truncate">
+                                                {(detailData || detailTarget).name}
+                                            </h2>
+                                            <span className="text-[11px] sm:text-[12px] font-mono text-[#959ca3] bg-[#161e24] px-2 py-0.5 rounded-[6px] border border-[#243038]">
+                                                #{(detailData || detailTarget).id}
                                             </span>
-                                        )}
+                                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${(STATUS_BADGE[(detailData || detailTarget).vip_status || 'none'] || STATUS_BADGE.none).cls}`}>
+                                                {(detailData || detailTarget).vip_plan_ref?.name || (detailData || detailTarget).vip_plan || 'Standart Üye'}
+                                            </span>
+                                            {isUserBanned(detailData || detailTarget) && (
+                                                <span className="bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
+                                                    Banlı
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="text-[12px] text-[#959ca3] truncate mt-0.5">{(detailData || detailTarget).email}</p>
                                     </div>
-                                    <p className="text-[12px] text-[#959ca3] truncate mt-0.5">{(detailData || detailTarget).email}</p>
                                 </div>
+                                <button
+                                    type="button"
+                                    onClick={() => { setDetailTarget(null); setDetailData(null); }}
+                                    className="md:hidden size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
+                                >
+                                    <X className="size-4" />
+                                </button>
                             </div>
-                            <div className="flex items-center gap-3 flex-wrap justify-end">
+                            <div className="flex items-center gap-3 flex-wrap justify-between md:justify-end">
                                 {detailData && (
-                                    <div className="hidden md:flex items-center gap-2">
-                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                    <div className="grid grid-cols-3 md:flex items-center gap-2 w-full md:w-auto">
+                                        <div className="px-2.5 sm:px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
                                             <span className="text-[10px] text-[#959ca3] leading-tight">VIP Paketi</span>
-                                            <span className="text-[12px] font-bold text-[#f5c518] leading-tight mt-0.5">
+                                            <span className="text-[11px] sm:text-[12px] font-bold text-[#f5c518] leading-tight mt-0.5 truncate">
                                                 {detailData.vip_plan_ref?.name || detailData.vip_plan || 'Standart Üye'}
                                             </span>
+                                            {detailData.vip_expires_at && detailData.vip_billing_cycle !== 'lifetime' && (
+                                                <span className="text-[10px] text-[#959ca3] leading-tight mt-0.5 tabular-nums">
+                                                    Bitiş: {new Date(detailData.vip_expires_at).toLocaleDateString('tr-TR')}
+                                                </span>
+                                            )}
                                         </div>
-                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                        <div className="px-2.5 sm:px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
                                             <span className="text-[10px] text-[#959ca3] leading-tight">Kayıt Tarihi</span>
-                                            <span className="text-[12px] font-bold text-[#f9f8ff] leading-tight mt-0.5 tabular-nums">
+                                            <span className="text-[11px] sm:text-[12px] font-bold text-[#f9f8ff] leading-tight mt-0.5 tabular-nums">
                                                 {detailData.created_at ? new Date(detailData.created_at).toLocaleDateString('tr-TR') : '—'}
                                             </span>
                                         </div>
-                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                        <div className="px-2.5 sm:px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
                                             <span className="text-[10px] text-[#959ca3] leading-tight">Bugün Kalan Kota</span>
-                                            <span className="text-[12px] font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums">
+                                            <span className="text-[11px] sm:text-[12px] font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums">
                                                 {detailData.stats?.daily_quota?.remaining === null || detailData.stats?.daily_quota?.remaining === undefined
                                                     ? 'Sınırsız'
                                                     : `${detailData.stats.daily_quota.remaining}${detailData.stats.daily_quota.limit !== null ? ` / ${detailData.stats.daily_quota.limit}` : ''}`}
@@ -618,7 +641,7 @@ export default function AdminUsersPage() {
                                 <button
                                     type="button"
                                     onClick={() => { setDetailTarget(null); setDetailData(null); }}
-                                    className="size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
+                                    className="hidden md:flex size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
                                 >
                                     <X className="size-4" />
                                 </button>

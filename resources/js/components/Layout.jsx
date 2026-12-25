@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { posterThumbUrl } from '../lib/posterUrl';
+import VipMemberBadge from './VipMemberBadge';
 import {
     ShieldCheck,
     Menu,
@@ -1039,9 +1040,22 @@ export default function Layout({ children }) {
                                     <span className="font-semibold text-[#f9f8ff] text-[13px] leading-tight">
                                         {user.name}
                                     </span>
-                                    <span className="font-medium text-[#f5c518] text-[11px] leading-tight">
-                                        {user.role === 'admin' ? 'Yönetici (Admin)' : user.vip_plan}
-                                    </span>
+                                    {user.role === 'admin' ? (
+                                        <span className="font-medium text-[#f5c518] text-[11px] leading-tight">
+                                            Yönetici (Admin)
+                                        </span>
+                                    ) : user.vip_plan_ref?.member_badge?.enabled ? (
+                                        <VipMemberBadge
+                                            badge={user.vip_plan_ref.member_badge}
+                                            fallbackText={user.vip_plan_ref?.name || user.vip_plan}
+                                            size="sm"
+                                            className="mt-0.5"
+                                        />
+                                    ) : (
+                                        <span className="font-medium text-[#f5c518] text-[11px] leading-tight">
+                                            {user.vip_plan}
+                                        </span>
+                                    )}
                                 </div>
                                 <img src="/assets/images/6770fa641923b6e7.svg" alt="" className="size-[12px] sm:size-[14px] shrink-0" />
                             </button>

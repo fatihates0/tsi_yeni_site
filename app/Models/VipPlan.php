@@ -14,6 +14,7 @@ class VipPlan extends Model
     protected $guarded = [];
 
     protected $casts = [
+        'member_badge' => 'array',
         'features' => 'array',
         'allowed_channels' => 'array',
         'pricing_options' => 'array',

@@ -593,7 +593,10 @@ class AuthController extends Controller
             return null;
         }
 
-        $user->loadMissing('roles:id,name,slug,hierarchy_level,color');
+        $user->loadMissing([
+            'roles:id,name,slug,hierarchy_level,color',
+            'vipPlanRef:id,name,badge,member_badge,is_active',
+        ]);
 
         $data = $user->toArray();
         $data['is_admin'] = $user->isAdmin();
