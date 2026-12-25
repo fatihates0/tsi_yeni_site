@@ -18,8 +18,8 @@ export default function AudioPackCard({ item }) {
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
                 {item.has_new_episode && (
-                    <div className="absolute bottom-[10px] left-[10px] bg-[#f5c518] border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px] shadow-md">
-                        <span className="font-bold text-[10px] text-[#0d141a] whitespace-nowrap tracking-wide">
+                    <div className="absolute bottom-[10px] left-[10px] bg-[#f5c518] border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] shadow-md flex items-center justify-center">
+                        <span className="font-bold text-[10px] leading-none text-[#0d141a] whitespace-nowrap tracking-wide">
                             Yeni Bölüm
                         </span>
                     </div>
@@ -56,9 +56,9 @@ export default function AudioPackCard({ item }) {
                                             <div
                                                 key={`${src.audio_source || 'src'}-${idx}`}
                                                 style={src.audio_source_bg_color ? { backgroundColor: src.audio_source_bg_color } : undefined}
-                                                className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]"
+                                                className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] flex items-center justify-center"
                                             >
-                                                <span className="font-semibold text-[10px] text-[#f9f8ff] whitespace-nowrap">
+                                                <span className="font-semibold text-[10px] leading-none text-[#f9f8ff] whitespace-nowrap">
                                                     {src.audio_source}
                                                 </span>
                                             </div>
@@ -67,14 +67,14 @@ export default function AudioPackCard({ item }) {
                                 </div>
                             )}
                             <div className="absolute top-[10px] right-[10px] flex flex-col items-end gap-[5px] max-w-[calc(100%-20px)]">
-                                <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
-                                    <span className="font-semibold text-[10px] text-[#f5c518] whitespace-nowrap">
+                                <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] flex items-center justify-center">
+                                    <span className="font-semibold text-[10px] leading-none text-[#f5c518] whitespace-nowrap">
                                         {item.best_track_badge.codec}
                                     </span>
                                 </div>
                                 {item.best_track_badge.channels && item.best_track_badge.channels !== '-' && (
-                                    <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px]">
-                                        <span className="font-semibold text-[10px] text-[#d1d5db] whitespace-nowrap">
+                                    <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] flex items-center justify-center">
+                                        <span className="font-semibold text-[10px] leading-none text-[#d1d5db] whitespace-nowrap">
                                             {item.best_track_badge.channels}
                                         </span>
                                     </div>
