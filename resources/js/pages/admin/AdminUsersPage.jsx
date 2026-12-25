@@ -32,6 +32,7 @@ export default function AdminUsersPage() {
     const [plans, setPlans] = useState([]);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
+    const [vipPlanFilter, setVipPlanFilter] = useState('');
     const [page, setPage] = usePageParam();
     const prevSearchRef = useRef(search);
     const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 });
@@ -258,11 +259,12 @@ export default function AdminUsersPage() {
         }
     };
 
-    const loadUsers = async (targetPage = page, targetSearch = debouncedSearch) => {
+    const loadUsers = async (targetPage = page, targetSearch = debouncedSearch, targetPlan = vipPlanFilter) => {
         setLoadingUsers(true);
         try {
             const params = new URLSearchParams({ page: String(targetPage), per_page: '20' });
             if (targetSearch.trim()) params.set('search', targetSearch.trim());
+            if (targetPlan) params.set('vip_plan_id', targetPlan);
             const uRes = await api.get(`/admin/users?${params.toString()}`);
             setUsers(uRes.data || []);
             setPagination({
@@ -297,8 +299,8 @@ export default function AdminUsersPage() {
     }, [search, setPage]);
 
     useEffect(() => {
-        loadUsers(page, debouncedSearch);
-    }, [page, debouncedSearch]);
+        loadUsers(page, debouncedSearch, vipPlanFilter);
+    }, [page, debouncedSearch, vipPlanFilter]);
 
     const openVipModal = (u) => {
         setVipModalUser(u);
@@ -310,27 +312,46 @@ export default function AdminUsersPage() {
             subtitle="Kayıtlı üyelerin VIP paketlerini, sürelerini ve özel limit istisnalarını yönetin"
         >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="relative w-full sm:max-w-sm">
-                    <Search className="size-4 text-[#959ca3] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Ad, e-posta, ID veya VIP paketi ara..."
-                        className="w-full bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] pl-10 pr-9 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6c757d] outline-none"
-                    />
-                    {search && (
-                        <button
-                            type="button"
-                            onClick={() => setSearch('')}
-                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
-                            aria-label="Aramayı temizle"
-                        >
-                            <X className="size-4" />
-                        </button>
-                    )}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full sm:w-auto flex-1">
+                    <div className="relative w-full sm:max-w-sm">
+                        <Search className="size-4 text-[#959ca3] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                            type="text"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder="Ad, e-posta, ID veya VIP paketi ara..."
+                            className="w-full bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] pl-10 pr-9 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6c757d] outline-none"
+                        />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch('')}
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                aria-label="Aramayı temizle"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        )}
+                    </div>
+                    <select
+                        value={vipPlanFilter}
+                        onChange={(e) => {
+                            setVipPlanFilter(e.target.value);
+                            setPage(1, { replace: true });
+                        }}
+                        aria-label="VIP paketine göre filtrele"
+                        className="w-full sm:w-56 bg-[#161e24] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none cursor-pointer"
+                    >
+                        <option value="">Tüm VIP Paketleri</option>
+                        <option value="none">Standart Üye (Paketsiz)</option>
+                        {plans.map((p) => (
+                            <option key={p.id} value={String(p.id)}>
+                                {p.name}
+                            </option>
+                        ))}
+                    </select>
                 </div>
-                <span className="text-[12px] text-[#959ca3]">
+                <span className="text-[12px] text-[#959ca3] shrink-0">
                     Toplam <strong className="text-[#f9f8ff]">{pagination.total}</strong> üye
                 </span>
             </div>

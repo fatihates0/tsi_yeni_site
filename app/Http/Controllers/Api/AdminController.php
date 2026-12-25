@@ -1819,6 +1819,20 @@ class AdminController extends Controller
             });
         }
 
+        if ($request->filled('vip_plan_id')) {
+            $vipPlanFilter = $request->string('vip_plan_id')->trim()->toString();
+            if ($vipPlanFilter === 'none') {
+                $query->where(function ($q) {
+                    $q->whereNull('vip_plan_id')
+                        ->orWhereHas('vipPlanRef', function ($pq) {
+                            $pq->where('slug', 'standart-uye');
+                        });
+                });
+            } elseif (ctype_digit($vipPlanFilter)) {
+                $query->where('vip_plan_id', (int) $vipPlanFilter);
+            }
+        }
+
         $perPage = max(1, min(100, (int) $request->input('per_page', 20)));
 
         return response()->json($query->paginate($perPage));
