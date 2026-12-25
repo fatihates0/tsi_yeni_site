@@ -845,6 +845,8 @@ class AdminVipController extends Controller
             'member_badge.border_radius' => ['nullable', 'in:full,lg,md'],
             'member_badge.glow' => ['nullable', 'boolean'],
             'member_badge.font_weight' => ['nullable', 'in:medium,semibold,bold'],
+            'member_badge.padding_x' => ['nullable', 'integer', 'min:0', 'max:32'],
+            'member_badge.padding_y' => ['nullable', 'integer', 'min:0', 'max:16'],
             'description' => ['nullable', 'string', 'max:2000'],
             'monthly_price' => ['required_without:pricing_options', 'nullable', 'integer', 'min:0'],
             'yearly_price' => ['required_without:pricing_options', 'nullable', 'integer', 'min:0'],

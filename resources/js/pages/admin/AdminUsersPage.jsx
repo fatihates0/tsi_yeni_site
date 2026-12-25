@@ -650,12 +650,31 @@ export default function AdminUsersPage() {
                                             </span>
                                         </div>
                                         <div className="px-2.5 sm:px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
-                                            <span className="text-[10px] text-[#959ca3] leading-tight">Bugün Kalan Kota</span>
-                                            <span className="text-[11px] sm:text-[12px] font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums">
-                                                {detailData.stats?.daily_quota?.remaining === null || detailData.stats?.daily_quota?.remaining === undefined
-                                                    ? 'Sınırsız'
-                                                    : `${detailData.stats.daily_quota.remaining}${detailData.stats.daily_quota.limit !== null ? ` / ${detailData.stats.daily_quota.limit}` : ''}`}
+                                            <span className="text-[10px] text-[#959ca3] leading-tight">
+                                                {detailData.stats?.daily_quota?.label || 'Bugün Kalan Kota'}
                                             </span>
+                                            {(() => {
+                                                const q = detailData.stats?.daily_quota;
+                                                if (q?.limit === 0) {
+                                                    return (
+                                                        <span className="text-[11px] sm:text-[12px] font-bold text-[#959ca3] leading-tight mt-0.5">
+                                                            Kapalı
+                                                        </span>
+                                                    );
+                                                }
+                                                if (q?.remaining === null || q?.remaining === undefined) {
+                                                    return (
+                                                        <span className="text-[11px] sm:text-[12px] font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums">
+                                                            Sınırsız
+                                                        </span>
+                                                    );
+                                                }
+                                                return (
+                                                    <span className={`text-[11px] sm:text-[12px] font-bold leading-tight mt-0.5 tabular-nums ${q.remaining > 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+                                                        {q.remaining}{q.limit !== null ? ` / ${q.limit}` : ''}
+                                                    </span>
+                                                );
+                                            })()}
                                         </div>
                                     </div>
                                 )}

@@ -183,6 +183,7 @@ export default function AdminVipPage() {
     const [installmentsLoading, setInstallmentsLoading] = useState(false);
     const [payingUserId, setPayingUserId] = useState(null);
     const [modalOpen, setModalOpen] = useState(false);
+    const [modalTab, setModalTab] = useState('general'); // general | badge | pricing | limits
     useEscapeKey(modalOpen, () => setModalOpen(false));
     const [editingId, setEditingId] = useState(null);
     const [form, setForm] = useState(EMPTY_PLAN);
@@ -271,6 +272,7 @@ export default function AdminVipPage() {
         setSlugTouched(false);
         setCodecFilter('');
         setActiveCycle('base');
+        setModalTab('general');
         setModalOpen(true);
     };
 
@@ -299,6 +301,7 @@ export default function AdminVipPage() {
         setSlugTouched(false);
         const resolvedPricing = resolvePlanPricingOptions(plan);
         setActiveCycle('base');
+        setModalTab('general');
         setForm({
             name: plan.name || '',
             slug: plan.slug || '',
@@ -1099,21 +1102,79 @@ export default function AdminVipPage() {
 
             {/* Plan Create / Edit Modal */}
             {modalOpen && (
-                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+                <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
                     <form
                         onSubmit={handleSave}
-                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-4xl max-h-[90vh] overflow-y-auto p-6 flex flex-col gap-5"
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-6xl h-[92vh] flex flex-col overflow-hidden shadow-2xl"
                     >
-                        <div className="flex items-center justify-between">
-                            <h2 className="font-bold text-[20px]">
-                                {editingId ? 'VIP Paketini Düzenle' : 'Yeni VIP Paketi Oluştur'}
-                            </h2>
-                            <button type="button" onClick={() => setModalOpen(false)} className="text-[#959ca3] hover:text-white cursor-pointer">
-                                <X className="size-5" />
-                            </button>
+                        {/* Sticky Modal Header */}
+                        <div className="px-6 pt-5 pb-0 border-b border-[#2a343c] bg-[#12191e] shrink-0">
+                            <div className="flex items-center justify-between gap-4 pb-4">
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <div className="p-2 rounded-[11px] bg-[#f5c518]/15 text-[#f5c518]">
+                                        <Crown className="size-5" />
+                                    </div>
+                                    <div>
+                                        <h2 className="font-bold text-[19px] text-[#f9f8ff] leading-tight">
+                                            {editingId ? 'VIP Paketini Düzenle' : 'Yeni VIP Paketi Oluştur'}
+                                        </h2>
+                                        <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                            {form.name?.trim() ? form.name : 'Paket ayarlarını sekmeler üzerinden yönetin'}
+                                        </p>
+                                    </div>
+                                    {form.member_badge?.enabled && (
+                                        <VipMemberBadge badge={form.member_badge} fallbackText={form.name} size="sm" />
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(false)}
+                                    className="p-2 rounded-[10px] text-[#959ca3] hover:text-white hover:bg-[#1f2830] transition-colors cursor-pointer"
+                                    aria-label="Kapat"
+                                >
+                                    <X className="size-5" />
+                                </button>
+                            </div>
+
+                            {/* Modal Tabs */}
+                            <div className="flex items-center gap-1 overflow-x-auto -mb-px">
+                                {[
+                                    { id: 'general', label: 'Genel Bilgiler' },
+                                    {
+                                        id: 'badge',
+                                        label: 'Üye Başlığı & Rozet',
+                                        dot: Boolean(form.member_badge?.enabled),
+                                    },
+                                    { id: 'pricing', label: 'Fiyatlandırma & Taksit' },
+                                    { id: 'limits', label: 'Limitler, Kanallar & Codec' },
+                                ].map((t) => {
+                                    const active = modalTab === t.id;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => setModalTab(t.id)}
+                                            className={`px-4 py-2.5 text-[13px] font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
+                                                active
+                                                    ? 'border-[#f5c518] text-[#f5c518] bg-[#161e24] rounded-t-[10px]'
+                                                    : 'border-transparent text-[#959ca3] hover:text-[#f9f8ff]'
+                                            }`}
+                                        >
+                                            <span>{t.label}</span>
+                                            {t.dot && (
+                                                <span className="size-2 rounded-full bg-emerald-400" title="Aktif" />
+                                            )}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[13px]">
+                        {/* Scrollable Modal Body */}
+                        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+                        {modalTab === 'general' && (
+                        <div className="space-y-5">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-[13px]">
                             <Field label="Paket Adı *">
                                 <input
                                     required
@@ -1172,13 +1233,40 @@ export default function AdminVipPage() {
                             </Field>
                         </div>
 
+                        <Field label="Açıklama">
+                            <textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} placeholder="Paket hakkında kısa açıklama..." />
+                        </Field>
+
+                        <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] p-4 flex flex-wrap gap-6 text-[13px]">
+                            <label className="flex items-center gap-2.5 cursor-pointer">
+                                <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} className="accent-[#f5c518] size-4" />
+                                <span className="font-medium text-[#f9f8ff]">Paket Aktif</span>
+                            </label>
+                            <label className="flex items-center gap-2.5 cursor-pointer">
+                                <input type="checkbox" checked={form.is_popular} onChange={(e) => setForm({ ...form, is_popular: e.target.checked })} className="accent-[#f5c518] size-4" />
+                                <span className="font-medium text-[#f9f8ff]">Popüler olarak vurgula</span>
+                            </label>
+                            <label className="flex items-center gap-2.5 cursor-pointer">
+                                <input type="checkbox" checked={form.allow_rollover} onChange={(e) => setForm({ ...form, allow_rollover: e.target.checked })} className="accent-[#f5c518] size-4" />
+                                <span className="font-medium text-[#f9f8ff]">Kullanılmayan hakları devret</span>
+                            </label>
+                        </div>
+                        </div>
+                        )}
+
+                        {modalTab === 'badge' && (
+                        <div>
                         {/* Member Badge Designer */}
                         <VipMemberBadgeDesigner
                             value={form.member_badge}
                             onChange={(member_badge) => setForm((prev) => ({ ...prev, member_badge }))}
                             planName={form.name}
                         />
+                        </div>
+                        )}
 
+                        {modalTab === 'pricing' && (
+                        <div className="space-y-6">
                         {/* Pricing Options */}
                         <div className="border-t border-[#2a343c] pt-4">
                             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -1360,23 +1448,11 @@ export default function AdminVipPage() {
                                 </div>
                             )}
                         </div>
-
-                        <Field label="Açıklama">
-                            <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} />
-                        </Field>
-
-                        <div className="flex flex-wrap gap-5 text-[13px]">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Aktif
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" checked={form.is_popular} onChange={(e) => setForm({ ...form, is_popular: e.target.checked })} /> Popüler olarak vurgula
-                            </label>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <input type="checkbox" checked={form.allow_rollover} onChange={(e) => setForm({ ...form, allow_rollover: e.target.checked })} /> Kullanılmayan hakları devret
-                            </label>
                         </div>
+                        )}
 
+                        {modalTab === 'limits' && (
+                        <div className="space-y-5">
                         {/* Cycle Selector Bar for Per-Cycle Overrides */}
                         {(() => {
                             const enabledPricingCycles = PRICING_CYCLE_OPTIONS.filter(
@@ -1703,14 +1779,24 @@ export default function AdminVipPage() {
                                 </>
                             )}
                         </div>
+                        </div>
+                        )}
+                        </div>
 
-                        <div className="flex justify-end gap-3 pt-2 border-t border-[#2a343c]">
-                            <button type="button" onClick={() => setModalOpen(false)} className="px-5 py-2.5 rounded-[12px] bg-[#1f2830] text-[13px] cursor-pointer">
-                                Vazgeç
-                            </button>
-                            <button type="submit" disabled={saving} className="px-6 py-2.5 rounded-[12px] bg-[#f5c518] text-[#0e1518] font-bold text-[13px] cursor-pointer disabled:opacity-60">
-                                {saving ? 'Kaydediliyor...' : 'Kaydet'}
-                            </button>
+                        {/* Sticky Modal Footer */}
+                        <div className="px-6 py-4 border-t border-[#2a343c] bg-[#12191e] flex items-center justify-between gap-3 shrink-0">
+                            <div className="text-[12px] text-[#959ca3] hidden sm:flex items-center gap-2">
+                                <span className={`size-2 rounded-full ${form.is_active ? 'bg-emerald-400' : 'bg-red-400'}`} />
+                                <span>{form.is_active ? 'Aktif Paket' : 'Pasif Paket'}</span>
+                            </div>
+                            <div className="flex items-center gap-3 ml-auto">
+                                <button type="button" onClick={() => setModalOpen(false)} className="px-5 py-2.5 rounded-[12px] bg-[#1f2830] hover:bg-[#2a343c] text-[13px] font-semibold text-[#f9f8ff] cursor-pointer">
+                                    Vazgeç
+                                </button>
+                                <button type="submit" disabled={saving} className="px-6 py-2.5 rounded-[12px] bg-[#f5c518] hover:bg-[#e0b415] text-[#0e1518] font-bold text-[13px] cursor-pointer disabled:opacity-60">
+                                    {saving ? 'Kaydediliyor...' : 'Kaydet'}
+                                </button>
+                            </div>
                         </div>
                     </form>
                 </div>

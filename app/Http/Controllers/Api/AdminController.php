@@ -1863,7 +1863,19 @@ class AdminController extends Controller
         $commentsCount = DB::table('comments')->where('user_id', $user->id)->count();
         $audioRequestsCount = DB::table('audio_requests')->where('user_id', $user->id)->count();
         $usage = $vip->getUsageSnapshot($user);
-        $dailyDownload = $usage['download']['daily'] ?? [];
+        $downloadUsage = $usage['download'] ?? [];
+        $activeQuota = $downloadUsage['daily'] ?? [];
+        $quotaLabel = 'Bugün Kalan Kota';
+        if (($downloadUsage['daily']['effective_limit'] ?? null) !== null) {
+            $activeQuota = $downloadUsage['daily'];
+            $quotaLabel = 'Bugün Kalan Kota';
+        } elseif (($downloadUsage['weekly']['effective_limit'] ?? null) !== null) {
+            $activeQuota = $downloadUsage['weekly'];
+            $quotaLabel = 'Haftalık Kalan Kota';
+        } elseif (($downloadUsage['monthly']['effective_limit'] ?? null) !== null) {
+            $activeQuota = $downloadUsage['monthly'];
+            $quotaLabel = 'Aylık Kalan Kota';
+        }
 
         return response()->json([
             'user' => [
@@ -1905,9 +1917,10 @@ class AdminController extends Controller
                     'comments_count' => $commentsCount,
                     'audio_requests_count' => $audioRequestsCount,
                     'daily_quota' => [
-                        'used' => (int) ($dailyDownload['used'] ?? 0),
-                        'limit' => $dailyDownload['effective_limit'] ?? null,
-                        'remaining' => $dailyDownload['remaining'] ?? null,
+                        'label' => $quotaLabel,
+                        'used' => (int) ($activeQuota['used'] ?? 0),
+                        'limit' => $activeQuota['effective_limit'] ?? null,
+                        'remaining' => $activeQuota['remaining'] ?? null,
                     ],
                 ],
             ],

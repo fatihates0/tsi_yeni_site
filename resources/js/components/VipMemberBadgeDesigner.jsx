@@ -1,14 +1,52 @@
-import React from 'react';
-import { Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Sparkles, Copy, Check, ClipboardPaste } from 'lucide-react';
 import VipMemberBadge, { MEMBER_BADGE_PRESETS, normalizeMemberBadge } from './VipMemberBadge';
+
+const COPIED_BADGE_STORAGE_KEY = 'tsi_copied_vip_member_badge';
 
 const ICON_SUGGESTIONS = ['💎', '👑', '⭐', '🔥', '⚡', '✨', '🛡️', '🎬', '🎧', '🏆', '🚀', '💠'];
 
 export default function VipMemberBadgeDesigner({ value, onChange, planName = '' }) {
     const cfg = normalizeMemberBadge(value);
+    const [copiedNow, setCopiedNow] = useState(false);
+    const [copiedBadge, setCopiedBadge] = useState(null);
+
+    useEffect(() => {
+        try {
+            const raw = localStorage.getItem(COPIED_BADGE_STORAGE_KEY);
+            if (raw) {
+                const parsed = JSON.parse(raw);
+                if (parsed && typeof parsed === 'object') {
+                    setCopiedBadge(normalizeMemberBadge({ ...parsed, enabled: true }));
+                }
+            }
+        } catch {
+            // ignore invalid storage
+        }
+    }, []);
 
     const update = (patch) => {
         onChange({ ...cfg, ...patch });
+    };
+
+    const handleCopyDesign = () => {
+        const snapshot = normalizeMemberBadge({ ...cfg, enabled: true });
+        try {
+            localStorage.setItem(COPIED_BADGE_STORAGE_KEY, JSON.stringify(snapshot));
+            setCopiedBadge(snapshot);
+        } catch {
+            // ignore storage errors
+        }
+        if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(JSON.stringify(snapshot)).catch(() => {});
+        }
+        setCopiedNow(true);
+        setTimeout(() => setCopiedNow(false), 2000);
+    };
+
+    const handlePasteDesign = () => {
+        if (!copiedBadge) return;
+        onChange(normalizeMemberBadge({ ...copiedBadge, enabled: true }));
     };
 
     const previewBadge = {
@@ -21,7 +59,7 @@ export default function VipMemberBadgeDesigner({ value, onChange, planName = '' 
         'w-full bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] focus:outline-none focus:border-[#f5c518]';
 
     return (
-        <div className="border-t border-[#2a343c] pt-4 space-y-4">
+        <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 className="font-bold text-[14px] text-[#f5c518] flex items-center gap-2">
@@ -32,20 +70,52 @@ export default function VipMemberBadgeDesigner({ value, onChange, planName = '' 
                         Bu pakete sahip üyelerin üye listesinde ve sağ üst profil alanında kullanıcı adının altında görünecek özel başlığı tasarlayın.
                     </p>
                 </div>
-                <label className="inline-flex items-center gap-2.5 cursor-pointer bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2">
-                    <input
-                        type="checkbox"
-                        checked={cfg.enabled}
-                        onChange={(e) =>
-                            update({
-                                enabled: e.target.checked,
-                                text: cfg.text || planName || '',
-                            })
-                        }
-                        className="accent-[#f5c518] size-4"
-                    />
-                    <span className="text-[12px] font-semibold text-[#f9f8ff]">Özel Başlık Aktif</span>
-                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                    {cfg.enabled && (
+                        <button
+                            type="button"
+                            onClick={handleCopyDesign}
+                            className="inline-flex items-center gap-1.5 bg-[#0e1518] hover:bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f9f8ff] transition-colors cursor-pointer"
+                        >
+                            {copiedNow ? (
+                                <>
+                                    <Check className="size-3.5 text-emerald-400" />
+                                    <span className="text-emerald-400">Kopyalandı</span>
+                                </>
+                            ) : (
+                                <>
+                                    <Copy className="size-3.5 text-[#959ca3]" />
+                                    <span>Ayarları Kopyala</span>
+                                </>
+                            )}
+                        </button>
+                    )}
+                    {copiedBadge && (
+                        <button
+                            type="button"
+                            onClick={handlePasteDesign}
+                            className="inline-flex items-center gap-1.5 bg-[#f5c518]/10 hover:bg-[#f5c518]/20 border border-[#f5c518]/40 rounded-[10px] px-3 py-2 text-[12px] font-semibold text-[#f5c518] transition-colors cursor-pointer"
+                            title="Kopyalanan özel başlık tasarımını bu pakete uygula"
+                        >
+                            <ClipboardPaste className="size-3.5" />
+                            <span>Kopyalananı Yapıştır</span>
+                        </button>
+                    )}
+                    <label className="inline-flex items-center gap-2.5 cursor-pointer bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-3 py-2">
+                        <input
+                            type="checkbox"
+                            checked={cfg.enabled}
+                            onChange={(e) =>
+                                update({
+                                    enabled: e.target.checked,
+                                    text: cfg.text || planName || '',
+                                })
+                            }
+                            className="accent-[#f5c518] size-4"
+                        />
+                        <span className="text-[12px] font-semibold text-[#f9f8ff]">Özel Başlık Aktif</span>
+                    </label>
+                </div>
             </div>
 
             {cfg.enabled && (
@@ -245,6 +315,36 @@ export default function VipMemberBadgeDesigner({ value, onChange, planName = '' 
                             />
                             <span className="text-[12px] font-semibold text-[#f9f8ff]">Işıltı (Glow) Efekti</span>
                         </label>
+                    </div>
+
+                    {/* Padding */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-[11px] font-semibold text-[#959ca3] mb-1.5">
+                                Sağ / Sol İç Boşluk ({cfg.padding_x}px)
+                            </label>
+                            <input
+                                type="range"
+                                min="0"
+                                max="24"
+                                value={cfg.padding_x}
+                                onChange={(e) => update({ padding_x: Number(e.target.value) })}
+                                className="w-full accent-[#f5c518] cursor-pointer"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-[11px] font-semibold text-[#959ca3] mb-1.5">
+                                Üst / Alt İç Boşluk ({cfg.padding_y}px)
+                            </label>
+                            <input
+                                type="range"
+                                min="0"
+                                max="12"
+                                value={cfg.padding_y}
+                                onChange={(e) => update({ padding_y: Number(e.target.value) })}
+                                className="w-full accent-[#f5c518] cursor-pointer"
+                            />
+                        </div>
                     </div>
 
                     {/* Live Previews */}

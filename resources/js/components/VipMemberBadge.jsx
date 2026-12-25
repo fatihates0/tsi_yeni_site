@@ -12,6 +12,8 @@ export const DEFAULT_MEMBER_BADGE = {
     border_radius: 'full',
     glow: true,
     font_weight: 'semibold',
+    padding_x: 10,
+    padding_y: 2,
 };
 
 export const MEMBER_BADGE_PRESETS = [
@@ -129,6 +131,8 @@ export function normalizeMemberBadge(raw) {
         bg_opacity: raw.bg_opacity !== undefined && raw.bg_opacity !== null ? Number(raw.bg_opacity) : DEFAULT_MEMBER_BADGE.bg_opacity,
         border_width: raw.border_width !== undefined && raw.border_width !== null ? Number(raw.border_width) : DEFAULT_MEMBER_BADGE.border_width,
         glow: raw.glow !== undefined ? Boolean(raw.glow) : DEFAULT_MEMBER_BADGE.glow,
+        padding_x: raw.padding_x !== undefined && raw.padding_x !== null ? Number(raw.padding_x) : DEFAULT_MEMBER_BADGE.padding_x,
+        padding_y: raw.padding_y !== undefined && raw.padding_y !== null ? Number(raw.padding_y) : DEFAULT_MEMBER_BADGE.padding_y,
     };
 }
 
@@ -156,11 +160,13 @@ export default function VipMemberBadge({ badge, fallbackText = '', size = 'md', 
     };
 
     const sizeClasses = size === 'sm'
-        ? 'text-[10.5px] px-2 py-[2px] gap-1 leading-tight'
-        : 'text-[11.5px] px-2.5 py-[3px] gap-1.5 leading-tight';
+        ? 'text-[10.5px] gap-1 leading-tight'
+        : 'text-[11.5px] gap-1.5 leading-tight';
 
     const borderColor = cfg.border_color || '#0ea5e9';
     const borderWidth = Math.max(0, Math.min(4, Number(cfg.border_width ?? 1)));
+    const paddingX = Math.max(0, Math.min(32, Number(cfg.padding_x ?? DEFAULT_MEMBER_BADGE.padding_x)));
+    const paddingY = Math.max(0, Math.min(16, Number(cfg.padding_y ?? DEFAULT_MEMBER_BADGE.padding_y)));
 
     const style = {
         color: cfg.text_color || '#38bdf8',
@@ -168,6 +174,10 @@ export default function VipMemberBadge({ badge, fallbackText = '', size = 'md', 
         border: borderWidth > 0 ? `${borderWidth}px solid ${borderColor}` : 'none',
         borderRadius: radiusMap[cfg.border_radius] || '9999px',
         fontWeight: weightMap[cfg.font_weight] || 600,
+        paddingLeft: `${paddingX}px`,
+        paddingRight: `${paddingX}px`,
+        paddingTop: `${paddingY}px`,
+        paddingBottom: `${paddingY}px`,
         boxShadow: cfg.glow ? `0 0 10px ${hexToRgba(borderColor, 32)}` : undefined,
     };
 
