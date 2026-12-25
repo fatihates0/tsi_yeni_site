@@ -1800,7 +1800,7 @@ class AdminController extends Controller
 
     public function usersIndex(Request $request): JsonResponse
     {
-        $query = User::with('vipPlanRef:id,name,badge,member_badge,is_active')
+        $query = User::with('vipPlanRef:id,name,slug,badge,member_badge,is_active')
             ->where('role', '!=', 'admin');
 
         if ($request->filled('search')) {
@@ -1834,7 +1834,30 @@ class AdminController extends Controller
 
         if ($request->filled('vip_status')) {
             $vipStatus = $request->string('vip_status')->trim()->toString();
-            if (in_array($vipStatus, ['active', 'expired', 'revoked', 'none'], true)) {
+            if ($vipStatus === 'active') {
+                $query->where('vip_status', 'active')
+                    ->whereNotNull('vip_plan_id')
+                    ->whereHas('vipPlanRef', function ($pq) {
+                        $pq->where('slug', '!=', 'standart-uye');
+                    })
+                    ->where(function ($q) {
+                        $q->whereNull('vip_expires_at')
+                            ->orWhere('vip_expires_at', '>', now());
+                    });
+            } elseif ($vipStatus === 'none') {
+                $query->where(function ($q) {
+                    $q->where('vip_status', 'none')
+                        ->orWhere(function ($sub) {
+                            $sub->where('vip_status', 'active')
+                                ->where(function ($inner) {
+                                    $inner->whereNull('vip_plan_id')
+                                        ->orWhereHas('vipPlanRef', function ($pq) {
+                                            $pq->where('slug', 'standart-uye');
+                                        });
+                                });
+                        });
+                });
+            } elseif (in_array($vipStatus, ['expired', 'revoked'], true)) {
                 $query->where('vip_status', $vipStatus);
             }
         }

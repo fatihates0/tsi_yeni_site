@@ -357,7 +357,7 @@ export default function AdminUsersPage() {
 
     const renderVipPlanCell = (u) => {
         const planName = u.vip_plan_ref?.name || u.vip_plan || 'Standart Üye';
-        const isStandard = !u.vip_plan_id && planName === 'Standart Üye';
+        const isStandard = u.vip_plan_ref?.slug === 'standart-uye' || (!u.vip_plan_id && planName === 'Standart Üye');
         const hasMemberBadge = Boolean(u.vip_plan_ref?.member_badge?.enabled);
         const shortBadge = u.vip_plan_ref?.badge;
 
@@ -574,7 +574,8 @@ export default function AdminUsersPage() {
                             {hasAnyFilter ? 'Filtre veya aramanızla eşleşen üye bulunamadı.' : 'Kayıtlı üye bulunmuyor.'}
                         </div>
                     ) : users.map((u) => {
-                        const st = STATUS_BADGE[u.vip_status || 'none'] || STATUS_BADGE.none;
+                        const effectiveVipStatus = (u.vip_plan_ref?.slug === 'standart-uye' || (!u.vip_plan_id && u.vip_status === 'active')) ? 'none' : (u.vip_status || 'none');
+                        const st = STATUS_BADGE[effectiveVipStatus] || STATUS_BADGE.none;
                         return (
                             <div key={u.id} className="p-4 space-y-3">
                                 <div className="flex items-start justify-between gap-3">
@@ -709,7 +710,8 @@ export default function AdminUsersPage() {
                                     </td>
                                 </tr>
                             ) : users.map((u) => {
-                                const st = STATUS_BADGE[u.vip_status || 'none'] || STATUS_BADGE.none;
+                                const effectiveVipStatus = (u.vip_plan_ref?.slug === 'standart-uye' || (!u.vip_plan_id && u.vip_status === 'active')) ? 'none' : (u.vip_status || 'none');
+                                const st = STATUS_BADGE[effectiveVipStatus] || STATUS_BADGE.none;
                                 return (
                                     <tr key={u.id} className="hover:bg-[#1f2830]/50">
                                         <td className="py-3 px-4">
