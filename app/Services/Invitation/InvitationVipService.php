@@ -75,36 +75,13 @@ class InvitationVipService
         );
     }
 
+    /**
+     * Assigned invitations belong to the user rather than the VIP plan;
+     * they are preserved on expiration and can only be removed by an admin.
+     */
     public function handlePlanExpired(User $user, ?VipPlan $plan): void
     {
-        if ($plan === null || ! $this->settingsService->get()->auto_vip_grant_enabled) {
-            return;
-        }
-
-        $rule = InvitationGroupRule::query()
-            ->where('enabled', true)
-            ->where('target_type', 'vip_plan')
-            ->where('vip_plan_id', $plan->id)
-            ->orderByDesc('priority')
-            ->first();
-
-        if ($rule === null || ! $rule->reclaim_on_expire) {
-            return;
-        }
-
-        $balance = $this->balanceService->getOrCreateBalance($user);
-        if ($balance->available <= 0) {
-            return;
-        }
-
-        $this->balanceService->deduct(
-            target: $user,
-            amount: $balance->available,
-            actor: null,
-            reason: "VIP üyeliği ({$plan->name}) sona erdiği için kullanılmamış hak geri alındı",
-            type: InvitationTransaction::TYPE_VIP_EXPIRE_RECLAIM,
-            idempotencyKey: "vip:expire:{$user->id}:{$plan->id}:".now()->format('Y-m-d'),
-        );
+        // Intentionally left as a no-op: do not reclaim user invitation balances on VIP expiry.
     }
 
     public function processPeriodicGrants(): int

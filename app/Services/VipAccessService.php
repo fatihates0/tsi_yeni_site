@@ -1379,33 +1379,37 @@ class VipAccessService
             if (! $locked || $locked->vip_status !== 'active') {
                 return;
             }
-            $locked->update(['vip_status' => 'expired']);
+
+            $expiredPlanId = $locked->vip_plan_id;
+            $expiredPlanName = $locked->vip_plan;
+
+            $locked->update([
+                'vip_plan' => 'Standart Üye',
+                'vip_plan_id' => null,
+                'vip_status' => 'expired',
+                'vip_billing_cycle' => null,
+                'vip_custom_limits' => null,
+            ]);
 
             VipSubscriptionHistory::create([
                 'user_id' => $locked->id,
-                'vip_plan_id' => $locked->vip_plan_id,
-                'previous_plan_id' => $locked->vip_plan_id,
+                'vip_plan_id' => null,
+                'previous_plan_id' => $expiredPlanId,
                 'actor_id' => null,
                 'action' => 'expired',
                 'starts_at' => $locked->vip_starts_at,
                 'expires_at' => $locked->vip_expires_at,
                 'previous_expires_at' => $locked->vip_expires_at,
-                'note' => 'VIP üyelik süresi dolduğu için sistem tarafından otomatik sonlandırıldı.',
+                'note' => 'VIP üyelik süresi dolduğu için sistem tarafından Standart Üye statüsüne geçirildi.',
             ]);
 
-            if ($locked->vip_plan_id !== null) {
-                $expiredPlan = VipPlan::find($locked->vip_plan_id);
-                DB::afterCommit(function () use ($locked, $expiredPlan): void {
-                    try {
-                        app(InvitationVipService::class)->handlePlanExpired($locked, $expiredPlan);
-                    } catch (\Throwable $e) {
-                        report($e);
-                    }
-
+            if ($expiredPlanId !== null) {
+                $expiredPlan = VipPlan::find($expiredPlanId);
+                DB::afterCommit(function () use ($locked, $expiredPlan, $expiredPlanName): void {
                     try {
                         $locked->notify(new VipMembershipNotification(
                             event: 'expired',
-                            planName: $expiredPlan?->name ?? $locked->vip_plan,
+                            planName: $expiredPlan?->name ?? $expiredPlanName,
                             expiresAtFormatted: $locked->vip_expires_at?->format('d.m.Y H:i'),
                         ));
                     } catch (\Throwable $e) {

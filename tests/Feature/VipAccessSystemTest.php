@@ -1452,4 +1452,102 @@ class VipAccessSystemTest extends TestCase
         $vip->incrementUsageAtomic($user, 'zip_download');
         $this->assertNotNull($vip->checkCanDownloadSeasonArchive($user));
     }
+
+    public function test_expired_vip_reverts_to_standard_member_and_preserves_assigned_invitations(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $standardPlan = VipPlan::create([
+            'name' => 'Standart Üye',
+            'slug' => 'standart-uye',
+            'description' => 'Varsayılan standart üye planı.',
+            'features' => [],
+            'monthly_price' => 0,
+            'yearly_price' => 0,
+            'is_active' => true,
+            'daily_convert_limit' => 2,
+            'daily_download_limit' => 3,
+            'all_codecs_allowed' => false,
+        ]);
+
+        $vipPlan = VipPlan::create([
+            'name' => 'Gold VIP',
+            'slug' => 'gold-vip',
+            'description' => 'Gold VIP planı.',
+            'features' => [],
+            'monthly_price' => 150,
+            'yearly_price' => 1500,
+            'is_active' => true,
+            'daily_convert_limit' => 50,
+            'daily_download_limit' => 100,
+            'all_codecs_allowed' => true,
+        ]);
+
+        \App\Models\InvitationGroupRule::create([
+            'name' => 'Gold VIP Davetiye Kuralı',
+            'target_type' => 'vip_plan',
+            'vip_plan_id' => $vipPlan->id,
+            'initial_grant' => 5,
+            'periodic_grant' => 0,
+            'period_days' => 30,
+            'reclaim_on_expire' => true,
+            'enabled' => true,
+            'priority' => 10,
+        ]);
+
+        $user = User::factory()->create([
+            'role' => 'user',
+            'vip_plan' => $vipPlan->name,
+            'vip_plan_id' => $vipPlan->id,
+            'vip_status' => 'active',
+            'vip_billing_cycle' => 'monthly',
+            'vip_starts_at' => now()->subDays(31),
+            'vip_expires_at' => now()->subMinute(),
+            'vip_custom_limits' => ['daily_convert_limit' => 99],
+        ]);
+
+        app(\App\Services\Invitation\InvitationBalanceService::class)->grant(
+            target: $user,
+            amount: 5,
+            actor: $admin,
+            reason: 'Kullanıcıya atanan davetiye hakkı',
+        );
+
+        $this->artisan('vip:process-lifecycle')->assertSuccessful();
+
+        $fresh = $user->fresh();
+        $this->assertSame('Standart Üye', $fresh->vip_plan);
+        $this->assertNull($fresh->vip_plan_id);
+        $this->assertSame('expired', $fresh->vip_status);
+        $this->assertNull($fresh->vip_billing_cycle);
+        $this->assertNull($fresh->vip_custom_limits);
+
+        $vip = app(VipAccessService::class);
+        $limits = $vip->effectiveLimits($fresh);
+        $this->assertSame(2, $limits['daily_convert_limit']);
+        $this->assertSame(3, $limits['daily_download_limit']);
+        $this->assertFalse($limits['all_codecs_allowed']);
+
+        $this->assertDatabaseHas('vip_subscriptions_history', [
+            'user_id' => $fresh->id,
+            'vip_plan_id' => null,
+            'previous_plan_id' => $vipPlan->id,
+            'action' => 'expired',
+        ]);
+
+        // Invitations assigned to the user remain untouched on VIP expiry.
+        $balance = app(\App\Services\Invitation\InvitationBalanceService::class)->getOrCreateBalance($fresh);
+        $this->assertSame(5, $balance->available);
+
+        // Only an admin can deduct/delete the user's invitations.
+        $this->actingAs($admin)
+            ->postJson("/api/admin/invitations/users/{$fresh->id}/balance", [
+                'action' => 'deduct',
+                'amount' => 5,
+                'reason' => 'Yönetici tarafından silindi',
+            ])
+            ->assertOk();
+
+        $this->assertSame(0, app(\App\Services\Invitation\InvitationBalanceService::class)->getOrCreateBalance($fresh)->available);
+    }
 }
