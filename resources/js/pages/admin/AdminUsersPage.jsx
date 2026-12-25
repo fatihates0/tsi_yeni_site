@@ -590,13 +590,39 @@ export default function AdminUsersPage() {
                                     <p className="text-[12px] text-[#959ca3] truncate mt-0.5">{(detailData || detailTarget).email}</p>
                                 </div>
                             </div>
-                            <button
-                                type="button"
-                                onClick={() => { setDetailTarget(null); setDetailData(null); }}
-                                className="size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
-                            >
-                                <X className="size-4" />
-                            </button>
+                            <div className="flex items-center gap-3 flex-wrap justify-end">
+                                {detailData && (
+                                    <div className="hidden md:flex items-center gap-2">
+                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                            <span className="text-[10px] text-[#959ca3] leading-tight">VIP Paketi</span>
+                                            <span className="text-[12px] font-bold text-[#f5c518] leading-tight mt-0.5">
+                                                {detailData.vip_plan_ref?.name || detailData.vip_plan || 'Standart Üye'}
+                                            </span>
+                                        </div>
+                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                            <span className="text-[10px] text-[#959ca3] leading-tight">Kayıt Tarihi</span>
+                                            <span className="text-[12px] font-bold text-[#f9f8ff] leading-tight mt-0.5 tabular-nums">
+                                                {detailData.created_at ? new Date(detailData.created_at).toLocaleDateString('tr-TR') : '—'}
+                                            </span>
+                                        </div>
+                                        <div className="px-3 py-1.5 rounded-[10px] bg-[#161e24] border border-[#243038] flex flex-col">
+                                            <span className="text-[10px] text-[#959ca3] leading-tight">Bugün Kalan Kota</span>
+                                            <span className="text-[12px] font-bold text-emerald-400 leading-tight mt-0.5 tabular-nums">
+                                                {detailData.stats?.daily_quota?.remaining === null || detailData.stats?.daily_quota?.remaining === undefined
+                                                    ? 'Sınırsız'
+                                                    : `${detailData.stats.daily_quota.remaining}${detailData.stats.daily_quota.limit !== null ? ` / ${detailData.stats.daily_quota.limit}` : ''}`}
+                                            </span>
+                                        </div>
+                                    </div>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => { setDetailTarget(null); setDetailData(null); }}
+                                    className="size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
+                                >
+                                    <X className="size-4" />
+                                </button>
+                            </div>
                         </div>
 
                         {/* Scrollable Modal Body */}

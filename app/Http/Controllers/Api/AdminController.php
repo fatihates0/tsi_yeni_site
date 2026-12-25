@@ -1824,7 +1824,7 @@ class AdminController extends Controller
         return response()->json($query->paginate($perPage));
     }
 
-    public function userShow(int $id): JsonResponse
+    public function userShow(int $id, VipAccessService $vip): JsonResponse
     {
         $user = User::query()
             ->with([
@@ -1848,6 +1848,8 @@ class AdminController extends Controller
         $favoritesCount = DB::table('favorites')->where('user_id', $user->id)->count();
         $commentsCount = DB::table('comments')->where('user_id', $user->id)->count();
         $audioRequestsCount = DB::table('audio_requests')->where('user_id', $user->id)->count();
+        $usage = $vip->getUsageSummary($user);
+        $dailyDownload = $usage['download']['daily'] ?? [];
 
         return response()->json([
             'user' => [
@@ -1888,6 +1890,11 @@ class AdminController extends Controller
                     'favorites_count' => $favoritesCount,
                     'comments_count' => $commentsCount,
                     'audio_requests_count' => $audioRequestsCount,
+                    'daily_quota' => [
+                        'used' => (int) ($dailyDownload['used'] ?? 0),
+                        'limit' => $dailyDownload['effective_limit'] ?? null,
+                        'remaining' => $dailyDownload['remaining'] ?? null,
+                    ],
                 ],
             ],
         ]);
