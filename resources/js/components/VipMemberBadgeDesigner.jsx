@@ -60,17 +60,17 @@ export default function VipMemberBadgeDesigner({ value, onChange, planName = '' 
 
     return (
         <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                <div className="min-w-0">
                     <h3 className="font-bold text-[14px] text-[#f5c518] flex items-center gap-2">
-                        <Sparkles className="size-4" />
-                        Üye Başlığı / Rozet Tasarımı
+                        <Sparkles className="size-4 shrink-0" />
+                        <span>Üye Başlığı / Rozet Tasarımı</span>
                     </h3>
                     <p className="text-[11px] text-[#959ca3] mt-0.5">
                         Bu pakete sahip üyelerin üye listesinde ve sağ üst profil alanında kullanıcı adının altında görünecek özel başlığı tasarlayın.
                     </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0 md:justify-end">
                     {cfg.enabled && (
                         <button
                             type="button"
