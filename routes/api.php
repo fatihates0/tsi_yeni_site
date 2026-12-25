@@ -186,6 +186,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/users', [AdminController::class, 'usersIndex'])->middleware('permission:users.view|rbac.admins.create');
     Route::post('/users/force-password-reset', [AdminController::class, 'forcePasswordResetAll'])->middleware(['throttle:user-writes', 'permission:users.edit|settings.system_tools']);
     Route::get('/users/{id}', [AdminController::class, 'userShow'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
+    Route::get('/users/{id}/downloads', [AdminController::class, 'userDownloads'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
+    Route::get('/downloads', [AdminController::class, 'downloadsIndex'])->middleware('permission:users.view|gateways.traffic.view');
     Route::get('/users/{id}/audit-logs', [AdminAuditLogController::class, 'userLogs'])->whereNumber('id')->middleware('permission:users.view|audit_logs.view');
     Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');
@@ -242,6 +244,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/jobs/{id}/retry', [AdminController::class, 'jobRetry'])->middleware(['throttle:user-writes', 'permission:jobs.retry']);
     Route::post('/tracks/{trackId}/retry-analysis', [AdminController::class, 'retryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
     Route::post('/tracks/bulk-retry-analysis', [AdminController::class, 'bulkRetryTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
+    Route::get('/tracks/extension-stats', [AdminController::class, 'trackExtensionStats'])->middleware('permission:jobs.view');
+    Route::post('/tracks/reanalyze-by-extension', [AdminController::class, 'reanalyzeTracksByExtension'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
     Route::post('/tracks/bulk-cancel-analysis', [AdminController::class, 'bulkCancelTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:media.tracks.manage|jobs.stop']);
     Route::post('/tracks/bulk-dismiss-analysis', [AdminController::class, 'bulkDismissTrackAnalysis'])->middleware(['throttle:user-writes', 'permission:jobs.retry|media.tracks.manage']);
     Route::get('/storage-audit', [AdminController::class, 'storageAudit'])->middleware('permission:jobs.storage_audit');

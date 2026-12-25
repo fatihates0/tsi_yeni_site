@@ -34,6 +34,7 @@ import {
     FileText,
     Check,
     ListOrdered,
+    Download,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -89,6 +90,7 @@ const ADMIN_NAV_GROUPS = [
         items: [
             { to: '/admin/gateways', label: 'Gateway Sunucuları', icon: Network, permission: 'gateways.view' },
             { to: '/admin/traffic', label: 'Trafik & İndirmeler', icon: Activity, permission: 'gateways.traffic.view' },
+            { to: '/admin/downloads', label: 'İndirmeler', icon: Download, permission: 'users.view' },
         ],
     },
     {

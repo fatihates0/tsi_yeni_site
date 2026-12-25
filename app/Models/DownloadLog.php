@@ -13,8 +13,18 @@ class DownloadLog extends Model
         'progress' => 'integer',
     ];
 
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
     public function mediaItem(): BelongsTo
     {
         return $this->belongsTo(MediaItem::class);
+    }
+
+    public function audioTrack(): BelongsTo
+    {
+        return $this->belongsTo(AudioTrack::class);
     }
 }

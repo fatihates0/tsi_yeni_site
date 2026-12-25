@@ -1837,6 +1837,18 @@ class AdminController extends Controller
             ->withCount('invitedRedemptions')
             ->findOrFail($id);
 
+        $totalDownloads = DownloadLog::where('user_id', $user->id)->count();
+        $zipDownloads = DownloadLog::where('user_id', $user->id)
+            ->where(function ($q): void {
+                $q->where('format_label', 'like', 'ZIP%')
+                    ->orWhere('title', 'like', '%ZIP%');
+            })
+            ->count();
+        $lastDownloadAt = DownloadLog::where('user_id', $user->id)->latest('id')->value('created_at');
+        $favoritesCount = DB::table('favorites')->where('user_id', $user->id)->count();
+        $commentsCount = DB::table('comments')->where('user_id', $user->id)->count();
+        $audioRequestsCount = DB::table('audio_requests')->where('user_id', $user->id)->count();
+
         return response()->json([
             'user' => [
                 'id' => $user->id,
@@ -1868,6 +1880,128 @@ class AdminController extends Controller
                 'redeemed_at' => $user->invitationRedemption?->redeemed_at?->toIso8601String(),
                 'invitation_balance' => $user->invitationBalance,
                 'invited_count' => $user->invited_redemptions_count,
+                'stats' => [
+                    'total_downloads' => $totalDownloads,
+                    'single_downloads' => max(0, $totalDownloads - $zipDownloads),
+                    'zip_downloads' => $zipDownloads,
+                    'last_download_at' => $lastDownloadAt ? \Illuminate\Support\Carbon::parse($lastDownloadAt)->toIso8601String() : null,
+                    'favorites_count' => $favoritesCount,
+                    'comments_count' => $commentsCount,
+                    'audio_requests_count' => $audioRequestsCount,
+                ],
+            ],
+        ]);
+    }
+
+    public function userDownloads(Request $request, int $id): JsonResponse
+    {
+        User::query()->findOrFail($id);
+
+        $perPage = max(5, min(50, (int) $request->integer('per_page', 10)));
+        $search = trim($request->string('search')->toString());
+        $type = $request->string('type', 'all')->toString();
+
+        $query = DownloadLog::query()
+            ->with([
+                'mediaItem:id,title,slug,type,poster_url',
+                'audioTrack:id,file_name,codec,channels,bitrate,file_size_text,episode_code',
+            ])
+            ->where('user_id', $id)
+            ->latest('id');
+
+        if ($type === 'zip') {
+            $query->where(function ($q): void {
+                $q->where('format_label', 'like', 'ZIP%')
+                    ->orWhere('title', 'like', '%ZIP%');
+            });
+        } elseif ($type === 'single') {
+            $query->where(function ($q): void {
+                $q->where(function ($sq): void {
+                    $sq->whereNull('format_label')->orWhere('format_label', 'not like', 'ZIP%');
+                })->where('title', 'not like', '%ZIP%');
+            });
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('format_label', 'like', "%{$search}%")
+                    ->orWhereHas('mediaItem', fn ($m) => $m->where('title', 'like', "%{$search}%"))
+                    ->orWhereHas('audioTrack', fn ($t) => $t->where('file_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        return response()->json([
+            'downloads' => $paginator,
+        ]);
+    }
+
+    public function downloadsIndex(Request $request): JsonResponse
+    {
+        $perPage = max(10, min(100, (int) $request->integer('per_page', 20)));
+        $search = trim($request->string('search')->toString());
+        $type = $request->string('type', 'all')->toString();
+        $userId = $request->integer('user_id');
+
+        $query = DownloadLog::query()
+            ->with([
+                'user:id,name,email,avatar_url,vip_plan',
+                'mediaItem:id,title,slug,type,poster_url',
+                'audioTrack:id,file_name,codec,channels,bitrate,file_size_text,episode_code',
+            ])
+            ->latest('id');
+
+        if ($userId > 0) {
+            $query->where('user_id', $userId);
+        }
+
+        if ($type === 'zip') {
+            $query->where(function ($q): void {
+                $q->where('format_label', 'like', 'ZIP%')
+                    ->orWhere('title', 'like', '%ZIP%');
+            });
+        } elseif ($type === 'single') {
+            $query->where(function ($q): void {
+                $q->where(function ($sq): void {
+                    $sq->whereNull('format_label')->orWhere('format_label', 'not like', 'ZIP%');
+                })->where('title', 'not like', '%ZIP%');
+            });
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('format_label', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                    ->orWhereHas('mediaItem', fn ($m) => $m->where('title', 'like', "%{$search}%"))
+                    ->orWhereHas('audioTrack', fn ($t) => $t->where('file_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        $totalDownloads = DownloadLog::count();
+        $todayDownloads = DownloadLog::where('created_at', '>=', now()->startOfDay())->count();
+        $zipDownloads = DownloadLog::where(function ($q): void {
+            $q->where('format_label', 'like', 'ZIP%')->orWhere('title', 'like', '%ZIP%');
+        })->count();
+        $uniqueUsers = DownloadLog::whereNotNull('user_id')->distinct('user_id')->count('user_id');
+
+        return response()->json([
+            'data' => $paginator->items(),
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+            'summary' => [
+                'total_downloads' => $totalDownloads,
+                'today_downloads' => $todayDownloads,
+                'zip_downloads' => $zipDownloads,
+                'unique_users' => $uniqueUsers,
             ],
         ]);
     }
@@ -2617,6 +2751,133 @@ class AdminController extends Controller
             'message' => $queuedCount > 0
                 ? "{$queuedCount} analiz tekrar kuyruğa alındı."
                 : 'Tekrar kuyruğa alınabilecek uygun analiz bulunamadı.',
+            'queued_count' => $queuedCount,
+            'skipped_count' => $skippedCount,
+        ], 202);
+    }
+
+    public function trackExtensionStats(): JsonResponse
+    {
+        $rows = AudioTrack::query()
+            ->select(['file_name', 'file_path', 'probe_status'])
+            ->whereNotNull('file_path')
+            ->whereIn('probe_status', ['done', 'failed', 'cancelled'])
+            ->get();
+
+        $stats = [];
+        foreach ($rows as $row) {
+            $source = (string) ($row->file_name ?: $row->file_path);
+            $ext = strtolower((string) pathinfo($source, PATHINFO_EXTENSION));
+            if ($ext === '' || strlen($ext) > 16) {
+                continue;
+            }
+            if (! isset($stats[$ext])) {
+                $stats[$ext] = [
+                    'extension' => $ext,
+                    'total' => 0,
+                    'done' => 0,
+                    'failed' => 0,
+                ];
+            }
+            $stats[$ext]['total']++;
+            if ($row->probe_status === 'done') {
+                $stats[$ext]['done']++;
+            } else {
+                $stats[$ext]['failed']++;
+            }
+        }
+
+        uasort($stats, fn (array $a, array $b) => $b['total'] <=> $a['total']);
+
+        return response()->json([
+            'data' => array_values($stats),
+        ]);
+    }
+
+    public function reanalyzeTracksByExtension(Request $request, MediaDownloadService $downloads): JsonResponse
+    {
+        $validated = $request->validate([
+            'extensions' => ['required', 'array', 'min:1', 'max:20'],
+            'extensions.*' => ['required', 'string', 'max:16', 'regex:/^\.?[a-zA-Z0-9_-]+$/'],
+            'scope' => ['sometimes', 'string', 'in:all,done,failed'],
+        ]);
+
+        $extensions = array_values(array_unique(array_filter(array_map(
+            static fn (string $ext): string => ltrim(strtolower(trim($ext)), '.'),
+            $validated['extensions'],
+        ))));
+
+        abort_if(count($extensions) === 0, 422, 'En az bir geçerli dosya uzantısı seçilmelidir.');
+
+        $scope = $validated['scope'] ?? 'all';
+        $targetStatuses = match ($scope) {
+            'done' => ['done'],
+            'failed' => ['failed', 'cancelled'],
+            default => ['done', 'failed', 'cancelled'],
+        };
+
+        @set_time_limit(0);
+
+        $tracks = AudioTrack::with(['gatewayServer', 'replicas:id,fileable_id,fileable_type,file_size_bytes'])
+            ->whereIn('probe_status', $targetStatuses)
+            ->whereNotNull('file_path')
+            ->where(function ($q) use ($extensions) {
+                foreach ($extensions as $ext) {
+                    $q->orWhereRaw('LOWER(file_name) LIKE ?', ["%.{$ext}"])
+                        ->orWhereRaw('LOWER(file_path) LIKE ?', ["%.{$ext}"]);
+                }
+            })
+            ->get();
+
+        $queuedCount = 0;
+        $skippedCount = 0;
+
+        foreach ($tracks as $track) {
+            if (! $track->gatewayServer) {
+                try {
+                    $downloads->assertFileExists($track->file_path);
+                } catch (\Throwable) {
+                    $skippedCount++;
+
+                    continue;
+                }
+            }
+
+            $updated = AudioTrack::whereKey($track->id)
+                ->where('probe_status', $track->probe_status)
+                ->update([
+                    'probe_status' => 'pending',
+                    'probe_progress' => 0,
+                    'probe_stage' => 'Uzantı bazlı tekrar analiz kuyruğunda',
+                ]);
+
+            if (! $updated) {
+                $skippedCount++;
+
+                continue;
+            }
+
+            Cache::forget("track_probe_cancel:{$track->id}");
+            Cache::forget("track_probe_started_at:{$track->id}");
+
+            $job = (new ScanAudioTrackMetadataJob($track->id))
+                ->onQueue(ScanAudioTrackMetadataJob::queueForTrack($track));
+
+            try {
+                Bus::dispatch($job);
+                $queuedCount++;
+            } catch (\Throwable $error) {
+                $job->failed($error);
+                $skippedCount++;
+            }
+        }
+
+        $extLabel = implode(', ', array_map(static fn (string $e): string => ".{$e}", $extensions));
+
+        return response()->json([
+            'message' => $queuedCount > 0
+                ? "{$extLabel} uzantılı {$queuedCount} ses dosyası tekrar analiz kuyruğuna alındı."
+                : "{$extLabel} uzantısı için tekrar analiz edilecek uygun ses dosyası bulunamadı.",
             'queued_count' => $queuedCount,
             'skipped_count' => $skippedCount,
         ], 202);

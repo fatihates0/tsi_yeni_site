@@ -1,7 +1,38 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn } from 'lucide-react';
+import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn, CheckCircle2, Ticket, Ban } from 'lucide-react';
+import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
+
+const REGISTRATION_STATUS_MAP = {
+    open: {
+        icon: CheckCircle2,
+        badge: 'Kayıtlar Açık',
+        title: 'Yeni Üye Kayıtları Açık',
+        desc: 'Platforma şu anda serbestçe kayıt olabilir ve ücretsiz hesabınızı hemen oluşturabilirsiniz.',
+        badgeClass: 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+        iconWrapClass: 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400',
+        borderClass: 'border-emerald-500/25',
+    },
+    invite_only: {
+        icon: Ticket,
+        badge: 'Sadece Davetiye İle',
+        title: 'Kayıtlar Sadece Davetiye İle Açık',
+        desc: 'Yeni üye kayıtları şu anda yalnızca mevcut üyelerden alınan geçerli bir davetiye kodu ile yapılmaktadır.',
+        badgeClass: 'bg-[#f5c518]/15 text-[#f5c518] border-[#f5c518]/30',
+        iconWrapClass: 'bg-[#f5c518]/10 border-[#f5c518]/25 text-[#f5c518]',
+        borderClass: 'border-[#f5c518]/25',
+    },
+    closed: {
+        icon: Ban,
+        badge: 'Kayıtlar Kapalı',
+        title: 'Yeni Üye Kayıtları Kapalı',
+        desc: 'Yeni üye alımları şu anda geçici olarak kapatılmıştır. Mevcut üyeler giriş yapmaya devam edebilir.',
+        badgeClass: 'bg-[#ef4444]/15 text-[#fca5a5] border-[#ef4444]/30',
+        iconWrapClass: 'bg-[#ef4444]/10 border-[#ef4444]/25 text-[#ef4444]',
+        borderClass: 'border-[#ef4444]/25',
+    },
+};
 
 const CAPABILITIES = [
     {
@@ -30,6 +61,29 @@ export default function PrivateLandingPage() {
     const { siteLogo, siteBrandName, siteBrandTagline, siteLogoHeight } = useApp();
     const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
     const displayName = siteBrandName || 'TSI';
+    const [policy, setPolicy] = useState(null);
+
+    useEffect(() => {
+        let mounted = true;
+        api.get('/auth/registration-policy')
+            .then((res) => {
+                if (mounted && res) {
+                    setPolicy(res);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            mounted = false;
+        };
+    }, []);
+
+    const regMode = policy?.is_closed
+        ? 'closed'
+        : policy?.invite_required || policy?.registration_mode === 'invite_only'
+        ? 'invite_only'
+        : 'open';
+    const regStatus = policy ? REGISTRATION_STATUS_MAP[regMode] : null;
+    const RegIcon = regStatus?.icon;
 
     return (
         <div className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col">
@@ -138,6 +192,43 @@ export default function PrivateLandingPage() {
                         </div>
                     </div>
                 </section>
+
+                {/* Registration Status Banner */}
+                {regStatus && (
+                    <section
+                        className={`bg-[#161e24] border ${regStatus.borderClass} rounded-[18px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}
+                    >
+                        <div className="flex items-start sm:items-center gap-3.5">
+                            <div
+                                className={`size-[42px] rounded-[12px] border flex items-center justify-center shrink-0 ${regStatus.iconWrapClass}`}
+                            >
+                                <RegIcon className="size-5" />
+                            </div>
+                            <div className="flex flex-col gap-0.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h2 className="font-semibold text-[15px] text-[#f9f8ff]">
+                                        {regStatus.title}
+                                    </h2>
+                                    {policy?.require_admin_approval && regMode !== 'closed' && (
+                                        <span className="text-[11px] font-medium px-2 py-0.5 rounded-[8px] bg-[#1f2830] border border-[#2a343c] text-[#959ca3]">
+                                            Yönetici Onaylı
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-[13px] text-[#959ca3] leading-relaxed">
+                                    {regStatus.desc}
+                                </p>
+                            </div>
+                        </div>
+
+                        <span
+                            className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border text-[12px] font-semibold whitespace-nowrap ${regStatus.badgeClass}`}
+                        >
+                            <RegIcon className="size-3.5" />
+                            <span>{regStatus.badge}</span>
+                        </span>
+                    </section>
+                )}
 
                 {/* Capabilities Section */}
                 <section className="flex flex-col gap-4">

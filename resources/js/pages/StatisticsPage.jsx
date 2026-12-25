@@ -174,9 +174,9 @@ export default function StatisticsPage() {
 
     if (loading) {
         return (
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+            <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8">
                 <div className="animate-pulse flex flex-col gap-6">
-                    <div className="h-10 w-64 bg-[#161e24] rounded-xl" />
+                    <div className="h-24 w-full bg-[#161e24] rounded-[20px] border border-[#2a343c]" />
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                         {[...Array(8)].map((_, idx) => (
                             <div key={idx} className="h-32 bg-[#161e24] rounded-[18px] border border-[#2a343c]" />
@@ -189,7 +189,7 @@ export default function StatisticsPage() {
 
     if (error || !stats) {
         return (
-            <div className="max-w-3xl mx-auto px-4 py-16 text-center">
+            <div className="w-full max-w-3xl mx-auto px-4 py-16 text-center">
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-8 flex flex-col items-center gap-4">
                     <BarChart3 className="size-10 text-red-400" />
                     <p className="text-[15px] text-[#f9f8ff] font-semibold">
@@ -213,7 +213,7 @@ export default function StatisticsPage() {
     const normalPct = subtitles.total > 0 ? Math.round((subtitles.normal / subtitles.total) * 1000) / 10 : 0;
 
     return (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+        <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#161e24] border border-[#2a343c] rounded-[20px] p-5 sm:p-6">
                 <div className="flex items-start sm:items-center gap-4">

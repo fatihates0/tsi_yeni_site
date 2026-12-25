@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink, Download, Archive, BarChart3, Heart, MessageSquare, FileAudio } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { usePageParam } from '../../hooks/usePageParam';
@@ -61,6 +61,36 @@ export default function AdminUsersPage() {
     const [userLogsPagination, setUserLogsPagination] = useState({ current_page: 1, last_page: 1, total: 0 });
     const [userLogsSearch, setUserLogsSearch] = useState('');
     const [selectedUserLog, setSelectedUserLog] = useState(null);
+    const [userDownloads, setUserDownloads] = useState([]);
+    const [userDownloadsLoading, setUserDownloadsLoading] = useState(false);
+    const [userDownloadsPage, setUserDownloadsPage] = useState(1);
+    const [userDownloadsPagination, setUserDownloadsPagination] = useState({ current_page: 1, last_page: 1, total: 0 });
+    const [userDownloadsSearch, setUserDownloadsSearch] = useState('');
+    const [userDownloadsType, setUserDownloadsType] = useState('all');
+
+    const loadUserDownloads = async (userId, targetPage = 1, targetSearch = '', targetType = 'all') => {
+        setUserDownloadsLoading(true);
+        try {
+            const params = new URLSearchParams({
+                page: String(targetPage),
+                per_page: '10',
+                type: targetType,
+            });
+            if (targetSearch.trim()) params.set('search', targetSearch.trim());
+            const res = await api.get(`/admin/users/${userId}/downloads?${params.toString()}`);
+            const paginated = res?.downloads || {};
+            setUserDownloads(Array.isArray(paginated.data) ? paginated.data : []);
+            setUserDownloadsPagination({
+                current_page: Number(paginated.current_page ?? 1),
+                last_page: Number(paginated.last_page ?? 1),
+                total: Number(paginated.total ?? 0),
+            });
+        } catch {
+            setUserDownloads([]);
+        } finally {
+            setUserDownloadsLoading(false);
+        }
+    };
 
     const loadUserLogs = async (userId, targetPage = 1, targetSearch = '') => {
         setUserLogsLoading(true);
@@ -92,6 +122,10 @@ export default function AdminUsersPage() {
         setUserLogsPage(1);
         setUserLogsSearch('');
         setSelectedUserLog(null);
+        setUserDownloads([]);
+        setUserDownloadsPage(1);
+        setUserDownloadsSearch('');
+        setUserDownloadsType('all');
         try {
             const res = await api.get(`/admin/users/${u.id}`);
             setDetailData(res.user);
@@ -103,6 +137,7 @@ export default function AdminUsersPage() {
                 password: '',
             });
             loadUserLogs(res.user.id, 1, '');
+            loadUserDownloads(res.user.id, 1, '', 'all');
         } catch (err) {
             notify(err.message || 'Üye detayı yüklenemedi.', 'error');
             setDetailTarget(null);
@@ -525,22 +560,26 @@ export default function AdminUsersPage() {
             )}
 
             {detailTarget && (
-                <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-2xl p-6 flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
-                        <div className="flex items-start justify-between gap-4">
-                            <div className="flex items-center gap-3.5">
+                <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full max-w-5xl flex flex-col max-h-[92vh] overflow-hidden shadow-2xl">
+                        {/* Sticky Modal Header */}
+                        <div className="flex items-center justify-between gap-4 px-6 py-4 bg-[#11191d] border-b border-[#243038] shrink-0">
+                            <div className="flex items-center gap-3.5 min-w-0">
                                 <img
                                     src={(detailData || detailTarget).avatar_url || '/assets/images/d504ae5316acbd04.png'}
                                     alt=""
-                                    className="size-12 rounded-full object-cover border border-[#2a343c]"
+                                    className="size-12 rounded-full object-cover border border-[#2a343c] shrink-0"
                                 />
-                                <div>
+                                <div className="min-w-0">
                                     <div className="flex items-center gap-2 flex-wrap">
-                                        <h2 className="font-bold text-[18px] text-[#f9f8ff]">
+                                        <h2 className="font-bold text-[18px] text-[#f9f8ff] truncate">
                                             {(detailData || detailTarget).name}
                                         </h2>
-                                        <span className="text-[12px] font-mono text-[#959ca3]">
+                                        <span className="text-[12px] font-mono text-[#959ca3] bg-[#161e24] px-2 py-0.5 rounded-[6px] border border-[#243038]">
                                             #{(detailData || detailTarget).id}
+                                        </span>
+                                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${(STATUS_BADGE[(detailData || detailTarget).vip_status || 'none'] || STATUS_BADGE.none).cls}`}>
+                                            {(detailData || detailTarget).vip_plan_ref?.name || (detailData || detailTarget).vip_plan || 'Standart Üye'}
                                         </span>
                                         {isUserBanned(detailData || detailTarget) && (
                                             <span className="bg-red-500/15 text-red-400 text-[10px] font-bold px-2 py-0.5 rounded-[6px]">
@@ -548,26 +587,29 @@ export default function AdminUsersPage() {
                                             </span>
                                         )}
                                     </div>
-                                    <p className="text-[12px] text-[#959ca3]">{(detailData || detailTarget).email}</p>
+                                    <p className="text-[12px] text-[#959ca3] truncate mt-0.5">{(detailData || detailTarget).email}</p>
                                 </div>
                             </div>
                             <button
                                 type="button"
                                 onClick={() => { setDetailTarget(null); setDetailData(null); }}
-                                className="text-[#959ca3] hover:text-white cursor-pointer"
+                                className="size-8 rounded-[10px] bg-[#161e24] border border-[#2a343c] flex items-center justify-center text-[#959ca3] hover:text-white cursor-pointer shrink-0"
                             >
-                                <X className="size-5" />
+                                <X className="size-4" />
                             </button>
                         </div>
 
+                        {/* Scrollable Modal Body */}
+                        <div className="p-6 flex flex-col gap-5 overflow-y-auto flex-1">
                         {detailLoading ? (
-                            <div className="py-10 text-center text-[13px] text-[#959ca3]">
+                            <div className="py-12 text-center text-[13px] text-[#959ca3]">
                                 Üye bilgileri yükleniyor...
                             </div>
                         ) : detailData && (
                             <>
-                                {canEditUsers ? (
-                                    <form onSubmit={handleUpdateDetail} className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                                    {canEditUsers && (
+                                        <form onSubmit={handleUpdateDetail} className="lg:col-span-7 rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
                                         <div className="text-[14px] font-semibold text-[#f9f8ff]">Hesap Bilgilerini Düzenle</div>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                             <label className="flex flex-col gap-1 text-[12px]">
@@ -649,9 +691,9 @@ export default function AdminUsersPage() {
                                             </button>
                                         </div>
                                     </form>
-                                ) : null}
+                                    )}
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                                <div className={`${canEditUsers ? 'lg:col-span-5' : 'lg:col-span-12'} grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]`}>
                                     <div className="rounded-[12px] bg-[#11191d] border border-[#243038] p-3.5 flex flex-col gap-1">
                                         <span className="text-[11px] text-[#959ca3]">Hesap Durumu</span>
                                         <span className="font-semibold text-[#f9f8ff]">
@@ -723,6 +765,60 @@ export default function AdminUsersPage() {
                                             </span>
                                         </div>
                                     )}
+                                </div>
+                                </div>
+
+                                {/* Kullanıcı İstatistikleri (Davet Bilgileri Üzerinde) */}
+                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
+                                            <BarChart3 className="size-4 text-[#f5c518]" />
+                                            Kullanıcı İstatistikleri
+                                        </div>
+                                        {detailData.stats?.last_download_at && (
+                                            <span className="text-[11px] text-[#959ca3]">
+                                                Son İndirme: <strong className="text-[#f9f8ff]">{new Date(detailData.stats.last_download_at).toLocaleString('tr-TR')}</strong>
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <Download className="size-3 text-[#f5c518]" /> Toplam İndirme
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.total_downloads ?? 0}</strong>
+                                        </div>
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <FileAudio className="size-3 text-sky-400" /> Tekil Dosya
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.single_downloads ?? 0}</strong>
+                                        </div>
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <Archive className="size-3 text-amber-400" /> ZIP Paketi
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.zip_downloads ?? 0}</strong>
+                                        </div>
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <Heart className="size-3 text-rose-400" /> Favori
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.favorites_count ?? 0}</strong>
+                                        </div>
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <MessageSquare className="size-3 text-emerald-400" /> Yorum
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.comments_count ?? 0}</strong>
+                                        </div>
+                                        <div className="rounded-[10px] bg-[#0e1518] border border-[#243038] p-3 flex flex-col gap-1">
+                                            <span className="text-[11px] text-[#959ca3] flex items-center gap-1">
+                                                <Sparkles className="size-3 text-purple-400" /> Ses İsteği
+                                            </span>
+                                            <strong className="text-[18px] text-[#f9f8ff] tabular-nums">{detailData.stats?.audio_requests_count ?? 0}</strong>
+                                        </div>
+                                    </div>
                                 </div>
 
                                 <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
@@ -956,10 +1052,134 @@ export default function AdminUsersPage() {
                                         className="pt-2"
                                     />
                                 </div>
+
+                                {/* En Altta: İndirdiği Dosyalar & ZIP Paketleri (Sayfada 10 dosya) */}
+                                <div className="rounded-[14px] bg-[#11191d] border border-[#243038] p-4 flex flex-col gap-3">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f9f8ff]">
+                                            <Download className="size-4 text-[#f5c518]" />
+                                            İndirdiği Dosyalar &amp; ZIP Paketleri
+                                            <span className="text-[11px] font-normal text-[#959ca3]">
+                                                ({userDownloadsPagination.total} kayıt)
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            {[
+                                                { id: 'all', label: 'Tümü' },
+                                                { id: 'single', label: 'Tekil Ses' },
+                                                { id: 'zip', label: 'ZIP Paketi' },
+                                            ].map((tab) => (
+                                                <button
+                                                    key={tab.id}
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setUserDownloadsType(tab.id);
+                                                        setUserDownloadsPage(1);
+                                                        loadUserDownloads(detailData.id, 1, userDownloadsSearch, tab.id);
+                                                    }}
+                                                    className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold cursor-pointer transition-colors ${
+                                                        userDownloadsType === tab.id
+                                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                    }`}
+                                                >
+                                                    {tab.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <form
+                                        onSubmit={(e) => {
+                                            e.preventDefault();
+                                            setUserDownloadsPage(1);
+                                            loadUserDownloads(detailData.id, 1, userDownloadsSearch, userDownloadsType);
+                                        }}
+                                        className="flex items-center gap-2"
+                                    >
+                                        <div className="relative flex-1">
+                                            <Search className="size-3.5 text-[#959ca3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                            <input
+                                                type="text"
+                                                value={userDownloadsSearch}
+                                                onChange={(e) => setUserDownloadsSearch(e.target.value)}
+                                                placeholder="İçerik, dosya adı, ZIP veya format ara..."
+                                                className={`${inputCls} pl-8`}
+                                            />
+                                        </div>
+                                        <button
+                                            type="submit"
+                                            className="px-3 py-2 rounded-[10px] bg-[#1f2830] hover:bg-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold cursor-pointer"
+                                        >
+                                            Ara
+                                        </button>
+                                    </form>
+
+                                    {userDownloadsLoading ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            İndirme geçmişi yükleniyor...
+                                        </div>
+                                    ) : userDownloads.length === 0 ? (
+                                        <div className="py-6 text-center text-[12px] text-[#959ca3]">
+                                            Bu kullanıcıya ait indirme kaydı bulunamadı.
+                                        </div>
+                                    ) : (
+                                        <div className="flex flex-col divide-y divide-[#243038] border border-[#243038] rounded-[12px] bg-[#0e1518] overflow-hidden">
+                                            {userDownloads.map((dl) => {
+                                                const isZip = String(dl.format_label || '').startsWith('ZIP') || String(dl.title || '').includes('ZIP');
+                                                return (
+                                                    <div key={dl.id} className="p-3 flex items-center justify-between gap-3">
+                                                        <div className="flex items-center gap-3 min-w-0">
+                                                            <div className={`size-9 rounded-[10px] flex items-center justify-center shrink-0 ${isZip ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'}`}>
+                                                                {isZip ? <Archive className="size-4" /> : <FileAudio className="size-4" />}
+                                                            </div>
+                                                            <div className="min-w-0">
+                                                                <div className="flex items-center gap-2 flex-wrap">
+                                                                    <span className="text-[13px] font-semibold text-[#f9f8ff] truncate">
+                                                                        {dl.title}
+                                                                    </span>
+                                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${isZip ? 'bg-amber-500/15 text-amber-300' : 'bg-sky-500/15 text-sky-300'}`}>
+                                                                        {isZip ? 'ZIP Paketi' : 'Tekil Dosya'}
+                                                                    </span>
+                                                                </div>
+                                                                <div className="text-[11px] text-[#959ca3] flex items-center gap-2 flex-wrap mt-0.5">
+                                                                    {dl.format_label && <span>{dl.format_label}</span>}
+                                                                    {dl.audio_track?.file_name && (
+                                                                        <span className="font-mono text-[#6c757d] truncate max-w-[340px]">
+                                                                            • {dl.audio_track.file_name}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <div className="text-[11px] text-[#959ca3] whitespace-nowrap shrink-0">
+                                                            {dl.created_at ? new Date(dl.created_at).toLocaleString('tr-TR') : '—'}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <Pagination
+                                        page={userDownloadsPagination.current_page}
+                                        totalPages={userDownloadsPagination.last_page}
+                                        onPageChange={(next) => {
+                                            setUserDownloadsPage(next);
+                                            loadUserDownloads(detailData.id, next, userDownloadsSearch, userDownloadsType);
+                                        }}
+                                        disabled={userDownloadsLoading}
+                                        scrollToTop={false}
+                                        compact
+                                        className="pt-2"
+                                    />
+                                </div>
                             </>
                         )}
+                        </div>
 
-                        <div className="flex items-center justify-end gap-2 pt-1">
+                        {/* Sticky Modal Footer */}
+                        <div className="flex items-center justify-end gap-2 px-6 py-3.5 bg-[#11191d] border-t border-[#243038] shrink-0">
                             {canManageVip && detailData && (
                                 <button
                                     type="button"

@@ -33,6 +33,11 @@ export default function AdminAnalysisQueuePage() {
     const [bulkRetryingProbes, setBulkRetryingProbes] = useState(false);
     const [bulkCancellingProbes, setBulkCancellingProbes] = useState(false);
     const [bulkDeletingProbes, setBulkDeletingProbes] = useState(false);
+    const [extensionStats, setExtensionStats] = useState([]);
+    const [selectedExtensions, setSelectedExtensions] = useState([]);
+    const [customExtInput, setCustomExtInput] = useState('');
+    const [reanalyzeScope, setReanalyzeScope] = useState('all');
+    const [reanalyzingByExt, setReanalyzingByExt] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const [page, setPage] = usePageParam();
 
@@ -76,6 +81,19 @@ export default function AdminAnalysisQueuePage() {
     useEffect(() => {
         loadProbes();
     }, [loadProbes]);
+
+    const loadExtensionStats = useCallback(async () => {
+        try {
+            const res = await api.get('/admin/tracks/extension-stats');
+            setExtensionStats(res.data || []);
+        } catch {
+            // ignore
+        }
+    }, []);
+
+    useEffect(() => {
+        loadExtensionStats();
+    }, [loadExtensionStats]);
 
     const hasActive = counts.status_active > 0
         || probes.some((probe) => ['pending', 'scanning'].includes(probe.probe_status));
@@ -260,6 +278,66 @@ export default function AdminAnalysisQueuePage() {
             notify(error.message || 'Kuyruktan kaldırma başarısız oldu.', 'error');
         } finally {
             setBulkDeletingProbes(false);
+        }
+    };
+
+    const toggleExtensionSelection = (ext) => {
+        const clean = String(ext || '').trim().toLowerCase().replace(/^\./, '');
+        if (!clean) return;
+        setSelectedExtensions((prev) =>
+            prev.includes(clean) ? prev.filter((e) => e !== clean) : [...prev, clean]
+        );
+    };
+
+    const handleAddCustomExtension = (e) => {
+        e.preventDefault();
+        const clean = customExtInput.trim().toLowerCase().replace(/^\./, '');
+        if (!clean || !/^[a-z0-9_-]+$/.test(clean)) {
+            notify('Geçerli bir uzantı girin (ör. eac3, dts, thd).', 'error');
+            return;
+        }
+        setSelectedExtensions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        setCustomExtInput('');
+    };
+
+    const selectedExtensionCount = useMemo(() => {
+        if (selectedExtensions.length === 0) return 0;
+        const statsMap = new Map(extensionStats.map((s) => [s.extension, s]));
+        return selectedExtensions.reduce((sum, ext) => {
+            const item = statsMap.get(ext);
+            if (!item) return sum;
+            if (reanalyzeScope === 'done') return sum + item.done;
+            if (reanalyzeScope === 'failed') return sum + item.failed;
+            return sum + item.total;
+        }, 0);
+    }, [selectedExtensions, extensionStats, reanalyzeScope]);
+
+    const handleReanalyzeByExtension = async () => {
+        if (selectedExtensions.length === 0 || reanalyzingByExt) return;
+        const extLabels = selectedExtensions.map((e) => `.${e}`).join(', ');
+        const scopeLabel = reanalyzeScope === 'done'
+            ? 'tamamlanmış'
+            : reanalyzeScope === 'failed'
+                ? 'hatalı/iptal edilmiş'
+                : 'tüm (tamamlanmış + hatalı)';
+        const confirmMsg = `${extLabels} uzantılı ${scopeLabel} ses dosyaları (${selectedExtensionCount} kayıt) tekrar analiz kuyruğuna alınsın mı?`;
+        if (!window.confirm(confirmMsg)) {
+            return;
+        }
+
+        setReanalyzingByExt(true);
+        try {
+            const res = await api.post('/admin/tracks/reanalyze-by-extension', {
+                extensions: selectedExtensions,
+                scope: reanalyzeScope,
+            });
+            notify(res.message || 'Seçili uzantılar tekrar analiz kuyruğuna alındı.');
+            setSelectedExtensions([]);
+            await Promise.all([loadProbes(), loadExtensionStats()]);
+        } catch (error) {
+            notify(error.message || 'Uzantı bazlı tekrar analiz başlatılamadı.', 'error');
+        } finally {
+            setReanalyzingByExt(false);
         }
     };
 
@@ -551,6 +629,94 @@ export default function AdminAnalysisQueuePage() {
                     setPage(nextPage);
                 }}
             />
+
+            {canRetryProbe && (
+                <section className="bg-[#161e24] border border-[#2a343c] p-4 rounded-[16px] flex flex-col gap-3 mt-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h2 className="font-semibold text-[#f9f8ff]">Uzantı Bazlı Tekrar Analiz</h2>
+                            <p className="text-[12px] text-[#959ca3]">
+                                Seçtiğiniz uzantılara sahip ses dosyalarını (ör. hatalı analiz edilmiş .eac3 veya .dtshd dosyalarını) toplu olarak tekrar analiz kuyruğuna alın.
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <select
+                                value={reanalyzeScope}
+                                onChange={(e) => setReanalyzeScope(e.target.value)}
+                                className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[8px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none"
+                            >
+                                <option value="all">Tamamlanan + Hatalı (Tümü)</option>
+                                <option value="done">Sadece Tamamlananlar</option>
+                                <option value="failed">Sadece Hatalı / İptal Olanlar</option>
+                            </select>
+                            <button
+                                type="button"
+                                disabled={selectedExtensions.length === 0 || reanalyzingByExt}
+                                onClick={handleReanalyzeByExtension}
+                                className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:bg-[#e5b814] text-[#0e1518] px-3.5 py-1.5 rounded-[8px] text-[12px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                            >
+                                {reanalyzingByExt ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
+                                <span>
+                                    Tekrar Analiz Et{selectedExtensions.length > 0 ? ` (${selectedExtensionCount})` : ''}
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {extensionStats.map((stat) => {
+                            const active = selectedExtensions.includes(stat.extension);
+                            const count = reanalyzeScope === 'done'
+                                ? stat.done
+                                : reanalyzeScope === 'failed'
+                                    ? stat.failed
+                                    : stat.total;
+                            return (
+                                <button
+                                    key={stat.extension}
+                                    type="button"
+                                    onClick={() => toggleExtensionSelection(stat.extension)}
+                                    className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer border transition-colors ${
+                                        active
+                                            ? 'bg-[#f5c518]/20 text-[#f5c518] border-[#f5c518]/60'
+                                            : 'bg-[#0e1518] text-[#d1d5db] border-[#2a343c] hover:border-[#4b5563]'
+                                    }`}
+                                >
+                                    .{stat.extension} ({count})
+                                </button>
+                            );
+                        })}
+                        {selectedExtensions
+                            .filter((ext) => !extensionStats.some((s) => s.extension === ext))
+                            .map((ext) => (
+                                <button
+                                    key={ext}
+                                    type="button"
+                                    onClick={() => toggleExtensionSelection(ext)}
+                                    className="px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold cursor-pointer border bg-[#f5c518]/20 text-[#f5c518] border-[#f5c518]/60"
+                                >
+                                    .{ext}
+                                </button>
+                            ))}
+
+                        <form onSubmit={handleAddCustomExtension} className="inline-flex items-center gap-1 ml-1">
+                            <input
+                                type="text"
+                                value={customExtInput}
+                                onChange={(e) => setCustomExtInput(e.target.value)}
+                                placeholder="Uzantı ekle (ör. thd)"
+                                className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[8px] px-2.5 py-1 text-[11.5px] text-[#f9f8ff] placeholder:text-[#6b7280] outline-none w-[140px]"
+                            />
+                            <button
+                                type="submit"
+                                className="px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold bg-[#1f2830] text-[#d1d5db] hover:text-[#f9f8ff] border border-[#2a343c] cursor-pointer"
+                            >
+                                Ekle
+                            </button>
+                        </form>
+                    </div>
+                </section>
+            )}
         </AdminLayout>
     );
 }
