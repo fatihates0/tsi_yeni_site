@@ -509,7 +509,11 @@ export default function ConverterPage() {
                                 </div>
                             </div>
 
-                            <div className="mt-auto bg-[#1f2830]/70 border border-[#2a343c]/70 rounded-[14px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="mt-auto flex flex-col gap-2.5">
+                                <p className="text-[12px] text-[#f5c518]/90 bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[10px] px-3.5 py-2">
+                                    Not: Atmos sesler dönüştürüldükten sonra Atmos özelliği kaybolacaktır.
+                                </p>
+                                <div className="bg-[#1f2830]/70 border border-[#2a343c]/70 rounded-[14px] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                 <div className="flex flex-col gap-0.5 text-[12px] text-[#959ca3] min-w-0">
                                     <span className="text-[#f9f8ff] font-semibold text-[13px]">
                                         Özet: {currentCodecConfig?.label} • {channels} • {bitrate} kbps •{' '}
@@ -528,6 +532,7 @@ export default function ConverterPage() {
                                 >
                                     {submitting ? 'Kuyruğa Ekleniyor...' : 'Dönüştürmeyi Başlat'}
                                 </button>
+                                </div>
                             </div>
                         </div>
                     </div>
