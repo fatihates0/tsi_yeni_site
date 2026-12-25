@@ -590,13 +590,9 @@ export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onD
                     <div className="min-w-0">
                         <h2 className="font-semibold text-[#f9f8ff] text-[14px] flex flex-wrap items-center gap-2">
                             <span>Tarayıcı İçi Ses Senkron Stüdyosu</span>
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-[6px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                                <ShieldCheck className="size-3" />
-                                Referans Dosya Sunucuya Yüklenmez
-                            </span>
                         </h2>
                         <p className="text-[12px] text-[#959ca3] truncate">
-                            Bilgisayarınızdaki orijinal (İngilizce) sesi seçip Türkçe dublajı kaydırarak milisaniye bazında senkronlayın.
+                            Bilgisayarınızdaki filmin orijinal sesini seçip arşivimizdeki Türkçe dublaj ses dosyasını kaydırarak milisaniye bazında doğru delay değerini keşfedip convert edin. Seçeceğiniz referans dosya sunucularımıza yüklenmez.
                         </p>
                     </div>
                 </div>
