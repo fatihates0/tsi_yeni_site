@@ -90,6 +90,16 @@ class AudioTrack extends Model
             }
 
             if ($track->probe_status === 'done' && ($track->wasRecentlyCreated || $track->wasChanged('probe_status'))) {
+                if (! app(SiteSettingsService::class)->isSubtitleExtension((string) ($track->file_name ?? ''))) {
+                    $addedAt = $track->wasRecentlyCreated ? ($track->created_at ?? now()) : now();
+                    DB::transaction(function () use ($track, $addedAt): void {
+                        $media = MediaItem::whereKey($track->media_item_id)->lockForUpdate()->first();
+                        if ($media && $media->type === 'series') {
+                            $media->recordSeriesTrackAdded($addedAt);
+                        }
+                    });
+                }
+
                 MediaAudioTracksUpdated::dispatch((int) $track->media_item_id);
             }
         });

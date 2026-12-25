@@ -6,6 +6,7 @@ use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 class MediaItem extends Model
@@ -13,6 +14,8 @@ class MediaItem extends Model
     protected $guarded = [];
 
     protected $hidden = ['season_episode_counts'];
+
+    protected $appends = ['has_new_episode'];
 
     protected $casts = [
         'genres' => 'array',
@@ -22,6 +25,9 @@ class MediaItem extends Model
         'is_featured' => 'boolean',
         'backdrop_position_y' => 'integer',
         'download_count' => 'integer',
+        'last_track_at' => 'datetime',
+        'new_episode_at' => 'datetime',
+        'bumped_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -53,6 +59,37 @@ class MediaItem extends Model
     public static function generateSlug(string $title, mixed $releaseYear = null): string
     {
         return static::slugPrefix($title, $releaseYear).'-'.Str::lower(Str::random(4));
+    }
+
+    public function getHasNewEpisodeAttribute(): bool
+    {
+        if ($this->type !== 'series' || ! $this->new_episode_at) {
+            return false;
+        }
+
+        return now()->lessThanOrEqualTo($this->new_episode_at->copy()->addDays(2));
+    }
+
+    public function recordSeriesTrackAdded(\DateTimeInterface $addedAt): void
+    {
+        if ($this->type !== 'series') {
+            return;
+        }
+
+        $addedCarbon = Carbon::instance($addedAt);
+
+        if ($this->last_track_at && $this->last_track_at->copy()->addDays(5)->lessThanOrEqualTo($addedCarbon)) {
+            $this->new_episode_at = $addedCarbon;
+            $this->bumped_at = $addedCarbon;
+        }
+
+        if (! $this->last_track_at || $this->last_track_at->lessThan($addedCarbon)) {
+            $this->last_track_at = $addedCarbon;
+        }
+
+        if ($this->isDirty(['last_track_at', 'new_episode_at', 'bumped_at'])) {
+            $this->save();
+        }
     }
 
     public function tracks(): HasMany

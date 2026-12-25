@@ -206,7 +206,7 @@ class MediaController extends Controller
         } elseif ($request->boolean('featured')) {
             $query->orderByDesc('created_at')->orderByDesc('id')->limit(10);
         } elseif ($request->string('sort')->toString() === 'latest') {
-            $query->orderByDesc('created_at')->orderByDesc('id');
+            $query->orderByRaw('COALESCE(bumped_at, created_at) DESC')->orderByDesc('id');
         } else {
             $query->orderByDesc('is_featured')->orderByDesc('download_count');
         }

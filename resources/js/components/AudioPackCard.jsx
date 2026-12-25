@@ -17,6 +17,13 @@ export default function AudioPackCard({ item }) {
                     className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                {item.has_new_episode && (
+                    <div className="absolute bottom-[10px] left-[10px] bg-[#f5c518] border border-[#ffffff2e] px-[9px] py-[3px] rounded-[9px] shadow-md">
+                        <span className="font-bold text-[10px] text-[#0d141a] whitespace-nowrap tracking-wide">
+                            Yeni Bölüm
+                        </span>
+                    </div>
+                )}
                 {item.best_track_badge && (() => {
                     const sources = item.best_track_badge.audio_sources?.length
                         ? item.best_track_badge.audio_sources
