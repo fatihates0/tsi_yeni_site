@@ -18,6 +18,9 @@ export default defineConfig({
         react(),
         tailwindcss(),
     ],
+    optimizeDeps: {
+        exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
+    },
     server: {
         watch: {
             ignored: ['**/storage/framework/views/**'],

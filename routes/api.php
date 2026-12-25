@@ -72,6 +72,7 @@ Route::delete('/comments/{commentId}', [CommentController::class, 'destroy']);
 Route::get('/converter', [ConverterController::class, 'index']);
 Route::post('/converter/session', [ConverterController::class, 'createSession'])->middleware('throttle:user-writes');
 Route::get('/converter/session/{uuid}', [ConverterController::class, 'showSession']);
+Route::get('/converter/session/{uuid}/preview', [ConverterController::class, 'previewSession']);
 Route::post('/converter', [ConverterController::class, 'store'])->middleware('throttle:user-writes');
 Route::delete('/converter/failed', [ConverterController::class, 'clearFailed'])->middleware('throttle:user-writes');
 Route::delete('/converter/{uuidOrId}', [ConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
@@ -347,6 +348,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/invitations/{id}/revoke', [AdminInvitationController::class, 'revoke'])->whereNumber('id')->middleware('permission:invitations.revoke');
     Route::post('/invitations/users/{userId}/balance', [AdminInvitationController::class, 'manageUserBalance'])->whereNumber('userId')->middleware('permission:invitations.balance.manage');
     Route::post('/invitations/bulk-grant', [AdminInvitationController::class, 'bulkGrant'])->middleware('permission:invitations.bulk.manage');
+    Route::post('/invitations/bulk-reset', [AdminInvitationController::class, 'bulkReset'])->middleware('permission:invitations.bulk.manage');
     Route::post('/invitations/pending-users/{userId}/approve', [AdminInvitationController::class, 'approveUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
     Route::post('/invitations/pending-users/{userId}/reject', [AdminInvitationController::class, 'rejectUser'])->whereNumber('userId')->middleware('permission:invitations.balance.manage|users.edit');
 

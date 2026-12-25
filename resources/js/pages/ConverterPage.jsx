@@ -4,6 +4,7 @@ import { ArrowRight, Clock, Download, Loader2, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { useApp } from '../context/AppContext';
+import AudioSyncStudio from '../components/AudioSyncStudio';
 
 export default function ConverterPage() {
     const { state } = useLocation();
@@ -343,6 +344,14 @@ export default function ConverterPage() {
                             </Link>
                         )}
                     </div>
+
+                    {/* Browser-only Audio Sync Studio */}
+                    <AudioSyncStudio
+                        sessionUuid={uuid}
+                        sourceTrack={sourceTrack}
+                        delayMs={delayMs}
+                        onDelayChange={setDelayMs}
+                    />
 
                     {/* Settings Grid */}
                     <div className="grid grid-cols-1 xl:grid-cols-2 gap-[20px] w-full">

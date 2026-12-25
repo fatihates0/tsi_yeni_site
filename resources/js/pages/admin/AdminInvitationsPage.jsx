@@ -58,6 +58,9 @@ export default function AdminInvitationsPage() {
     const [roles, setRoles] = useState([]);
     const [bulkForm, setBulkForm] = useState({ target_type: 'vip_plan', vip_plan_id: '', role_id: '', amount: 1, reason: '' });
     const [bulkPreview, setBulkPreview] = useState(null);
+    const [bulkResetForm, setBulkResetForm] = useState({ target_type: 'all_users', vip_plan_id: '', role_id: '', reason: '' });
+    const [bulkResetPreview, setBulkResetPreview] = useState(null);
+    const [bulkResetting, setBulkResetting] = useState(false);
 
     // Rules
     const INITIAL_RULE_FORM = {
@@ -248,6 +251,38 @@ export default function AdminInvitationsPage() {
             }
         } catch (err) {
             notify(err.message || 'Toplu işlem başarısız.', 'error');
+        }
+    };
+
+    const handleBulkReset = async (preview = false) => {
+        if (!preview) {
+            if (!window.confirm('Seçili hedef gruptaki üyelerin tüm kullanılabilir davetiye hakları sıfırlanacaktır. Onaylıyor musunuz?')) {
+                return;
+            }
+        }
+        setBulkResetting(true);
+        try {
+            const res = await api.post('/admin/invitations/bulk-reset', {
+                target_type: bulkResetForm.target_type,
+                vip_plan_id: bulkResetForm.vip_plan_id ? Number(bulkResetForm.vip_plan_id) : null,
+                role_id: bulkResetForm.role_id ? Number(bulkResetForm.role_id) : null,
+                reason: bulkResetForm.reason,
+                preview,
+            });
+            if (preview) {
+                setBulkResetPreview(res);
+            } else {
+                notify(res.message);
+                setBulkResetPreview(null);
+                setBulkResetForm((f) => ({ ...f, reason: '' }));
+                if (selectedUser) {
+                    selectUserProfile(selectedUser.id);
+                }
+            }
+        } catch (err) {
+            notify(err.message || 'Toplu sıfırlama başarısız.', 'error');
+        } finally {
+            setBulkResetting(false);
         }
     };
 
@@ -705,6 +740,77 @@ export default function AdminInvitationsPage() {
                                     Etkilenecek üye: <strong className="text-[#f9f8ff]">{bulkPreview.target_count}</strong> | Toplam tanımlanacak hak: <strong className="text-[#f5c518]">{bulkPreview.total_to_grant}</strong>
                                 </div>
                             )}
+
+                            <div className="border-t border-[#243038] pt-4 mt-2 flex flex-col gap-3">
+                                <div>
+                                    <h4 className="text-[15px] font-semibold text-red-400">Toplu Hak Sıfırlama</h4>
+                                    <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                        Tüm üyelerin veya seçili grubun kullanılabilir davetiye haklarını sıfırlar.
+                                    </p>
+                                </div>
+                                <select
+                                    value={bulkResetForm.target_type}
+                                    onChange={(e) => {
+                                        setBulkResetForm((f) => ({ ...f, target_type: e.target.value }));
+                                        setBulkResetPreview(null);
+                                    }}
+                                    className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]"
+                                >
+                                    <option value="all_users">Tüm Üyeler</option>
+                                    <option value="vip_plan">VIP Paketine Göre</option>
+                                    <option value="role">Yönetici/Yetki Rolüne Göre</option>
+                                </select>
+                                {bulkResetForm.target_type === 'vip_plan' && (
+                                    <select
+                                        value={bulkResetForm.vip_plan_id}
+                                        onChange={(e) => setBulkResetForm((f) => ({ ...f, vip_plan_id: e.target.value }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]"
+                                    >
+                                        <option value="">VIP Paketi Seçin</option>
+                                        {vipPlans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                    </select>
+                                )}
+                                {bulkResetForm.target_type === 'role' && (
+                                    <select
+                                        value={bulkResetForm.role_id}
+                                        onChange={(e) => setBulkResetForm((f) => ({ ...f, role_id: e.target.value }))}
+                                        className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]"
+                                    >
+                                        <option value="">Rol Seçin</option>
+                                        {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                                    </select>
+                                )}
+                                <input
+                                    type="text"
+                                    value={bulkResetForm.reason}
+                                    onChange={(e) => setBulkResetForm((f) => ({ ...f, reason: e.target.value }))}
+                                    placeholder="Sıfırlama gerekçesi (zorunlu)..."
+                                    className="bg-[#1b262c] border border-[#2a343c] rounded-[8px] px-3 py-2 text-[13px]"
+                                />
+                                <div className="flex gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={bulkResetting}
+                                        onClick={() => handleBulkReset(true)}
+                                        className="flex-1 py-2 rounded-[8px] bg-[#1b262c] border border-[#2a343c] text-[13px] cursor-pointer disabled:opacity-50"
+                                    >
+                                        Önizleme
+                                    </button>
+                                    <button
+                                        type="button"
+                                        disabled={bulkResetting}
+                                        onClick={() => handleBulkReset(false)}
+                                        className="flex-1 py-2 rounded-[8px] bg-red-500/20 border border-red-500/40 text-red-300 hover:bg-red-500/30 font-bold text-[13px] cursor-pointer disabled:opacity-50"
+                                    >
+                                        {bulkResetting ? 'Sıfırlanıyor...' : 'Hakları Sıfırla'}
+                                    </button>
+                                </div>
+                                {bulkResetPreview && (
+                                    <div className="rounded-[10px] bg-[#1b262c] p-3 text-[12px] text-[#959ca3]">
+                                        Etkilenecek üye: <strong className="text-[#f9f8ff]">{bulkResetPreview.target_count}</strong> | Sıfırlanacak toplam hak: <strong className="text-red-400">{bulkResetPreview.total_to_reset}</strong>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     </div>
                 )}

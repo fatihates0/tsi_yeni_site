@@ -223,6 +223,59 @@ class AdminInvitationController extends Controller
         ]);
     }
 
+    public function bulkReset(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'target_type' => ['nullable', 'in:all_users,vip_plan,role,user_ids'],
+            'vip_plan_id' => ['nullable', 'integer', 'exists:vip_plans,id'],
+            'role_id' => ['nullable', 'integer', 'exists:roles,id'],
+            'user_ids' => ['nullable', 'array'],
+            'user_ids.*' => ['integer', 'exists:users,id'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+            'preview' => ['boolean'],
+        ]);
+
+        $targetType = $validated['target_type'] ?? 'all_users';
+
+        $query = User::query()
+            ->whereHas('invitationBalance', fn ($q) => $q->where('available', '>', 0));
+
+        if ($targetType === 'vip_plan') {
+            $query->where('vip_plan_id', (int) ($validated['vip_plan_id'] ?? 0))
+                ->where('vip_status', 'active');
+        } elseif ($targetType === 'role') {
+            $roleId = (int) ($validated['role_id'] ?? 0);
+            $query->whereHas('roles', fn ($q) => $q->where('roles.id', $roleId));
+        } elseif ($targetType === 'user_ids') {
+            $query->whereIn('id', $validated['user_ids'] ?? [0]);
+        }
+
+        if ($request->boolean('preview')) {
+            $userIds = (clone $query)->pluck('id');
+            $totalToReset = (int) \App\Models\InvitationBalance::query()
+                ->whereIn('user_id', $userIds)
+                ->sum('available');
+
+            return response()->json([
+                'preview' => true,
+                'target_count' => $userIds->count(),
+                'total_to_reset' => $totalToReset,
+            ]);
+        }
+
+        $users = $query->get();
+        $result = $this->balanceService->bulkReset(
+            users: $users,
+            actor: $request->user(),
+            reason: $validated['reason'],
+        );
+
+        return response()->json([
+            'message' => "{$result['processed']} üyenin toplam {$result['total_reset']} davetiye hakkı sıfırlandı.",
+            'result' => $result,
+        ]);
+    }
+
     public function userProfile(int $userId): JsonResponse
     {
         $user = User::query()

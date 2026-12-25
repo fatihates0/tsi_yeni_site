@@ -15,6 +15,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class ConverterController extends Controller
@@ -112,6 +114,92 @@ class ConverterController extends Controller
             'rules' => $trackRules,
             'vip_summary' => $user ? $vip->buildUserSummary($user) : null,
         ]);
+    }
+
+    public function previewSession(Request $request, string $uuid, MediaDownloadService $downloads)
+    {
+        $session = $this->getAuthorizedSession($uuid, $request);
+        if ($session instanceof JsonResponse) {
+            return $session;
+        }
+
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($session['audio_track_id']);
+        $downloads->authorize($request->user(), $track, $request->ip(), false);
+
+        $maxBytes = 16 * 1024 * 1024; // 16 MB preview cap
+        $fileName = $track->file_name ?: ($track->file_path ? basename($track->file_path) : 'preview.audio');
+
+        $headers = [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+            'X-Audio-File-Name' => rawurlencode($fileName),
+            'Access-Control-Expose-Headers' => 'X-Audio-File-Name',
+        ];
+
+        $user = $request->user();
+        if ($user) {
+            $gatewayDownload = $downloads->issueTrackGatewayDownload($user, $track, null);
+            if ($gatewayDownload !== null) {
+                $gatewayUrl = $gatewayDownload['url'];
+
+                return response()->stream(function () use ($gatewayUrl, $maxBytes) {
+                    $response = Http::timeout(60)
+                        ->withOptions(['stream' => true])
+                        ->withHeaders(['Range' => 'bytes=0-'.($maxBytes - 1)])
+                        ->get($gatewayUrl);
+
+                    if ($response->failed()) {
+                        return;
+                    }
+
+                    $body = $response->toPsrResponse()->getBody();
+                    $sent = 0;
+                    while (! $body->eof() && $sent < $maxBytes) {
+                        $chunk = $body->read(min(65536, $maxBytes - $sent));
+                        if ($chunk === '') {
+                            break;
+                        }
+                        echo $chunk;
+                        $sent += strlen($chunk);
+                        if (ob_get_level() > 0) {
+                            ob_flush();
+                        }
+                        flush();
+                    }
+                }, 200, $headers);
+            }
+        }
+
+        if ($track->file_path && Storage::disk('local')->exists($track->file_path)) {
+            $fullPath = Storage::disk('local')->path($track->file_path);
+
+            return response()->stream(function () use ($fullPath, $maxBytes) {
+                $handle = fopen($fullPath, 'rb');
+                if ($handle === false) {
+                    return;
+                }
+
+                try {
+                    $sent = 0;
+                    while (! feof($handle) && $sent < $maxBytes) {
+                        $chunk = fread($handle, min(65536, $maxBytes - $sent));
+                        if ($chunk === false || $chunk === '') {
+                            break;
+                        }
+                        echo $chunk;
+                        $sent += strlen($chunk);
+                        if (ob_get_level() > 0) {
+                            ob_flush();
+                        }
+                        flush();
+                    }
+                } finally {
+                    fclose($handle);
+                }
+            }, 200, $headers);
+        }
+
+        abort(404, 'Önizleme için ses kaynağı erişilebilir değil.');
     }
 
     public function store(Request $request, AudioConversionRules $rules, MediaDownloadService $downloads): JsonResponse

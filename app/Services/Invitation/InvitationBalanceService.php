@@ -269,6 +269,30 @@ class InvitationBalanceService
         ];
     }
 
+    /**
+     * @param  iterable<User>  $users
+     * @return array{processed: int, total_reset: int}
+     */
+    public function bulkReset(iterable $users, ?User $actor, string $reason): array
+    {
+        $processed = 0;
+        $totalReset = 0;
+
+        foreach ($users as $user) {
+            $tx = $this->reset($user, $actor, $reason);
+            $removed = abs((int) $tx->delta_available);
+            if ($removed > 0) {
+                $processed++;
+                $totalReset += $removed;
+            }
+        }
+
+        return [
+            'processed' => $processed,
+            'total_reset' => $totalReset,
+        ];
+    }
+
     public function setUserBlocked(User $target, bool $blocked, ?User $actor, string $reason): InvitationBalance
     {
         return DB::transaction(function () use ($target, $blocked, $actor, $reason): InvitationBalance {

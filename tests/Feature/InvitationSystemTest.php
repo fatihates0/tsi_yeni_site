@@ -437,4 +437,40 @@ class InvitationSystemTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('balance.available', 0);
     }
+
+    public function test_admin_can_bulk_reset_all_users_invitation_balances(): void
+    {
+        $admin = $this->createSuperAdmin();
+        $user1 = $this->createUser(['name' => 'BulkResetUser1']);
+        $user2 = $this->createUser(['name' => 'BulkResetUser2']);
+        $user3 = $this->createUser(['name' => 'BulkResetUser3']);
+
+        $balanceService = app(InvitationBalanceService::class);
+        $balanceService->grant($user1, 3, $admin, 'Test 1');
+        $balanceService->grant($user2, 5, $admin, 'Test 2');
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/invitations/bulk-reset', [
+                'target_type' => 'all_users',
+                'reason' => 'Dönem sonu toplu sıfırlama',
+                'preview' => true,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('target_count', 2)
+            ->assertJsonPath('total_to_reset', 8);
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/invitations/bulk-reset', [
+                'target_type' => 'all_users',
+                'reason' => 'Dönem sonu toplu sıfırlama',
+                'preview' => false,
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('result.processed', 2)
+            ->assertJsonPath('result.total_reset', 8);
+
+        $this->assertSame(0, $balanceService->getOrCreateBalance($user1)->available);
+        $this->assertSame(0, $balanceService->getOrCreateBalance($user2)->available);
+        $this->assertSame(0, $balanceService->getOrCreateBalance($user3)->available);
+    }
 }
