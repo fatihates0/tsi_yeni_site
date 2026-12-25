@@ -630,7 +630,7 @@ export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onD
                                     </span>
                                 ) : (
                                     <span className="text-[#959ca3]">
-                                        AC3, E-AC3, DTS, AAC, MP3, WAV, FLAC veya MKV/MP4 desteklenir.
+                                        AC3, E-AC3, DTS, AAC, MP3, WAV, FLAC desteklenir.
                                     </span>
                                 )}
                             </div>
