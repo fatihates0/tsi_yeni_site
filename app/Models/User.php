@@ -57,11 +57,15 @@ use Illuminate\Support\Facades\Cache;
     'cdn_server',
     'mail_preferences',
     'two_factor_secret',
+    'two_factor_method',
     'two_factor_recovery_codes',
     'two_factor_confirmed_at',
     'two_factor_last_used_slice',
+    'two_factor_email_code',
+    'two_factor_email_expires_at',
+    'two_factor_email_sent_at',
 ])]
-#[Hidden(['password', 'remember_token', 'email_change_token', 'default_format', 'default_fps', 'two_factor_secret', 'two_factor_recovery_codes'])]
+#[Hidden(['password', 'remember_token', 'email_change_token', 'default_format', 'default_fps', 'two_factor_secret', 'two_factor_recovery_codes', 'two_factor_email_code'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -112,6 +116,8 @@ class User extends Authenticatable implements MustVerifyEmail
             'two_factor_recovery_codes' => 'encrypted:array',
             'two_factor_confirmed_at' => 'datetime',
             'two_factor_last_used_slice' => 'integer',
+            'two_factor_email_expires_at' => 'datetime',
+            'two_factor_email_sent_at' => 'datetime',
         ];
     }
 
@@ -399,8 +405,21 @@ class User extends Authenticatable implements MustVerifyEmail
         return $preferences[$category] ?? true;
     }
 
+    public function resolvedTwoFactorMethod(): string
+    {
+        return $this->two_factor_method === 'email' ? 'email' : 'app';
+    }
+
     public function hasTwoFactorEnabled(): bool
     {
-        return filled($this->two_factor_secret) && $this->two_factor_confirmed_at !== null;
+        if ($this->two_factor_confirmed_at === null) {
+            return false;
+        }
+
+        if ($this->resolvedTwoFactorMethod() === 'email') {
+            return true;
+        }
+
+        return filled($this->two_factor_secret);
     }
 }

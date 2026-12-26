@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\VipPlan;
+use App\Notifications\Auth\TwoFactorCodeNotification;
 use App\Services\SiteSettingsService;
 use App\Services\TwoFactor\QrCodeSvgService;
 use App\Services\TwoFactor\TotpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -304,5 +306,102 @@ class TwoFactorAuthenticationTest extends TestCase
         // Missing user fails gracefully
         $this->artisan('users:reset-2fa', ['user' => 'nonexistent@example.com'])
             ->assertFailed();
+    }
+
+    public function test_user_can_enable_login_and_disable_email_2fa(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create([
+            'password' => 'SecretPass123!',
+            'role' => 'user',
+        ]);
+
+        // 1. Setup email 2FA
+        $this->actingAs($user)
+            ->postJson('/api/profile/two-factor/setup', ['method' => 'email'])
+            ->assertOk()
+            ->assertJsonPath('method', 'email');
+
+        $setupCode = null;
+        Notification::assertSentTo($user, TwoFactorCodeNotification::class, function (TwoFactorCodeNotification $notification) use (&$setupCode): bool {
+            if ($notification->purpose === 'setup') {
+                $setupCode = $notification->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $this->assertMatchesRegularExpression('/^\d{6}$/', (string) $setupCode);
+
+        // 2. Confirm email 2FA
+        $this->actingAs($user)
+            ->postJson('/api/profile/two-factor/confirm', ['code' => $setupCode])
+            ->assertOk()
+            ->assertJsonPath('two_factor_enabled', true)
+            ->assertJsonPath('method', 'email');
+
+        $this->assertTrue($user->fresh()->hasTwoFactorEnabled());
+        $this->assertSame('email', $user->fresh()->resolvedTwoFactorMethod());
+
+        // 3. Logout and login triggers email OTP
+        $this->actingAs($user)->postJson('/api/auth/logout')->assertOk();
+
+        Notification::fake();
+
+        $this->postJson('/api/auth/login', [
+            'login' => $user->email,
+            'password' => 'SecretPass123!',
+        ])->assertOk()
+            ->assertJsonPath('two_factor_required', true)
+            ->assertJsonPath('method', 'email');
+
+        $loginCode = null;
+        Notification::assertSentTo($user, TwoFactorCodeNotification::class, function (TwoFactorCodeNotification $notification) use (&$loginCode): bool {
+            if ($notification->purpose === 'login') {
+                $loginCode = $notification->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $this->postJson('/api/auth/two-factor-challenge', [
+            'code' => $loginCode,
+        ])->assertOk()
+            ->assertJsonPath('user.id', $user->id)
+            ->assertJsonPath('user.two_factor_method', 'email');
+
+        // 4. Request disable code & disable email 2FA
+        Notification::fake();
+        $user->forceFill(['two_factor_email_sent_at' => now()->subMinutes(2)])->saveQuietly();
+
+        $this->actingAs($user)
+            ->postJson('/api/profile/two-factor/disable-code')
+            ->assertOk();
+
+        $disableCode = null;
+        Notification::assertSentTo($user, TwoFactorCodeNotification::class, function (TwoFactorCodeNotification $notification) use (&$disableCode): bool {
+            if ($notification->purpose === 'disable') {
+                $disableCode = $notification->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $this->actingAs($user)
+            ->deleteJson('/api/profile/two-factor', [
+                'password' => 'SecretPass123!',
+                'code' => $disableCode,
+            ])
+            ->assertOk()
+            ->assertJsonPath('two_factor_enabled', false);
+
+        $this->assertFalse($user->fresh()->hasTwoFactorEnabled());
     }
 }

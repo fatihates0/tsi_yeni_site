@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, EyeOff, KeyRound, MailCheck, ShieldCheck } from 'lucide-react';
+import { Check, EyeOff, KeyRound, Mail, MailCheck, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -16,9 +16,19 @@ export default function LoginPage() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
     const [resetNotice, setResetNotice] = useState(null);
-    const [twoFactorChallenge, setTwoFactorChallenge] = useState(null); // { emailHint }
+    const [twoFactorChallenge, setTwoFactorChallenge] = useState(null); // { method, emailHint }
     const [twoFactorCode, setTwoFactorCode] = useState('');
     const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+    const [resendCooldown, setResendCooldown] = useState(0);
+    const [resendingCode, setResendingCode] = useState(false);
+
+    useEffect(() => {
+        if (resendCooldown <= 0) return;
+        const id = setInterval(() => {
+            setResendCooldown((s) => (s > 0 ? s - 1 : 0));
+        }, 1000);
+        return () => clearInterval(id);
+    }, [resendCooldown]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -28,7 +38,11 @@ export default function LoginPage() {
         try {
             const res = await api.post('/auth/login', { login, password, remember });
             if (res?.two_factor_required) {
-                setTwoFactorChallenge({ emailHint: res.email_hint || '' });
+                setTwoFactorChallenge({
+                    method: res.method || 'app',
+                    emailHint: res.email_hint || '',
+                });
+                setResendCooldown(res.cooldown_seconds || 0);
                 setTwoFactorCode('');
                 setUseRecoveryCode(false);
                 return;
@@ -71,6 +85,27 @@ export default function LoginPage() {
             }
         } finally {
             setSubmitting(false);
+        }
+    };
+
+    const handleResendChallengeCode = async () => {
+        setResendingCode(true);
+        setError('');
+        try {
+            const res = await api.post('/auth/two-factor-challenge/resend');
+            setResendCooldown(res.cooldown_seconds || 60);
+            notify(res.message || 'Doğrulama kodu tekrar gönderildi.');
+        } catch (err) {
+            if (err?.status === 429 && err?.data?.retry_after_seconds) {
+                setResendCooldown(err.data.retry_after_seconds);
+            }
+            if (err?.data?.challenge_expired) {
+                setTwoFactorChallenge(null);
+                setTwoFactorCode('');
+            }
+            setError(err.message);
+        } finally {
+            setResendingCode(false);
         }
     };
 
@@ -138,6 +173,8 @@ export default function LoginPage() {
                         <div className="size-12 rounded-[14px] bg-[#f5c518]/15 border border-[#f5c518]/35 flex items-center justify-center">
                             {useRecoveryCode ? (
                                 <KeyRound className="size-6 text-[#f5c518]" />
+                            ) : twoFactorChallenge.method === 'email' ? (
+                                <Mail className="size-6 text-[#f5c518]" />
                             ) : (
                                 <ShieldCheck className="size-6 text-[#f5c518]" />
                             )}
@@ -150,7 +187,9 @@ export default function LoginPage() {
                             <p className="text-[#959ca3] text-[13px] leading-relaxed">
                                 {useRecoveryCode
                                     ? 'Tek kullanımlık yedek kurtarma kodlarınızdan birini girin.'
-                                    : 'Authenticator uygulamanızdaki 6 haneli doğrulama kodunu girin.'}
+                                    : twoFactorChallenge.method === 'email'
+                                        ? `E-posta adresinize (${twoFactorChallenge.emailHint}) gönderilen 6 haneli doğrulama kodunu girin.`
+                                        : 'Authenticator uygulamanızdaki 6 haneli doğrulama kodunu girin.'}
                             </p>
                         </div>
 
@@ -185,18 +224,38 @@ export default function LoginPage() {
                             {submitting ? 'Doğrulanıyor...' : 'Doğrula ve Giriş Yap'}
                         </button>
 
-                        <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setUseRecoveryCode((v) => !v);
-                                    setTwoFactorCode('');
-                                    setError('');
-                                }}
-                                className="font-semibold text-[#f5c518] hover:underline cursor-pointer"
-                            >
-                                {useRecoveryCode ? 'Authenticator Kodu Kullan' : 'Yedek Kurtarma Kodu Kullan'}
-                            </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
+                            <div className="flex items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setUseRecoveryCode((v) => !v);
+                                        setTwoFactorCode('');
+                                        setError('');
+                                    }}
+                                    className="font-semibold text-[#f5c518] hover:underline cursor-pointer"
+                                >
+                                    {useRecoveryCode
+                                        ? twoFactorChallenge.method === 'email'
+                                            ? 'E-posta Kodu Kullan'
+                                            : 'Authenticator Kodu Kullan'
+                                        : 'Yedek Kurtarma Kodu Kullan'}
+                                </button>
+                                {!useRecoveryCode && twoFactorChallenge.method === 'email' && (
+                                    <button
+                                        type="button"
+                                        disabled={resendCooldown > 0 || resendingCode}
+                                        onClick={handleResendChallengeCode}
+                                        className="text-[#959ca3] hover:text-[#f9f8ff] disabled:opacity-50 cursor-pointer"
+                                    >
+                                        {resendingCode
+                                            ? 'Gönderiliyor...'
+                                            : resendCooldown > 0
+                                                ? `Tekrar Gönder (${resendCooldown}s)`
+                                                : 'Tekrar Gönder'}
+                                    </button>
+                                )}
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => {

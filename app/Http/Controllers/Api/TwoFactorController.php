@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Notifications\Auth\AccountSecurityUpdatedNotification;
 use App\Services\AuditLogService;
 use App\Services\SiteSettingsService;
+use App\Services\TwoFactor\EmailTwoFactorService;
 use App\Services\TwoFactor\QrCodeSvgService;
 use App\Services\TwoFactor\TotpService;
 use App\Services\TwoFactor\TwoFactorPolicyService;
@@ -30,15 +31,20 @@ class TwoFactorController extends Controller
         $enabled = $user->hasTwoFactorEnabled();
         $reason = $policy->describeRequirementReason($user);
         $codes = is_array($user->two_factor_recovery_codes) ? $user->two_factor_recovery_codes : [];
+        $method = $enabled
+            ? $user->resolvedTwoFactorMethod()
+            : ($user->two_factor_method ?: null);
 
         return response()->json([
             'enabled' => $enabled,
-            'pending_setup' => ! $enabled && filled($user->two_factor_secret),
+            'method' => $method,
+            'pending_setup' => ! $enabled && ($user->two_factor_method === 'email' || filled($user->two_factor_secret)),
             'confirmed_at' => $user->two_factor_confirmed_at?->toIso8601String(),
             'recovery_codes_remaining' => $enabled ? count($codes) : 0,
             'required_by_policy' => $reason !== null,
             'setup_required' => $reason !== null && ! $enabled,
             'requirement_reason' => $reason,
+            'email_hint' => $this->maskEmail((string) $user->email),
         ]);
     }
 
@@ -47,6 +53,7 @@ class TwoFactorController extends Controller
         TotpService $totp,
         QrCodeSvgService $qr,
         SiteSettingsService $siteSettings,
+        EmailTwoFactorService $emailTwoFactor,
     ): JsonResponse {
         $user = $request->user();
         if (! $user) {
@@ -59,12 +66,60 @@ class TwoFactorController extends Controller
             ], 422);
         }
 
+        $validated = $request->validate([
+            'method' => ['sometimes', 'string', 'in:app,email'],
+        ]);
+
+        $method = $validated['method'] ?? 'app';
+
+        if ($method === 'email') {
+            if ($user->two_factor_method === 'email') {
+                $wait = $emailTwoFactor->secondsUntilResend($user);
+                if ($wait > 0) {
+                    return response()->json([
+                        'message' => 'Yeni doğrulama kodu göndermek için lütfen bekleyin.',
+                        'retry_after_seconds' => $wait,
+                    ], 429);
+                }
+            }
+
+            $user->forceFill([
+                'two_factor_method' => 'email',
+                'two_factor_secret' => null,
+                'two_factor_confirmed_at' => null,
+                'two_factor_recovery_codes' => null,
+                'two_factor_last_used_slice' => null,
+            ])->save();
+
+            $emailTwoFactor->issueAndSend($user, 'setup');
+
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.two_factor.setup_started',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['method' => 'email'],
+                request: $request,
+            );
+
+            return response()->json([
+                'method' => 'email',
+                'email_hint' => $this->maskEmail((string) $user->email),
+                'cooldown_seconds' => EmailTwoFactorService::RESEND_COOLDOWN_SECONDS,
+            ]);
+        }
+
         $secret = $totp->generateSecret();
         $user->forceFill([
+            'two_factor_method' => 'app',
             'two_factor_secret' => $secret,
             'two_factor_confirmed_at' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_last_used_slice' => null,
+            'two_factor_email_code' => null,
+            'two_factor_email_expires_at' => null,
+            'two_factor_email_sent_at' => null,
         ])->save();
 
         $issuer = $siteSettings->seoSettings()['site_name'] ?: config('app.name', 'TSI');
@@ -77,10 +132,12 @@ class TwoFactorController extends Controller
             module: 'auth',
             targetType: User::class,
             targetId: $user->id,
+            metadata: ['method' => 'app'],
             request: $request,
         );
 
         return response()->json([
+            'method' => 'app',
             'secret' => $secret,
             'formatted_secret' => $totp->formatSecretForDisplay($secret),
             'otpauth_uri' => $otpAuthUri,
@@ -88,7 +145,34 @@ class TwoFactorController extends Controller
         ]);
     }
 
-    public function confirm(Request $request, TotpService $totp): JsonResponse
+    public function resendSetupCode(Request $request, EmailTwoFactorService $emailTwoFactor): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen önce giriş yapın.'], 401);
+        }
+
+        if ($user->hasTwoFactorEnabled() || $user->two_factor_method !== 'email') {
+            return response()->json(['message' => 'Bekleyen bir e-posta 2FA kurulumu bulunmuyor.'], 422);
+        }
+
+        $wait = $emailTwoFactor->secondsUntilResend($user);
+        if ($wait > 0) {
+            return response()->json([
+                'message' => 'Yeni kod göndermek için lütfen bekleyin.',
+                'retry_after_seconds' => $wait,
+            ], 429);
+        }
+
+        $emailTwoFactor->issueAndSend($user, 'setup');
+
+        return response()->json([
+            'message' => 'Doğrulama kodu e-posta adresinize tekrar gönderildi.',
+            'cooldown_seconds' => EmailTwoFactorService::RESEND_COOLDOWN_SECONDS,
+        ]);
+    }
+
+    public function confirm(Request $request, TotpService $totp, EmailTwoFactorService $emailTwoFactor): JsonResponse
     {
         $user = $request->user();
         if (! $user) {
@@ -105,27 +189,39 @@ class TwoFactorController extends Controller
             ], 422);
         }
 
-        if (! filled($user->two_factor_secret)) {
-            return response()->json([
-                'message' => 'Önce 2FA kurulumunu başlatmalısınız.',
-            ], 422);
-        }
+        $method = $user->resolvedTwoFactorMethod();
 
-        $matchedSlice = $totp->verifyCode(
-            (string) $user->two_factor_secret,
-            $validated['code'],
-            $user->two_factor_last_used_slice,
-        );
+        if ($method === 'email') {
+            if (! $emailTwoFactor->verifyAndConsume($user, $validated['code'])) {
+                return response()->json([
+                    'message' => 'E-posta doğrulama kodu hatalı veya süresi dolmuş.',
+                ], 422);
+            }
+            $matchedSlice = null;
+        } else {
+            if (! filled($user->two_factor_secret)) {
+                return response()->json([
+                    'message' => 'Önce 2FA kurulumunu başlatmalısınız.',
+                ], 422);
+            }
 
-        if ($matchedSlice === null) {
-            return response()->json([
-                'message' => 'Doğrulama kodu hatalı veya süresi dolmuş. Lütfen güncel 6 haneli kodu girin.',
-            ], 422);
+            $matchedSlice = $totp->verifyCode(
+                (string) $user->two_factor_secret,
+                $validated['code'],
+                $user->two_factor_last_used_slice,
+            );
+
+            if ($matchedSlice === null) {
+                return response()->json([
+                    'message' => 'Doğrulama kodu hatalı veya süresi dolmuş. Lütfen güncel 6 haneli kodu girin.',
+                ], 422);
+            }
         }
 
         $recoveryCodes = $totp->generateRecoveryCodes(8);
 
         $user->forceFill([
+            'two_factor_method' => $method,
             'two_factor_confirmed_at' => now(),
             'two_factor_recovery_codes' => $recoveryCodes,
             'two_factor_last_used_slice' => $matchedSlice,
@@ -137,6 +233,7 @@ class TwoFactorController extends Controller
             module: 'auth',
             targetType: User::class,
             targetId: $user->id,
+            metadata: ['method' => $method],
             request: $request,
         );
 
@@ -149,6 +246,7 @@ class TwoFactorController extends Controller
         return response()->json([
             'message' => 'İki faktörlü doğrulama başarıyla etkinleştirildi.',
             'two_factor_enabled' => true,
+            'method' => $method,
             'recovery_codes' => $recoveryCodes,
         ]);
     }
@@ -218,8 +316,50 @@ class TwoFactorController extends Controller
         ]);
     }
 
-    public function destroy(Request $request, TotpService $totp, TwoFactorPolicyService $policy): JsonResponse
-    {
+    public function sendDisableCode(
+        Request $request,
+        EmailTwoFactorService $emailTwoFactor,
+        TwoFactorPolicyService $policy,
+    ): JsonResponse {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Lütfen önce giriş yapın.'], 401);
+        }
+
+        if (! $user->hasTwoFactorEnabled() || $user->resolvedTwoFactorMethod() !== 'email') {
+            return response()->json(['message' => 'E-posta tabanlı 2FA etkin değil.'], 422);
+        }
+
+        $reason = $policy->describeRequirementReason($user);
+        if ($reason !== null) {
+            return response()->json([
+                'message' => $reason.' Bu nedenle 2FA devre dışı bırakılamaz.',
+                'required_by_policy' => true,
+            ], 403);
+        }
+
+        $wait = $emailTwoFactor->secondsUntilResend($user);
+        if ($wait > 0) {
+            return response()->json([
+                'message' => 'Yeni kod göndermek için lütfen bekleyin.',
+                'retry_after_seconds' => $wait,
+            ], 429);
+        }
+
+        $emailTwoFactor->issueAndSend($user, 'disable');
+
+        return response()->json([
+            'message' => 'Devre dışı bırakma doğrulama kodu e-posta adresinize gönderildi.',
+            'cooldown_seconds' => EmailTwoFactorService::RESEND_COOLDOWN_SECONDS,
+        ]);
+    }
+
+    public function destroy(
+        Request $request,
+        TotpService $totp,
+        EmailTwoFactorService $emailTwoFactor,
+        TwoFactorPolicyService $policy,
+    ): JsonResponse {
         $user = $request->user();
         if (! $user) {
             return response()->json(['message' => 'Lütfen önce giriş yapın.'], 401);
@@ -253,15 +393,21 @@ class TwoFactorController extends Controller
             ], 422);
         }
 
-        $matchedSlice = $totp->verifyCode(
-            (string) $user->two_factor_secret,
-            $code,
-            $user->two_factor_last_used_slice,
-        );
+        $validCode = false;
+        if ($user->resolvedTwoFactorMethod() === 'email') {
+            $validCode = $emailTwoFactor->verifyAndConsume($user, $code);
+        } else {
+            $matchedSlice = $totp->verifyCode(
+                (string) $user->two_factor_secret,
+                $code,
+                $user->two_factor_last_used_slice,
+            );
+            $validCode = $matchedSlice !== null;
+        }
 
-        $validRecovery = $matchedSlice === null && $totp->verifyAndConsumeRecoveryCode($user, $code);
+        $validRecovery = ! $validCode && $totp->verifyAndConsumeRecoveryCode($user, $code);
 
-        if ($matchedSlice === null && ! $validRecovery) {
+        if (! $validCode && ! $validRecovery) {
             return response()->json([
                 'message' => 'Girilen doğrulama veya yedek kodu geçersiz.',
             ], 422);
@@ -269,9 +415,13 @@ class TwoFactorController extends Controller
 
         $user->forceFill([
             'two_factor_secret' => null,
+            'two_factor_method' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
             'two_factor_last_used_slice' => null,
+            'two_factor_email_code' => null,
+            'two_factor_email_expires_at' => null,
+            'two_factor_email_sent_at' => null,
         ])->save();
 
         $this->auditLog->log(
@@ -292,6 +442,19 @@ class TwoFactorController extends Controller
         return response()->json([
             'message' => 'İki faktörlü doğrulama devre dışı bırakıldı.',
             'two_factor_enabled' => false,
+            'method' => null,
         ]);
+    }
+
+    private function maskEmail(string $email): string
+    {
+        if (! str_contains($email, '@')) {
+            return '***';
+        }
+
+        [$local, $domain] = explode('@', $email, 2);
+        $prefix = mb_substr($local, 0, 1);
+
+        return ($prefix !== '' ? $prefix : '*').'***@'.$domain;
     }
 }

@@ -5,6 +5,7 @@ import {
     Copy,
     Download,
     KeyRound,
+    Mail,
     RefreshCw,
     ShieldCheck,
     ShieldOff,
@@ -22,23 +23,28 @@ export default function TwoFactorSettingsCard() {
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState({
         enabled: Boolean(user?.two_factor_enabled),
+        method: user?.two_factor_method || null,
         pending_setup: false,
         confirmed_at: null,
         recovery_codes_remaining: 0,
         required_by_policy: Boolean(user?.two_factor_required_by_policy),
         setup_required: Boolean(user?.two_factor_setup_required),
         requirement_reason: null,
+        email_hint: '',
     });
 
-    // Setup state
-    const [setupData, setSetupData] = useState(null); // { secret, formatted_secret, otpauth_uri, qr_svg }
+    // Method selector & Setup state
+    const [selectedMethod, setSelectedMethod] = useState('app');
+    const [setupData, setSetupData] = useState(null); // { method: 'app'|'email', ... }
     const [startingSetup, setStartingSetup] = useState(false);
     const [confirmCode, setConfirmCode] = useState('');
     const [confirming, setConfirming] = useState(false);
     const [copiedSecret, setCopiedSecret] = useState(false);
+    const [setupCooldown, setSetupCooldown] = useState(0);
+    const [resendingSetup, setResendingSetup] = useState(false);
 
     // Recovery codes state
-    const [recoveryCodes, setRecoveryCodes] = useState(null); // string[] | null
+    const [recoveryCodes, setRecoveryCodes] = useState(null);
     const [showRecoveryPrompt, setShowRecoveryPrompt] = useState(false);
     const [recoveryPassword, setRecoveryPassword] = useState('');
     const [loadingRecovery, setLoadingRecovery] = useState(false);
@@ -48,6 +54,8 @@ export default function TwoFactorSettingsCard() {
     const [showDisableForm, setShowDisableForm] = useState(false);
     const [disableForm, setDisableForm] = useState({ password: '', code: '' });
     const [disabling, setDisabling] = useState(false);
+    const [disableCooldown, setDisableCooldown] = useState(0);
+    const [sendingDisableCode, setSendingDisableCode] = useState(false);
 
     const fetchStatus = useCallback(async () => {
         setLoading(true);
@@ -65,16 +73,56 @@ export default function TwoFactorSettingsCard() {
         fetchStatus();
     }, [fetchStatus]);
 
-    const handleStartSetup = async () => {
+    useEffect(() => {
+        if (setupCooldown <= 0) return;
+        const id = setInterval(() => {
+            setSetupCooldown((s) => (s > 0 ? s - 1 : 0));
+        }, 1000);
+        return () => clearInterval(id);
+    }, [setupCooldown]);
+
+    useEffect(() => {
+        if (disableCooldown <= 0) return;
+        const id = setInterval(() => {
+            setDisableCooldown((s) => (s > 0 ? s - 1 : 0));
+        }, 1000);
+        return () => clearInterval(id);
+    }, [disableCooldown]);
+
+    const handleStartSetup = async (methodOverride) => {
+        const method = methodOverride || selectedMethod;
         setStartingSetup(true);
         try {
-            const res = await api.post('/profile/two-factor/setup');
+            const res = await api.post('/profile/two-factor/setup', { method });
             setSetupData(res);
             setConfirmCode('');
+            if (res?.method === 'email') {
+                setSetupCooldown(res.cooldown_seconds || 60);
+                notify(`Doğrulama kodu e-posta adresinize (${res.email_hint}) gönderildi.`);
+            }
         } catch (err) {
+            if (err?.status === 429 && err?.data?.retry_after_seconds) {
+                setSetupCooldown(err.data.retry_after_seconds);
+            }
             notify(err.message || '2FA kurulumu başlatılamadı.', 'error');
         } finally {
             setStartingSetup(false);
+        }
+    };
+
+    const handleResendSetupCode = async () => {
+        setResendingSetup(true);
+        try {
+            const res = await api.post('/profile/two-factor/resend');
+            setSetupCooldown(res.cooldown_seconds || 60);
+            notify(res.message || 'Doğrulama kodu tekrar gönderildi.');
+        } catch (err) {
+            if (err?.status === 429 && err?.data?.retry_after_seconds) {
+                setSetupCooldown(err.data.retry_after_seconds);
+            }
+            notify(err.message || 'Kod tekrar gönderilemedi.', 'error');
+        } finally {
+            setResendingSetup(false);
         }
     };
 
@@ -86,11 +134,13 @@ export default function TwoFactorSettingsCard() {
             setRecoveryCodes(res.recovery_codes || []);
             setSetupData(null);
             setConfirmCode('');
+            setSetupCooldown(0);
             setUser((prev) =>
                 prev
                     ? {
                           ...prev,
                           two_factor_enabled: true,
+                          two_factor_method: res.method || selectedMethod,
                           two_factor_setup_required: false,
                       }
                     : prev
@@ -186,6 +236,22 @@ export default function TwoFactorSettingsCard() {
         URL.revokeObjectURL(url);
     };
 
+    const handleSendDisableCode = async () => {
+        setSendingDisableCode(true);
+        try {
+            const res = await api.post('/profile/two-factor/disable-code');
+            setDisableCooldown(res.cooldown_seconds || 60);
+            notify(res.message || 'Doğrulama kodu e-posta adresinize gönderildi.');
+        } catch (err) {
+            if (err?.status === 429 && err?.data?.retry_after_seconds) {
+                setDisableCooldown(err.data.retry_after_seconds);
+            }
+            notify(err.message || 'Kod gönderilemedi.', 'error');
+        } finally {
+            setSendingDisableCode(false);
+        }
+    };
+
     const handleDisable = async (e) => {
         e.preventDefault();
         setDisabling(true);
@@ -194,11 +260,13 @@ export default function TwoFactorSettingsCard() {
             setShowDisableForm(false);
             setDisableForm({ password: '', code: '' });
             setRecoveryCodes(null);
+            setDisableCooldown(0);
             setUser((prev) =>
                 prev
                     ? {
                           ...prev,
                           two_factor_enabled: false,
+                          two_factor_method: null,
                           two_factor_setup_required: Boolean(prev.two_factor_required_by_policy),
                       }
                     : prev
@@ -212,6 +280,8 @@ export default function TwoFactorSettingsCard() {
         }
     };
 
+    const methodLabel = status.method === 'email' ? 'E-posta Doğrulaması' : 'Authenticator Uygulaması';
+
     return (
         <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -223,30 +293,43 @@ export default function TwoFactorSettingsCard() {
                                 : 'bg-[#f5c518]/15 border-[#f5c518]/30 text-[#f5c518]'
                         }`}
                     >
-                        {status.enabled ? <ShieldCheck className="size-5" /> : <Smartphone className="size-5" />}
+                        {status.enabled ? (
+                            <ShieldCheck className="size-5" />
+                        ) : selectedMethod === 'email' ? (
+                            <Mail className="size-5" />
+                        ) : (
+                            <Smartphone className="size-5" />
+                        )}
                     </div>
                     <div>
                         <h3 className="font-semibold text-[#f9f8ff] text-[18px]">
                             İki Faktörlü Doğrulama (2FA)
                         </h3>
                         <p className="text-[12px] text-[#959ca3]">
-                            Google Authenticator, Authy, 1Password veya Bitwarden ile hesabınızı koruyun.
+                            Authenticator uygulaması (QR/Kod) veya e-posta doğrulama kodu ile hesabınızı koruyun.
                         </p>
                     </div>
                 </div>
 
                 {!loading && (
-                    <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
-                            status.enabled
-                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                                : status.setup_required
-                                    ? 'bg-red-500/15 border-red-500/35 text-red-300'
-                                    : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
-                        }`}
-                    >
-                        {status.enabled ? 'Etkin' : status.setup_required ? 'Kurulum Zorunlu' : 'Devre Dışı'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                        {status.enabled && (
+                            <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1f2830] border border-[#2a343c] text-[#d1d5db]">
+                                {methodLabel}
+                            </span>
+                        )}
+                        <span
+                            className={`px-3 py-1 rounded-full text-[11px] font-bold border ${
+                                status.enabled
+                                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                    : status.setup_required
+                                        ? 'bg-red-500/15 border-red-500/35 text-red-300'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
+                            }`}
+                        >
+                            {status.enabled ? 'Etkin' : status.setup_required ? 'Kurulum Zorunlu' : 'Devre Dışı'}
+                        </span>
+                    </div>
                 )}
             </div>
 
@@ -278,7 +361,7 @@ export default function TwoFactorSettingsCard() {
                                 Yedek Kurtarma Kodlarınız
                             </h4>
                             <p className="text-[12px] text-[#959ca3]">
-                                Authenticator uygulamanıza erişemezseniz bu tek kullanımlık kodlarla giriş yapabilirsiniz.
+                                Doğrulama yönteminize erişemezseniz bu tek kullanımlık kodlarla giriş yapabilirsiniz.
                             </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -322,25 +405,84 @@ export default function TwoFactorSettingsCard() {
                 </div>
             )}
 
-            {/* Disabled state: Start setup or active setup */}
+            {/* Disabled state: Method selection */}
             {!loading && !status.enabled && !setupData && (
-                <div className="flex flex-wrap items-center justify-between gap-4 bg-[#12191e] border border-[#2a343c]/70 rounded-[16px] p-4">
-                    <p className="text-[13px] text-[#959ca3] max-w-xl">
-                        2FA etkinleştirildiğinde giriş yaparken şifrenize ek olarak telefonunuzdaki doğrulama uygulamasından 6 haneli tek kullanımlık bir kod istenir.
-                    </p>
-                    <button
-                        type="button"
-                        onClick={handleStartSetup}
-                        disabled={startingSetup}
-                        className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer shrink-0"
-                    >
-                        {startingSetup ? 'Hazırlanıyor...' : "2FA'yı Etkinleştir"}
-                    </button>
+                <div className="flex flex-col gap-4 bg-[#12191e] border border-[#2a343c]/70 rounded-[16px] p-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <button
+                            type="button"
+                            onClick={() => setSelectedMethod('app')}
+                            className={`text-left rounded-[14px] p-4 border transition-all cursor-pointer flex items-start gap-3 ${
+                                selectedMethod === 'app'
+                                    ? 'bg-[#f5c518]/12 border-[#f5c518]'
+                                    : 'bg-[#161e24] border-[#2a343c] hover:border-[#3b4752]'
+                            }`}
+                        >
+                            <Smartphone
+                                className={`size-5 shrink-0 mt-0.5 ${
+                                    selectedMethod === 'app' ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-[13.5px] text-[#f9f8ff]">
+                                        Authenticator Uygulaması
+                                    </span>
+                                    {selectedMethod === 'app' && <Check className="size-4 text-[#f5c518]" />}
+                                </div>
+                                <p className="text-[12px] text-[#959ca3] mt-1">
+                                    QR kod veya kurulum anahtarı ile Google Authenticator, Authy vb. üzerinden 6 haneli kodlar üretir.
+                                </p>
+                            </div>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => setSelectedMethod('email')}
+                            className={`text-left rounded-[14px] p-4 border transition-all cursor-pointer flex items-start gap-3 ${
+                                selectedMethod === 'email'
+                                    ? 'bg-[#f5c518]/12 border-[#f5c518]'
+                                    : 'bg-[#161e24] border-[#2a343c] hover:border-[#3b4752]'
+                            }`}
+                        >
+                            <Mail
+                                className={`size-5 shrink-0 mt-0.5 ${
+                                    selectedMethod === 'email' ? 'text-[#f5c518]' : 'text-[#959ca3]'
+                                }`}
+                            />
+                            <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-[13.5px] text-[#f9f8ff]">
+                                        E-posta Doğrulama Kodu
+                                    </span>
+                                    {selectedMethod === 'email' && <Check className="size-4 text-[#f5c518]" />}
+                                </div>
+                                <p className="text-[12px] text-[#959ca3] mt-1">
+                                    Giriş yaparken kayıtlı e-posta adresinize ({status.email_hint || user?.email}) 6 haneli tek kullanımlık kod gönderilir.
+                                </p>
+                            </div>
+                        </button>
+                    </div>
+
+                    <div className="flex justify-end">
+                        <button
+                            type="button"
+                            onClick={() => handleStartSetup(selectedMethod)}
+                            disabled={startingSetup}
+                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer shrink-0"
+                        >
+                            {startingSetup
+                                ? 'Hazırlanıyor...'
+                                : selectedMethod === 'email'
+                                    ? 'E-posta ile 2FA Başlat'
+                                    : 'Authenticator ile 2FA Başlat'}
+                        </button>
+                    </div>
                 </div>
             )}
 
-            {/* Setup flow: QR + Manual Secret + Confirm */}
-            {setupData && (
+            {/* Setup flow: App (QR + Secret) */}
+            {setupData && setupData.method === 'app' && (
                 <div className="bg-[#12191e] border border-[#2a343c] rounded-[16px] p-5 grid grid-cols-1 md:grid-cols-[220px_1fr] gap-6 items-center">
                     <div className="flex flex-col items-center gap-2">
                         <div
@@ -407,6 +549,72 @@ export default function TwoFactorSettingsCard() {
                         </div>
                     </form>
                 </div>
+            )}
+
+            {/* Setup flow: Email OTP */}
+            {setupData && setupData.method === 'email' && (
+                <form
+                    onSubmit={handleConfirmSetup}
+                    className="bg-[#12191e] border border-[#2a343c] rounded-[16px] p-5 flex flex-col gap-4"
+                >
+                    <div className="flex items-start gap-3">
+                        <div className="size-10 rounded-[12px] bg-[#f5c518]/15 border border-[#f5c518]/30 flex items-center justify-center shrink-0">
+                            <Mail className="size-5 text-[#f5c518]" />
+                        </div>
+                        <div>
+                            <h4 className="font-semibold text-[#f9f8ff] text-[14.5px]">
+                                E-posta Adresinize Kod Gönderildi
+                            </h4>
+                            <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                <strong className="text-[#f9f8ff]">{setupData.email_hint}</strong> adresine gönderilen 6 haneli doğrulama kodunu aşağıya girin.
+                            </p>
+                        </div>
+                    </div>
+
+                    <label className="flex flex-col gap-1.5 text-[12px] max-w-sm">
+                        <span className="text-[#959ca3] font-medium">6 Haneli E-posta Kodu</span>
+                        <input
+                            type="text"
+                            inputMode="numeric"
+                            autoComplete="one-time-code"
+                            required
+                            maxLength={12}
+                            value={confirmCode}
+                            onChange={(e) => setConfirmCode(e.target.value)}
+                            placeholder="000 000"
+                            className={`${inputCls} font-mono text-[16px] tracking-[0.25em]`}
+                        />
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                            type="submit"
+                            disabled={confirming}
+                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[12px] cursor-pointer"
+                        >
+                            {confirming ? 'Doğrulanıyor...' : 'Doğrula ve Etkinleştir'}
+                        </button>
+                        <button
+                            type="button"
+                            disabled={setupCooldown > 0 || resendingSetup}
+                            onClick={handleResendSetupCode}
+                            className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-50 border border-[#2a343c] text-[#f9f8ff] text-[12.5px] font-medium px-4 py-2.5 rounded-[12px] cursor-pointer"
+                        >
+                            {resendingSetup
+                                ? 'Gönderiliyor...'
+                                : setupCooldown > 0
+                                    ? `Tekrar Gönder (${setupCooldown}s)`
+                                    : 'Kodu Tekrar Gönder'}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setSetupData(null)}
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer"
+                        >
+                            İptal
+                        </button>
+                    </div>
+                </form>
             )}
 
             {/* Enabled state: Recovery codes & Disable controls */}
@@ -495,9 +703,27 @@ export default function TwoFactorSettingsCard() {
                             onSubmit={handleDisable}
                             className="bg-red-500/8 border border-red-500/30 rounded-[16px] p-4 flex flex-col gap-3"
                         >
-                            <p className="text-[12.5px] text-red-200 font-medium">
-                                2FA korumasını kapatmak için mevcut şifrenizi ve güncel 6 haneli doğrulama kodunu (veya bir yedek kodu) girin.
-                            </p>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-[12.5px] text-red-200 font-medium">
+                                    {status.method === 'email'
+                                        ? '2FA korumasını kapatmak için mevcut şifrenizi ve e-postanıza gönderilen kodu (veya bir yedek kodu) girin.'
+                                        : '2FA korumasını kapatmak için mevcut şifrenizi ve güncel 6 haneli doğrulama kodunu (veya bir yedek kodu) girin.'}
+                                </p>
+                                {status.method === 'email' && (
+                                    <button
+                                        type="button"
+                                        disabled={disableCooldown > 0 || sendingDisableCode}
+                                        onClick={handleSendDisableCode}
+                                        className="bg-[#1f2830] hover:bg-[#263038] disabled:opacity-50 border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-1.5 rounded-[8px] cursor-pointer shrink-0"
+                                    >
+                                        {sendingDisableCode
+                                            ? 'Gönderiliyor...'
+                                            : disableCooldown > 0
+                                                ? `Kod Gönderildi (${disableCooldown}s)`
+                                                : 'E-postama Kod Gönder'}
+                                    </button>
+                                )}
+                            </div>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <input
                                     type="password"

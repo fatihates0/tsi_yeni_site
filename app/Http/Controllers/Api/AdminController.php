@@ -3803,7 +3803,7 @@ class AdminController extends Controller
     {
         $target = User::findOrFail($id);
 
-        if (! $target->hasTwoFactorEnabled() && ! filled($target->two_factor_secret)) {
+        if (! $target->hasTwoFactorEnabled() && ! filled($target->two_factor_secret) && ! filled($target->two_factor_method)) {
             return response()->json([
                 'message' => 'Bu kullanıcıda aktif bir 2FA kurulumu bulunmuyor.',
             ], 422);
@@ -3811,9 +3811,13 @@ class AdminController extends Controller
 
         $target->forceFill([
             'two_factor_secret' => null,
+            'two_factor_method' => null,
             'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
             'two_factor_last_used_slice' => null,
+            'two_factor_email_code' => null,
+            'two_factor_email_expires_at' => null,
+            'two_factor_email_sent_at' => null,
         ])->save();
 
         $this->auditLog->log(
