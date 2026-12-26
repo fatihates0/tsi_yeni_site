@@ -1376,7 +1376,14 @@ class VipAccessService
     {
         DB::transaction(function () use ($user) {
             $locked = User::where('id', $user->id)->lockForUpdate()->first();
-            if (! $locked || $locked->vip_status !== 'active') {
+            if (! $locked) {
+                return;
+            }
+
+            $wasActive = $locked->vip_status === 'active';
+            $hasStalePlan = $locked->vip_status === 'expired' && $locked->vip_plan_id !== null;
+
+            if (! $wasActive && ! $hasStalePlan) {
                 return;
             }
 
@@ -1403,7 +1410,7 @@ class VipAccessService
                 'note' => 'VIP üyelik süresi dolduğu için sistem tarafından Standart Üye statüsüne geçirildi.',
             ]);
 
-            if ($expiredPlanId !== null) {
+            if ($wasActive && $expiredPlanId !== null) {
                 $expiredPlan = VipPlan::find($expiredPlanId);
                 DB::afterCommit(function () use ($locked, $expiredPlan, $expiredPlanName): void {
                     try {
@@ -1422,10 +1429,14 @@ class VipAccessService
 
     public function expireDueSubscriptions(): int
     {
-        $due = User::where('vip_status', 'active')
-            ->whereNotNull('vip_expires_at')
-            ->where('vip_expires_at', '<', now())
-            ->get();
+        $due = User::where(function ($q): void {
+            $q->where('vip_status', 'active')
+                ->whereNotNull('vip_expires_at')
+                ->where('vip_expires_at', '<', now());
+        })->orWhere(function ($q): void {
+            $q->where('vip_status', 'expired')
+                ->whereNotNull('vip_plan_id');
+        })->get();
 
         $count = 0;
         foreach ($due as $user) {
