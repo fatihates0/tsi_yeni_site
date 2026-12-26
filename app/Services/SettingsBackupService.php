@@ -44,7 +44,9 @@ class SettingsBackupService
 
             return [
                 'name' => $s->name,
+                'file_label' => $s->file_label,
                 'matching_keys' => $s->matching_keys ?? [],
+                'sub_filters' => $s->sub_filters ?? [],
                 'is_active' => (bool) $s->is_active,
                 'sort_order' => (int) $s->sort_order,
                 'bg_color' => $s->bg_color,
@@ -69,6 +71,7 @@ class SettingsBackupService
 
             return [
                 'name' => $e->name,
+                'filename_position' => $e->filename_position ?: 'after_year',
                 'matching_keys' => $e->matching_keys ?? [],
                 'is_active' => (bool) $e->is_active,
                 'sort_order' => (int) $e->sort_order,
@@ -193,6 +196,13 @@ class SettingsBackupService
                         'sort_order' => (int) ($row['sort_order'] ?? 0),
                         'bg_color' => ! empty($row['bg_color']) ? trim((string) $row['bg_color']) : null,
                     ];
+                    if (array_key_exists('file_label', $row)) {
+                        $fl = trim((string) ($row['file_label'] ?? ''));
+                        $attrs['file_label'] = $fl !== '' ? $fl : null;
+                    }
+                    if (array_key_exists('sub_filters', $row)) {
+                        $attrs['sub_filters'] = TrackTaxonomyMatcher::parseSubFilters($row['sub_filters'] ?? []);
+                    }
                     $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'audio_sources');
                     if ($restoredImage !== null) {
                         $attrs['image_path'] = $restoredImage;
@@ -211,6 +221,21 @@ class SettingsBackupService
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'sort_order' => (int) ($row['sort_order'] ?? 0),
                     ];
+                    if (array_key_exists('filename_position', $row)) {
+                        $validPositions = [
+                            'after_title',
+                            'after_year',
+                            'after_bitrate',
+                            'after_fps',
+                            'after_channels',
+                            'after_codec',
+                            'after_source',
+                            'after_tsi',
+                            'none',
+                        ];
+                        $pos = trim((string) ($row['filename_position'] ?? 'after_year'));
+                        $attrs['filename_position'] = in_array($pos, $validPositions, true) ? $pos : 'after_year';
+                    }
                     $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'fps_profiles');
                     if ($restoredImage !== null) {
                         $attrs['image_path'] = $restoredImage;
@@ -229,6 +254,21 @@ class SettingsBackupService
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'sort_order' => (int) ($row['sort_order'] ?? 0),
                     ];
+                    if (array_key_exists('filename_position', $row)) {
+                        $validPositions = [
+                            'after_title',
+                            'after_year',
+                            'after_bitrate',
+                            'after_fps',
+                            'after_channels',
+                            'after_codec',
+                            'after_source',
+                            'after_tsi',
+                            'none',
+                        ];
+                        $pos = trim((string) ($row['filename_position'] ?? 'after_year'));
+                        $attrs['filename_position'] = in_array($pos, $validPositions, true) ? $pos : 'after_year';
+                    }
                     $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'audio_editions');
                     if ($restoredImage !== null) {
                         $attrs['image_path'] = $restoredImage;
@@ -247,6 +287,21 @@ class SettingsBackupService
                         'is_active' => (bool) ($row['is_active'] ?? true),
                         'sort_order' => (int) ($row['sort_order'] ?? 0),
                     ];
+                    if (array_key_exists('filename_position', $row)) {
+                        $validPositions = [
+                            'after_title',
+                            'after_year',
+                            'after_bitrate',
+                            'after_fps',
+                            'after_channels',
+                            'after_codec',
+                            'after_source',
+                            'after_tsi',
+                            'none',
+                        ];
+                        $pos = trim((string) ($row['filename_position'] ?? 'after_year'));
+                        $attrs['filename_position'] = in_array($pos, $validPositions, true) ? $pos : 'after_year';
+                    }
                     $restoredImage = $this->restoreImageFromZip($zip, $disk, $row['image_entry'] ?? null, 'audio_codecs');
                     if ($restoredImage !== null) {
                         $attrs['image_path'] = $restoredImage;
