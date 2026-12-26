@@ -34,6 +34,7 @@ export default function TwoFactorSettingsCard() {
     });
 
     // Method selector & Setup state
+    const [showSetupPanel, setShowSetupPanel] = useState(Boolean(user?.two_factor_setup_required));
     const [selectedMethod, setSelectedMethod] = useState('app');
     const [setupData, setSetupData] = useState(null); // { method: 'app'|'email', ... }
     const [startingSetup, setStartingSetup] = useState(false);
@@ -62,6 +63,9 @@ export default function TwoFactorSettingsCard() {
         try {
             const res = await api.get('/profile/two-factor');
             setStatus(res);
+            if (res.setup_required || res.pending_setup) {
+                setShowSetupPanel(true);
+            }
         } catch (err) {
             notify(err.message || '2FA durumu alınamadı.', 'error');
         } finally {
@@ -133,6 +137,7 @@ export default function TwoFactorSettingsCard() {
             const res = await api.post('/profile/two-factor/confirm', { code: confirmCode });
             setRecoveryCodes(res.recovery_codes || []);
             setSetupData(null);
+            setShowSetupPanel(false);
             setConfirmCode('');
             setSetupCooldown(0);
             setUser((prev) =>
@@ -258,6 +263,7 @@ export default function TwoFactorSettingsCard() {
         try {
             const res = await api.delete('/profile/two-factor', disableForm);
             setShowDisableForm(false);
+            setShowSetupPanel(false);
             setDisableForm({ password: '', code: '' });
             setRecoveryCodes(null);
             setDisableCooldown(0);
@@ -281,6 +287,25 @@ export default function TwoFactorSettingsCard() {
     };
 
     const methodLabel = status.method === 'email' ? 'E-posta Doğrulaması' : 'Authenticator Uygulaması';
+    const isToggleOn = status.enabled ? !showDisableForm : showSetupPanel;
+
+    const handleMasterToggle = () => {
+        if (loading) return;
+        if (status.enabled) {
+            if (status.required_by_policy) return;
+            setShowDisableForm((v) => !v);
+            setShowRecoveryPrompt(false);
+            return;
+        }
+        setShowSetupPanel((prev) => {
+            const next = !prev;
+            if (!next) {
+                setSetupData(null);
+                setConfirmCode('');
+            }
+            return next;
+        });
+    };
 
     return (
         <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-5">
@@ -312,7 +337,7 @@ export default function TwoFactorSettingsCard() {
                 </div>
 
                 {!loading && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3">
                         {status.enabled && (
                             <span className="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#1f2830] border border-[#2a343c] text-[#d1d5db]">
                                 {methodLabel}
@@ -329,6 +354,30 @@ export default function TwoFactorSettingsCard() {
                         >
                             {status.enabled ? 'Etkin' : status.setup_required ? 'Kurulum Zorunlu' : 'Devre Dışı'}
                         </span>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={isToggleOn}
+                            aria-label="2FA Aç / Kapat"
+                            disabled={status.enabled && status.required_by_policy}
+                            onClick={handleMasterToggle}
+                            title={
+                                status.enabled && status.required_by_policy
+                                    ? 'Zorunlu 2FA politikası nedeniyle kapatılamaz'
+                                    : isToggleOn
+                                        ? "2FA'yı Kapat"
+                                        : "2FA'yı Aç"
+                            }
+                            className={`relative inline-flex h-[26px] w-[48px] shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                                isToggleOn ? 'bg-[#f5c518]' : 'bg-[#2a343c]'
+                            }`}
+                        >
+                            <span
+                                className={`inline-block size-[20px] transform rounded-full bg-[#0e1518] transition-transform ${
+                                    isToggleOn ? 'translate-x-[24px]' : 'translate-x-[3px]'
+                                }`}
+                            />
+                        </button>
                     </div>
                 )}
             </div>
@@ -405,8 +454,8 @@ export default function TwoFactorSettingsCard() {
                 </div>
             )}
 
-            {/* Disabled state: Method selection */}
-            {!loading && !status.enabled && !setupData && (
+            {/* Disabled state: Method selection (shown when toggle is ON) */}
+            {!loading && !status.enabled && showSetupPanel && !setupData && (
                 <div className="flex flex-col gap-4 bg-[#12191e] border border-[#2a343c]/70 rounded-[16px] p-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <button
@@ -458,7 +507,7 @@ export default function TwoFactorSettingsCard() {
                                     {selectedMethod === 'email' && <Check className="size-4 text-[#f5c518]" />}
                                 </div>
                                 <p className="text-[12px] text-[#959ca3] mt-1">
-                                    Giriş yaparken kayıtlı e-posta adresinize ({status.email_hint || user?.email}) 6 haneli tek kullanımlık kod gönderilir.
+                                    Giriş yaparken kayıtlı e-posta adresinize ({user?.email}) 6 haneli tek kullanımlık kod gönderilir.
                                 </p>
                             </div>
                         </button>
@@ -541,7 +590,12 @@ export default function TwoFactorSettingsCard() {
                             </button>
                             <button
                                 type="button"
-                                onClick={() => setSetupData(null)}
+                                onClick={() => {
+                                    setSetupData(null);
+                                    if (!status.setup_required) {
+                                        setShowSetupPanel(false);
+                                    }
+                                }}
                                 className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer"
                             >
                                 İptal
@@ -566,7 +620,7 @@ export default function TwoFactorSettingsCard() {
                                 E-posta Adresinize Kod Gönderildi
                             </h4>
                             <p className="text-[12.5px] text-[#959ca3] mt-0.5">
-                                <strong className="text-[#f9f8ff]">{setupData.email_hint}</strong> adresine gönderilen 6 haneli doğrulama kodunu aşağıya girin.
+                                <strong className="text-[#f9f8ff]">{user?.email || setupData.email_hint}</strong> adresine gönderilen 6 haneli doğrulama kodunu aşağıya girin.
                             </p>
                         </div>
                     </div>
@@ -608,7 +662,12 @@ export default function TwoFactorSettingsCard() {
                         </button>
                         <button
                             type="button"
-                            onClick={() => setSetupData(null)}
+                            onClick={() => {
+                                setSetupData(null);
+                                if (!status.setup_required) {
+                                    setShowSetupPanel(false);
+                                }
+                            }}
                             className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer"
                         >
                             İptal
