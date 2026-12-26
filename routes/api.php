@@ -185,6 +185,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/tracks/active-probes', [AdminController::class, 'activeProbes'])->middleware('permission:media.view|jobs.view');
 
     Route::get('/users', [AdminController::class, 'usersIndex'])->middleware('permission:users.view|rbac.admins.create');
+    Route::post('/users', [AdminController::class, 'userStore'])->middleware('permission:users.edit');
     Route::post('/users/force-password-reset', [AdminController::class, 'forcePasswordResetAll'])->middleware(['throttle:user-writes', 'permission:users.edit|settings.system_tools']);
     Route::get('/users/{id}', [AdminController::class, 'userShow'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
     Route::get('/users/{id}/downloads', [AdminController::class, 'userDownloads'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');

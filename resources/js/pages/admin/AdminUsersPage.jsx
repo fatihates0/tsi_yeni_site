@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink, Download, Archive, BarChart3, Heart, MessageSquare, FileAudio, Filter, RotateCcw } from 'lucide-react';
+import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, UserPlus, Ticket, Save, FileText, ExternalLink, Download, Archive, BarChart3, Heart, MessageSquare, FileAudio, Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
 import { usePageParam } from '../../hooks/usePageParam';
@@ -49,9 +49,20 @@ export default function AdminUsersPage() {
     const [banTarget, setBanTarget] = useState(null);
     const [banForm, setBanForm] = useState({ reason: '', permanent: true, banned_until: '' });
     const [detailTarget, setDetailTarget] = useState(null);
+    const [createOpen, setCreateOpen] = useState(false);
+    const [createForm, setCreateForm] = useState({
+        name: '',
+        email: '',
+        password: '',
+        account_status: 'active',
+        email_verified: true,
+    });
+    const [showCreatePassword, setShowCreatePassword] = useState(false);
+    const [savingCreate, setSavingCreate] = useState(false);
 
     useEscapeKey(Boolean(banTarget), () => setBanTarget(null));
     useEscapeKey(Boolean(detailTarget), () => setDetailTarget(null));
+    useEscapeKey(createOpen, () => setCreateOpen(false));
     const [detailData, setDetailData] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailForm, setDetailForm] = useState({
@@ -400,6 +411,41 @@ export default function AdminUsersPage() {
         setVipModalUser(u);
     };
 
+    const openCreateModal = () => {
+        setCreateForm({
+            name: '',
+            email: '',
+            password: '',
+            account_status: 'active',
+            email_verified: true,
+        });
+        setShowCreatePassword(false);
+        setCreateOpen(true);
+    };
+
+    const handleCreateUser = async (e) => {
+        e.preventDefault();
+        setSavingCreate(true);
+        try {
+            const payload = {
+                name: createForm.name.trim(),
+                email: createForm.email.trim(),
+                password: createForm.password,
+                account_status: createForm.account_status,
+                email_verified: Boolean(createForm.email_verified),
+            };
+            const res = await api.post('/admin/users', payload);
+            notify(res.message || 'Üye oluşturuldu.');
+            setCreateOpen(false);
+            await loadUsers(1, debouncedSearch);
+            if (page !== 1) setPage(1, { replace: true });
+        } catch (err) {
+            notify(err.message || 'Üye oluşturulamadı.', 'error');
+        } finally {
+            setSavingCreate(false);
+        }
+    };
+
     return (
         <AdminLayout
             title="Üyeler & VIP Yönetimi"
@@ -458,9 +504,21 @@ export default function AdminUsersPage() {
                             )}
                         </div>
                     </div>
-                    <span className="text-[12px] text-[#959ca3] shrink-0">
-                        Toplam <strong className="text-[#f9f8ff]">{pagination.total}</strong> üye
-                    </span>
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                        <span className="text-[12px] text-[#959ca3]">
+                            Toplam <strong className="text-[#f9f8ff]">{pagination.total}</strong> üye
+                        </span>
+                        {canEditUsers && (
+                            <button
+                                type="button"
+                                onClick={openCreateModal}
+                                className="inline-flex items-center gap-2 bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-4 py-2.5 rounded-[12px] cursor-pointer transition-all"
+                            >
+                                <UserPlus className="size-4" />
+                                Üye Ekle
+                            </button>
+                        )}
+                    </div>
                 </div>
 
                 {showFilters && (
@@ -1632,6 +1690,113 @@ export default function AdminUsersPage() {
                                 Kapat
                             </button>
                         </div>
+                    </div>
+                </div>
+            )}
+
+            {createOpen && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[24px] max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c]">
+                            <h3 className="font-bold text-[17px] text-[#f9f8ff]">Üye Ekle</h3>
+                            <button
+                                type="button"
+                                onClick={() => setCreateOpen(false)}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleCreateUser} className="p-6 overflow-y-auto flex flex-col gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12px] font-semibold text-[#959ca3]">Ad Soyad</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        minLength={2}
+                                        value={createForm.name}
+                                        onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
+                                        placeholder="Örn: Ahmet Yılmaz"
+                                        className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12px] font-semibold text-[#959ca3]">E-posta</label>
+                                    <input
+                                        type="email"
+                                        required
+                                        value={createForm.email}
+                                        onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
+                                        placeholder="ornek@alanadi.com"
+                                        className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                                    <label className="text-[12px] font-semibold text-[#959ca3]">Şifre (min. 6 karakter)</label>
+                                    <div className="relative">
+                                        <input
+                                            type={showCreatePassword ? 'text' : 'password'}
+                                            required
+                                            minLength={6}
+                                            value={createForm.password}
+                                            onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
+                                            placeholder="••••••••"
+                                            className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] pl-3.5 pr-10 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowCreatePassword((v) => !v)}
+                                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                            aria-label={showCreatePassword ? 'Şifreyi gizle' : 'Şifreyi göster'}
+                                        >
+                                            {showCreatePassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                                        </button>
+                                    </div>
+                                </div>
+                                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                                    <label className="text-[12px] font-semibold text-[#959ca3]">Hesap Durumu</label>
+                                    <select
+                                        value={createForm.account_status}
+                                        onChange={(e) => setCreateForm((p) => ({ ...p, account_status: e.target.value }))}
+                                        className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-3.5 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                    >
+                                        <option value="active">Aktif</option>
+                                        <option value="pending_approval">Onay Bekliyor</option>
+                                        <option value="rejected">Reddedildi</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <label className="inline-flex items-center gap-2.5 text-[13px] text-[#f9f8ff] cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={createForm.email_verified}
+                                    onChange={(e) => setCreateForm((p) => ({ ...p, email_verified: e.target.checked }))}
+                                    className="size-4 accent-[#f5c518] rounded cursor-pointer"
+                                />
+                                E-posta adresi doğrulanmış olarak işaretle
+                            </label>
+
+                            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-[#2a343c]">
+                                <button
+                                    type="button"
+                                    onClick={() => setCreateOpen(false)}
+                                    className="px-4 py-2.5 rounded-[12px] bg-[#1f2830] hover:bg-[#2a343c] text-[13px] font-semibold text-[#f9f8ff] cursor-pointer"
+                                >
+                                    İptal
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={savingCreate}
+                                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[12px] bg-[#f5c518] hover:brightness-105 text-[#0e1518] text-[13px] font-bold cursor-pointer disabled:opacity-50"
+                                >
+                                    <UserPlus className="size-4" />
+                                    {savingCreate ? 'Oluşturuluyor...' : 'Üye Oluştur'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

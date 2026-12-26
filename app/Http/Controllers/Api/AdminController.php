@@ -2114,6 +2114,48 @@ class AdminController extends Controller
         ]);
     }
 
+    public function userStore(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:255'],
+            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:6', 'max:255'],
+            'account_status' => ['sometimes', 'required', Rule::in(['active', 'pending_approval', 'rejected'])],
+            'email_verified' => ['sometimes', 'boolean'],
+        ]);
+
+        $user = User::create([
+            'name' => trim($validated['name']),
+            'email' => trim($validated['email']),
+            'password' => $validated['password'],
+            'role' => 'user',
+            'account_status' => $validated['account_status'] ?? 'active',
+            'email_verified_at' => ($validated['email_verified'] ?? true) ? now() : null,
+        ]);
+
+        $fresh = $user->fresh()->load('vipPlanRef:id,name,slug,badge,member_badge,is_active');
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.created',
+            module: 'users',
+            targetType: User::class,
+            targetId: $fresh->id,
+            newValues: [
+                'name' => $fresh->name,
+                'email' => $fresh->email,
+                'account_status' => $fresh->account_status,
+                'email_verified_at' => $fresh->email_verified_at?->toIso8601String(),
+            ],
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => 'Üye oluşturuldu.',
+            'data' => $fresh,
+        ], 201);
+    }
+
     public function userUpdate(Request $request, int $id, VipAccessService $vip): JsonResponse
     {
         $user = User::findOrFail($id);
