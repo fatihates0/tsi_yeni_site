@@ -271,4 +271,38 @@ class TwoFactorAuthenticationTest extends TestCase
             ->getJson('/api/favorites')
             ->assertStatus(423);
     }
+
+    public function test_artisan_command_resets_user_2fa_by_id_email_or_username(): void
+    {
+        $user = User::factory()->create([
+            'name' => 'TestMember',
+            'email' => 'member@example.com',
+            'two_factor_secret' => 'JBSWY3DPEHPK3PXP',
+            'two_factor_recovery_codes' => ['AAAAA-BBBBB'],
+            'two_factor_confirmed_at' => now(),
+            'two_factor_last_used_slice' => 123456,
+        ]);
+
+        $this->assertTrue($user->hasTwoFactorEnabled());
+
+        $this->artisan('users:reset-2fa', ['user' => 'member@example.com'])
+            ->assertSuccessful();
+
+        $fresh = $user->fresh();
+        $this->assertFalse($fresh->hasTwoFactorEnabled());
+        $this->assertNull($fresh->two_factor_secret);
+        $this->assertNull($fresh->two_factor_recovery_codes);
+        $this->assertNull($fresh->two_factor_confirmed_at);
+        $this->assertNull($fresh->two_factor_last_used_slice);
+
+        // User can re-enable 2FA afterwards
+        $this->actingAs($fresh)
+            ->postJson('/api/profile/two-factor/setup')
+            ->assertOk()
+            ->assertJsonStructure(['secret', 'qr_svg']);
+
+        // Missing user fails gracefully
+        $this->artisan('users:reset-2fa', ['user' => 'nonexistent@example.com'])
+            ->assertFailed();
+    }
 }
