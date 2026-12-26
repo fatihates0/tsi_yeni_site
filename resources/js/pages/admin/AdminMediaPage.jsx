@@ -991,6 +991,7 @@ export default function AdminMediaPage() {
             edition: t.edition || '',
             audio_edition_id: t.audio_edition_id ?? '',
             audio_source: t.audio_source || '',
+            audio_sub_source: t.audio_sub_source || '',
             audio_source_id: t.audio_source_id ?? '',
             duration_text: t.duration_text || '',
             duration_minutes: t.duration_minutes ?? '',
@@ -1098,6 +1099,7 @@ export default function AdminMediaPage() {
             const payload = {
                 ...trackEditForm,
                 audio_source_id: trackEditForm.audio_source_id === '' ? null : Number(trackEditForm.audio_source_id),
+                audio_sub_source: trackEditForm.audio_sub_source || null,
                 fps_profile_id: trackEditForm.fps_profile_id === '' ? null : Number(trackEditForm.fps_profile_id),
                 duration_minutes: trackEditForm.duration_minutes === '' ? null : Number(trackEditForm.duration_minutes),
                 edition: trackEditForm.edition || null,
@@ -2252,6 +2254,7 @@ export default function AdminMediaPage() {
                                                                         ...trackEditForm,
                                                                         audio_source_id: val,
                                                                         audio_source: found ? found.name : '',
+                                                                        audio_sub_source: '',
                                                                     });
                                                                 }}
                                                                 className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
@@ -2262,6 +2265,26 @@ export default function AdminMediaPage() {
                                                                 ))}
                                                             </select>
                                                         </label>
+                                                        {(() => {
+                                                            const selSrc = audioSources.find((s) => String(s.id) === String(trackEditForm.audio_source_id));
+                                                            const subs = Array.isArray(selSrc?.sub_filters) ? selSrc.sub_filters : [];
+                                                            if (subs.length === 0) return null;
+                                                            return (
+                                                                <label className="flex flex-col gap-1">
+                                                                    <span className="text-[10px] text-[#959ca3]">Alt Filtre / Kanal</span>
+                                                                    <select
+                                                                        value={trackEditForm.audio_sub_source ?? ''}
+                                                                        onChange={(e) => setTrackEditForm({ ...trackEditForm, audio_sub_source: e.target.value })}
+                                                                        className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                                    >
+                                                                        <option value="">Belirtilmedi</option>
+                                                                        {subs.map((sf, idx) => (
+                                                                            <option key={idx} value={sf.label}>{sf.label}</option>
+                                                                        ))}
+                                                                    </select>
+                                                                </label>
+                                                            );
+                                                        })()}
                                                         <label className="flex flex-col gap-1">
                                                             <span className="text-[10px] text-[#959ca3]">Uyumlu Sürüm (Kaynak)</span>
                                                             <select

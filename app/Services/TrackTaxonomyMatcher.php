@@ -67,6 +67,48 @@ class TrackTaxonomyMatcher
         return $this->matchFromCollection($items, $haystack);
     }
 
+    /**
+     * Match an optional sub-filter label (e.g. "TLC", "Kanal D") defined inside an AudioSource.
+     */
+    public function matchAudioSubSource(?AudioSource $source, string $haystack): ?string
+    {
+        if (! $source || ! is_array($source->sub_filters) || $source->sub_filters === []) {
+            return null;
+        }
+
+        $normalized = mb_strtolower($haystack, 'UTF-8');
+        if (trim($normalized) === '') {
+            return null;
+        }
+
+        $bestLabel = null;
+        $bestLen = -1;
+
+        foreach ($source->sub_filters as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $label = trim((string) ($entry['label'] ?? ''));
+            $keys = $entry['keys'] ?? [];
+            if ($label === '' || ! is_array($keys)) {
+                continue;
+            }
+            foreach ($keys as $rawKey) {
+                $key = mb_strtolower(trim((string) $rawKey), 'UTF-8');
+                if ($key === '') {
+                    continue;
+                }
+                $keyLen = mb_strlen($key, 'UTF-8');
+                if ($keyLen > $bestLen && $this->matchesKeyword($normalized, $key)) {
+                    $bestLabel = $label;
+                    $bestLen = $keyLen;
+                }
+            }
+        }
+
+        return $bestLabel;
+    }
+
     public function matchFpsProfile(string $haystack): ?FpsProfile
     {
         $items = FpsProfile::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
@@ -140,6 +182,41 @@ class TrackTaxonomyMatcher
             if ($trimmed !== '' && ! in_array($trimmed, $clean, true)) {
                 $clean[] = $trimmed;
             }
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Parse sub_filters payload (JSON string or array of {label, keys}) into a clean list.
+     *
+     * @return list<array{label: string, keys: list<string>}>
+     */
+    public static function parseSubFilters(string|array|null $input): array
+    {
+        if (is_string($input)) {
+            $decoded = json_decode($input, true);
+            $raw = is_array($decoded) ? $decoded : [];
+        } elseif (is_array($input)) {
+            $raw = $input;
+        } else {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($raw as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $label = trim((string) ($entry['label'] ?? ''));
+            if ($label === '') {
+                continue;
+            }
+            $keys = self::parseKeys($entry['keys'] ?? []);
+            $clean[] = [
+                'label' => mb_substr($label, 0, 80, 'UTF-8'),
+                'keys' => $keys,
+            ];
         }
 
         return $clean;

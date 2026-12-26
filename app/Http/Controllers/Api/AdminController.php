@@ -743,6 +743,7 @@ class AdminController extends Controller
         $shouldScanFull = $runFfprobe && ($forceBackgroundScan || $this->needsFullScan($meta, $validated['file_name']));
         $matcher = app(TrackTaxonomyMatcher::class);
         $matchedSource = $matcher->matchAudioSource($validated['file_name'].' '.($meta['title'] ?? ''));
+        $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedEdition = $matcher->matchAudioEdition($validated['file_name'].' '.($meta['title'] ?? ''));
 
@@ -759,6 +760,7 @@ class AdminController extends Controller
             'edition' => $matchedEdition?->name,
             'audio_edition_id' => $matchedEdition?->id,
             'audio_source' => $matchedSource?->name,
+            'audio_sub_source' => $matchedSubSource,
             'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => $meta['duration_minutes'],
             'duration_text' => $meta['duration_text'] ?? null,
@@ -936,6 +938,7 @@ class AdminController extends Controller
         $overrideSource = trim((string) ($validated['source_release'] ?? ''));
         $matcher = app(TrackTaxonomyMatcher::class);
         $matchedSource = $matcher->matchAudioSource($originalName);
+        $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
         $matchedFps = $matcher->matchFpsProfile($originalName);
         $matchedEdition = $matcher->matchAudioEdition($originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
@@ -971,6 +974,7 @@ class AdminController extends Controller
             'edition' => $matchedEdition?->name,
             'audio_edition_id' => $matchedEdition?->id,
             'audio_source' => $matchedSource?->name,
+            'audio_sub_source' => $matchedSubSource,
             'audio_source_id' => $matchedSource?->id,
             'duration_minutes' => null,
             'duration_text' => null,
@@ -1158,6 +1162,7 @@ class AdminController extends Controller
                 $shouldScanFull = true;
                 $matcher = app(TrackTaxonomyMatcher::class);
                 $matchedSource = $matcher->matchAudioSource($originalName);
+                $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
                 $matchedFps = $matcher->matchFpsProfile($originalName);
                 $matchedEdition = $matcher->matchAudioEdition($originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
@@ -1192,6 +1197,7 @@ class AdminController extends Controller
                     'edition' => $matchedEdition?->name,
                     'audio_edition_id' => $matchedEdition?->id,
                     'audio_source' => $matchedSource?->name,
+                    'audio_sub_source' => $matchedSubSource,
                     'audio_source_id' => $matchedSource?->id,
                     'duration_minutes' => $meta['duration_minutes'],
                     'duration_text' => $meta['duration_text'] ?? null,
@@ -1309,6 +1315,7 @@ class AdminController extends Controller
             'edition' => ['nullable', 'string', 'max:40'],
             'audio_edition_id' => ['nullable', 'integer', 'exists:audio_editions,id'],
             'audio_source' => ['nullable', 'string', 'max:60'],
+            'audio_sub_source' => ['nullable', 'string', 'max:80'],
             'audio_source_id' => ['nullable', 'integer', 'exists:audio_sources,id'],
             'duration_text' => ['nullable', 'string', 'max:40'],
             'duration_minutes' => ['nullable', 'integer', 'min:0'],
@@ -1337,6 +1344,9 @@ class AdminController extends Controller
             $validated['audio_source'] = $validated['audio_source_id']
                 ? AudioSource::find($validated['audio_source_id'])?->name
                 : null;
+            if (! $validated['audio_source_id'] && ! array_key_exists('audio_sub_source', $validated)) {
+                $validated['audio_sub_source'] = null;
+            }
         }
         if (array_key_exists('audio_edition_id', $validated)) {
             $validated['edition'] = $validated['audio_edition_id']
@@ -3607,6 +3617,7 @@ class AdminController extends Controller
             'file_label' => ['nullable', 'string', 'max:80'],
             'filename_position' => ['nullable', 'string', 'in:after_title,after_year,after_bitrate,after_fps,after_channels,after_codec,after_source,after_tsi,none'],
             'matching_keys' => ['nullable'],
+            'sub_filters' => ['nullable'],
             'is_active' => ['nullable'],
             'sort_order' => ['nullable', 'integer', 'min:0'],
             'image' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp,svg,gif', 'max:2048'],
@@ -3628,6 +3639,9 @@ class AdminController extends Controller
         if ($table === 'audio_sources' && $request->has('file_label')) {
             $fileLabel = trim((string) $request->input('file_label', ''));
             $data['file_label'] = $fileLabel !== '' ? $fileLabel : null;
+        }
+        if ($table === 'audio_sources' && $request->has('sub_filters')) {
+            $data['sub_filters'] = TrackTaxonomyMatcher::parseSubFilters($request->input('sub_filters'));
         }
         if ($table === 'audio_editions') {
             $validPositions = [

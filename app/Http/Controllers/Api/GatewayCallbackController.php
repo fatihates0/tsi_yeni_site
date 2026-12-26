@@ -222,6 +222,7 @@ class GatewayCallbackController extends Controller
             if ($matchedSource = $matcher->matchAudioSource($matchText)) {
                 $updates['audio_source_id'] = $matchedSource->id;
                 $updates['audio_source'] = $matchedSource->name;
+                $updates['audio_sub_source'] = $matcher->matchAudioSubSource($matchedSource, $matchText);
             }
         }
         if (empty($track->fps_profile_id)) {

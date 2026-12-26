@@ -11,6 +11,7 @@ class AudioSource extends Model
 
     protected $casts = [
         'matching_keys' => 'array',
+        'sub_filters' => 'array',
         'is_active' => 'boolean',
         'sort_order' => 'integer',
     ];

@@ -251,6 +251,7 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                 if ($matchedSource = $matcher->matchAudioSource($matchText)) {
                     $taxonomyUpdates['audio_source_id'] = $matchedSource->id;
                     $taxonomyUpdates['audio_source'] = $matchedSource->name;
+                    $taxonomyUpdates['audio_sub_source'] = $matcher->matchAudioSubSource($matchedSource, $matchText);
                 }
             }
             if (empty($track->fps_profile_id)) {

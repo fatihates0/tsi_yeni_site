@@ -23,6 +23,7 @@ const EMPTY_FORM = {
     file_label: '',
     filename_position: 'after_year',
     matching_keys: '',
+    sub_filters: [],
     sort_order: 0,
     is_active: true,
     image: null,
@@ -99,6 +100,12 @@ export default function AdminSourcesPage() {
             file_label: item.file_label || '',
             filename_position: item.filename_position || 'after_year',
             matching_keys: Array.isArray(item.matching_keys) ? item.matching_keys.join(', ') : '',
+            sub_filters: Array.isArray(item.sub_filters)
+                ? item.sub_filters.map((sf) => ({
+                      label: sf.label || '',
+                      keys: Array.isArray(sf.keys) ? sf.keys.join(', ') : String(sf.keys || ''),
+                  }))
+                : [],
             sort_order: item.sort_order ?? 0,
             is_active: item.is_active !== false,
             image: null,
@@ -135,6 +142,17 @@ export default function AdminSourcesPage() {
             if (isSources) {
                 fd.append('bg_color', (form.bg_color || '').trim());
                 fd.append('file_label', (form.file_label || '').trim());
+                fd.append(
+                    'sub_filters',
+                    JSON.stringify(
+                        (form.sub_filters || [])
+                            .filter((sf) => (sf.label || '').trim() !== '')
+                            .map((sf) => ({
+                                label: sf.label.trim(),
+                                keys: sf.keys || '',
+                            })),
+                    ),
+                );
             }
             if (isEditions) {
                 fd.append('filename_position', form.filename_position || 'after_year');
@@ -284,6 +302,14 @@ export default function AdminSourcesPage() {
                                                 ))
                                             ) : (
                                                 <span className="text-[11px] text-[#6b7280]">Tanımlanmadı</span>
+                                            )}
+                                            {isSources && Array.isArray(item.sub_filters) && item.sub_filters.length > 0 && (
+                                                <span
+                                                    title={item.sub_filters.map((sf) => sf.label).join(', ')}
+                                                    className="px-2 py-0.5 rounded-[6px] bg-[#f5c518]/15 border border-[#f5c518]/30 text-[#f5c518] text-[11px] font-medium"
+                                                >
+                                                    +{item.sub_filters.length} alt filtre
+                                                </span>
                                             )}
                                         </div>
                                     </td>
@@ -464,6 +490,74 @@ export default function AdminSourcesPage() {
                                 3 karakter ve altı anahtarlar (nf, tv vb.) sadece tam kelime olarak eşleşir.
                             </span>
                         </label>
+
+                        {isSources && (
+                            <div className="flex flex-col gap-2 text-[13px] border border-[#2a343c] rounded-[12px] p-3 bg-[#0e1518]/50">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] font-medium text-[#959ca3]">
+                                        Alt Filtreler / Kanallar (örn: TLC, Kanal D, ATV)
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setForm((prev) => ({
+                                                ...prev,
+                                                sub_filters: [...(prev.sub_filters || []), { label: '', keys: '' }],
+                                            }))
+                                        }
+                                        className="text-[11px] font-semibold text-[#f5c518] hover:underline flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <Plus className="size-3.5" />
+                                        Alt Filtre Ekle
+                                    </button>
+                                </div>
+                                {(form.sub_filters || []).length === 0 ? (
+                                    <p className="text-[11px] text-[#6b7280]">
+                                        Alt filtre yok. Eklerseniz eşleşen alt etiket dosya adında ana kaynağın önünde yer alır (örn: TLC.TV).
+                                    </p>
+                                ) : (
+                                    <div className="flex flex-col gap-2">
+                                        {form.sub_filters.map((sf, idx) => (
+                                            <div key={idx} className="grid grid-cols-[1fr_1.6fr_auto] gap-2 items-center">
+                                                <input
+                                                    value={sf.label}
+                                                    onChange={(e) => {
+                                                        const next = [...form.sub_filters];
+                                                        next[idx] = { ...next[idx], label: e.target.value };
+                                                        setForm({ ...form, sub_filters: next });
+                                                    }}
+                                                    placeholder="Etiket (Örn: TLC)"
+                                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                                <input
+                                                    value={sf.keys}
+                                                    onChange={(e) => {
+                                                        const next = [...form.sub_filters];
+                                                        next[idx] = { ...next[idx], keys: e.target.value };
+                                                        setForm({ ...form, sub_filters: next });
+                                                    }}
+                                                    placeholder="Anahtarlar (Örn: tlc, tlc.tv)"
+                                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                />
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setForm((prev) => ({
+                                                            ...prev,
+                                                            sub_filters: prev.sub_filters.filter((_, i) => i !== idx),
+                                                        }))
+                                                    }
+                                                    title="Kaldır"
+                                                    className="p-1.5 rounded-[8px] text-[#ef4444] hover:bg-[#ef4444]/15 cursor-pointer"
+                                                >
+                                                    <X className="size-4" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div className="flex flex-col gap-1.5">
                             <span className="text-[11px] font-medium text-[#959ca3]">Özel Görsel / Logo (PNG, JPG, WebP, SVG)</span>

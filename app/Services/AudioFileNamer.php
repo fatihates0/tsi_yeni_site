@@ -25,6 +25,7 @@ class AudioFileNamer
         string $ext,
         ?string $edition = null,
         ?string $editionPosition = 'after_year',
+        ?string $subSource = null,
     ): string {
         $parts = [];
 
@@ -96,6 +97,10 @@ class AudioFileNamer
             $parts[] = $editionToken;
         }
 
+        if ($subSrcToken = $this->sanitizeDotToken((string) $subSource)) {
+            $parts[] = $subSrcToken;
+        }
+
         if ($srcToken = $this->sanitizeDotToken((string) $source)) {
             $parts[] = $srcToken;
         }
@@ -135,6 +140,7 @@ class AudioFileNamer
             $ext,
             $track->edition,
             $track->audioEditionRef?->filename_position ?? 'after_year',
+            $track->audio_sub_source,
         );
     }
 
