@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\Admin\AdminBulkMailController;
+use App\Http\Controllers\Api\Admin\AdminBulkRenameController;
 use App\Http\Controllers\Api\Admin\AdminInvitationController;
 use App\Http\Controllers\Api\Admin\AdminKnowledgeBaseController;
 use App\Http\Controllers\Api\Admin\AdminNoticeController;
@@ -385,4 +386,11 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/bulk-mail/campaigns/{id}', [AdminBulkMailController::class, 'show'])->whereNumber('id')->middleware('permission:mail.view');
     Route::post('/bulk-mail/campaigns/{id}/cancel', [AdminBulkMailController::class, 'cancel'])->whereNumber('id')->middleware('permission:mail.send');
     Route::post('/bulk-mail/campaigns/{id}/retry-failed', [AdminBulkMailController::class, 'retryFailed'])->whereNumber('id')->middleware('permission:mail.send');
+
+    // Bulk File Rename
+    Route::post('/bulk-rename/preview', [AdminBulkRenameController::class, 'preview'])->middleware('permission:media.tracks.manage|sources.edit');
+    Route::post('/bulk-rename/execute', [AdminBulkRenameController::class, 'execute'])->middleware(['throttle:user-writes', 'permission:media.tracks.manage|sources.edit']);
+    Route::get('/bulk-rename/batches', [AdminBulkRenameController::class, 'batches'])->middleware('permission:media.tracks.manage|sources.edit');
+    Route::get('/bulk-rename/batches/{id}', [AdminBulkRenameController::class, 'show'])->whereNumber('id')->middleware('permission:media.tracks.manage|sources.edit');
+    Route::post('/bulk-rename/batches/{id}/retry-failed', [AdminBulkRenameController::class, 'retryFailed'])->whereNumber('id')->middleware(['throttle:user-writes', 'permission:media.tracks.manage|sources.edit']);
 });

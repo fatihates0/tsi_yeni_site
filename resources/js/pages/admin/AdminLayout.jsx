@@ -32,6 +32,7 @@ import {
     Copy,
     Trash2,
     FileText,
+    FileAudio,
     Check,
     ListOrdered,
     Download,
@@ -57,6 +58,7 @@ const ADMIN_NAV_GROUPS = [
         items: [
             { to: '/admin/coming-soon', label: 'Yakında', icon: CalendarClock, permission: 'coming_soon.view' },
             { to: '/admin/sources', label: 'Ses Tanımları', icon: Tags, permission: 'sources.view' },
+            { to: '/admin/bulk-rename', label: 'Toplu Adlandırma', icon: FileAudio, permission: ['media.tracks.manage', 'sources.edit'] },
             { to: '/admin/jobs', label: 'FFmpeg İşleri', icon: Cpu, permission: 'jobs.view' },
             { to: '/admin/analysis-queue', label: 'Analiz Kuyruğu', icon: ListOrdered, permission: 'jobs.view' },
         ],

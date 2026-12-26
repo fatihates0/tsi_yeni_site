@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, ChevronDown, ArrowRight } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -65,6 +66,7 @@ export default function AdminSourcesPage() {
         : '/admin/audio-editions';
     const rows = isSources ? sources : isFps ? fpsList : isCodecs ? codecs : editions;
 
+    const [renamePrompt, setRenamePrompt] = useState(null);
     const loadAll = async () => {
         setLoading(true);
         try {
@@ -212,6 +214,13 @@ export default function AdminSourcesPage() {
             const url = editingItem ? `${endpoint}/${editingItem.id}` : endpoint;
             const res = await api.upload(url, fd);
             notify(res.message || 'Kaydedildi.');
+            if (isSources && editingItem) {
+                const oldLabel = (editingItem.file_label || editingItem.name || '').trim();
+                const newLabel = (form.file_label || form.name || '').trim();
+                if (oldLabel && newLabel && oldLabel !== newLabel) {
+                    setRenamePrompt({ oldLabel, newLabel });
+                }
+            }
             setModalOpen(false);
             loadAll();
         } catch (err) {
@@ -237,6 +246,29 @@ export default function AdminSourcesPage() {
             title="Ses Tanımları"
             subtitle="Ses kaynaklarını, FPS değerlerini, sürüm/kurgu etiketlerini ve codec tanımlarını görselleri ve eşleşme anahtarlarıyla yönetin"
         >
+            {renamePrompt && (
+                <div className="bg-[#f5c518]/12 border border-[#f5c518]/40 rounded-[14px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-[13px] text-[#f9f8ff]">
+                        Kaynak dosya ismi <strong className="text-[#f5c518]">{renamePrompt.oldLabel}</strong> →{' '}
+                        <strong className="text-[#f5c518]">{renamePrompt.newLabel}</strong> olarak güncellendi. Mevcut dosyaları da toplu olarak yeniden adlandırmak ister misiniz?
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Link
+                            to={`/admin/bulk-rename?search=${encodeURIComponent(renamePrompt.oldLabel)}&replace=${encodeURIComponent(renamePrompt.newLabel)}`}
+                            className="inline-flex items-center gap-1.5 bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[12px] px-3.5 py-2 rounded-[10px]"
+                        >
+                            Toplu Adlandırmaya Git <ArrowRight className="size-3.5" />
+                        </Link>
+                        <button
+                            type="button"
+                            onClick={() => setRenamePrompt(null)}
+                            className="text-[#959ca3] hover:text-[#f9f8ff] text-[12px] px-2 py-1 cursor-pointer"
+                        >
+                            Kapat
+                        </button>
+                    </div>
+                </div>
+            )}
             {/* Tabs + Create Button */}
             <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2 bg-[#161e24] border border-[#2a343c] p-1 rounded-[14px]">

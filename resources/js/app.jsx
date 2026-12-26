@@ -36,6 +36,7 @@ const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage')
 const AdminMediaPage = lazy(() => import('./pages/admin/AdminMediaPage'));
 const AdminComingSoonPage = lazy(() => import('./pages/admin/AdminComingSoonPage'));
 const AdminSourcesPage = lazy(() => import('./pages/admin/AdminSourcesPage'));
+const AdminBulkRenamePage = lazy(() => import('./pages/admin/AdminBulkRenamePage'));
 const AdminJobsPage = lazy(() => import('./pages/admin/AdminJobsPage'));
 const AdminAnalysisQueuePage = lazy(() => import('./pages/admin/AdminAnalysisQueuePage'));
 const AdminRequestsPage = lazy(() => import('./pages/admin/AdminRequestsPage'));
@@ -97,6 +98,7 @@ function AppRoutes() {
         <Route path="/admin/media" element={<ProtectedAdminRoute permission="media.view"><AdminMediaPage /></ProtectedAdminRoute>} />
         <Route path="/admin/coming-soon" element={<ProtectedAdminRoute permission="coming_soon.view"><AdminComingSoonPage /></ProtectedAdminRoute>} />
         <Route path="/admin/sources" element={<ProtectedAdminRoute permission="sources.view"><AdminSourcesPage /></ProtectedAdminRoute>} />
+        <Route path="/admin/bulk-rename" element={<ProtectedAdminRoute permission="media.tracks.manage|sources.edit"><AdminBulkRenamePage /></ProtectedAdminRoute>} />
         <Route path="/admin/jobs" element={<ProtectedAdminRoute permission="jobs.view"><AdminJobsPage /></ProtectedAdminRoute>} />
         <Route path="/admin/analysis-queue" element={<ProtectedAdminRoute permission="jobs.view"><AdminAnalysisQueuePage /></ProtectedAdminRoute>} />
         <Route path="/admin/support" element={<ProtectedAdminRoute permission="support.view"><AdminRequestsPage /></ProtectedAdminRoute>} />
