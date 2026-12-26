@@ -44,6 +44,23 @@ class AdminVipController extends Controller
         ]);
     }
 
+    public function planUsers(int $id): JsonResponse
+    {
+        $plan = VipPlan::findOrFail($id);
+        $users = $plan->users()
+            ->select(['id', 'name', 'email', 'avatar_url', 'vip_status', 'vip_expires_at', 'vip_billing_cycle', 'account_status'])
+            ->orderBy('name')
+            ->get();
+
+        return response()->json([
+            'plan' => [
+                'id' => $plan->id,
+                'name' => $plan->name,
+            ],
+            'data' => $users,
+        ]);
+    }
+
     public function planStore(Request $request): JsonResponse
     {
         $validated = $this->validatePlan($request);

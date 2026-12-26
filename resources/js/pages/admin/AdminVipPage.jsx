@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Plus, Pencil, Trash2, Power, BarChart3, History, ShieldAlert, X, Check, CalendarDays } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Crown, Plus, Pencil, Trash2, Power, BarChart3, History, ShieldAlert, X, Check, CalendarDays, Users, ExternalLink } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -213,6 +214,27 @@ export default function AdminVipPage() {
     useEscapeKey(Boolean(deleteTarget), () => {
         if (!deleting) closeDeleteDialog();
     });
+
+    const navigate = useNavigate();
+    const [usersModalPlan, setUsersModalPlan] = useState(null);
+    const [usersModalList, setUsersModalList] = useState([]);
+    const [usersModalLoading, setUsersModalLoading] = useState(false);
+    useEscapeKey(Boolean(usersModalPlan), () => setUsersModalPlan(null));
+
+    const openUsersModal = async (plan) => {
+        setUsersModalPlan(plan);
+        setUsersModalList([]);
+        setUsersModalLoading(true);
+        try {
+            const res = await api.get(`/admin/vip-plans/${plan.id}/users`);
+            setUsersModalList(Array.isArray(res?.data) ? res.data : []);
+        } catch (err) {
+            notify(err.message || 'Kullanıcı listesi yüklenemedi.', 'error');
+            setUsersModalPlan(null);
+        } finally {
+            setUsersModalLoading(false);
+        }
+    };
 
     const loadInstallments = async (filterVal = installmentFilter) => {
         setInstallmentsLoading(true);
@@ -760,7 +782,17 @@ export default function AdminVipPage() {
                                 <div><span className="text-[#959ca3]">Eş Z. İndirme / IDM:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.max_concurrent_downloads)} / {fmtLimit(p.max_connections_per_download)}</strong></div>
                                 <div><span className="text-[#959ca3]">Kuyruk:</span> <strong className="text-[#f9f8ff]">{p.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}</strong></div>
                                 <div><span className="text-[#959ca3]">Döngü:</span> <strong className="text-[#f9f8ff]">{p.billing_cycle_mode === 'calendar' ? 'Takvim Ayı' : 'Başlangıç'}</strong></div>
-                                <div><span className="text-[#959ca3]">Kullanıcı:</span> <strong className="text-[#f5c518]">{p.users_count ?? 0}</strong></div>
+                                <div>
+                                    <span className="text-[#959ca3]">Kullanıcı:</span>{' '}
+                                    <button
+                                        type="button"
+                                        onClick={() => openUsersModal(p)}
+                                        className="font-bold text-[#f5c518] hover:underline cursor-pointer"
+                                        title="Bu paketteki kullanıcıları görüntüle"
+                                    >
+                                        {p.users_count ?? 0}
+                                    </button>
+                                </div>
                                 <div><span className="text-[#959ca3]">Devir:</span> <strong className="text-[#f9f8ff]">{p.allow_rollover ? 'Açık' : 'Kapalı'}</strong></div>
                             </div>
 
@@ -1870,6 +1902,83 @@ export default function AdminVipPage() {
                                 >
                                     {deleting ? 'Siliniyor...' : 'Evet, Sil'}
                                 </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {usersModalPlan && (
+                <div
+                    className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
+                    onClick={() => setUsersModalPlan(null)}
+                >
+                    <div
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[20px] w-full max-w-md p-5 flex flex-col gap-4 shadow-2xl max-h-[80vh]"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="p-2 rounded-[10px] bg-[#f5c518]/15 text-[#f5c518] shrink-0">
+                                    <Users className="size-4" />
+                                </div>
+                                <div className="min-w-0">
+                                    <h3 className="font-bold text-[16px] text-[#f9f8ff] truncate">
+                                        {usersModalPlan.name}
+                                    </h3>
+                                    <p className="text-[12px] text-[#959ca3]">
+                                        {usersModalLoading ? 'Yükleniyor...' : `${usersModalList.length} kullanıcı`}
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setUsersModalPlan(null)}
+                                className="text-[#959ca3] hover:text-white cursor-pointer shrink-0"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        <div className="overflow-y-auto flex-1 flex flex-col gap-1.5 pr-1">
+                            {usersModalLoading ? (
+                                <div className="py-8 text-center text-[13px] text-[#959ca3]">
+                                    Kullanıcılar yükleniyor...
+                                </div>
+                            ) : usersModalList.length === 0 ? (
+                                <div className="py-8 text-center text-[13px] text-[#959ca3]">
+                                    Bu pakete kayıtlı kullanıcı bulunmuyor.
+                                </div>
+                            ) : (
+                                usersModalList.map((u) => (
+                                    <button
+                                        key={u.id}
+                                        type="button"
+                                        onClick={() => {
+                                            setUsersModalPlan(null);
+                                            navigate(`/admin/users?user=${u.id}`);
+                                        }}
+                                        className="w-full flex items-center justify-between gap-3 p-2.5 rounded-[12px] bg-[#0e1518]/80 hover:bg-[#1f2830] border border-[#2a343c]/60 hover:border-[#f5c518]/40 text-left transition-colors cursor-pointer group"
+                                    >
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <img
+                                                src={u.avatar_url || '/assets/images/d504ae5316acbd04.png'}
+                                                alt=""
+                                                className="size-8 rounded-full object-cover border border-[#2a343c] shrink-0"
+                                            />
+                                            <div className="min-w-0">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="text-[13px] font-semibold text-[#f9f8ff] truncate group-hover:text-[#f5c518] transition-colors">
+                                                        {u.name}
+                                                    </span>
+                                                    <span className="text-[11px] font-mono text-[#959ca3]">#{u.id}</span>
+                                                </div>
+                                                <div className="text-[11px] text-[#959ca3] truncate">{u.email}</div>
+                                            </div>
+                                        </div>
+                                        <ExternalLink className="size-3.5 text-[#959ca3] group-hover:text-[#f5c518] shrink-0 transition-colors" />
+                                    </button>
+                                ))
                             )}
                         </div>
                     </div>

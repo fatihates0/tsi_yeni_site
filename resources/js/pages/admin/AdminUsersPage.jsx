@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Crown, X, Clock, ShieldCheck, Search, Ban, CheckCircle, Trash2, Sparkles, Sliders, CalendarDays, Eye, EyeOff, UserCheck, Ticket, Save, FileText, ExternalLink, Download, Archive, BarChart3, Heart, MessageSquare, FileAudio, Filter, RotateCcw } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
@@ -40,6 +40,7 @@ export default function AdminUsersPage() {
     const [sortBy, setSortBy] = useState('newest');
     const [showFilters, setShowFilters] = useState(false);
     const [page, setPage] = usePageParam();
+    const [searchParams, setSearchParams] = useSearchParams();
     const prevSearchRef = useRef(search);
     const [pagination, setPagination] = useState({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0 });
     const [loadingUsers, setLoadingUsers] = useState(false);
@@ -309,6 +310,17 @@ export default function AdminUsersPage() {
             .then((pRes) => setPlans((pRes.data || []).filter((p) => p.slug !== 'standart-uye')))
             .catch(() => {});
     }, []);
+
+    useEffect(() => {
+        const targetUserParam = searchParams.get('user');
+        const targetUserId = targetUserParam ? Number.parseInt(targetUserParam, 10) : 0;
+        if (Number.isFinite(targetUserId) && targetUserId > 0) {
+            const nextParams = new URLSearchParams(searchParams);
+            nextParams.delete('user');
+            setSearchParams(nextParams, { replace: true });
+            openDetailModal({ id: targetUserId, name: 'Yükleniyor...', email: '' });
+        }
+    }, [searchParams]);
 
     useEffect(() => {
         const timer = setTimeout(() => {

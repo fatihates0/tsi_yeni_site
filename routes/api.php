@@ -204,6 +204,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/users/{id}/vip/installments/{installmentId}', [AdminVipController::class, 'updateUserInstallmentRow'])->middleware('permission:vip.installments.manage');
 
     Route::get('/vip-plans', [AdminVipController::class, 'plansIndex'])->middleware('permission:vip.view');
+    Route::get('/vip-plans/{id}/users', [AdminVipController::class, 'planUsers'])->middleware('permission:vip.view');
     Route::post('/vip-plans', [AdminVipController::class, 'planStore'])->middleware('permission:vip.plans.manage');
     Route::put('/vip-plans/{id}', [AdminVipController::class, 'planUpdate'])->middleware('permission:vip.plans.manage');
     Route::post('/vip-plans/{id}/toggle', [AdminVipController::class, 'planToggleActive'])->middleware('permission:vip.plans.manage');
