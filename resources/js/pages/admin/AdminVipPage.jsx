@@ -1974,6 +1974,17 @@ export default function AdminVipPage() {
                                                     <span className="text-[11px] font-mono text-[#959ca3]">#{u.id}</span>
                                                 </div>
                                                 <div className="text-[11px] text-[#959ca3] truncate">{u.email}</div>
+                                                <div className="text-[11px] mt-0.5 tabular-nums">
+                                                    {u.vip_billing_cycle === 'lifetime' ? (
+                                                        <span className="text-emerald-400">Süresiz</span>
+                                                    ) : u.vip_expires_at ? (
+                                                        <span className={u.vip_status === 'expired' || new Date(u.vip_expires_at) < new Date() ? 'text-red-400' : 'text-[#959ca3]'}>
+                                                            Bitiş: {new Date(u.vip_expires_at).toLocaleDateString('tr-TR')}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[#959ca3]">Süresiz</span>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
                                         <ExternalLink className="size-3.5 text-[#959ca3] group-hover:text-[#f5c518] shrink-0 transition-colors" />
