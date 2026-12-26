@@ -55,16 +55,16 @@ class TwoFactorCodeNotification extends BaseQueuedMailNotification
             tone: 'info',
             introLines: [
                 $purposeMeta['intro'],
-                "**{$this->code}**",
             ],
             details: [
-                'Doğrulama Kodu' => $this->code,
                 'Geçerlilik Süresi' => '10 dakika',
                 'Tarih' => now()->format('d.m.Y H:i'),
             ],
             outroLines: [
                 'Bu kodu kimseyle paylaşmayın. Bu işlemi siz başlatmadıysanız şifrenizi hemen değiştirin.',
             ],
+            highlightBox: $this->code,
+            highlightLabel: 'Tek Kullanımlık Doğrulama Kodunuz',
             footerNote: 'Bu güvenlik e-postası tek kullanımlık doğrulama işlemi için gönderilmiştir.',
         );
     }
