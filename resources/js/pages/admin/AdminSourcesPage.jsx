@@ -49,6 +49,7 @@ export default function AdminSourcesPage() {
     const [posMenuOpen, setPosMenuOpen] = useState(false);
     const [subImportOpen, setSubImportOpen] = useState(false);
     const [subImportText, setSubImportText] = useState('');
+    const [subSearch, setSubSearch] = useState('');
     const [saving, setSaving] = useState(false);
 
     const isSources = tab === 'audio_sources';
@@ -94,6 +95,7 @@ export default function AdminSourcesPage() {
         setPosMenuOpen(false);
         setSubImportOpen(false);
         setSubImportText('');
+        setSubSearch('');
         setModalOpen(true);
     };
 
@@ -120,6 +122,7 @@ export default function AdminSourcesPage() {
         setPosMenuOpen(false);
         setSubImportOpen(false);
         setSubImportText('');
+        setSubSearch('');
         setModalOpen(true);
     };
 
@@ -414,9 +417,12 @@ export default function AdminSourcesPage() {
                 >
                     <form
                         onSubmit={handleSave}
-                        className="bg-[#161e24] border border-[#2a343c] rounded-[22px] p-6 w-full max-w-lg flex flex-col gap-4"
+                        className={`bg-[#161e24] border border-[#2a343c] rounded-[22px] w-full ${
+                            isSources ? 'max-w-2xl' : 'max-w-lg'
+                        } max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}
                     >
-                        <div className="flex items-center justify-between">
+                        {/* Sticky Header */}
+                        <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c] shrink-0">
                             <h3 className="font-bold text-[18px] text-[#f9f8ff]">
                                 {editingItem
                                     ? (isSources ? 'Ses Kaynağını Düzenle' : isFps ? 'FPS Değerini Düzenle' : isCodecs ? 'Codec Düzenle' : 'Sürümü Düzenle')
@@ -425,11 +431,14 @@ export default function AdminSourcesPage() {
                             <button
                                 type="button"
                                 onClick={() => setModalOpen(false)}
-                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                className="text-[#959ca3] hover:text-[#f9f8ff] p-1 rounded-[8px] hover:bg-[#1f2830] cursor-pointer"
                             >
                                 <X className="size-5" />
                             </button>
                         </div>
+
+                        {/* Scrollable Body */}
+                        <div className="px-6 py-4 overflow-y-auto flex-1 flex flex-col gap-4">
 
                         <label className="flex flex-col gap-1 text-[13px]">
                             <span className="text-[11px] font-medium text-[#959ca3]">
@@ -539,12 +548,26 @@ export default function AdminSourcesPage() {
                         </label>
 
                         {isSources && (
-                            <div className="flex flex-col gap-2 text-[13px] border border-[#2a343c] rounded-[12px] p-3 bg-[#0e1518]/50">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-medium text-[#959ca3]">
-                                        Alt Filtreler / Kanallar (örn: TLC, Kanal D, ATV)
-                                    </span>
+                            <div className="flex flex-col gap-2.5 text-[13px] border border-[#2a343c] rounded-[14px] p-3.5 bg-[#0e1518]/60">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <span className="text-[11px] font-semibold text-[#f9f8ff]">
+                                            Alt Filtreler / Kanallar
+                                        </span>
+                                        <span className="px-2 py-0.5 rounded-full bg-[#1f2830] border border-[#2a343c] text-[10px] font-mono text-[#959ca3]">
+                                            {(form.sub_filters || []).length}
+                                        </span>
+                                    </div>
                                     <div className="flex items-center gap-3">
+                                        {(form.sub_filters || []).length > 0 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setForm((prev) => ({ ...prev, sub_filters: [] }))}
+                                                className="text-[11px] text-[#ef4444]/80 hover:text-[#ef4444] cursor-pointer"
+                                            >
+                                                Tümünü Temizle
+                                            </button>
+                                        )}
                                         <button
                                             type="button"
                                             onClick={() => setSubImportOpen((v) => !v)}
@@ -554,12 +577,13 @@ export default function AdminSourcesPage() {
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() =>
+                                            onClick={() => {
+                                                setSubSearch('');
                                                 setForm((prev) => ({
                                                     ...prev,
-                                                    sub_filters: [...(prev.sub_filters || []), { label: '', keys: '' }],
-                                                }))
-                                            }
+                                                    sub_filters: [{ label: '', keys: '' }, ...(prev.sub_filters || [])],
+                                                }));
+                                            }}
                                             className="text-[11px] font-semibold text-[#f5c518] hover:underline flex items-center gap-1 cursor-pointer"
                                         >
                                             <Plus className="size-3.5" />
@@ -602,45 +626,66 @@ export default function AdminSourcesPage() {
                                         Alt filtre yok. Eklerseniz eşleşen alt etiket dosya adında ana kaynağın önünde yer alır (örn: TLC.TV).
                                     </p>
                                 ) : (
-                                    <div className="flex flex-col gap-2">
-                                        {form.sub_filters.map((sf, idx) => (
-                                            <div key={idx} className="grid grid-cols-[1fr_1.6fr_auto] gap-2 items-center">
-                                                <input
-                                                    value={sf.label}
-                                                    onChange={(e) => {
-                                                        const next = [...form.sub_filters];
-                                                        next[idx] = { ...next[idx], label: e.target.value };
-                                                        setForm({ ...form, sub_filters: next });
-                                                    }}
-                                                    placeholder="Etiket (Örn: TLC)"
-                                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                                <input
-                                                    value={sf.keys}
-                                                    onChange={(e) => {
-                                                        const next = [...form.sub_filters];
-                                                        next[idx] = { ...next[idx], keys: e.target.value };
-                                                        setForm({ ...form, sub_filters: next });
-                                                    }}
-                                                    placeholder="Anahtarlar (Örn: tlc, tlc.tv)"
-                                                    className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                />
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        setForm((prev) => ({
-                                                            ...prev,
-                                                            sub_filters: prev.sub_filters.filter((_, i) => i !== idx),
-                                                        }))
-                                                    }
-                                                    title="Kaldır"
-                                                    className="p-1.5 rounded-[8px] text-[#ef4444] hover:bg-[#ef4444]/15 cursor-pointer"
-                                                >
-                                                    <X className="size-4" />
-                                                </button>
-                                            </div>
-                                        ))}
-                                    </div>
+                                    <>
+                                        {(form.sub_filters || []).length > 5 && (
+                                            <input
+                                                type="text"
+                                                value={subSearch}
+                                                onChange={(e) => setSubSearch(e.target.value)}
+                                                placeholder="Alt filtrelerde ara (örn: TLC, Kanal D)..."
+                                                className="bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        )}
+                                        <div className="max-h-56 overflow-y-auto pr-1 flex flex-col gap-1.5">
+                                            {(form.sub_filters || [])
+                                                .map((sf, idx) => ({ sf, idx }))
+                                                .filter(({ sf }) => {
+                                                    const q = subSearch.trim().toLowerCase();
+                                                    if (!q) return true;
+                                                    return (
+                                                        (sf.label || '').toLowerCase().includes(q) ||
+                                                        (sf.keys || '').toLowerCase().includes(q)
+                                                    );
+                                                })
+                                                .map(({ sf, idx }) => (
+                                                    <div key={idx} className="grid grid-cols-[1fr_1.8fr_auto] gap-2 items-center">
+                                                        <input
+                                                            value={sf.label}
+                                                            onChange={(e) => {
+                                                                const next = [...form.sub_filters];
+                                                                next[idx] = { ...next[idx], label: e.target.value };
+                                                                setForm({ ...form, sub_filters: next });
+                                                            }}
+                                                            placeholder="Etiket (Örn: TLC)"
+                                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                        />
+                                                        <input
+                                                            value={sf.keys}
+                                                            onChange={(e) => {
+                                                                const next = [...form.sub_filters];
+                                                                next[idx] = { ...next[idx], keys: e.target.value };
+                                                                setForm({ ...form, sub_filters: next });
+                                                            }}
+                                                            placeholder="Anahtarlar (Örn: tlc, tlc.tv)"
+                                                            className="bg-[#1f2830] border border-[#2a343c] rounded-[10px] px-2.5 py-1.5 text-[12px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                        />
+                                                        <button
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setForm((prev) => ({
+                                                                    ...prev,
+                                                                    sub_filters: prev.sub_filters.filter((_, i) => i !== idx),
+                                                                }))
+                                                            }
+                                                            title="Kaldır"
+                                                            className="p-1.5 rounded-[8px] text-[#ef4444] hover:bg-[#ef4444]/15 cursor-pointer"
+                                                        >
+                                                            <X className="size-4" />
+                                                        </button>
+                                                    </div>
+                                                ))}
+                                        </div>
+                                    </>
                                 )}
                             </div>
                         )}
@@ -797,14 +842,26 @@ export default function AdminSourcesPage() {
                             </label>
                         </div>
 
-                        <button
-                            type="submit"
-                            disabled={saving}
-                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[14px] py-3 rounded-[14px] flex items-center justify-center gap-2 cursor-pointer"
-                        >
-                            {saving && <Loader2 className="size-4 animate-spin" />}
-                            {saving ? 'Kaydediliyor...' : (editingItem ? 'Güncelle' : 'Ekle')}
-                        </button>
+                        </div>
+
+                        {/* Sticky Footer */}
+                        <div className="px-6 py-4 border-t border-[#2a343c] bg-[#161e24] shrink-0 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={() => setModalOpen(false)}
+                                className="px-4 py-2.5 rounded-[12px] bg-[#1f2830] hover:bg-[#263038] text-[13px] font-semibold text-[#d1d5db] cursor-pointer"
+                            >
+                                İptal
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={saving}
+                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[13px] px-6 py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                {saving && <Loader2 className="size-4 animate-spin" />}
+                                {saving ? 'Kaydediliyor...' : (editingItem ? 'Güncelle' : 'Ekle')}
+                            </button>
+                        </div>
                     </form>
                 </div>
             )}
