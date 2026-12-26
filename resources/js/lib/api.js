@@ -393,5 +393,9 @@ export const api = {
     upload: (url, formData, onProgress, fallbackTotal, signal) => apiUpload(url, formData, onProgress, fallbackTotal, signal),
     putToUrl: (url, file, onProgress, signal) => apiPutToUrl(url, file, onProgress, signal),
     put: (url, body) => apiRequest(url, { method: 'PUT', body: JSON.stringify(body ?? {}) }),
-    delete: (url) => apiRequest(url, { method: 'DELETE' }),
+    delete: (url, body) =>
+        apiRequest(
+            url,
+            body !== undefined ? { method: 'DELETE', body: JSON.stringify(body) } : { method: 'DELETE' }
+        ),
 };

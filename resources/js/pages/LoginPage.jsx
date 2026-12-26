@@ -151,7 +151,6 @@ export default function LoginPage() {
                                 {useRecoveryCode
                                     ? 'Tek kullanımlık yedek kurtarma kodlarınızdan birini girin.'
                                     : 'Authenticator uygulamanızdaki 6 haneli doğrulama kodunu girin.'}
-                                {twoFactorChallenge.emailHint ? ` (${twoFactorChallenge.emailHint})` : ''}
                             </p>
                         </div>
 
