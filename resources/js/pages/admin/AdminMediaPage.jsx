@@ -457,11 +457,6 @@ export default function AdminMediaPage() {
 
     const previewCanonicalFileName = (media, editForm, fallbackFileName) => {
         if (!media) return fallbackFileName || '';
-        const selectedEditionObj = audioEditions.find((ed) => String(ed.id) === String(editForm.audio_edition_id));
-        const selectedEdition = selectedEditionObj?.name
-            || editForm.edition
-            || '';
-        const edToken = sanitizeDotToken(selectedEdition);
         const validEdPos = [
             'after_title',
             'after_year',
@@ -473,13 +468,32 @@ export default function AdminMediaPage() {
             'after_tsi',
             'none',
         ];
-        const edPos = validEdPos.includes(selectedEditionObj?.filename_position)
-            ? selectedEditionObj.filename_position
-            : 'after_year';
+        const selectedIds = Array.isArray(editForm.audio_edition_ids) && editForm.audio_edition_ids.length > 0
+            ? editForm.audio_edition_ids.map(String)
+            : (editForm.audio_edition_id ? [String(editForm.audio_edition_id)] : []);
+        const selectedEditionObjs = selectedIds.length > 0
+            ? audioEditions.filter((ed) => selectedIds.includes(String(ed.id)))
+            : [];
+        const editionsByPos = {};
+        if (selectedEditionObjs.length > 0) {
+            for (const ed of selectedEditionObjs) {
+                const tok = sanitizeDotToken(ed.name || '');
+                const pos = validEdPos.includes(ed.filename_position) ? ed.filename_position : 'after_year';
+                if (tok && pos !== 'none') {
+                    (editionsByPos[pos] ||= []).push(tok);
+                }
+            }
+        } else if (editForm.edition) {
+            const tok = sanitizeDotToken(editForm.edition);
+            if (tok) editionsByPos.after_year = [tok];
+        }
+        const pushEditions = (pos) => {
+            for (const tok of editionsByPos[pos] || []) parts.push(tok);
+        };
 
         const parts = [];
         parts.push(sanitizeDotToken(media.title || 'Audio') || 'Audio');
-        if (edToken && edPos === 'after_title') parts.push(edToken);
+        pushEditions('after_title');
 
         const epRaw = editForm.episode_code || (editForm.season_number && editForm.episode_number
             ? `S${String(editForm.season_number).padStart(2, '0')}E${String(editForm.episode_number).padStart(2, '0')}`
@@ -494,25 +508,25 @@ export default function AdminMediaPage() {
             if (yMatch) parts.push(yMatch[1]);
         }
 
-        if (edToken && edPos === 'after_year') parts.push(edToken);
+        pushEditions('after_year');
 
         const brMatch = String(editForm.bitrate || '').match(/(\d+(?:\.\d+)?)/);
         if (brMatch && Number(brMatch[1]) > 0) parts.push(`${Math.round(Number(brMatch[1]))}Kbps`);
-        if (edToken && edPos === 'after_bitrate') parts.push(edToken);
+        pushEditions('after_bitrate');
 
         const selectedFps = fpsProfiles.find((f) => String(f.id) === String(editForm.fps_profile_id))?.name || editForm.fps || '';
         const fpsMatch = String(selectedFps).match(/(\d+(?:\.\d+)?)/);
         if (fpsMatch && Number(fpsMatch[1]) >= 20 && Number(fpsMatch[1]) <= 120) {
             parts.push(`${Math.floor(Number(fpsMatch[1]))}Fps`);
         }
-        if (edToken && edPos === 'after_fps') parts.push(edToken);
+        pushEditions('after_fps');
 
         const ch = String(editForm.channels || '');
         if (ch.includes('7.1') || ch.includes('8')) parts.push('8Ch');
         else if (ch.includes('5.1') || ch.includes('6')) parts.push('6Ch');
         else if (ch.includes('2.0') || /stereo/i.test(ch) || ch.includes('2')) parts.push('2Ch');
         else if (ch.includes('1.0') || /mono/i.test(ch) || ch.includes('1')) parts.push('1Ch');
-        if (edToken && edPos === 'after_channels') parts.push(edToken);
+        pushEditions('after_channels');
 
         const codecUp = String(editForm.codec || '').trim().toUpperCase();
         if (codecUp && codecUp !== '-') {
@@ -528,7 +542,7 @@ export default function AdminMediaPage() {
             else parts.push(sanitizeDotToken(editForm.codec));
         }
 
-        if (edToken && edPos === 'after_codec') parts.push(edToken);
+        pushEditions('after_codec');
 
         const subSrcToken = sanitizeDotToken(editForm.audio_sub_source || '');
         if (subSrcToken) parts.push(subSrcToken);
@@ -542,10 +556,10 @@ export default function AdminMediaPage() {
         const srcToken = sanitizeDotToken(selectedSrc);
         if (srcToken) parts.push(srcToken);
 
-        if (edToken && edPos === 'after_source') parts.push(edToken);
+        pushEditions('after_source');
 
         parts.push('TR', 'Audio', 'TSI');
-        if (edToken && edPos === 'after_tsi') parts.push(edToken);
+        pushEditions('after_tsi');
         const ext = (String(fallbackFileName || '').split('.').pop() || 'ac3').toLowerCase().replace(/[^a-z0-9]/g, '') || 'ac3';
         return `${parts.filter(Boolean).join('.')}.${ext}`;
     };
@@ -993,6 +1007,9 @@ export default function AdminMediaPage() {
             rip_group: t.rip_group || '',
             edition: t.edition || '',
             audio_edition_id: t.audio_edition_id ?? '',
+            audio_edition_ids: Array.isArray(t.audio_edition_ids) && t.audio_edition_ids.length > 0
+                ? t.audio_edition_ids.map(Number)
+                : (t.audio_edition_id ? [Number(t.audio_edition_id)] : []),
             audio_source: t.audio_source || '',
             audio_sub_source: t.audio_sub_source || '',
             audio_source_id: t.audio_source_id ?? '',
@@ -1106,7 +1123,8 @@ export default function AdminMediaPage() {
                 fps_profile_id: trackEditForm.fps_profile_id === '' ? null : Number(trackEditForm.fps_profile_id),
                 duration_minutes: trackEditForm.duration_minutes === '' ? null : Number(trackEditForm.duration_minutes),
                 edition: trackEditForm.edition || null,
-                audio_edition_id: trackEditForm.audio_edition_id === '' ? null : Number(trackEditForm.audio_edition_id),
+                audio_edition_id: (trackEditForm.audio_edition_ids || [])[0] ?? null,
+                audio_edition_ids: trackEditForm.audio_edition_ids || [],
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
             };
@@ -2413,27 +2431,43 @@ export default function AdminMediaPage() {
                                                             />
                                                         </label>
                                                     </div>
-                                                    <label className="flex flex-col gap-1">
-                                                        <span className="text-[10px] text-[#959ca3]">Sürüm / Kurgu</span>
-                                                        <select
-                                                            value={trackEditForm.audio_edition_id ?? ''}
-                                                            onChange={(e) => {
-                                                                const val = e.target.value;
-                                                                const found = audioEditions.find((ed) => String(ed.id) === val);
-                                                                setTrackEditForm({
-                                                                    ...trackEditForm,
-                                                                    audio_edition_id: val,
-                                                                    edition: found ? found.name : '',
-                                                                });
-                                                            }}
-                                                            className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                                        >
-                                                            <option value="">Belirtilmedi</option>
-                                                            {audioEditions.map((ed) => (
-                                                                <option key={ed.id} value={ed.id}>{ed.name}</option>
-                                                            ))}
-                                                        </select>
-                                                    </label>
+                                                    <div className="flex flex-col gap-1.5">
+                                                        <span className="text-[10px] text-[#959ca3]">Sürüm / Kurgu (Birden fazla seçilebilir)</span>
+                                                        <div className="flex flex-wrap gap-1.5">
+                                                            {audioEditions.map((ed) => {
+                                                                const selectedIds = trackEditForm.audio_edition_ids || [];
+                                                                const active = selectedIds.includes(Number(ed.id));
+                                                                return (
+                                                                    <button
+                                                                        key={ed.id}
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const idNum = Number(ed.id);
+                                                                            const nextIds = active
+                                                                                ? selectedIds.filter((id) => id !== idNum)
+                                                                                : [...selectedIds, idNum];
+                                                                            const nextNames = audioEditions
+                                                                                .filter((item) => nextIds.includes(Number(item.id)))
+                                                                                .map((item) => item.name);
+                                                                            setTrackEditForm({
+                                                                                ...trackEditForm,
+                                                                                audio_edition_ids: nextIds,
+                                                                                audio_edition_id: nextIds[0] ?? '',
+                                                                                edition: nextNames.join(' + '),
+                                                                            });
+                                                                        }}
+                                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${
+                                                                            active
+                                                                                ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518] font-semibold'
+                                                                                : 'bg-[#0e1518] text-[#d1d5db] border-[#2a343c] hover:border-[#f5c518]/50'
+                                                                        }`}
+                                                                    >
+                                                                        {ed.name}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                        </div>
+                                                    </div>
                                                     <label className="flex flex-col gap-1">
                                                         <span className="text-[10px] text-[#959ca3]">Sunucuda Kayıtlı İsim</span>
                                                         <input

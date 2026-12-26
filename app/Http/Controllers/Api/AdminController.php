@@ -745,7 +745,7 @@ class AdminController extends Controller
         $matchedSource = $matcher->matchAudioSource($validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($validated['file_name'].' '.($meta['title'] ?? ''));
-        $matchedEdition = $matcher->matchAudioEdition($validated['file_name'].' '.($meta['title'] ?? ''));
+        $matchedEditions = $matcher->matchAudioEditions($validated['file_name'].' '.($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -757,8 +757,9 @@ class AdminController extends Controller
             'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
             'fps_profile_id' => $matchedFps?->id,
             'source_release' => $overrideSource,
-            'edition' => $matchedEdition?->name,
-            'audio_edition_id' => $matchedEdition?->id,
+            'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
+            'audio_edition_id' => $matchedEditions[0]?->id ?? null,
+            'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
             'audio_source' => $matchedSource?->name,
             'audio_sub_source' => $matchedSubSource,
             'audio_source_id' => $matchedSource?->id,
@@ -940,7 +941,7 @@ class AdminController extends Controller
         $matchedSource = $matcher->matchAudioSource($originalName);
         $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
         $matchedFps = $matcher->matchFpsProfile($originalName);
-        $matchedEdition = $matcher->matchAudioEdition($originalName);
+        $matchedEditions = $matcher->matchAudioEditions($originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
         $filesDir = app(AudioFileNamer::class)->filesDir($media);
         $tempKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
@@ -971,8 +972,9 @@ class AdminController extends Controller
             'fps' => $resolvedFps,
             'fps_profile_id' => $matchedFps?->id,
             'source_release' => $overrideSource,
-            'edition' => $matchedEdition?->name,
-            'audio_edition_id' => $matchedEdition?->id,
+            'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
+            'audio_edition_id' => $matchedEditions[0]?->id ?? null,
+            'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
             'audio_source' => $matchedSource?->name,
             'audio_sub_source' => $matchedSubSource,
             'audio_source_id' => $matchedSource?->id,
@@ -1164,7 +1166,7 @@ class AdminController extends Controller
                 $matchedSource = $matcher->matchAudioSource($originalName);
                 $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
                 $matchedFps = $matcher->matchFpsProfile($originalName);
-                $matchedEdition = $matcher->matchAudioEdition($originalName);
+                $matchedEditions = $matcher->matchAudioEditions($originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
                 $canonicalName = $originalName;
                 $filesDir = app(AudioFileNamer::class)->filesDir($media);
@@ -1194,8 +1196,9 @@ class AdminController extends Controller
                     'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
                     'fps_profile_id' => $matchedFps?->id,
                     'source_release' => $overrideSource,
-                    'edition' => $matchedEdition?->name,
-                    'audio_edition_id' => $matchedEdition?->id,
+                    'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
+                    'audio_edition_id' => $matchedEditions[0]?->id ?? null,
+                    'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
                     'audio_source' => $matchedSource?->name,
                     'audio_sub_source' => $matchedSubSource,
                     'audio_source_id' => $matchedSource?->id,
@@ -1314,6 +1317,8 @@ class AdminController extends Controller
             'rip_group' => ['nullable', 'string', 'max:80'],
             'edition' => ['nullable', 'string', 'max:40'],
             'audio_edition_id' => ['nullable', 'integer', 'exists:audio_editions,id'],
+            'audio_edition_ids' => ['nullable', 'array'],
+            'audio_edition_ids.*' => ['integer', 'exists:audio_editions,id'],
             'audio_source' => ['nullable', 'string', 'max:60'],
             'audio_sub_source' => ['nullable', 'string', 'max:80'],
             'audio_source_id' => ['nullable', 'integer', 'exists:audio_sources,id'],
@@ -1348,10 +1353,18 @@ class AdminController extends Controller
                 $validated['audio_sub_source'] = null;
             }
         }
-        if (array_key_exists('audio_edition_id', $validated)) {
-            $validated['edition'] = $validated['audio_edition_id']
-                ? AudioEdition::find($validated['audio_edition_id'])?->name
-                : null;
+        if (array_key_exists('audio_edition_ids', $validated)) {
+            $ids = array_values(array_unique(array_map('intval', $validated['audio_edition_ids'] ?? [])));
+            $editions = $ids !== []
+                ? AudioEdition::whereIn('id', $ids)->orderBy('sort_order')->orderBy('id')->get()
+                : collect();
+            $validated['audio_edition_ids'] = $editions->isNotEmpty() ? $editions->pluck('id')->all() : null;
+            $validated['audio_edition_id'] = $editions->first()?->id;
+            $validated['edition'] = $editions->isNotEmpty() ? $editions->pluck('name')->implode(' + ') : null;
+        } elseif (array_key_exists('audio_edition_id', $validated)) {
+            $ed = $validated['audio_edition_id'] ? AudioEdition::find($validated['audio_edition_id']) : null;
+            $validated['edition'] = $ed?->name;
+            $validated['audio_edition_ids'] = $ed ? [$ed->id] : null;
         }
         if (array_key_exists('fps_profile_id', $validated)) {
             $fpsName = $validated['fps_profile_id']

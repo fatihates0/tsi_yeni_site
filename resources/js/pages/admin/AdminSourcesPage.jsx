@@ -734,60 +734,6 @@ export default function AdminSourcesPage() {
                             </div>
                         </div>
 
-                        {isEditions && (() => {
-                            const selectedPos = EDITION_POSITIONS.find((p) => p.value === (form.filename_position || 'after_year')) || EDITION_POSITIONS[1];
-                            const renderPosLabel = (opt) => (
-                                <span className="truncate">
-                                    {opt.label}
-                                    {opt.before !== null && (
-                                        <>
-                                            {' '}(Örn: {opt.before}
-                                            <span className="text-[#f5c518] font-bold">SÜRÜM</span>
-                                            {opt.after})
-                                        </>
-                                    )}
-                                </span>
-                            );
-                            return (
-                                <div className="flex flex-col gap-1 text-[13px] relative">
-                                    <span className="text-[11px] font-medium text-[#959ca3]">
-                                        Dosya İsmindeki Konumu
-                                    </span>
-                                    <button
-                                        type="button"
-                                        onClick={() => setPosMenuOpen((v) => !v)}
-                                        className="bg-[#1f2830] border border-[#2a343c] hover:border-[#f5c518]/60 rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518] flex items-center justify-between gap-2 text-left cursor-pointer"
-                                    >
-                                        {renderPosLabel(selectedPos)}
-                                        <ChevronDown className={`size-4 text-[#959ca3] shrink-0 transition-transform ${posMenuOpen ? 'rotate-180' : ''}`} />
-                                    </button>
-                                    {posMenuOpen && (
-                                        <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#161e24] border border-[#2a343c] rounded-[12px] shadow-xl overflow-hidden max-h-64 overflow-y-auto">
-                                            {EDITION_POSITIONS.map((opt) => {
-                                                const active = opt.value === selectedPos.value;
-                                                return (
-                                                    <button
-                                                        key={opt.value}
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setForm({ ...form, filename_position: opt.value });
-                                                            setPosMenuOpen(false);
-                                                        }}
-                                                        className={`w-full text-left px-3.5 py-2 text-[12.5px] flex items-center cursor-pointer transition-colors ${
-                                                            active
-                                                                ? 'bg-[#2a343c] text-[#f9f8ff]'
-                                                                : 'text-[#d1d5db] hover:bg-[#1f2830]'
-                                                        }`}
-                                                    >
-                                                        {renderPosLabel(opt)}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })()}
                         {isSources && (
                             <div className="flex flex-col gap-1.5">
                                 <span className="text-[11px] font-medium text-[#959ca3]">

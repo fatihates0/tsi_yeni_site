@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AudioEdition;
 use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\MediaItem;
@@ -26,10 +27,10 @@ class AudioFileNamer
         ?string $edition = null,
         ?string $editionPosition = 'after_year',
         ?string $subSource = null,
+        ?array $editions = null,
     ): string {
         $parts = [];
 
-        $editionToken = $this->sanitizeDotToken((string) $edition);
         $validPositions = [
             'after_title',
             'after_year',
@@ -41,14 +42,30 @@ class AudioFileNamer
             'after_tsi',
             'none',
         ];
-        $pos = in_array($editionPosition, $validPositions, true) ? $editionPosition : 'after_year';
+        $editionsByPos = [];
+        $editionList = $editions;
+        if ($editionList === null && $edition !== null && trim($edition) !== '') {
+            $editionList = [['name' => $edition, 'position' => $editionPosition]];
+        }
+        foreach ($editionList ?? [] as $ed) {
+            $token = $this->sanitizeDotToken((string) ($ed['name'] ?? ''));
+            $pos = in_array($ed['position'] ?? 'after_year', $validPositions, true)
+                ? $ed['position']
+                : 'after_year';
+            if ($token !== '' && $pos !== 'none') {
+                $editionsByPos[$pos][] = $token;
+            }
+        }
+        $appendEditions = function (string $pos) use (&$parts, $editionsByPos): void {
+            foreach ($editionsByPos[$pos] ?? [] as $token) {
+                $parts[] = $token;
+            }
+        };
 
         $imdbName = $this->sanitizeDotToken($media->title ?: 'Audio');
         $parts[] = $imdbName !== '' ? $imdbName : 'Audio';
 
-        if ($editionToken !== '' && $pos === 'after_title') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_title');
 
         $ep = $this->formatEpisodeCode($episodeCode);
         if ($media->type === 'series' || ($media->type === 'documentary' && $ep)) {
@@ -61,41 +78,31 @@ class AudioFileNamer
             }
         }
 
-        if ($editionToken !== '' && $pos === 'after_year') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_year');
 
         if ($kbps = $this->formatKbps($bitrate)) {
             $parts[] = $kbps;
         }
 
-        if ($editionToken !== '' && $pos === 'after_bitrate') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_bitrate');
 
         if ($fpsToken = $this->formatFps($fps)) {
             $parts[] = $fpsToken;
         }
 
-        if ($editionToken !== '' && $pos === 'after_fps') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_fps');
 
         if ($chToken = $this->formatChannels($channels)) {
             $parts[] = $chToken;
         }
 
-        if ($editionToken !== '' && $pos === 'after_channels') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_channels');
 
         if ($fmtToken = $this->formatCodec($codec)) {
             $parts[] = $fmtToken;
         }
 
-        if ($editionToken !== '' && $pos === 'after_codec') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_codec');
 
         if ($subSrcToken = $this->sanitizeDotToken((string) $subSource)) {
             $parts[] = $subSrcToken;
@@ -105,17 +112,13 @@ class AudioFileNamer
             $parts[] = $srcToken;
         }
 
-        if ($editionToken !== '' && $pos === 'after_source') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_source');
 
         $parts[] = 'TR';
         $parts[] = 'Audio';
         $parts[] = 'TSI';
 
-        if ($editionToken !== '' && $pos === 'after_tsi') {
-            $parts[] = $editionToken;
-        }
+        $appendEditions('after_tsi');
 
         $cleanExt = ltrim(strtolower(trim($ext)), '.');
         if ($cleanExt === '') {
@@ -129,6 +132,20 @@ class AudioFileNamer
     {
         $ext = $extOverride ?: pathinfo((string) $track->file_name, PATHINFO_EXTENSION);
 
+        $editions = null;
+        $ids = is_array($track->audio_edition_ids) ? array_values(array_filter($track->audio_edition_ids)) : [];
+        if ($ids !== []) {
+            $editions = AudioEdition::whereIn('id', $ids)
+                ->orderBy('sort_order')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (AudioEdition $ed) => [
+                    'name' => $ed->name,
+                    'position' => $ed->filename_position ?? 'after_year',
+                ])
+                ->all();
+        }
+
         return $this->build(
             $media,
             $track->episode_code,
@@ -141,6 +158,7 @@ class AudioFileNamer
             $track->edition,
             $track->audioEditionRef?->filename_position ?? 'after_year',
             $track->audio_sub_source,
+            $editions,
         );
     }
 

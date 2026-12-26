@@ -28,6 +28,7 @@ class AudioTrack extends Model
         'duration_minutes' => 'integer',
         'imdb_rating' => 'float',
         'download_count' => 'integer',
+        'audio_edition_ids' => 'array',
     ];
 
     protected static function booted(): void

@@ -55,9 +55,68 @@ class TrackTaxonomyMatcher
 
     public function matchAudioEdition(string $haystack): ?AudioEdition
     {
-        $items = AudioEdition::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
-        /** @var AudioEdition|null */
-        return $this->matchFromCollection($items, $haystack);
+        return $this->matchAudioEditions($haystack)[0] ?? null;
+    }
+
+    /**
+     * Match all distinct active AudioEdition records found in $haystack (longest-key-first with span masking).
+     *
+     * @param  iterable<int, AudioEdition>|null  $items
+     * @return list<AudioEdition>
+     */
+    public function matchAudioEditions(string $haystack, ?iterable $items = null): array
+    {
+        $normalized = mb_strtolower($haystack, 'UTF-8');
+        if (trim($normalized) === '') {
+            return [];
+        }
+
+        $editions = $items ?? AudioEdition::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
+        $candidates = [];
+        foreach ($editions as $item) {
+            $keys = $item->matching_keys;
+            if (! is_array($keys)) {
+                continue;
+            }
+            foreach ($keys as $rawKey) {
+                $key = mb_strtolower(trim((string) $rawKey), 'UTF-8');
+                if ($key !== '') {
+                    $candidates[] = ['item' => $item, 'key' => $key, 'len' => mb_strlen($key, 'UTF-8')];
+                }
+            }
+        }
+
+        usort($candidates, fn (array $a, array $b) => $b['len'] <=> $a['len']);
+
+        $remaining = $normalized;
+        $matched = [];
+        $seenKeys = [];
+
+        foreach ($candidates as $cand) {
+            /** @var AudioEdition $item */
+            $item = $cand['item'];
+            $dedupKey = $item->id ? 'id:'.$item->id : 'name:'.mb_strtolower((string) $item->name, 'UTF-8');
+            if (isset($seenKeys[$dedupKey])) {
+                continue;
+            }
+            if ($this->matchesKeyword($remaining, $cand['key'])) {
+                $matched[] = $item;
+                $seenKeys[$dedupKey] = true;
+                $remaining = $this->maskKeyword($remaining, $cand['key']);
+            }
+        }
+
+        return $matched;
+    }
+
+    private function maskKeyword(string $haystack, string $keyword): string
+    {
+        $quoted = preg_quote($keyword, '/');
+        $pattern = mb_strlen($keyword, 'UTF-8') <= 3
+            ? '/(?<![a-z0-9+])' . $quoted . '(?![a-z0-9+])/iu'
+            : '/' . $quoted . '/iu';
+
+        return (string) preg_replace_callback($pattern, fn (array $m) => str_repeat(' ', strlen($m[0])), $haystack);
     }
 
     public function matchAudioSource(string $haystack): ?AudioSource

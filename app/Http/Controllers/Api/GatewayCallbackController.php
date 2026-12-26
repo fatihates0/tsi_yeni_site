@@ -231,10 +231,12 @@ class GatewayCallbackController extends Controller
                 $updates['fps'] = $matchedFps->name;
             }
         }
-        if (empty($track->audio_edition_id) && empty($track->edition)) {
-            if ($matchedEdition = $matcher->matchAudioEdition($matchText)) {
-                $updates['audio_edition_id'] = $matchedEdition->id;
-                $updates['edition'] = $matchedEdition->name;
+        if (empty($track->audio_edition_id) && empty($track->audio_edition_ids) && empty($track->edition)) {
+            $matchedEditions = $matcher->matchAudioEditions($matchText);
+            if ($matchedEditions !== []) {
+                $updates['audio_edition_ids'] = array_map(fn ($e) => $e->id, $matchedEditions);
+                $updates['audio_edition_id'] = $matchedEditions[0]->id;
+                $updates['edition'] = implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions));
             }
         }
         if (empty($track->audio_codec_id) && ! empty($effectiveCodec) && $effectiveCodec !== '-') {
