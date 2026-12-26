@@ -530,6 +530,9 @@ export default function AdminMediaPage() {
 
         if (edToken && edPos === 'after_codec') parts.push(edToken);
 
+        const subSrcToken = sanitizeDotToken(editForm.audio_sub_source || '');
+        if (subSrcToken) parts.push(subSrcToken);
+
         const selectedSrcObj = audioSources.find((s) => String(s.id) === String(editForm.audio_source_id));
         const selectedSrc = selectedSrcObj?.file_label
             || selectedSrcObj?.name

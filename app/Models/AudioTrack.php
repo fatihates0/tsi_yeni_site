@@ -32,6 +32,12 @@ class AudioTrack extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (AudioTrack $track): void {
+            if (empty($track->original_file_name) && ! empty($track->file_name)) {
+                $track->original_file_name = $track->file_name;
+            }
+        });
+
         static::saved(function (AudioTrack $track) {
             if ($track->file_path && $track->season_number && $track->episode_number
                 && ($track->wasRecentlyCreated || $track->wasChanged(['season_number', 'episode_number', 'file_path']))
