@@ -47,6 +47,8 @@ export default function AdminSourcesPage() {
     const [editingItem, setEditingItem] = useState(null);
     const [form, setForm] = useState(EMPTY_FORM);
     const [posMenuOpen, setPosMenuOpen] = useState(false);
+    const [subImportOpen, setSubImportOpen] = useState(false);
+    const [subImportText, setSubImportText] = useState('');
     const [saving, setSaving] = useState(false);
 
     const isSources = tab === 'audio_sources';
@@ -90,6 +92,8 @@ export default function AdminSourcesPage() {
         setEditingItem(null);
         setForm({ ...EMPTY_FORM, sort_order: (rows.length + 1) * 10 });
         setPosMenuOpen(false);
+        setSubImportOpen(false);
+        setSubImportText('');
         setModalOpen(true);
     };
 
@@ -114,7 +118,50 @@ export default function AdminSourcesPage() {
             bg_color: item.bg_color || '',
         });
         setPosMenuOpen(false);
+        setSubImportOpen(false);
+        setSubImportText('');
         setModalOpen(true);
+    };
+
+    const handleImportSubFiltersJson = () => {
+        try {
+            const parsed = JSON.parse(subImportText);
+            if (!Array.isArray(parsed)) {
+                notify('JSON bir dizi ([...]) olmalıdır.', 'error');
+                return;
+            }
+            const incoming = parsed
+                .filter((item) => item && typeof item === 'object' && String(item.label || '').trim() !== '')
+                .map((item) => ({
+                    label: String(item.label).trim(),
+                    keys: Array.isArray(item.keys)
+                        ? item.keys.map((k) => String(k).trim()).filter(Boolean).join(', ')
+                        : String(item.keys || '').trim(),
+                }));
+            if (incoming.length === 0) {
+                notify('Geçerli alt filtre bulunamadı.', 'error');
+                return;
+            }
+            setForm((prev) => {
+                const existing = [...(prev.sub_filters || [])];
+                const byLabel = new Map(existing.map((sf, idx) => [sf.label.trim().toLowerCase(), idx]));
+                for (const item of incoming) {
+                    const key = item.label.toLowerCase();
+                    if (byLabel.has(key)) {
+                        existing[byLabel.get(key)] = item;
+                    } else {
+                        byLabel.set(key, existing.length);
+                        existing.push(item);
+                    }
+                }
+                return { ...prev, sub_filters: existing };
+            });
+            notify(`${incoming.length} alt filtre içe aktarıldı.`);
+            setSubImportOpen(false);
+            setSubImportText('');
+        } catch {
+            notify('Geçersiz JSON formatı.', 'error');
+        }
     };
 
     const handleImageChange = (e) => {
@@ -497,20 +544,59 @@ export default function AdminSourcesPage() {
                                     <span className="text-[11px] font-medium text-[#959ca3]">
                                         Alt Filtreler / Kanallar (örn: TLC, Kanal D, ATV)
                                     </span>
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setForm((prev) => ({
-                                                ...prev,
-                                                sub_filters: [...(prev.sub_filters || []), { label: '', keys: '' }],
-                                            }))
-                                        }
-                                        className="text-[11px] font-semibold text-[#f5c518] hover:underline flex items-center gap-1 cursor-pointer"
-                                    >
-                                        <Plus className="size-3.5" />
-                                        Alt Filtre Ekle
-                                    </button>
+                                    <div className="flex items-center gap-3">
+                                        <button
+                                            type="button"
+                                            onClick={() => setSubImportOpen((v) => !v)}
+                                            className="text-[11px] font-semibold text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                        >
+                                            {subImportOpen ? 'İçe Aktarmayı Kapat' : "JSON'dan İçe Aktar"}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setForm((prev) => ({
+                                                    ...prev,
+                                                    sub_filters: [...(prev.sub_filters || []), { label: '', keys: '' }],
+                                                }))
+                                            }
+                                            className="text-[11px] font-semibold text-[#f5c518] hover:underline flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <Plus className="size-3.5" />
+                                            Alt Filtre Ekle
+                                        </button>
+                                    </div>
                                 </div>
+                                {subImportOpen && (
+                                    <div className="flex flex-col gap-2 p-2.5 rounded-[10px] bg-[#161e24] border border-[#2a343c]">
+                                        <textarea
+                                            rows={4}
+                                            value={subImportText}
+                                            onChange={(e) => setSubImportText(e.target.value)}
+                                            placeholder='[{"label": "TLC", "keys": ["tlc", "tlc.tv"]}]'
+                                            className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-2 text-[11.5px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                        />
+                                        <div className="flex items-center justify-end gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSubImportOpen(false);
+                                                    setSubImportText('');
+                                                }}
+                                                className="px-2.5 py-1 rounded-[8px] text-[11px] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                            >
+                                                İptal
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleImportSubFiltersJson}
+                                                className="px-3 py-1 rounded-[8px] bg-[#f5c518] text-[#0e1518] text-[11px] font-bold cursor-pointer"
+                                            >
+                                                İçe Aktar
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
                                 {(form.sub_filters || []).length === 0 ? (
                                     <p className="text-[11px] text-[#6b7280]">
                                         Alt filtre yok. Eklerseniz eşleşen alt etiket dosya adında ana kaynağın önünde yer alır (örn: TLC.TV).
