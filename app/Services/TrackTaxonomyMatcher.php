@@ -63,8 +63,20 @@ class TrackTaxonomyMatcher
     public function matchAudioSource(string $haystack): ?AudioSource
     {
         $items = AudioSource::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
-        /** @var AudioSource|null */
-        return $this->matchFromCollection($items, $haystack);
+        /** @var AudioSource|null $matched */
+        $matched = $this->matchFromCollection($items, $haystack);
+        if ($matched) {
+            return $matched;
+        }
+
+        // Fallback: if no main source key matched (e.g. "KanalD" without "TV"), match via sub_filters.
+        foreach ($items as $item) {
+            if ($this->matchAudioSubSource($item, $haystack) !== null) {
+                return $item;
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -69,4 +69,20 @@ class AudioSubSourceTest extends TestCase
             $namer->buildForTrack($track, $media)
         );
     }
+
+    public function test_match_audio_source_falls_back_to_sub_filters_without_parent_key(): void
+    {
+        $tv = new AudioSource([
+            'name' => 'TV',
+            'matching_keys' => ['tvrip', 'hdtv', 'tv'],
+            'sub_filters' => [
+                ['label' => 'Kanal D', 'keys' => ['kanal.d', 'kanald', 'kanal d']],
+            ],
+        ]);
+
+        $matcher = new TrackTaxonomyMatcher();
+        $fileName = 'The.Comeback.Trail.2020.224Kbps.24Fps.2Ch.AC3.KanalD.TR.Audio.TSI.ac3';
+
+        $this->assertSame('Kanal D', $matcher->matchAudioSubSource($tv, $fileName));
+    }
 }
