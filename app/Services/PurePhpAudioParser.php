@@ -94,8 +94,10 @@ class PurePhpAudioParser
             }
 
             // 3. DTS core sync word: 0x7F 0xFE 0x80 0x01
+            // .dtshd (DTSHDHDR) containers store metadata chunks before STRMDATA, placing the sync word past 128 bytes.
+            $dtsLimit = str_starts_with($head, 'DTSHDHDR') ? strlen($head) : 128;
             $dtsPos = strpos($head, "\x7F\xFE\x80\x01");
-            if ($dtsPos !== false && $dtsPos <= 128) {
+            if ($dtsPos !== false && $dtsPos <= $dtsLimit) {
                 return $this->parseDts($fh, $size, $dtsPos);
             }
 

@@ -131,8 +131,8 @@ class GatewayCallbackController extends Controller
             'track_id' => ['required', 'integer'],
             'status' => ['required', 'string', 'in:scanning,done,failed,cancelled'],
             'progress' => ['nullable', 'integer', 'min:0', 'max:100'],
-            'stage' => ['nullable', 'string', 'max:120'],
-            'error' => ['nullable', 'string', 'max:500'],
+            'stage' => ['nullable', 'string', 'max:255'],
+            'error' => ['nullable', 'string', 'max:1000'],
             'metadata' => ['nullable', 'array'],
         ]);
 
@@ -149,10 +149,11 @@ class GatewayCallbackController extends Controller
 
         if ($status === 'scanning') {
             Cache::add("track_probe_started_at:{$track->id}", now()->toIso8601String(), 86400);
+            $stageText = $validated['stage'] ?? $track->probe_stage;
             $track->update([
                 'probe_status' => 'scanning',
                 'probe_progress' => max((int) $track->probe_progress, (int) ($validated['progress'] ?? 0)),
-                'probe_stage' => $validated['stage'] ?? $track->probe_stage,
+                'probe_stage' => $stageText !== null ? mb_substr((string) $stageText, 0, 80) : null,
             ]);
 
             return response()->json(['ok' => true]);
@@ -162,7 +163,7 @@ class GatewayCallbackController extends Controller
             Cache::forget("track_probe_started_at:{$track->id}");
             $track->update([
                 'probe_status' => 'failed',
-                'probe_stage' => mb_substr((string) ($validated['error'] ?: ($validated['stage'] ?: 'Analiz tamamlanamadı')), 0, 120),
+                'probe_stage' => mb_substr((string) ($validated['error'] ?: ($validated['stage'] ?: 'Analiz tamamlanamadı')), 0, 80),
             ]);
 
             return response()->json(['ok' => true]);
