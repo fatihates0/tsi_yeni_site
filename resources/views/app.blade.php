@@ -75,7 +75,7 @@
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=poppins:400,500,600,700&display=swap" rel="stylesheet" />
     <script>
-        window.__INITIAL_AUTH__ = @json(['user' => auth()->user()]);
+        window.__INITIAL_AUTH__ = @json(['user' => auth()->check() ? app(\App\Http\Controllers\Api\AuthController::class)->serializeAuthUser(auth()->user()) : null]);
         window.__SITE_PRIVACY_MODE__ = @json((bool) ($seo['privacy_mode'] ?? false));
         window.__SITE_VISIBILITY_MODE__ = @json($visibilityMode ?? 'public');
         window.__SEO_SETTINGS__ = @json($seoSettings ?? null);

@@ -61,6 +61,7 @@ function AppRoutes() {
     const { user, authLoading, siteVisibilityMode } = useApp();
     const isPrivateGuest = !authLoading && !user && siteVisibilityMode === 'private';
     const isHomeOnlyGuest = !authLoading && !user && siteVisibilityMode === 'home_only';
+    const requiresTwoFactorSetup = !authLoading && Boolean(user?.two_factor_setup_required);
 
     return (
         <Suspense
@@ -77,6 +78,20 @@ function AppRoutes() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
+        {requiresTwoFactorSetup ? (
+            <>
+                <Route
+                    path="/profil"
+                    element={
+                        <Layout>
+                            <SettingsSupportPage />
+                        </Layout>
+                    }
+                />
+                <Route path="*" element={<Navigate to="/profil" replace />} />
+            </>
+        ) : (
+            <>
         {/* Admin Routes */}
         <Route path="/admin" element={<ProtectedAdminRoute permission="dashboard.view"><AdminDashboardPage /></ProtectedAdminRoute>} />
         <Route path="/admin/media" element={<ProtectedAdminRoute permission="media.view"><AdminMediaPage /></ProtectedAdminRoute>} />
@@ -156,6 +171,8 @@ function AppRoutes() {
                     </Layout>
                 }
             />
+        )}
+            </>
         )}
     </Routes>
         </Suspense>

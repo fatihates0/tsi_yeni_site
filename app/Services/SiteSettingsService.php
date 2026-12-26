@@ -45,6 +45,15 @@ class SiteSettingsService
         'website',
     ];
 
+    /** @var array{mode: string, all_vip: bool, standard_users: bool, vip_plan_ids: list<int>, role_ids: list<int>} */
+    public const array DEFAULT_TWO_FACTOR_POLICY = [
+        'mode' => 'disabled',
+        'all_vip' => false,
+        'standard_users' => false,
+        'vip_plan_ids' => [],
+        'role_ids' => [],
+    ];
+
     /** @var array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>} */
     public const array DEFAULT_SEO_SETTINGS = [
         'site_name' => 'TürkçeSesİndir',
@@ -262,6 +271,14 @@ class SiteSettingsService
     public function seoSettings(): array
     {
         return $this->get()['seo_settings'];
+    }
+
+    /**
+     * @return array{mode: string, all_vip: bool, standard_users: bool, vip_plan_ids: list<int>, role_ids: list<int>}
+     */
+    public function twoFactorPolicy(): array
+    {
+        return $this->get()['two_factor_policy'];
     }
 
     /**
@@ -555,6 +572,7 @@ class SiteSettingsService
             'audio_extension_groups' => $groups,
             'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
             'social_channels' => $this->normalizeSocialChannels($raw['social_channels'] ?? null),
+            'two_factor_policy' => $this->normalizeTwoFactorPolicy($raw['two_factor_policy'] ?? null),
         ];
     }
 
@@ -675,6 +693,41 @@ class SiteSettingsService
             'default_description' => $pick($input['default_description'] ?? null, $defaults['default_description'], 500),
             'default_keywords' => $pick($input['default_keywords'] ?? null, $defaults['default_keywords'], 500),
             'titles' => $titles,
+        ];
+    }
+
+    /**
+     * @return array{mode: string, all_vip: bool, standard_users: bool, vip_plan_ids: list<int>, role_ids: list<int>}
+     */
+    private function normalizeTwoFactorPolicy(mixed $raw): array
+    {
+        $input = is_array($raw) ? $raw : [];
+        $mode = is_string($input['mode'] ?? null) && in_array($input['mode'], ['disabled', 'all_users', 'groups'], true)
+            ? $input['mode']
+            : 'disabled';
+
+        $normalizeIds = static function (mixed $values): array {
+            if (! is_array($values)) {
+                return [];
+            }
+
+            $ids = [];
+            foreach ($values as $value) {
+                $int = (int) $value;
+                if ($int > 0 && ! in_array($int, $ids, true)) {
+                    $ids[] = $int;
+                }
+            }
+
+            return $ids;
+        };
+
+        return [
+            'mode' => $mode,
+            'all_vip' => (bool) ($input['all_vip'] ?? false),
+            'standard_users' => (bool) ($input['standard_users'] ?? false),
+            'vip_plan_ids' => $normalizeIds($input['vip_plan_ids'] ?? []),
+            'role_ids' => $normalizeIds($input['role_ids'] ?? []),
         ];
     }
 }

@@ -56,8 +56,12 @@ use Illuminate\Support\Facades\Cache;
     'auto_extract',
     'cdn_server',
     'mail_preferences',
+    'two_factor_secret',
+    'two_factor_recovery_codes',
+    'two_factor_confirmed_at',
+    'two_factor_last_used_slice',
 ])]
-#[Hidden(['password', 'remember_token', 'email_change_token', 'default_format', 'default_fps'])]
+#[Hidden(['password', 'remember_token', 'email_change_token', 'default_format', 'default_fps', 'two_factor_secret', 'two_factor_recovery_codes'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
@@ -104,6 +108,10 @@ class User extends Authenticatable implements MustVerifyEmail
             'banned_at' => 'datetime',
             'banned_until' => 'datetime',
             'auto_extract' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'encrypted:array',
+            'two_factor_confirmed_at' => 'datetime',
+            'two_factor_last_used_slice' => 'integer',
         ];
     }
 
@@ -116,7 +124,7 @@ class User extends Authenticatable implements MustVerifyEmail
                 }
 
                 if (str_starts_with($value, '/assets/figma/')) {
-                    return '/assets/images/' . substr($value, strlen('/assets/figma/'));
+                    return '/assets/images/'.substr($value, strlen('/assets/figma/'));
                 }
 
                 return $value;
@@ -389,5 +397,10 @@ class User extends Authenticatable implements MustVerifyEmail
         $preferences = $this->resolvedMailPreferences();
 
         return $preferences[$category] ?? true;
+    }
+
+    public function hasTwoFactorEnabled(): bool
+    {
+        return filled($this->two_factor_secret) && $this->two_factor_confirmed_at !== null;
     }
 }

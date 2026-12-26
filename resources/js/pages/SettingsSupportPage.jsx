@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AudioWaveform, Camera, CheckCircle2, Crown, Download, History, KeyRound, LogOut, Mail, MailWarning, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
+import TwoFactorSettingsCard from '../components/TwoFactorSettingsCard';
 
 const USAGE_GROUPS = [
     { key: 'convert', label: 'Ses Dönüştürme', periods: ['daily', 'weekly', 'monthly', 'concurrent'] },
@@ -649,6 +650,9 @@ export default function SettingsSupportPage() {
                     </button>
                 </form>
             </div>
+
+            {/* Two-Factor Authentication */}
+            <TwoFactorSettingsCard />
 
             {/* Email Notification Preferences */}
             <div className="bg-[#161e24] border border-[#2a343c]/50 p-[24px] rounded-[20px] flex flex-col gap-4">

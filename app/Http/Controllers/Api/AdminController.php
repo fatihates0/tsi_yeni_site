@@ -19,6 +19,7 @@ use App\Models\FpsProfile;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
+use App\Models\Role;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
@@ -46,6 +47,7 @@ use App\Services\VipAccessService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +56,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class AdminController extends Controller
 {
@@ -1581,7 +1584,7 @@ class AdminController extends Controller
                     'file_size_text' => $probe->formatBytes((int) $file->getSize()),
                 ]));
             });
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+        } catch (HttpException $e) {
             throw $e;
         } catch (\RuntimeException|\Throwable $e) {
             return response()->json(['message' => $e->getMessage()], 502);
@@ -2009,7 +2012,7 @@ class AdminController extends Controller
                     'total_downloads' => $totalDownloads,
                     'single_downloads' => max(0, $totalDownloads - $zipDownloads),
                     'zip_downloads' => $zipDownloads,
-                    'last_download_at' => $lastDownloadAt ? \Illuminate\Support\Carbon::parse($lastDownloadAt)->toIso8601String() : null,
+                    'last_download_at' => $lastDownloadAt ? Carbon::parse($lastDownloadAt)->toIso8601String() : null,
                     'favorites_count' => $favoritesCount,
                     'comments_count' => $commentsCount,
                     'audio_requests_count' => $audioRequestsCount,
@@ -3728,6 +3731,14 @@ class AdminController extends Controller
             'social_channels.*.platform' => ['required', 'string', Rule::in(SiteSettingsService::ALLOWED_SOCIAL_PLATFORMS)],
             'social_channels.*.label' => ['nullable', 'string', 'max:80'],
             'social_channels.*.url' => ['required', 'string', 'max:500', 'url:http,https'],
+            'two_factor_policy' => ['sometimes', 'array'],
+            'two_factor_policy.mode' => ['required_with:two_factor_policy', 'string', Rule::in(['disabled', 'all_users', 'groups'])],
+            'two_factor_policy.all_vip' => ['sometimes', 'boolean'],
+            'two_factor_policy.standard_users' => ['sometimes', 'boolean'],
+            'two_factor_policy.vip_plan_ids' => ['sometimes', 'array'],
+            'two_factor_policy.vip_plan_ids.*' => ['integer', 'min:1'],
+            'two_factor_policy.role_ids' => ['sometimes', 'array'],
+            'two_factor_policy.role_ids.*' => ['integer', 'min:1'],
         ]);
 
         if (array_key_exists('allowed_audio_extensions', $validated)) {
@@ -3766,6 +3777,56 @@ class AdminController extends Controller
         return response()->json([
             'message' => 'Site ayarları güncellendi.',
             'data' => $next,
+        ]);
+    }
+
+    public function twoFactorMeta(SiteSettingsService $siteSettings): JsonResponse
+    {
+        $vipPlans = VipPlan::query()
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get(['id', 'name', 'is_active']);
+
+        $roles = Role::query()
+            ->orderByDesc('hierarchy_level')
+            ->orderBy('id')
+            ->get(['id', 'name', 'slug', 'color', 'hierarchy_level']);
+
+        return response()->json([
+            'policy' => $siteSettings->twoFactorPolicy(),
+            'vip_plans' => $vipPlans,
+            'roles' => $roles,
+        ]);
+    }
+
+    public function resetUserTwoFactor(Request $request, int $id): JsonResponse
+    {
+        $target = User::findOrFail($id);
+
+        if (! $target->hasTwoFactorEnabled() && ! filled($target->two_factor_secret)) {
+            return response()->json([
+                'message' => 'Bu kullanıcıda aktif bir 2FA kurulumu bulunmuyor.',
+            ], 422);
+        }
+
+        $target->forceFill([
+            'two_factor_secret' => null,
+            'two_factor_recovery_codes' => null,
+            'two_factor_confirmed_at' => null,
+            'two_factor_last_used_slice' => null,
+        ])->save();
+
+        $this->auditLog->log(
+            actor: $request->user(),
+            action: 'admin.user.two_factor_reset',
+            module: 'users',
+            targetType: User::class,
+            targetId: $target->id,
+            request: $request,
+        );
+
+        return response()->json([
+            'message' => "{$target->name} kullanıcısının 2FA kurulumu sıfırlandı.",
         ]);
     }
 

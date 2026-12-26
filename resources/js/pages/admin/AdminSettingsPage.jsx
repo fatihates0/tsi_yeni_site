@@ -29,6 +29,7 @@ import {
     Home,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import AdminTwoFactorPolicyCard from '../../components/AdminTwoFactorPolicyCard';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -761,6 +762,18 @@ export default function AdminSettingsPage() {
                 >
                     <Share2 className="size-4" />
                     Sosyal Kanallar
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('security')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
+                        activeTab === 'security'
+                            ? 'bg-[#f5c518] text-[#0e1518]'
+                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff] border border-[#2a343c]'
+                    }`}
+                >
+                    <Shield className="size-4" />
+                    Güvenlik &amp; 2FA
                 </button>
             </div>
 
@@ -2044,6 +2057,12 @@ export default function AdminSettingsPage() {
                             </div>
                         </form>
                     </div>
+                </div>
+            )}
+
+            {activeTab === 'security' && (
+                <div className="flex flex-col gap-5">
+                    <AdminTwoFactorPolicyCard />
                 </div>
             )}
         </AdminLayout>

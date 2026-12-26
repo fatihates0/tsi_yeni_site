@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Check, EyeOff, MailCheck } from 'lucide-react';
+import { Check, EyeOff, KeyRound, MailCheck, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -16,6 +16,9 @@ export default function LoginPage() {
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState('');
     const [resetNotice, setResetNotice] = useState(null);
+    const [twoFactorChallenge, setTwoFactorChallenge] = useState(null); // { emailHint }
+    const [twoFactorCode, setTwoFactorCode] = useState('');
+    const [useRecoveryCode, setUseRecoveryCode] = useState(false);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -24,9 +27,15 @@ export default function LoginPage() {
         setSubmitting(true);
         try {
             const res = await api.post('/auth/login', { login, password, remember });
+            if (res?.two_factor_required) {
+                setTwoFactorChallenge({ emailHint: res.email_hint || '' });
+                setTwoFactorCode('');
+                setUseRecoveryCode(false);
+                return;
+            }
             setUser(res.user);
             notify(`Tekrar hoş geldin, ${res.user.name}!`);
-            navigate('/');
+            navigate(res.user?.two_factor_setup_required ? '/profil' : '/');
         } catch (err) {
             if (err?.status === 423 || err?.data?.password_reset_required) {
                 setResetNotice({
@@ -36,6 +45,29 @@ export default function LoginPage() {
                 });
             } else {
                 setError(err.message);
+            }
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleTwoFactorSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        setSubmitting(true);
+        try {
+            const payload = useRecoveryCode
+                ? { recovery_code: twoFactorCode }
+                : { code: twoFactorCode };
+            const res = await api.post('/auth/two-factor-challenge', payload);
+            setUser(res.user);
+            notify(`Tekrar hoş geldin, ${res.user.name}!`);
+            navigate(res.user?.two_factor_setup_required ? '/profil' : '/');
+        } catch (err) {
+            setError(err.message);
+            if (err?.data?.challenge_expired) {
+                setTwoFactorChallenge(null);
+                setTwoFactorCode('');
             }
         } finally {
             setSubmitting(false);
@@ -98,7 +130,88 @@ export default function LoginPage() {
 
             {/* Right: Login Form Container (Figma 24:30) */}
             <div className="flex-1 flex items-center justify-center p-6 lg:px-[80px] py-12">
-                {resetNotice ? (
+                {twoFactorChallenge ? (
+                    <form
+                        onSubmit={handleTwoFactorSubmit}
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-[28px] sm:p-[36px] w-full max-w-[460px] flex flex-col gap-[20px]"
+                    >
+                        <div className="size-12 rounded-[14px] bg-[#f5c518]/15 border border-[#f5c518]/35 flex items-center justify-center">
+                            {useRecoveryCode ? (
+                                <KeyRound className="size-6 text-[#f5c518]" />
+                            ) : (
+                                <ShieldCheck className="size-6 text-[#f5c518]" />
+                            )}
+                        </div>
+
+                        <div className="flex flex-col gap-[6px]">
+                            <h1 className="font-bold text-[#f9f8ff] text-[24px] leading-tight">
+                                İki Faktörlü Doğrulama
+                            </h1>
+                            <p className="text-[#959ca3] text-[13px] leading-relaxed">
+                                {useRecoveryCode
+                                    ? 'Tek kullanımlık yedek kurtarma kodlarınızdan birini girin.'
+                                    : 'Authenticator uygulamanızdaki 6 haneli doğrulama kodunu girin.'}
+                                {twoFactorChallenge.emailHint ? ` (${twoFactorChallenge.emailHint})` : ''}
+                            </p>
+                        </div>
+
+                        {error && (
+                            <div className="bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#fca5a5] text-[13px] px-4 py-2.5 rounded-[12px]">
+                                {error}
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-[6px]">
+                            <label className="font-medium text-[#f9f8ff] text-[12px]">
+                                {useRecoveryCode ? 'Yedek Kurtarma Kodu' : '6 Haneli Doğrulama Kodu'}
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                autoFocus
+                                inputMode={useRecoveryCode ? 'text' : 'numeric'}
+                                autoComplete="one-time-code"
+                                value={twoFactorCode}
+                                onChange={(e) => setTwoFactorCode(e.target.value)}
+                                placeholder={useRecoveryCode ? 'XXXXX-XXXXX' : '000 000'}
+                                className="bg-[#1f2830] border border-[#2a343c] focus:border-[#f5c518] rounded-[12px] px-[16px] py-[13px] text-[#f9f8ff] placeholder-[#959ca3] font-mono text-[16px] tracking-[0.2em] outline-none transition-colors"
+                            />
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={submitting}
+                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 py-[14px] rounded-[14px] font-bold text-[#0e1518] text-[14px] w-full cursor-pointer transition-all"
+                        >
+                            {submitting ? 'Doğrulanıyor...' : 'Doğrula ve Giriş Yap'}
+                        </button>
+
+                        <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setUseRecoveryCode((v) => !v);
+                                    setTwoFactorCode('');
+                                    setError('');
+                                }}
+                                className="font-semibold text-[#f5c518] hover:underline cursor-pointer"
+                            >
+                                {useRecoveryCode ? 'Authenticator Kodu Kullan' : 'Yedek Kurtarma Kodu Kullan'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTwoFactorChallenge(null);
+                                    setTwoFactorCode('');
+                                    setError('');
+                                }}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                            >
+                                Geri Dön
+                            </button>
+                        </div>
+                    </form>
+                ) : resetNotice ? (
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[24px] p-[28px] sm:p-[36px] w-full max-w-[460px] flex flex-col gap-[20px]">
                         <div className="size-12 rounded-[14px] bg-[#f5c518]/15 border border-[#f5c518]/35 flex items-center justify-center">
                             <MailCheck className="size-6 text-[#f5c518]" />

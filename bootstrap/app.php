@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnforceSitePrivacyMiddleware;
 use App\Http\Middleware\EnsureHasPermission;
+use App\Http\Middleware\EnsureTwoFactorEnforced;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureUserIsNotBanned;
 use App\Http\Middleware\VerifyGatewaySignature;
@@ -73,6 +74,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->api(append: [
             EnsureUserIsNotBanned::class,
+            EnsureTwoFactorEnforced::class,
             EnforceSitePrivacyMiddleware::class,
         ]);
         $middleware->alias([

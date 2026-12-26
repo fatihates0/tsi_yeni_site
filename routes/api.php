@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Controllers\Api\SupportController;
+use App\Http\Controllers\Api\TwoFactorController;
 use App\Http\Controllers\Api\UserListController;
 use Illuminate\Support\Facades\Route;
 
@@ -108,6 +109,12 @@ Route::get('/profile/email-change/confirm/{id}/{token}', [SettingsController::cl
 Route::post('/profile/avatar', [SettingsController::class, 'updateAvatar']);
 Route::put('/profile/password', [SettingsController::class, 'updatePassword']);
 Route::put('/profile/preferences', [SettingsController::class, 'updatePreferences']);
+Route::get('/profile/two-factor', [TwoFactorController::class, 'status']);
+Route::post('/profile/two-factor/setup', [TwoFactorController::class, 'setup'])->middleware('throttle:user-writes');
+Route::post('/profile/two-factor/confirm', [TwoFactorController::class, 'confirm'])->middleware('throttle:auth-login');
+Route::post('/profile/two-factor/recovery-codes', [TwoFactorController::class, 'recoveryCodes'])->middleware('throttle:auth-login');
+Route::post('/profile/two-factor/recovery-codes/regenerate', [TwoFactorController::class, 'regenerateRecoveryCodes'])->middleware('throttle:user-writes');
+Route::delete('/profile/two-factor', [TwoFactorController::class, 'destroy'])->middleware('throttle:user-writes');
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
 
@@ -130,6 +137,7 @@ Route::post('/invitations/{id}/revoke', [InvitationController::class, 'revoke'])
 // Auth Endpoints
 Route::get('/auth/registration-policy', [AuthController::class, 'registrationPolicy'])->middleware('throttle:auth-lookup');
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+Route::post('/auth/two-factor-challenge', [AuthController::class, 'twoFactorChallenge'])->middleware('throttle:auth-login');
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
 Route::get('/auth/check-username', [AuthController::class, 'checkUsername'])->middleware('throttle:auth-lookup');
 Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth-password-reset');
@@ -194,6 +202,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');
     Route::post('/users/{id}/unban', [AdminController::class, 'userUnban'])->middleware('permission:users.ban');
+    Route::post('/users/{id}/reset-two-factor', [AdminController::class, 'resetUserTwoFactor'])->whereNumber('id')->middleware('permission:users.edit');
     Route::delete('/users/{id}', [AdminController::class, 'userDestroy'])->middleware('permission:users.delete');
     Route::get('/users/{id}/vip', [AdminVipController::class, 'userVipDetail'])->middleware('permission:vip.view|users.view');
     Route::post('/users/{id}/vip/assign', [AdminVipController::class, 'assignUserVip'])->middleware('permission:vip.users.assign');
@@ -260,6 +269,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus'])->middleware('permission:media.imdb.sync');
 
     Route::get('/system/status', [AdminController::class, 'systemStatus'])->middleware('permission:settings.view');
+    Route::get('/system/two-factor-meta', [AdminController::class, 'twoFactorMeta'])->middleware('permission:settings.view|settings.edit');
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');
     Route::get('/system/export', [AdminController::class, 'systemExport'])->middleware('permission:settings.system_tools');
     Route::post('/system/import', [AdminController::class, 'systemImport'])->middleware('permission:settings.system_tools');

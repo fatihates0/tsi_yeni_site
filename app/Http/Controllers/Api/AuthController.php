@@ -10,6 +10,8 @@ use App\Services\AuditLogService;
 use App\Services\Invitation\InvitationRegistrationService;
 use App\Services\Invitation\InvitationSettingsService;
 use App\Services\Invitation\InvitationValidationService;
+use App\Services\TwoFactor\TotpService;
+use App\Services\TwoFactor\TwoFactorPolicyService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +27,7 @@ class AuthController extends Controller
     public function __construct(
         private readonly AuditLogService $auditLog,
     ) {}
+
     public function login(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -193,6 +196,35 @@ class AuthController extends Controller
             ], 403);
         }
 
+        if ($user && $user->hasTwoFactorEnabled()) {
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            $request->session()->put([
+                'two_factor_challenge_user_id' => $user->id,
+                'two_factor_challenge_remember' => $remember,
+                'two_factor_challenge_expires_at' => now()->addMinutes(10)->timestamp,
+            ]);
+
+            $this->auditLog->log(
+                actor: $user,
+                action: 'user.auth.two_factor_challenged',
+                module: 'auth',
+                targetType: User::class,
+                targetId: $user->id,
+                metadata: ['login_field' => $field],
+                request: $request,
+            );
+
+            return response()->json([
+                'message' => 'İki faktörlü doğrulama kodu gerekli.',
+                'two_factor_required' => true,
+                'email_hint' => $this->maskEmail((string) $user->email),
+                'csrf_token' => csrf_token(),
+            ]);
+        }
+
         if ($user && $user->role === 'admin') {
             $user->forceFill(['last_admin_login_at' => now()])->saveQuietly();
         }
@@ -213,6 +245,140 @@ class AuthController extends Controller
                 request: $request,
             );
         }
+
+        return response()->json([
+            'message' => 'Giriş başarılı.',
+            'user' => $this->serializeAuthUser($user),
+            'csrf_token' => csrf_token(),
+        ]);
+    }
+
+    public function twoFactorChallenge(Request $request, TotpService $totp): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['nullable', 'string', 'max:16'],
+            'recovery_code' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $code = trim((string) ($validated['code'] ?? ''));
+        $recoveryCode = trim((string) ($validated['recovery_code'] ?? ''));
+
+        if ($code === '' && $recoveryCode === '') {
+            return response()->json([
+                'message' => 'Doğrulama kodu veya yedek kurtarma kodu girin.',
+            ], 422);
+        }
+
+        $userId = $request->session()->get('two_factor_challenge_user_id');
+        $remember = (bool) $request->session()->get('two_factor_challenge_remember', false);
+        $expiresAt = (int) $request->session()->get('two_factor_challenge_expires_at', 0);
+
+        if (! $userId || $expiresAt < now()->timestamp) {
+            $request->session()->forget([
+                'two_factor_challenge_user_id',
+                'two_factor_challenge_remember',
+                'two_factor_challenge_expires_at',
+            ]);
+
+            return response()->json([
+                'message' => 'Doğrulama oturumunun süresi doldu. Lütfen tekrar giriş yapın.',
+                'challenge_expired' => true,
+            ], 422);
+        }
+
+        $user = User::find($userId);
+        if (! $user || ! $user->hasTwoFactorEnabled()) {
+            $request->session()->forget([
+                'two_factor_challenge_user_id',
+                'two_factor_challenge_remember',
+                'two_factor_challenge_expires_at',
+            ]);
+
+            return response()->json([
+                'message' => 'Geçersiz doğrulama oturumu. Lütfen tekrar giriş yapın.',
+                'challenge_expired' => true,
+            ], 422);
+        }
+
+        if ($user->isBanned()) {
+            $request->session()->forget([
+                'two_factor_challenge_user_id',
+                'two_factor_challenge_remember',
+                'two_factor_challenge_expires_at',
+            ]);
+
+            return response()->json(['message' => $user->banMessage(), 'banned' => true], 403);
+        }
+
+        $method = 'totp';
+        if ($code !== '') {
+            $matchedSlice = $totp->verifyCode(
+                (string) $user->two_factor_secret,
+                $code,
+                $user->two_factor_last_used_slice,
+            );
+
+            if ($matchedSlice === null) {
+                $this->auditLog->log(
+                    actor: $user,
+                    action: 'user.auth.two_factor_failed',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $user->id,
+                    metadata: ['method' => 'totp'],
+                    request: $request,
+                );
+
+                return response()->json([
+                    'message' => 'Doğrulama kodu hatalı veya süresi dolmuş.',
+                ], 422);
+            }
+
+            $user->forceFill(['two_factor_last_used_slice' => $matchedSlice])->saveQuietly();
+        } else {
+            $method = 'recovery_code';
+            if (! $totp->verifyAndConsumeRecoveryCode($user, $recoveryCode)) {
+                $this->auditLog->log(
+                    actor: $user,
+                    action: 'user.auth.two_factor_failed',
+                    module: 'auth',
+                    targetType: User::class,
+                    targetId: $user->id,
+                    metadata: ['method' => 'recovery_code'],
+                    request: $request,
+                );
+
+                return response()->json([
+                    'message' => 'Yedek kurtarma kodu geçersiz.',
+                ], 422);
+            }
+        }
+
+        $request->session()->forget([
+            'two_factor_challenge_user_id',
+            'two_factor_challenge_remember',
+            'two_factor_challenge_expires_at',
+        ]);
+
+        Auth::login($user, $remember);
+        $request->session()->regenerate();
+
+        if ($user->role === 'admin') {
+            $user->forceFill(['last_admin_login_at' => now()])->saveQuietly();
+        }
+
+        $this->auditLog->log(
+            actor: $user,
+            action: 'user.auth.login',
+            module: 'auth',
+            targetType: User::class,
+            targetId: $user->id,
+            metadata: [
+                'two_factor_method' => $method,
+                'remember' => $remember,
+            ],
+            request: $request,
+        );
 
         return response()->json([
             'message' => 'Giriş başarılı.',
@@ -587,7 +753,7 @@ class AuthController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    private function serializeAuthUser(?User $user): ?array
+    public function serializeAuthUser(?User $user): ?array
     {
         if (! $user) {
             return null;
@@ -611,6 +777,10 @@ class AuthController extends Controller
             'color' => $role->color,
         ])->values()->all();
         $data['permissions'] = $user->resolvedPermissions();
+        $policy = app(TwoFactorPolicyService::class);
+        $data['two_factor_enabled'] = $user->hasTwoFactorEnabled();
+        $data['two_factor_required_by_policy'] = $policy->isRequiredForUser($user);
+        $data['two_factor_setup_required'] = $policy->requiresSetupForUser($user);
 
         return $data;
     }
