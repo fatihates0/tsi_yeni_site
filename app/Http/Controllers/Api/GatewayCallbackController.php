@@ -15,6 +15,7 @@ use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\GatewayClientService;
 use App\Services\GatewayTelemetryService;
+use App\Services\SiteSettingsService;
 use App\Services\TrackTaxonomyMatcher;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -589,7 +590,8 @@ class GatewayCallbackController extends Controller
 
             if ($status === 'completed') {
                 $completedAt = now();
-                $expiresAt = $completedAt->copy()->addDays(3);
+                $retentionDays = (int) (app(SiteSettingsService::class)->torrentSettings()['retention_days'] ?? 3);
+                $expiresAt = $completedAt->copy()->addDays($retentionDays);
 
                 $cache->update([
                     'status' => 'completed',

@@ -28,13 +28,18 @@ class TorrentioService
             throw new RuntimeException('Geçerli bir IMDb ID bulunamadı.');
         }
 
+        $settings = app(SiteSettingsService::class)->torrentSettings();
+        $cacheHours = (int) ($settings['search_cache_hours'] ?? 6);
+        $allowedExts = $settings['allowed_video_extensions'] ?? self::VIDEO_EXTENSIONS;
+        $configuredBaseUrl = (string) ($settings['torrentio_base_url'] ?? config('services.torrentio.base_url', 'https://torrentio.strem.fun'));
+
         $isSeries = $type === 'series' && $season !== null && $season > 0 && $episode !== null && $episode > 0;
         $cacheKey = $isSeries
             ? "torrentio:series:{$imdbId}:{$season}:{$episode}"
             : "torrentio:movie:{$imdbId}";
 
-        $streams = Cache::remember($cacheKey, now()->addHours(6), function () use ($imdbId, $isSeries, $season, $episode): array {
-            $baseUrl = rtrim((string) config('services.torrentio.base_url', 'https://torrentio.strem.fun'), '/');
+        $streams = Cache::remember($cacheKey, now()->addHours($cacheHours), function () use ($imdbId, $isSeries, $season, $episode, $configuredBaseUrl): array {
+            $baseUrl = rtrim($configuredBaseUrl, '/');
             $endpoint = $isSeries
                 ? "{$baseUrl}/stream/series/{$imdbId}:{$season}:{$episode}.json"
                 : "{$baseUrl}/stream/movie/{$imdbId}.json";
@@ -81,12 +86,15 @@ class TorrentioService
             $firstLine = trim(strtok($rawTitle, "\n") ?: $rawName);
             $displayTitle = $filename !== '' ? $filename : $firstLine;
 
-            if (! $this->looksLikeVideo($displayTitle)) {
+            if (! $this->looksLikeVideo($displayTitle, $allowedExts)) {
                 continue;
             }
 
             $sizeBytes = $this->parseSizeBytes($rawTitle);
             $seeders = $this->parseSeeders($rawTitle);
+            if ($seeders < 1) {
+                continue;
+            }
             $quality = $this->detectQuality($rawName.' '.$displayTitle);
 
             $results[] = [
@@ -113,11 +121,11 @@ class TorrentioService
         return $results;
     }
 
-    private function looksLikeVideo(string $name): bool
+    private function looksLikeVideo(string $name, array $allowedExts = self::VIDEO_EXTENSIONS): bool
     {
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if ($ext !== '') {
-            return in_array($ext, self::VIDEO_EXTENSIONS, true);
+            return in_array($ext, $allowedExts, true);
         }
 
         // If no extension in title, exclude obvious archive/executable tokens.

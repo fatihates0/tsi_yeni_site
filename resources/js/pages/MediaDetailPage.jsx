@@ -8,6 +8,7 @@ import MediaListPickerModal from '../components/MediaListPickerModal';
 import TorrentSearchModal from '../components/TorrentSearchModal';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
+import { useMediaCache } from '../context/MediaCacheContext';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { applySeoMeta, formatSeoTitle } from '../lib/seo';
@@ -18,6 +19,7 @@ export default function MediaDetailPage() {
     const { slug } = useParams();
     const navigate = useNavigate();
     const { user, authLoading, notify, refreshRecentDownloads } = useApp();
+    const { torrentEnabled = true } = useMediaCache() || {};
     const { toggleTrack, toggleSeason, isTrackInList, isSeasonInList } = useDownloadList();
 
     const [media, setMedia] = useState(null);
@@ -928,7 +930,7 @@ export default function MediaDetailPage() {
                                                             )}
                                                         </button>
                                                     )}
-                                                    {user && media.imdb_id && (
+                                                    {user && torrentEnabled && media.imdb_id && (
                                                         <button
                                                             type="button"
                                                             onClick={() => setTorrentSearchTrack(track)}

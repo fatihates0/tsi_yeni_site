@@ -206,6 +206,14 @@ class SiteSettingsService
                 : self::VISIBILITY_PUBLIC;
         }
 
+        if (array_key_exists('torrent_settings', $changes) && is_array($changes['torrent_settings']) && array_key_exists('enabled', $changes['torrent_settings'])) {
+            $changes['torrent_enabled'] = (bool) $changes['torrent_settings']['enabled'];
+        } elseif (array_key_exists('torrent_enabled', $changes)) {
+            $ts = is_array($current['torrent_settings'] ?? null) ? $current['torrent_settings'] : [];
+            $ts['enabled'] = (bool) $changes['torrent_enabled'];
+            $changes['torrent_settings'] = $ts;
+        }
+
         $merged = array_merge($current, $changes);
         $next = $this->normalizeSettings($merged);
 
@@ -243,6 +251,26 @@ class SiteSettingsService
     public function isHomeOnly(): bool
     {
         return $this->visibilityMode() === self::VISIBILITY_HOME_ONLY;
+    }
+
+    public function isTorrentEnabled(): bool
+    {
+        return (bool) ($this->get()['torrent_settings']['enabled'] ?? $this->get()['torrent_enabled'] ?? true);
+    }
+
+    /**
+     * @return array{
+     *     enabled: bool,
+     *     torrentio_base_url: string,
+     *     search_cache_hours: int,
+     *     retention_days: int,
+     *     max_concurrent_per_user: int,
+     *     allowed_video_extensions: list<string>
+     * }
+     */
+    public function torrentSettings(): array
+    {
+        return $this->get()['torrent_settings'];
     }
 
     public function siteLogo(): ?string
@@ -558,11 +586,15 @@ class SiteSettingsService
 
         $visibilityMode = $this->normalizeVisibilityMode($raw);
 
+        $torrentSettings = $this->normalizeTorrentSettings($raw);
+
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
             'site_visibility_mode' => $visibilityMode,
             'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
+            'torrent_enabled' => $torrentSettings['enabled'],
+            'torrent_settings' => $torrentSettings,
             'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),
             'site_favicon' => $this->normalizeSiteLogo($raw['site_favicon'] ?? null),
             'site_logo_height' => $logoHeight,
@@ -573,6 +605,61 @@ class SiteSettingsService
             'seo_settings' => $this->normalizeSeoSettings($raw['seo_settings'] ?? null),
             'social_channels' => $this->normalizeSocialChannels($raw['social_channels'] ?? null),
             'two_factor_policy' => $this->normalizeTwoFactorPolicy($raw['two_factor_policy'] ?? null),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     enabled: bool,
+     *     torrentio_base_url: string,
+     *     search_cache_hours: int,
+     *     retention_days: int,
+     *     max_concurrent_per_user: int,
+     *     allowed_video_extensions: list<string>
+     * }
+     */
+    private function normalizeTorrentSettings(array $raw): array
+    {
+        $ts = is_array($raw['torrent_settings'] ?? null) ? $raw['torrent_settings'] : [];
+        $enabled = array_key_exists('enabled', $ts)
+            ? (bool) $ts['enabled']
+            : (array_key_exists('torrent_enabled', $raw) ? (bool) $raw['torrent_enabled'] : true);
+
+        $baseUrl = trim((string) ($ts['torrentio_base_url'] ?? 'https://torrentio.strem.fun'));
+        if ($baseUrl === '' || ! filter_var($baseUrl, FILTER_VALIDATE_URL)) {
+            $baseUrl = 'https://torrentio.strem.fun';
+        }
+        $baseUrl = rtrim($baseUrl, '/');
+
+        $cacheHours = (int) ($ts['search_cache_hours'] ?? 6);
+        if ($cacheHours < 1 || $cacheHours > 168) {
+            $cacheHours = 6;
+        }
+
+        $retentionDays = (int) ($ts['retention_days'] ?? 3);
+        if ($retentionDays < 1 || $retentionDays > 30) {
+            $retentionDays = 3;
+        }
+
+        $maxConcurrent = (int) ($ts['max_concurrent_per_user'] ?? 2);
+        if ($maxConcurrent < 0 || $maxConcurrent > 50) {
+            $maxConcurrent = 2;
+        }
+
+        $defaultExts = ['mkv', 'mp4', 'avi', 'mov', 'm4v', 'wmv', 'ts', 'm2ts', 'webm', 'flv'];
+        $rawExts = $ts['allowed_video_extensions'] ?? $defaultExts;
+        $exts = $this->normalizeExtensions(is_array($rawExts) ? $rawExts : $defaultExts);
+        if ($exts === []) {
+            $exts = $defaultExts;
+        }
+
+        return [
+            'enabled' => $enabled,
+            'torrentio_base_url' => $baseUrl,
+            'search_cache_hours' => $cacheHours,
+            'retention_days' => $retentionDays,
+            'max_concurrent_per_user' => $maxConcurrent,
+            'allowed_video_extensions' => $exts,
         ];
     }
 

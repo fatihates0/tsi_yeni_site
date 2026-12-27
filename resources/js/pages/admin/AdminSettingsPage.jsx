@@ -27,6 +27,7 @@ import {
     Image as ImageIcon,
     Shield,
     Home,
+    HardDrive,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import AdminTwoFactorPolicyCard from '../../components/AdminTwoFactorPolicyCard';
@@ -141,6 +142,16 @@ export default function AdminSettingsPage() {
     // Site Settings state
     const [carouselVersion, setCarouselVersion] = useState('v1');
     const [savingCarousel, setSavingCarousel] = useState(false);
+    const [torrentEnabled, setTorrentEnabled] = useState(true);
+    const [savingTorrentEnabled, setSavingTorrentEnabled] = useState(false);
+    const [torrentForm, setTorrentForm] = useState({
+        torrentio_base_url: 'https://torrentio.strem.fun',
+        search_cache_hours: '6',
+        retention_days: '3',
+        max_concurrent_per_user: '2',
+        allowed_video_extensions: 'mkv, mp4, avi, mov, m4v, wmv, ts, m2ts, webm, flv',
+    });
+    const [savingTorrentForm, setSavingTorrentForm] = useState(false);
     const [homeItemsLimit, setHomeItemsLimit] = useState('16');
     const [savingHomeLimit, setSavingHomeLimit] = useState(false);
     const [extensionGroups, setExtensionGroups] = useState(DEFAULT_AUDIO_EXTENSION_GROUPS);
@@ -195,6 +206,22 @@ export default function AdminSettingsPage() {
                 const data = res.data || {};
                 if (data.carousel_version === 'v2' || data.carousel_version === 'v1') {
                     setCarouselVersion(data.carousel_version);
+                }
+                if (typeof data.torrent_enabled === 'boolean') {
+                    setTorrentEnabled(data.torrent_enabled);
+                }
+                if (data.torrent_settings && typeof data.torrent_settings === 'object') {
+                    const ts = data.torrent_settings;
+                    if (typeof ts.enabled === 'boolean') setTorrentEnabled(ts.enabled);
+                    setTorrentForm({
+                        torrentio_base_url: ts.torrentio_base_url || 'https://torrentio.strem.fun',
+                        search_cache_hours: String(ts.search_cache_hours ?? 6),
+                        retention_days: String(ts.retention_days ?? 3),
+                        max_concurrent_per_user: String(ts.max_concurrent_per_user ?? 2),
+                        allowed_video_extensions: Array.isArray(ts.allowed_video_extensions)
+                            ? ts.allowed_video_extensions.join(', ')
+                            : 'mkv, mp4, avi, mov, m4v, wmv, ts, m2ts, webm, flv',
+                    });
                 }
                 if (Number.isInteger(data.home_items_limit)) {
                     setHomeItemsLimit(String(data.home_items_limit));
@@ -557,6 +584,62 @@ export default function AdminSettingsPage() {
         }
     };
 
+    const handleToggleTorrent = async (nextVal) => {
+        if (!canEditSettings || savingTorrentEnabled || nextVal === torrentEnabled) return;
+        setSavingTorrentEnabled(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', { torrent_enabled: nextVal });
+            const saved = typeof res.data?.torrent_enabled === 'boolean' ? res.data.torrent_enabled : nextVal;
+            setTorrentEnabled(saved);
+            notify(saved ? 'Gateway torrent sistemi aktifleştirildi.' : 'Gateway torrent sistemi devre dışı bırakıldı.');
+        } catch (err) {
+            notify(err.message || 'Torrent ayarı kaydedilemedi.', 'error');
+        } finally {
+            setSavingTorrentEnabled(false);
+        }
+    };
+
+    const handleSaveTorrentSettings = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingTorrentForm) return;
+        setSavingTorrentForm(true);
+        try {
+            const exts = torrentForm.allowed_video_extensions
+                .split(/[\s,;]+/)
+                .map((s) => s.trim().replace(/^\./, '').toLowerCase())
+                .filter(Boolean);
+
+            const res = await api.put('/admin/system/site-settings', {
+                torrent_settings: {
+                    enabled: torrentEnabled,
+                    torrentio_base_url: torrentForm.torrentio_base_url.trim(),
+                    search_cache_hours: Number(torrentForm.search_cache_hours) || 6,
+                    retention_days: Number(torrentForm.retention_days) || 3,
+                    max_concurrent_per_user: Math.max(0, Number(torrentForm.max_concurrent_per_user) || 0),
+                    allowed_video_extensions: exts,
+                },
+            });
+            const saved = res.data?.torrent_settings;
+            if (saved) {
+                setTorrentEnabled(Boolean(saved.enabled));
+                setTorrentForm({
+                    torrentio_base_url: saved.torrentio_base_url || 'https://torrentio.strem.fun',
+                    search_cache_hours: String(saved.search_cache_hours ?? 6),
+                    retention_days: String(saved.retention_days ?? 3),
+                    max_concurrent_per_user: String(saved.max_concurrent_per_user ?? 2),
+                    allowed_video_extensions: Array.isArray(saved.allowed_video_extensions)
+                        ? saved.allowed_video_extensions.join(', ')
+                        : torrentForm.allowed_video_extensions,
+                });
+            }
+            notify('Genel torrent ayarları kaydedildi.');
+        } catch (err) {
+            notify(err.message || 'Torrent ayarları kaydedilemedi.', 'error');
+        } finally {
+            setSavingTorrentForm(false);
+        }
+    };
+
     const handleSeoFieldChange = (field, value) => {
         setSeoSettings((prev) => ({
             ...prev,
@@ -774,6 +857,18 @@ export default function AdminSettingsPage() {
                 >
                     <Shield className="size-4" />
                     Güvenlik &amp; 2FA
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setActiveTab('torrents')}
+                    className={`flex items-center gap-2 px-4 py-2 rounded-[12px] text-[13.5px] font-semibold transition-all cursor-pointer ${
+                        activeTab === 'torrents'
+                            ? 'bg-[#f5c518] text-[#0e1518]'
+                            : 'bg-[#161e24] text-[#959ca3] hover:text-[#f9f8ff] border border-[#2a343c]'
+                    }`}
+                >
+                    <HardDrive className="size-4" />
+                    Torrentler
                 </button>
             </div>
 
@@ -2063,6 +2158,156 @@ export default function AdminSettingsPage() {
             {activeTab === 'security' && (
                 <div className="flex flex-col gap-5">
                     <AdminTwoFactorPolicyCard />
+                </div>
+            )}
+
+            {activeTab === 'torrents' && (
+                <div className="flex flex-col gap-5">
+                    {/* Gateway Torrent Sistemi Durumu */}
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                            <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                <HardDrive className="size-4 text-[#f5c518]" />
+                                Gateway Torrent Sistemi
+                            </h2>
+                            <p className="text-[12.5px] text-[#959ca3] mt-1">
+                                Kapatıldığında kullanıcılar içerik sayfalarında &quot;Torrent Bul&quot; ve &quot;Aktif Torrentlerim&quot; özelliklerini kullanamaz.
+                            </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                type="button"
+                                disabled={!canEditSettings || savingTorrentEnabled}
+                                onClick={() => handleToggleTorrent(true)}
+                                className={`px-3.5 py-2 rounded-[10px] text-[12px] font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                                    torrentEnabled
+                                        ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-300'
+                                        : 'bg-[#0e1518] border-[#2a343c] text-[#959ca3] hover:text-white'
+                                }`}
+                            >
+                                Açık
+                            </button>
+                            <button
+                                type="button"
+                                disabled={!canEditSettings || savingTorrentEnabled}
+                                onClick={() => handleToggleTorrent(false)}
+                                className={`px-3.5 py-2 rounded-[10px] text-[12px] font-bold border transition-all cursor-pointer disabled:opacity-50 ${
+                                    !torrentEnabled
+                                        ? 'bg-rose-500/15 border-rose-500/60 text-rose-300'
+                                        : 'bg-[#0e1518] border-[#2a343c] text-[#959ca3] hover:text-white'
+                                }`}
+                            >
+                                Kapalı
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Genel Torrent Parametreleri */}
+                    <form
+                        onSubmit={handleSaveTorrentSettings}
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4"
+                    >
+                        <div>
+                            <h2 className="font-bold text-[16px] text-[#f9f8ff]">Genel Torrent Ayarları</h2>
+                            <p className="text-[12.5px] text-[#959ca3] mt-1">
+                                VIP paket limitlerinden bağımsız olarak tüm sistem için geçerli indexer, önbellek, saklama süresi ve video uzantı kuralları.
+                            </p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-medium text-[#d6dce2]">
+                                    Torrentio / Indexer API Adresi
+                                </label>
+                                <input
+                                    type="url"
+                                    required
+                                    disabled={!canEditSettings}
+                                    value={torrentForm.torrentio_base_url}
+                                    onChange={(e) => setTorrentForm((p) => ({ ...p, torrentio_base_url: e.target.value }))}
+                                    placeholder="https://torrentio.strem.fun"
+                                    className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none"
+                                />
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-medium text-[#d6dce2]">
+                                    Arama Önbellek Süresi (Saat)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={168}
+                                    required
+                                    disabled={!canEditSettings}
+                                    value={torrentForm.search_cache_hours}
+                                    onChange={(e) => setTorrentForm((p) => ({ ...p, search_cache_hours: e.target.value }))}
+                                    className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none"
+                                />
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-medium text-[#d6dce2]">
+                                    Gateway Saklama Süresi / TTL (Gün)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={30}
+                                    required
+                                    disabled={!canEditSettings}
+                                    value={torrentForm.retention_days}
+                                    onChange={(e) => setTorrentForm((p) => ({ ...p, retention_days: e.target.value }))}
+                                    className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none"
+                                />
+                                <span className="text-[11px] text-[#959ca3]">
+                                    Kullanıcı bu süre içinde indirmezse dosya Gateway depolama havuzundan silinir.
+                                </span>
+                            </div>
+
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12.5px] font-medium text-[#d6dce2]">
+                                    Kullanıcı Başına Eşzamanlı Aktif Torrent (0 = Sınırsız)
+                                </label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={50}
+                                    required
+                                    disabled={!canEditSettings}
+                                    value={torrentForm.max_concurrent_per_user}
+                                    onChange={(e) => setTorrentForm((p) => ({ ...p, max_concurrent_per_user: e.target.value }))}
+                                    className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-[12.5px] font-medium text-[#d6dce2]">
+                                İzin Verilen Video Uzantıları (virgülle ayırın)
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                disabled={!canEditSettings}
+                                value={torrentForm.allowed_video_extensions}
+                                onChange={(e) => setTorrentForm((p) => ({ ...p, allowed_video_extensions: e.target.value }))}
+                                placeholder="mkv, mp4, avi, mov, m4v, wmv, ts, m2ts, webm, flv"
+                                className="bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-[10px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none"
+                            />
+                        </div>
+
+                        <div className="flex justify-end pt-1">
+                            <button
+                                type="submit"
+                                disabled={!canEditSettings || savingTorrentForm}
+                                className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold px-4 py-2 rounded-[10px] text-[13px] inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                                {savingTorrentForm ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                                Torrent Ayarlarını Kaydet
+                            </button>
+                        </div>
+                    </form>
                 </div>
             )}
         </AdminLayout>

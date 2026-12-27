@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { useMediaCache } from '../context/MediaCacheContext';
 
 function formatBytes(bytes) {
     if (!bytes || bytes <= 0) return '—';
@@ -53,6 +54,7 @@ const STATUS_BADGE = {
 
 export default function MyTorrentsPage() {
     const { user, notify } = useApp();
+    const { torrentEnabled = true } = useMediaCache() || {};
     const navigate = useNavigate();
 
     const [torrents, setTorrents] = useState([]);
@@ -61,7 +63,10 @@ export default function MyTorrentsPage() {
     const [busyId, setBusyId] = useState(null);
 
     const fetchTorrents = useCallback(async (silent = false) => {
-        if (!user) return;
+        if (!user || !torrentEnabled) {
+            setLoading(false);
+            return;
+        }
         if (!silent) setLoading(true);
         try {
             const res = await api.get('/torrents/my');
@@ -72,7 +77,7 @@ export default function MyTorrentsPage() {
         } finally {
             if (!silent) setLoading(false);
         }
-    }, [user, notify]);
+    }, [user, torrentEnabled, notify]);
 
     useEffect(() => {
         fetchTorrents(false);
@@ -148,6 +153,14 @@ export default function MyTorrentsPage() {
             setBusyId(null);
         }
     };
+
+    if (!torrentEnabled) {
+        return (
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-2xl p-8 text-center">
+                <p className="text-[#959ca3] text-sm">Torrent özelliği şu anda yönetici tarafından devre dışı bırakılmıştır.</p>
+            </div>
+        );
+    }
 
     if (!user) {
         return (

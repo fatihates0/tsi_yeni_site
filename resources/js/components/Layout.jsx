@@ -62,7 +62,7 @@ const NAV_SECTIONS = [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
             { to: '/lists', label: 'Listelerim', icon: ListChecks },
             { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
-            { to: '/my-torrents', label: 'Aktif Torrentlerim', icon: Download },
+            { to: '/my-torrents', label: 'Aktif Torrentlerim', icon: Download, requiresTorrent: true },
         ],
     },
     {
@@ -119,7 +119,7 @@ export default function Layout({ children }) {
         checkout: checkoutDownloadList,
     } = useDownloadList();
     const { isAdmin } = usePermission();
-    const { socialChannels = [] } = useMediaCache() || {};
+    const { socialChannels = [], torrentEnabled = true } = useMediaCache() || {};
     const {
         blockTopNotices,
         fixedBottomNotices,
@@ -424,6 +424,7 @@ export default function Layout({ children }) {
                         if (isHomeOnlyGuest && item.to !== '/') {
                             return false;
                         }
+                        if (item.requiresTorrent && !torrentEnabled) return false;
                         return !item.requiresAuth || user;
                     });
                     if (visibleItems.length === 0) return null;

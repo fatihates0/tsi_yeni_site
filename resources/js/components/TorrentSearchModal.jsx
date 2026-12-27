@@ -53,18 +53,23 @@ export default function TorrentSearchModal({ track, media, onClose }) {
         };
     }, [track]);
 
+    const nonZeroResults = useMemo(
+        () => results.filter((item) => (item.seeders || 0) >= 1),
+        [results]
+    );
+
     const availableQualities = useMemo(() => {
-        const set = new Set(results.map((r) => r.quality).filter(Boolean));
+        const set = new Set(nonZeroResults.map((r) => r.quality).filter(Boolean));
         return Array.from(set).sort((a, b) => {
             const ia = QUALITY_ORDER.indexOf(a);
             const ib = QUALITY_ORDER.indexOf(b);
             return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
         });
-    }, [results]);
+    }, [nonZeroResults]);
 
     const filteredResults = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
-        return results
+        return nonZeroResults
             .filter((item) => {
                 if (selectedQuality !== 'all' && item.quality !== selectedQuality) {
                     return false;
@@ -80,7 +85,7 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                 if (sa !== sb) return sa - sb;
                 return (b.seeders || 0) - (a.seeders || 0);
             });
-    }, [results, searchQuery, selectedQuality]);
+    }, [nonZeroResults, searchQuery, selectedQuality]);
 
     if (!track) return null;
 
@@ -166,7 +171,7 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                                             : 'bg-[#2a343c] text-[#d6dce2] hover:bg-[#35424c]'
                                     }`}
                                 >
-                                    Tümü ({results.length})
+                                    Tümü ({nonZeroResults.length})
                                 </button>
                                 {availableQualities.map((q) => (
                                     <button

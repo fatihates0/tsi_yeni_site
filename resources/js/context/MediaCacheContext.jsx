@@ -14,6 +14,7 @@ export function MediaCacheProvider({ children }) {
     const [carouselVersion, setCarouselVersion] = useState('v1');
     const [homeItemsLimit, setHomeItemsLimit] = useState(16);
     const [socialChannels, setSocialChannels] = useState([]);
+    const [torrentEnabled, setTorrentEnabled] = useState(true);
     const [homeItems, setHomeItems] = useState([]);
     const [catalogs, setCatalogs] = useState({
         movie: [],
@@ -79,6 +80,9 @@ export function MediaCacheProvider({ children }) {
                     }
                     if (Array.isArray(res.data?.social_channels)) {
                         setSocialChannels(res.data.social_channels);
+                    }
+                    if (typeof res.data?.torrent_enabled === 'boolean') {
+                        setTorrentEnabled(res.data.torrent_enabled);
                     }
                     const parsedLimit = Number(res.data?.home_items_limit);
                     return parsedLimit >= 1 && parsedLimit <= 100 ? parsedLimit : 16;
@@ -207,6 +211,7 @@ export function MediaCacheProvider({ children }) {
                 carouselVersion,
                 homeItemsLimit,
                 socialChannels,
+                torrentEnabled,
                 homeItems,
                 catalogs,
                 trackFilters,

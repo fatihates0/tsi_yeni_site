@@ -9,6 +9,7 @@ use App\Models\TorrentDownload;
 use App\Services\GatewayClientService;
 use App\Services\GatewaySelectorService;
 use App\Services\GatewayTokenService;
+use App\Services\SiteSettingsService;
 use App\Services\TorrentioService;
 use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
@@ -22,6 +23,7 @@ class TorrentController extends Controller
 {
     public function search(Request $request, TorrentioService $torrentio, VipAccessService $vip): JsonResponse
     {
+        $this->ensureTorrentEnabled();
         $user = $request->user();
         abort_unless($user, 401, 'Torrent aramak için giriş yapın.');
 
@@ -91,6 +93,7 @@ class TorrentController extends Controller
         GatewaySelectorService $selector,
         GatewayClientService $client,
     ): JsonResponse {
+        $this->ensureTorrentEnabled();
         $user = $request->user();
         abort_unless($user, 401, 'Torrent indirmek için giriş yapın.');
 
@@ -112,6 +115,20 @@ class TorrentController extends Controller
         if ($deny = $vip->checkCanDownloadTorrent($user, $sizeBytes, $request->ip())) {
             return response()->json(['message' => $deny], 403);
         }
+
+        $torrentSettings = app(SiteSettingsService::class)->torrentSettings();
+        $maxConcurrent = (int) ($torrentSettings['max_concurrent_per_user'] ?? 0);
+        if ($user->role !== 'admin' && $maxConcurrent > 0) {
+            $activeCount = TorrentDownload::where('user_id', $user->id)
+                ->whereIn('status', ['queued', 'downloading'])
+                ->count();
+            if ($activeCount >= $maxConcurrent) {
+                return response()->json([
+                    'message' => "Aynı anda en fazla {$maxConcurrent} aktif torrent indirebilirsiniz.",
+                ], 429);
+            }
+        }
+        $retentionDays = (int) ($torrentSettings['retention_days'] ?? 3);
 
         // Return existing active/non-expired user request for the same torrent if present.
         $existingUserDl = TorrentDownload::with('cache')
@@ -151,6 +168,7 @@ class TorrentController extends Controller
             $validated,
             $sizeBytes,
             $vip,
+            $retentionDays,
             &$shouldDispatchGateway
         ): TorrentDownload {
             $cache = TorrentCache::where('gateway_server_id', $gateway->id)
@@ -195,7 +213,7 @@ class TorrentController extends Controller
                 'quality' => $validated['quality'] ?? null,
                 'status' => $isCompleted ? 'completed' : $cache->status,
                 'usage_counted' => $isCompleted,
-                'expires_at' => $isCompleted ? now()->addDays(3) : null,
+                'expires_at' => $isCompleted ? now()->addDays($retentionDays) : null,
             ]);
 
             if ($isCompleted) {
@@ -234,6 +252,7 @@ class TorrentController extends Controller
 
     public function myTorrents(Request $request, VipAccessService $vip): JsonResponse
     {
+        $this->ensureTorrentEnabled();
         $user = $request->user();
         abort_unless($user, 401, 'Giriş yapmalısınız.');
 
@@ -262,6 +281,7 @@ class TorrentController extends Controller
         GatewayTokenService $tokens,
         VipAccessService $vip,
     ): JsonResponse {
+        $this->ensureTorrentEnabled();
         $user = $request->user();
         abort_unless($user, 401, 'Giriş yapmalısınız.');
 
@@ -314,6 +334,7 @@ class TorrentController extends Controller
         string $uuid,
         GatewayTokenService $tokens,
     ) {
+        $this->ensureTorrentEnabled();
         $user = $request->user();
         abort_unless($user, 401, 'Giriş yapmalısınız.');
 
@@ -415,6 +436,15 @@ class TorrentController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    private function ensureTorrentEnabled(): void
+    {
+        abort_unless(
+            app(SiteSettingsService::class)->isTorrentEnabled(),
+            403,
+            'Torrent özelliği şu anda yönetici tarafından devre dışı bırakılmıştır.'
+        );
     }
 
     /**
