@@ -114,6 +114,7 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                 imdb_id: media?.imdb_id,
             });
             setRequestedSuccess(true);
+            window.dispatchEvent(new Event('tsi:torrents-changed'));
             notify(
                 res.deduplicated
                     ? 'Bu dosya zaten önbellekte/kuyrukta; Aktif Torrentlerim listene eklendi.'

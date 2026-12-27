@@ -84,6 +84,7 @@ Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'downl
 
 Route::get('/torrents/search', [TorrentController::class, 'search']);
 Route::post('/torrents/request', [TorrentController::class, 'requestDownload'])->middleware('throttle:user-writes');
+Route::get('/torrents/active-count', [TorrentController::class, 'activeCount']);
 Route::get('/torrents/my', [TorrentController::class, 'myTorrents']);
 Route::post('/torrents/{uuid}/download', [TorrentController::class, 'downloadUrl'])->middleware('throttle:user-writes');
 Route::get('/torrents/{uuid}/audio-preview', [TorrentController::class, 'audioPreview']);

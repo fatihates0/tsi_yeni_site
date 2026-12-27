@@ -142,6 +142,7 @@ export default function Layout({ children }) {
     const [searchOpen, setSearchOpen] = useState(false);
     const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
     const [supportUnread, setSupportUnread] = useState(0);
+    const [activeTorrentCount, setActiveTorrentCount] = useState(0);
     const searchBoxRef = useRef(null);
     const searchInputRef = useRef(null);
     const mobileSearchBtnRef = useRef(null);
@@ -225,6 +226,31 @@ export default function Layout({ children }) {
     }, [refreshSupportUnread, location.pathname]);
 
     usePolling(refreshSupportUnread, 15000, Boolean(user));
+
+    const refreshActiveTorrentCount = useCallback(async () => {
+        if (!user || !torrentEnabled) {
+            setActiveTorrentCount(0);
+            return;
+        }
+        try {
+            const res = await api.get('/torrents/active-count');
+            setActiveTorrentCount(Number(res.count || 0));
+        } catch {
+            // ignore transient polling errors
+        }
+    }, [user, torrentEnabled]);
+
+    useEffect(() => {
+        refreshActiveTorrentCount();
+    }, [refreshActiveTorrentCount, location.pathname]);
+
+    useEffect(() => {
+        const handler = () => refreshActiveTorrentCount();
+        window.addEventListener('tsi:torrents-changed', handler);
+        return () => window.removeEventListener('tsi:torrents-changed', handler);
+    }, [refreshActiveTorrentCount]);
+
+    usePolling(refreshActiveTorrentCount, 15000, Boolean(user && torrentEnabled));
 
     const refreshInbox = useCallback(async () => {
         if (!user?.id) {
@@ -431,7 +457,11 @@ export default function Layout({ children }) {
                     const isCollapsible = Boolean(section.collapsible);
                     const isOpen = !isCollapsible || Boolean(openSections[section.id]);
                     const hasActiveChild = visibleItems.some((item) => isNavItemActive(location.pathname, item));
-                    const sectionBadge = section.id === 'support-help' ? supportUnread : 0;
+                    const sectionBadge = section.id === 'support-help'
+                        ? supportUnread
+                        : section.id === 'my-library'
+                            ? activeTorrentCount
+                            : 0;
 
                     return (
                     <div key={section.id} className="flex flex-col gap-[4px] w-full">
@@ -490,6 +520,11 @@ export default function Layout({ children }) {
                                             {item.to === '/support' && supportUnread > 0 && (
                                                 <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
                                                     {supportUnread}
+                                                </span>
+                                            )}
+                                            {item.to === '/my-torrents' && activeTorrentCount > 0 && (
+                                                <span className="ml-auto bg-[#f5c518] text-[#0e1518] text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none">
+                                                    {activeTorrentCount}
                                                 </span>
                                             )}
                                         </>

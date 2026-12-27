@@ -7,9 +7,11 @@ use App\Models\TorrentCache;
 use App\Models\TorrentDownload;
 use App\Models\User;
 use App\Models\VipPlan;
+use App\Notifications\TorrentReadyNotification;
 use App\Services\GatewaySignatureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Tests\TestCase;
 
@@ -105,6 +107,7 @@ class TorrentSystemTest extends TestCase
         Http::assertSentCount(1);
 
         // Simulate Gateway completion callback
+        Notification::fake();
         $sig = app(GatewaySignatureService::class);
         $data = [
             'info_hash' => $hash,
@@ -122,6 +125,9 @@ class TorrentSystemTest extends TestCase
 
         $cb = $this->postJson('/api/gateway/v1/callbacks/torrent', $data, $headers);
         $cb->assertOk();
+
+        Notification::assertSentTo($user1, TorrentReadyNotification::class);
+        Notification::assertSentTo($user2, TorrentReadyNotification::class);
 
         // user1's daily_torrent_limit = 1 is now exhausted
         $r3 = $this->actingAs($user1)->postJson('/api/torrents/request', [

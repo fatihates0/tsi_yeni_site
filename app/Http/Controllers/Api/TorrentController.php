@@ -250,6 +250,20 @@ class TorrentController extends Controller
         ], 201);
     }
 
+    public function activeCount(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user || ! app(SiteSettingsService::class)->torrentEnabled()) {
+            return response()->json(['count' => 0]);
+        }
+
+        $count = TorrentDownload::where('user_id', $user->id)
+            ->whereIn('status', ['queued', 'downloading'])
+            ->count();
+
+        return response()->json(['count' => $count]);
+    }
+
     public function myTorrents(Request $request, VipAccessService $vip): JsonResponse
     {
         $this->ensureTorrentEnabled();

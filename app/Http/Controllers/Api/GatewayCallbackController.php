@@ -11,6 +11,7 @@ use App\Models\TorrentCache;
 use App\Models\TorrentDownload;
 use App\Models\User;
 use App\Notifications\MediaReadyNotification;
+use App\Notifications\TorrentReadyNotification;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\GatewayClientService;
@@ -610,17 +611,27 @@ class GatewayCallbackController extends Controller
 
                 $pendingDownloads = $cache->downloads()
                     ->whereIn('status', ['queued', 'downloading'])
-                    ->with('user')
+                    ->with(['user', 'mediaItem'])
                     ->get();
 
                 foreach ($pendingDownloads as $dl) {
+                    $resolvedExpiresAt = $dl->expires_at ?? $expiresAt;
                     $dl->update([
                         'status' => 'completed',
-                        'expires_at' => $dl->expires_at ?? $expiresAt,
+                        'expires_at' => $resolvedExpiresAt,
                     ]);
                     if (! $dl->usage_counted && $dl->user) {
                         $vip->incrementUsageAtomic($dl->user, 'torrent');
                         $dl->update(['usage_counted' => true]);
+                    }
+                    if ($dl->user) {
+                        $dl->user->notify(new TorrentReadyNotification(
+                            mediaTitle: $dl->mediaItem?->title ?? ($cache->file_name ?: 'Torrent Videosu'),
+                            fileName: $cache->file_name ?: ($cache->title ?: 'video'),
+                            quality: $cache->quality,
+                            fileSizeText: $cache->file_size_bytes ? $this->formatBytes((int) $cache->file_size_bytes) : null,
+                            expiresAtText: $resolvedExpiresAt->format('d.m.Y H:i'),
+                        ));
                     }
                 }
                 continue;

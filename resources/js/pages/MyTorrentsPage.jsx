@@ -146,6 +146,7 @@ export default function MyTorrentsPage() {
         try {
             await api.delete(`/torrents/${item.uuid}`);
             setTorrents((prev) => prev.filter((t) => t.uuid !== item.uuid));
+            window.dispatchEvent(new Event('tsi:torrents-changed'));
             notify('Torrent kaydı kaldırıldı.', 'success');
         } catch (err) {
             notify(err.message || 'Kayıt silinemedi.', 'error');
