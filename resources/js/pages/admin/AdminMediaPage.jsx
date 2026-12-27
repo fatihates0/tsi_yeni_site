@@ -92,7 +92,7 @@ function trackQualityScore(track) {
     const ch = String(track?.channels || '');
     const chScore = ch.includes('7.1') || ch.includes('8') ? 8
         : ch.includes('5.1') || ch.includes('6') ? 6
-        : ch.includes('2.0') || ch.includes('2') ? 2 : 1;
+            : ch.includes('2.0') || ch.includes('2') ? 2 : 1;
 
     const brRaw = String(track?.bitrate || '').toLowerCase();
     const brMatch = brRaw.match(/(\d+(?:[.,]\d+)?)/);
@@ -305,7 +305,7 @@ export default function AdminMediaPage() {
             next.delete('tracks');
             next.delete('track');
             setSearchParams(next, { replace: true });
-        }).catch(() => {});
+        }).catch(() => { });
         return () => { active = false; };
     }, [searchParams, setSearchParams]);
 
@@ -389,7 +389,7 @@ export default function AdminMediaPage() {
                     setSubtitleExtensions(subtitleGroup.extensions);
                 }
             })
-            .catch(() => {});
+            .catch(() => { });
     }, []);
 
     const handleUploadTrackSubtitle = async (trackId, fileList) => {
@@ -669,22 +669,22 @@ export default function AdminMediaPage() {
                 const list = res.data || [];
                 adminTaxonomyCache.audioSources = list;
                 setAudioSources(list);
-            }).catch(() => {}),
+            }).catch(() => { }),
             api.get('/admin/fps-profiles').then((res) => {
                 const list = res.data || [];
                 adminTaxonomyCache.fpsProfiles = list;
                 setFpsProfiles(list);
-            }).catch(() => {}),
+            }).catch(() => { }),
             api.get('/admin/audio-editions').then((res) => {
                 const list = res.data || [];
                 adminTaxonomyCache.audioEditions = list;
                 setAudioEditions(list);
-            }).catch(() => {}),
+            }).catch(() => { }),
             api.get('/admin/audio-codecs').then((res) => {
                 const list = res.data || [];
                 adminTaxonomyCache.audioCodecs = list;
                 setAudioCodecs(list);
-            }).catch(() => {}),
+            }).catch(() => { }),
         ]).then(() => {
             adminTaxonomyCache.fetchedAt = Date.now();
         });
@@ -699,7 +699,7 @@ export default function AdminMediaPage() {
         if (!hasScanning) return;
 
         const timer = setInterval(() => {
-            refreshTracksModal(tracksModalItem.id).catch(() => {});
+            refreshTracksModal(tracksModalItem.id).catch(() => { });
         }, 2500);
 
         return () => clearInterval(timer);
@@ -1310,20 +1310,18 @@ export default function AdminMediaPage() {
                             setProbeStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'));
                             setPage(1, { replace: true });
                         }}
-                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${
-                            probeStatusFilter === 'failed'
+                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${probeStatusFilter === 'failed'
                                 ? 'bg-[#ef4444]/20 border-[#ef4444]/50 text-[#f87171]'
                                 : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
-                        }`}
+                            }`}
                     >
                         <AlertTriangle className={`size-4 ${probeStatusFilter === 'failed' || failedMediaCount > 0 ? 'text-[#f87171]' : 'text-[#959ca3]'}`} />
                         <span>Tarama Hatası Olanlar</span>
                         {failedMediaCount > 0 && (
-                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
-                                probeStatusFilter === 'failed'
+                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${probeStatusFilter === 'failed'
                                     ? 'bg-[#ef4444]/30 text-[#fecaca]'
                                     : 'bg-[#ef4444]/15 text-[#f87171]'
-                            }`}>
+                                }`}>
                                 {failedMediaCount}
                             </span>
                         )}
@@ -1334,20 +1332,18 @@ export default function AdminMediaPage() {
                             setProbeStatusFilter((prev) => (prev === 'unanalyzed' ? 'all' : 'unanalyzed'));
                             setPage(1, { replace: true });
                         }}
-                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${
-                            probeStatusFilter === 'unanalyzed'
+                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${probeStatusFilter === 'unanalyzed'
                                 ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                                 : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
-                        }`}
+                            }`}
                     >
                         <Clock className={`size-4 ${probeStatusFilter === 'unanalyzed' || unanalyzedMediaCount > 0 ? 'text-amber-300' : 'text-[#959ca3]'}`} />
                         <span>Analiz Yapılmamışlar</span>
                         {unanalyzedMediaCount > 0 && (
-                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${
-                                probeStatusFilter === 'unanalyzed'
+                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${probeStatusFilter === 'unanalyzed'
                                     ? 'bg-amber-500/30 text-amber-100'
                                     : 'bg-amber-500/15 text-amber-300'
-                            }`}>
+                                }`}>
                                 {unanalyzedMediaCount}
                             </span>
                         )}
@@ -2143,8 +2139,8 @@ export default function AdminMediaPage() {
                                                         type="button"
                                                         onClick={() => setTrackStatusFilter('all')}
                                                         className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${trackStatusFilter === 'all'
-                                                                ? 'bg-[#f5c518] text-[#0e1518]'
-                                                                : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                                            : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
                                                             }`}
                                                     >
                                                         Tümü ({allTracks.length})
@@ -2154,8 +2150,8 @@ export default function AdminMediaPage() {
                                                             type="button"
                                                             onClick={() => setTrackStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'))}
                                                             className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'failed'
-                                                                    ? 'bg-[#ef4444] text-[#ffffff]'
-                                                                    : 'bg-[#ef4444]/15 text-[#f87171] hover:bg-[#ef4444]/25 border border-[#ef4444]/25'
+                                                                ? 'bg-[#ef4444] text-[#ffffff]'
+                                                                : 'bg-[#ef4444]/15 text-[#f87171] hover:bg-[#ef4444]/25 border border-[#ef4444]/25'
                                                                 }`}
                                                         >
                                                             <AlertTriangle className="size-3 shrink-0" />
@@ -2182,8 +2178,8 @@ export default function AdminMediaPage() {
                                                             type="button"
                                                             onClick={() => setTrackStatusFilter((prev) => (prev === 'unanalyzed' ? 'all' : 'unanalyzed'))}
                                                             className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors inline-flex items-center gap-1 ${trackStatusFilter === 'unanalyzed'
-                                                                    ? 'bg-amber-400 text-[#0e1518]'
-                                                                    : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/25'
+                                                                ? 'bg-amber-400 text-[#0e1518]'
+                                                                : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 border border-amber-500/25'
                                                                 }`}
                                                         >
                                                             <Clock className="size-3 shrink-0" />
@@ -2199,8 +2195,8 @@ export default function AdminMediaPage() {
                                                         type="button"
                                                         onClick={() => setTrackSeasonFilter('all')}
                                                         className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${trackSeasonFilter === 'all'
-                                                                ? 'bg-[#f5c518] text-[#0e1518]'
-                                                                : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                            ? 'bg-[#f5c518] text-[#0e1518]'
+                                                            : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
                                                             }`}
                                                     >
                                                         Tüm Sezonlar ({allTracks.length})
@@ -2213,8 +2209,8 @@ export default function AdminMediaPage() {
                                                                 type="button"
                                                                 onClick={() => setTrackSeasonFilter(sn)}
                                                                 className={`px-2.5 py-1 rounded-[8px] text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${Number(trackSeasonFilter) === sn
-                                                                        ? 'bg-[#f5c518] text-[#0e1518]'
-                                                                        : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
+                                                                    ? 'bg-[#f5c518] text-[#0e1518]'
+                                                                    : 'bg-[#1f2830] text-[#959ca3] hover:text-[#f9f8ff]'
                                                                     }`}
                                                             >
                                                                 Sezon {sn} ({cnt})
@@ -2458,11 +2454,10 @@ export default function AdminMediaPage() {
                                                                                 edition: nextNames.join(' + '),
                                                                             });
                                                                         }}
-                                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${
-                                                                            active
+                                                                        className={`px-2.5 py-1 rounded-[8px] text-[11px] font-medium border cursor-pointer transition-colors ${active
                                                                                 ? 'bg-[#f5c518] text-[#0e1518] border-[#f5c518] font-semibold'
                                                                                 : 'bg-[#0e1518] text-[#d1d5db] border-[#2a343c] hover:border-[#f5c518]/50'
-                                                                        }`}
+                                                                            }`}
                                                                     >
                                                                         {ed.name}
                                                                     </button>
@@ -2543,163 +2538,162 @@ export default function AdminMediaPage() {
                                                 <div
                                                     key={t.id}
                                                     className={`bg-[#1f2830]/85 hover:bg-[#1f2830] border px-3.5 py-2.5 rounded-[12px] flex flex-col gap-2 text-[12px] transition-all ${selectedTrackIds.includes(t.id)
-                                                            ? 'border-[#f5c518]/60 bg-[#f5c518]/[0.04]'
-                                                            : 'border-[#2a343c]/70'
+                                                        ? 'border-[#f5c518]/60 bg-[#f5c518]/[0.04]'
+                                                        : 'border-[#2a343c]/70'
                                                         } ${deletingTrackId === t.id || (bulkDeletingTracks && selectedTrackIds.includes(t.id))
                                                             ? 'opacity-50 pointer-events-none'
                                                             : ''
                                                         }`}
                                                 >
                                                     <div className="flex items-start justify-between gap-3">
-                                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={selectedTrackIds.includes(t.id)}
-                                                        onChange={() => toggleTrackSelection(t.id)}
-                                                        disabled={bulkDeletingTracks || deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                        className="accent-[#f5c518] size-3.5 shrink-0 mt-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                                    />
-                                                    <div className="min-w-0 flex-1">
-                                                        <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
-                                                            {t.episode_code && (
-                                                                <span className="px-1.5 py-0.5 rounded-[5px] bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold shrink-0">
-                                                                    {t.episode_code}
-                                                                </span>
-                                                            )}
-                                                            {t.audio_source_ref?.image_url && (
-                                                                t.audio_source_ref.bg_color ? (
-                                                                    <span
-                                                                        style={{ backgroundColor: t.audio_source_ref.bg_color }}
-                                                                        className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
-                                                                    >
-                                                                        <img
-                                                                            src={t.audio_source_ref.image_url}
-                                                                            alt={t.audio_source || ''}
-                                                                            className="h-3.5 w-auto max-w-[44px] object-contain"
-                                                                        />
+                                                        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={selectedTrackIds.includes(t.id)}
+                                                                onChange={() => toggleTrackSelection(t.id)}
+                                                                disabled={bulkDeletingTracks || deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                className="accent-[#f5c518] size-3.5 shrink-0 mt-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                            />
+                                                            <div className="min-w-0 flex-1">
+                                                                <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
+                                                                    {t.episode_code && (
+                                                                        <span className="px-1.5 py-0.5 rounded-[5px] bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold shrink-0">
+                                                                            {t.episode_code}
+                                                                        </span>
+                                                                    )}
+                                                                    {t.audio_source_ref?.image_url && (
+                                                                        t.audio_source_ref.bg_color ? (
+                                                                            <span
+                                                                                style={{ backgroundColor: t.audio_source_ref.bg_color }}
+                                                                                className="inline-flex items-center px-1.5 py-0.5 rounded-[6px] shrink-0"
+                                                                            >
+                                                                                <img
+                                                                                    src={t.audio_source_ref.image_url}
+                                                                                    alt={t.audio_source || ''}
+                                                                                    className="h-3.5 w-auto max-w-[44px] object-contain"
+                                                                                />
+                                                                            </span>
+                                                                        ) : (
+                                                                            <img
+                                                                                src={t.audio_source_ref.image_url}
+                                                                                alt={t.audio_source || ''}
+                                                                                className="h-4 w-auto max-w-[44px] object-contain shrink-0"
+                                                                            />
+                                                                        )
+                                                                    )}
+                                                                    <span className="truncate">
+                                                                        {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
+                                                                        {t.title}
                                                                     </span>
-                                                                ) : (
-                                                                    <img
-                                                                        src={t.audio_source_ref.image_url}
-                                                                        alt={t.audio_source || ''}
-                                                                        className="h-4 w-auto max-w-[44px] object-contain shrink-0"
+                                                                </p>
+                                                                <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
+                                                                    {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
+                                                                    {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 shrink-0 border border-[#2a343c] rounded-[10px] p-1">
+                                                            {canManageSubtitles && t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
+                                                                <label
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Bu ses dosyasına altyazı yükle'}
+                                                                    className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id || t.is_renaming ? 'opacity-40 pointer-events-none' : ''}`}
+                                                                >
+                                                                    {uploadingSubtitleTrackId === t.id ? (
+                                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                                    ) : (
+                                                                        <Subtitles className="size-3.5" />
+                                                                    )}
+                                                                    <input
+                                                                        type="file"
+                                                                        multiple
+                                                                        accept={subtitleExtensions.map((ext) => `.${ext}`).join(',')}
+                                                                        onChange={(e) => {
+                                                                            if (e.target.files?.length) {
+                                                                                handleUploadTrackSubtitle(t.id, e.target.files);
+                                                                            }
+                                                                            e.target.value = '';
+                                                                        }}
+                                                                        className="hidden"
                                                                     />
-                                                                )
+                                                                </label>
                                                             )}
-                                                            <span className="truncate">
-                                                                {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
-                                                                {t.title}
-                                                            </span>
-                                                        </p>
-                                                        <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
-                                                            {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
-                                                            {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
-                                                        </p>
-                                                    </div>
-                                                    </div>
-                                                    <div className="flex items-center gap-1 shrink-0 bg-[#0e1518]/80 border border-[#2a343c] rounded-[10px] p-1">
-                                                        {canManageSubtitles && t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
-                                                            <label
-                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Bu ses dosyasına altyazı yükle'}
-                                                                className={`p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer ${uploadingSubtitleTrackId === t.id || t.is_renaming ? 'opacity-40 pointer-events-none' : ''}`}
-                                                            >
-                                                                {uploadingSubtitleTrackId === t.id ? (
-                                                                    <Loader2 className="size-3.5 animate-spin" />
-                                                                ) : (
-                                                                    <Subtitles className="size-3.5" />
-                                                                )}
-                                                                <input
-                                                                    type="file"
-                                                                    multiple
-                                                                    accept={subtitleExtensions.map((ext) => `.${ext}`).join(',')}
-                                                                    onChange={(e) => {
-                                                                        if (e.target.files?.length) {
-                                                                            handleUploadTrackSubtitle(t.id, e.target.files);
-                                                                        }
-                                                                        e.target.value = '';
-                                                                    }}
-                                                                    className="hidden"
-                                                                />
-                                                            </label>
-                                                        )}
-                                                        {canManageTracks && (t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => handleCancelAnalysis(t.id)}
-                                                                disabled={cancellingTrackId === t.id || deletingTrackId === t.id}
-                                                                className="px-2.5 py-1.5 rounded-[8px] bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 text-[#f59e0b] text-[11px] font-semibold cursor-pointer flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
-                                                            >
-                                                                {cancellingTrackId === t.id ? (
-                                                                    <>
-                                                                        <Loader2 className="size-3 animate-spin" />
-                                                                        İptal...
-                                                                    </>
-                                                                ) : (
-                                                                    'İptal Et'
-                                                                )}
-                                                            </button>
-                                                        ) : (
-                                                            <>
+                                                            {canManageTracks && (t.probe_status === 'pending' || t.probe_status === 'scanning' ? (
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => handleReanalyzeTrack(t.id)}
-                                                                    disabled={reanalyzingTrackId === t.id || deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Tekrar Analiz Et'}
+                                                                    onClick={() => handleCancelAnalysis(t.id)}
+                                                                    disabled={cancellingTrackId === t.id || deletingTrackId === t.id}
+                                                                    className="px-2.5 py-1.5 rounded-[8px] bg-[#f59e0b]/15 hover:bg-[#f59e0b]/25 text-[#f59e0b] text-[11px] font-semibold cursor-pointer flex items-center gap-1 disabled:opacity-60 disabled:cursor-wait"
                                                                 >
-                                                                    <RefreshCw className={`size-3.5 ${reanalyzingTrackId === t.id ? 'animate-spin' : ''}`} />
+                                                                    {cancellingTrackId === t.id ? (
+                                                                        <>
+                                                                            <Loader2 className="size-3 animate-spin" />
+                                                                            İptal...
+                                                                        </>
+                                                                    ) : (
+                                                                        'İptal Et'
+                                                                    )}
                                                                 </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setConvertTrack(t)}
-                                                                    disabled={deletingTrackId === t.id}
-                                                                    className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
-                                                                        t.is_renaming
-                                                                            ? 'bg-[#a855f7]/25 text-[#c084fc] hover:bg-[#a855f7] hover:text-[#0e1518] animate-pulse'
-                                                                            : 'bg-[#263038] hover:bg-[#a855f7] text-[#c084fc] hover:text-[#0e1518]'
-                                                                    }`}
-                                                                    title={t.is_renaming ? 'Dönüştürme / Güncelleme durumunu görüntüle' : 'Sesi Dönüştür ve Değiştir'}
-                                                                >
-                                                                    <ArrowRightLeft className="size-3.5" />
-                                                                </button>
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => openTrackNote(t)}
-                                                                    disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                    className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${noteTrackId === t.id || t.note
+                                                            ) : (
+                                                                <>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleReanalyzeTrack(t.id)}
+                                                                        disabled={reanalyzingTrackId === t.id || deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                        className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#38bdf8] text-[#38bdf8] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                        title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Tekrar Analiz Et'}
+                                                                    >
+                                                                        <RefreshCw className={`size-3.5 ${reanalyzingTrackId === t.id ? 'animate-spin' : ''}`} />
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setConvertTrack(t)}
+                                                                        disabled={deletingTrackId === t.id}
+                                                                        className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${t.is_renaming
+                                                                                ? 'bg-[#a855f7]/25 text-[#c084fc] hover:bg-[#a855f7] hover:text-[#0e1518] animate-pulse'
+                                                                                : 'bg-[#263038] hover:bg-[#a855f7] text-[#c084fc] hover:text-[#0e1518]'
+                                                                            }`}
+                                                                        title={t.is_renaming ? 'Dönüştürme / Güncelleme durumunu görüntüle' : 'Sesi Dönüştür ve Değiştir'}
+                                                                    >
+                                                                        <ArrowRightLeft className="size-3.5" />
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => openTrackNote(t)}
+                                                                        disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                        className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${noteTrackId === t.id || t.note
                                                                             ? 'bg-[#f5c518]/20 text-[#f5c518] hover:bg-[#f5c518] hover:text-[#0e1518]'
                                                                             : 'bg-[#263038] hover:bg-[#f5c518] text-[#959ca3] hover:text-[#0e1518]'
-                                                                        }`}
-                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : (t.note ? 'Notu Düzenle' : 'Not Ekle')}
-                                                                >
-                                                                    <StickyNote className="size-3.5" />
-                                                                </button>
+                                                                            }`}
+                                                                        title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : (t.note ? 'Notu Düzenle' : 'Not Ekle')}
+                                                                    >
+                                                                        <StickyNote className="size-3.5" />
+                                                                    </button>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => openTrackEdit(t)}
+                                                                        disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                        className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                        title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Düzenle'}
+                                                                    >
+                                                                        <Pencil className="size-3.5" />
+                                                                    </button>
+                                                                </>
+                                                            ))}
+                                                            {canManageTracks && (
                                                                 <button
-                                                                    type="button"
-                                                                    onClick={() => openTrackEdit(t)}
+                                                                    onClick={() => handleDeleteTrack(t.id)}
                                                                     disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#f5c518] text-[#f5c518] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Düzenle'}
+                                                                    className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sil'}
                                                                 >
-                                                                    <Pencil className="size-3.5" />
+                                                                    {deletingTrackId === t.id ? (
+                                                                        <Loader2 className="size-3.5 animate-spin" />
+                                                                    ) : (
+                                                                        <Trash2 className="size-3.5" />
+                                                                    )}
                                                                 </button>
-                                                            </>
-                                                        ))}
-                                                        {canManageTracks && (
-                                                            <button
-                                                                onClick={() => handleDeleteTrack(t.id)}
-                                                                disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                className="p-1.5 rounded-[8px] bg-[#ef4444]/15 hover:bg-[#ef4444] text-[#f87171] hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sil'}
-                                                            >
-                                                                {deletingTrackId === t.id ? (
-                                                                    <Loader2 className="size-3.5 animate-spin" />
-                                                                ) : (
-                                                                    <Trash2 className="size-3.5" />
-                                                                )}
-                                                            </button>
-                                                        )}
-                                                    </div>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                     <div className="pl-6 space-y-1.5 min-w-0">
                                                         <p className="text-[#9ca3af] text-[10.5px] font-mono truncate" title={t.file_name}>
@@ -2866,11 +2860,10 @@ export default function AdminMediaPage() {
                                             type="button"
                                             disabled={uploadingTracks}
                                             onClick={() => setUploadMode('direct')}
-                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                                                uploadMode === 'direct'
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${uploadMode === 'direct'
                                                     ? 'bg-[#f5c518] text-[#0e1518]'
                                                     : 'text-[#959ca3] hover:text-[#f9f8ff]'
-                                            }`}
+                                                }`}
                                         >
                                             <Upload className="size-3.5" />
                                             Doğrudan Yükle
@@ -2879,11 +2872,10 @@ export default function AdminMediaPage() {
                                             type="button"
                                             disabled={uploadingTracks}
                                             onClick={() => setUploadMode('video')}
-                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                                                uploadMode === 'video'
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${uploadMode === 'video'
                                                     ? 'bg-[#f5c518] text-[#0e1518]'
                                                     : 'text-[#959ca3] hover:text-[#f9f8ff]'
-                                            }`}
+                                                }`}
                                         >
                                             <Film className="size-3.5" />
                                             Videodan Çıkar
@@ -2908,195 +2900,195 @@ export default function AdminMediaPage() {
                                         />
                                     ) : (
                                         <form onSubmit={handleAddTrack} className="flex-1 flex flex-col gap-3 min-h-0">
-                                    <div className="shrink-0">
-                                        <p className="font-semibold text-[13px] text-[#f5c518]">{isSeries ? 'Ses ve Altyazı Yükle' : 'Ses Dosyası Yükle'}</p>
-                                        <p className="text-[11px] text-[#959ca3] mt-0.5 leading-relaxed">
-                                            {isSeries
-                                                ? 'Dosya adındaki S01E01 kodu kullanılır. Aşağıya numara girerseniz kuyruktaki tüm dosyalara uygulanır.'
-                                                : 'Codec, kanal, bitrate, örnekleme, süre ve boyut otomatik algılanır.'}
-                                        </p>
-                                    </div>
-
-                                    {isSeries && (
-                                        <div className="grid grid-cols-2 gap-2 text-[11px] text-[#d1d5db]">
-                                            {[['season_number', 'Sezon'], ['episode_number', 'Bölüm']].map(([field, label]) => (
-                                                <label key={field} className="flex flex-col gap-1">
-                                                    {label}
-                                                    <input
-                                                        type="number"
-                                                        min="1"
-                                                        max="65535"
-                                                        value={trackOptions[field]}
-                                                        disabled={uploadingTracks}
-                                                        onChange={(e) => setTrackOptions((prev) => ({ ...prev, [field]: e.target.value }))}
-                                                        className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1.5 text-[#f9f8ff]"
-                                                    />
-                                                </label>
-                                            ))}
-                                        </div>
-                                    )}
-
-                                    <label
-                                        onDragEnter={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            setIsDraggingFiles(true);
-                                        }}
-                                        onDragOver={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            if (!isDraggingFiles) setIsDraggingFiles(true);
-                                        }}
-                                        onDragLeave={(e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            if (!e.currentTarget.contains(e.relatedTarget)) {
-                                                setIsDraggingFiles(false);
-                                            }
-                                        }}
-                                        onDrop={async (e) => {
-                                            e.preventDefault();
-                                            e.stopPropagation();
-                                            setIsDraggingFiles(false);
-                                            const collected = await collectFilesFromDataTransfer(e.dataTransfer);
-                                            handleDirectEntriesAdded(collected);
-                                        }}
-                                        className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${isDraggingFiles
-                                                ? 'border-[#f5c518] bg-[#f5c518]/10'
-                                                : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/50'
-                                            }`}
-                                    >
-                                        <div className="size-10 rounded-full bg-[#f5c518]/15 flex items-center justify-center">
-                                            <Upload className="size-5 text-[#f5c518]" />
-                                        </div>
-                                        <span className="text-[12.5px] font-semibold text-[#f9f8ff]">
-                                            {isDraggingFiles
-                                                ? 'Dosyaları buraya bırakın'
-                                                : selectedFiles.length > 0
-                                                    ? `${selectedFiles.length} dosya seçildi`
-                                                    : 'Dosyaları sürükleyin veya tıklayın'}
-                                        </span>
-                                        <span className="text-[10.5px] text-[#959ca3] leading-snug">
-                                            {uploadExtensions.map((ext) => `.${ext}`).join(', ')}
-                                        </span>
-                                        <input
-                                            type="file"
-                                            multiple
-                                            accept={uploadExtensions.map((ext) => `.${ext}`).join(',')}
-                                            onChange={(e) => {
-                                                const picked = Array.from(e.target.files || []).map((file) => ({
-                                                    file,
-                                                    relativePath: file.webkitRelativePath || file.name,
-                                                }));
-                                                handleDirectEntriesAdded(picked);
-                                                e.target.value = '';
-                                            }}
-                                            className="hidden"
-                                        />
-                                    </label>
-
-                                    {selectedFiles.length > 0 && (
-                                        <div className="flex-1 min-h-0 flex flex-col gap-1.5">
-                                            <div className="flex items-center justify-between text-[11px] shrink-0">
-                                                <span className="text-[#d1d5db] font-semibold">
-                                                    Kuyruk ({selectedFiles.length}) • {(queuedBytes / (1024 * 1024)).toFixed(1)} MB
-                                                </span>
-                                                {!uploadingTracks && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setSelectedFiles([])}
-                                                        className="text-[#ef4444] hover:underline cursor-pointer"
-                                                    >
-                                                        Temizle
-                                                    </button>
-                                                )}
+                                            <div className="shrink-0">
+                                                <p className="font-semibold text-[13px] text-[#f5c518]">{isSeries ? 'Ses ve Altyazı Yükle' : 'Ses Dosyası Yükle'}</p>
+                                                <p className="text-[11px] text-[#959ca3] mt-0.5 leading-relaxed">
+                                                    {isSeries
+                                                        ? 'Dosya adındaki S01E01 kodu kullanılır. Aşağıya numara girerseniz kuyruktaki tüm dosyalara uygulanır.'
+                                                        : 'Codec, kanal, bitrate, örnekleme, süre ve boyut otomatik algılanır.'}
+                                                </p>
                                             </div>
-                                            <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 pr-0.5">
-                                                {selectedFiles.map((f, idx) => (
-                                                    <div key={`${f.name}-${idx}`} className="flex items-center justify-between bg-[#1f2830] border border-[#2a343c]/60 px-2.5 py-1.5 rounded-[8px] text-[11px] gap-2">
-                                                        <span className="text-[#f9f8ff] truncate flex-1" title={f.name}>{f.name}</span>
-                                                        <span className="text-[#959ca3] shrink-0 text-[10px]">
-                                                            {(f.size / (1024 * 1024)).toFixed(1)} MB
+
+                                            {isSeries && (
+                                                <div className="grid grid-cols-2 gap-2 text-[11px] text-[#d1d5db]">
+                                                    {[['season_number', 'Sezon'], ['episode_number', 'Bölüm']].map(([field, label]) => (
+                                                        <label key={field} className="flex flex-col gap-1">
+                                                            {label}
+                                                            <input
+                                                                type="number"
+                                                                min="1"
+                                                                max="65535"
+                                                                value={trackOptions[field]}
+                                                                disabled={uploadingTracks}
+                                                                onChange={(e) => setTrackOptions((prev) => ({ ...prev, [field]: e.target.value }))}
+                                                                className="w-full rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2 py-1.5 text-[#f9f8ff]"
+                                                            />
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            )}
+
+                                            <label
+                                                onDragEnter={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setIsDraggingFiles(true);
+                                                }}
+                                                onDragOver={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    if (!isDraggingFiles) setIsDraggingFiles(true);
+                                                }}
+                                                onDragLeave={(e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                                                        setIsDraggingFiles(false);
+                                                    }
+                                                }}
+                                                onDrop={async (e) => {
+                                                    e.preventDefault();
+                                                    e.stopPropagation();
+                                                    setIsDraggingFiles(false);
+                                                    const collected = await collectFilesFromDataTransfer(e.dataTransfer);
+                                                    handleDirectEntriesAdded(collected);
+                                                }}
+                                                className={`border-2 border-dashed transition-colors rounded-[14px] p-5 flex flex-col items-center justify-center gap-2 cursor-pointer text-center shrink-0 ${isDraggingFiles
+                                                    ? 'border-[#f5c518] bg-[#f5c518]/10'
+                                                    : 'border-[#2a343c] hover:border-[#f5c518] bg-[#1f2830]/50'
+                                                    }`}
+                                            >
+                                                <div className="size-10 rounded-full bg-[#f5c518]/15 flex items-center justify-center">
+                                                    <Upload className="size-5 text-[#f5c518]" />
+                                                </div>
+                                                <span className="text-[12.5px] font-semibold text-[#f9f8ff]">
+                                                    {isDraggingFiles
+                                                        ? 'Dosyaları buraya bırakın'
+                                                        : selectedFiles.length > 0
+                                                            ? `${selectedFiles.length} dosya seçildi`
+                                                            : 'Dosyaları sürükleyin veya tıklayın'}
+                                                </span>
+                                                <span className="text-[10.5px] text-[#959ca3] leading-snug">
+                                                    {uploadExtensions.map((ext) => `.${ext}`).join(', ')}
+                                                </span>
+                                                <input
+                                                    type="file"
+                                                    multiple
+                                                    accept={uploadExtensions.map((ext) => `.${ext}`).join(',')}
+                                                    onChange={(e) => {
+                                                        const picked = Array.from(e.target.files || []).map((file) => ({
+                                                            file,
+                                                            relativePath: file.webkitRelativePath || file.name,
+                                                        }));
+                                                        handleDirectEntriesAdded(picked);
+                                                        e.target.value = '';
+                                                    }}
+                                                    className="hidden"
+                                                />
+                                            </label>
+
+                                            {selectedFiles.length > 0 && (
+                                                <div className="flex-1 min-h-0 flex flex-col gap-1.5">
+                                                    <div className="flex items-center justify-between text-[11px] shrink-0">
+                                                        <span className="text-[#d1d5db] font-semibold">
+                                                            Kuyruk ({selectedFiles.length}) • {(queuedBytes / (1024 * 1024)).toFixed(1)} MB
                                                         </span>
                                                         {!uploadingTracks && (
                                                             <button
                                                                 type="button"
-                                                                onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
-                                                                className="text-[#959ca3] hover:text-[#ef4444] shrink-0 cursor-pointer"
-                                                                title="Kaldır"
+                                                                onClick={() => setSelectedFiles([])}
+                                                                className="text-[#ef4444] hover:underline cursor-pointer"
                                                             >
-                                                                <X className="size-3.5" />
+                                                                Temizle
                                                             </button>
                                                         )}
                                                     </div>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    {uploadingTracks && (
-                                        <div className="flex flex-col gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 shrink-0">
-                                            <div className="flex items-center justify-between text-[11.5px] gap-2">
-                                                <span className="text-[#d1d5db] truncate">
-                                                    {uploadStatusText || (uploadProgress < 100
-                                                        ? 'Dosyalar yükleniyor...'
-                                                        : 'Yüklendi — analiz ediliyor...')}
-                                                </span>
-                                                <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
-                                            </div>
-                                            <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
-                                                <div
-                                                    className="h-full bg-[#f5c518] transition-all duration-150"
-                                                    style={{ width: `${Math.min(100, uploadProgress)}%` }}
-                                                />
-                                            </div>
-                                            <div className="flex items-center justify-between text-[10.5px] text-[#959ca3]">
-                                                <span>
-                                                    {uploadStats.totalMB > 0
-                                                        ? `${uploadStats.loadedMB.toFixed(1)} / ${uploadStats.totalMB.toFixed(1)} MB`
-                                                        : ''}
-                                                </span>
-                                                <span className="flex items-center gap-2">
-                                                    {uploadStats.speedText && (
-                                                        <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>
-                                                    )}
-                                                    {uploadStats.etaText && <span>~{uploadStats.etaText}</span>}
-                                                </span>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    <div className="flex items-center gap-2 mt-auto pt-1 shrink-0">
-                                        <button
-                                            type="submit"
-                                            disabled={uploadingTracks || selectedFiles.length === 0}
-                                            className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
-                                        >
-                                            {uploadingTracks ? (
-                                                <>
-                                                    <Loader2 className="size-4 animate-spin" />
-                                                    {uploadProgress < 100
-                                                        ? `Yükleniyor (%${uploadStats.percentLabel})...`
-                                                        : 'Analiz Ediliyor...'}
-                                                </>
-                                            ) : (
-                                                <>
-                                                    <Upload className="size-4" />
-                                                    {selectedFiles.length > 0 ? `Yükle (${selectedFiles.length} Dosya)` : 'Yükle ve Algıla'}
-                                                </>
+                                                    <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 pr-0.5">
+                                                        {selectedFiles.map((f, idx) => (
+                                                            <div key={`${f.name}-${idx}`} className="flex items-center justify-between bg-[#1f2830] border border-[#2a343c]/60 px-2.5 py-1.5 rounded-[8px] text-[11px] gap-2">
+                                                                <span className="text-[#f9f8ff] truncate flex-1" title={f.name}>{f.name}</span>
+                                                                <span className="text-[#959ca3] shrink-0 text-[10px]">
+                                                                    {(f.size / (1024 * 1024)).toFixed(1)} MB
+                                                                </span>
+                                                                {!uploadingTracks && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== idx))}
+                                                                        className="text-[#959ca3] hover:text-[#ef4444] shrink-0 cursor-pointer"
+                                                                        title="Kaldır"
+                                                                    >
+                                                                        <X className="size-3.5" />
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </div>
                                             )}
-                                        </button>
-                                        {uploadingTracks && (
-                                            <button
-                                                type="button"
-                                                onClick={handleCancelUpload}
-                                                className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[12px] px-3 py-2.5 rounded-[12px] flex items-center gap-1 cursor-pointer shrink-0"
-                                            >
-                                                <X className="size-4" />
-                                                İptal
-                                            </button>
-                                        )}
-                                    </div>
+
+                                            {uploadingTracks && (
+                                                <div className="flex flex-col gap-1.5 bg-[#0e1518]/60 border border-[#2a343c] rounded-[12px] p-3 shrink-0">
+                                                    <div className="flex items-center justify-between text-[11.5px] gap-2">
+                                                        <span className="text-[#d1d5db] truncate">
+                                                            {uploadStatusText || (uploadProgress < 100
+                                                                ? 'Dosyalar yükleniyor...'
+                                                                : 'Yüklendi — analiz ediliyor...')}
+                                                        </span>
+                                                        <span className="font-bold text-[#f5c518] shrink-0">%{uploadStats.percentLabel}</span>
+                                                    </div>
+                                                    <div className="w-full h-2 bg-[#1f2830] rounded-full overflow-hidden border border-[#2a343c]">
+                                                        <div
+                                                            className="h-full bg-[#f5c518] transition-all duration-150"
+                                                            style={{ width: `${Math.min(100, uploadProgress)}%` }}
+                                                        />
+                                                    </div>
+                                                    <div className="flex items-center justify-between text-[10.5px] text-[#959ca3]">
+                                                        <span>
+                                                            {uploadStats.totalMB > 0
+                                                                ? `${uploadStats.loadedMB.toFixed(1)} / ${uploadStats.totalMB.toFixed(1)} MB`
+                                                                : ''}
+                                                        </span>
+                                                        <span className="flex items-center gap-2">
+                                                            {uploadStats.speedText && (
+                                                                <span className="text-[#f5c518] font-medium">{uploadStats.speedText}</span>
+                                                            )}
+                                                            {uploadStats.etaText && <span>~{uploadStats.etaText}</span>}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div className="flex items-center gap-2 mt-auto pt-1 shrink-0">
+                                                <button
+                                                    type="submit"
+                                                    disabled={uploadingTracks || selectedFiles.length === 0}
+                                                    className="flex-1 bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[13px] py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                                                >
+                                                    {uploadingTracks ? (
+                                                        <>
+                                                            <Loader2 className="size-4 animate-spin" />
+                                                            {uploadProgress < 100
+                                                                ? `Yükleniyor (%${uploadStats.percentLabel})...`
+                                                                : 'Analiz Ediliyor...'}
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Upload className="size-4" />
+                                                            {selectedFiles.length > 0 ? `Yükle (${selectedFiles.length} Dosya)` : 'Yükle ve Algıla'}
+                                                        </>
+                                                    )}
+                                                </button>
+                                                {uploadingTracks && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleCancelUpload}
+                                                        className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#f87171] font-bold text-[12px] px-3 py-2.5 rounded-[12px] flex items-center gap-1 cursor-pointer shrink-0"
+                                                    >
+                                                        <X className="size-4" />
+                                                        İptal
+                                                    </button>
+                                                )}
+                                            </div>
                                         </form>
                                     )}
                                 </div>
