@@ -2550,13 +2550,14 @@ export default function AdminMediaPage() {
                                                             : ''
                                                         }`}
                                                 >
-                                                    <div className="flex items-center justify-between gap-3">
+                                                    <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
                                                     <input
                                                         type="checkbox"
                                                         checked={selectedTrackIds.includes(t.id)}
                                                         onChange={() => toggleTrackSelection(t.id)}
                                                         disabled={bulkDeletingTracks || deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                        className="accent-[#f5c518] size-3.5 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                                        className="accent-[#f5c518] size-3.5 shrink-0 mt-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                                     />
                                                     <div className="min-w-0 flex-1">
                                                         <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
@@ -2594,104 +2595,9 @@ export default function AdminMediaPage() {
                                                             {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
                                                             {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
                                                         </p>
-                                                        <p className="text-[#6b7280] text-[10.5px] font-mono truncate flex items-center gap-2 mt-0.5">
-                                                            <span className="truncate" title={t.file_name}>{t.file_name}</span>
-                                                            {t.audio_edition_ref?.image_url ? (
-                                                                <img
-                                                                    src={t.audio_edition_ref.image_url}
-                                                                    alt={t.edition || ''}
-                                                                    className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                                                />
-                                                            ) : t.edition ? (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-sans font-semibold shrink-0">
-                                                                    {t.edition}
-                                                                </span>
-                                                            ) : null}
-                                                            {t.gateway_server && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-sans font-semibold shrink-0">
-                                                                    {t.gateway_server.name}
-                                                                </span>
-                                                            )}
-                                                            {t.is_renaming && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-sans font-semibold shrink-0 inline-flex items-center gap-1">
-                                                                    <Loader2 className="size-2.5 animate-spin" />
-                                                                    Dosya güncelleniyor...
-                                                                </span>
-                                                            )}
-                                                            {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
-                                                                    <Loader2 className="size-2.5 animate-spin" />
-                                                                    {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
-                                                                </span>
-                                                            )}
-                                                            {t.probe_status === 'failed' && (
-                                                                <span
-                                                                    title={t.probe_stage || 'Tarama hatası'}
-                                                                    className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0"
-                                                                >
-                                                                    Tarama hatası
-                                                                </span>
-                                                            )}
-                                                            {t.probe_status === 'cancelled' && (
-                                                                <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
-                                                                    İptal edildi
-                                                                </span>
-                                                            )}
-                                                        </p>
-                                                        {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
-                                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden mt-1.5">
-                                                                <div
-                                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
-                                                                    style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
-                                                                />
-                                                            </div>
-                                                        )}
-                                                        {t.probe_status === 'failed' && (
-                                                            <p className="mt-1.5 text-[11px] text-[#f87171] bg-[#ef4444]/10 border border-[#ef4444]/25 rounded-[8px] px-2.5 py-1 break-words">
-                                                                Sebep: {t.probe_stage || 'Bilinmeyen tarama hatası (detay kaydedilmedi)'}
-                                                            </p>
-                                                        )}
-                                                        {t.note && (
-                                                            <p className="mt-1.5 text-[11px] text-[#f5c518]/90 bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1 whitespace-pre-line">
-                                                                Not: {t.note}
-                                                            </p>
-                                                        )}
-                                                        {Array.isArray(t.subtitles) && t.subtitles.length > 0 && (
-                                                            <div className="flex flex-wrap gap-1.5 mt-1.5">
-                                                                {t.subtitles.map((sub) => (
-                                                                    <span
-                                                                        key={sub.id}
-                                                                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[7px] bg-[#0e1518] border border-[#2a343c] text-[10.5px] font-mono text-[#d5dbe0] max-w-full"
-                                                                        title={sub.file_name}
-                                                                    >
-                                                                        <Subtitles className="size-3 text-[#38bdf8] shrink-0" />
-                                                                        <span className="truncate">{sub.file_name}</span>
-                                                                        {sub.is_forced && (
-                                                                            <span className="px-1 py-0.2 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9px] font-sans font-bold shrink-0">
-                                                                                Forced
-                                                                            </span>
-                                                                        )}
-                                                                        {canManageSubtitles && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleDeleteSubtitle(t.id, sub.id)}
-                                                                                disabled={deletingSubtitleId === sub.id || Boolean(t.is_renaming)}
-                                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Altyazıyı Sil'}
-                                                                                className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
-                                                                            >
-                                                                                {deletingSubtitleId === sub.id ? (
-                                                                                    <Loader2 className="size-3 animate-spin" />
-                                                                                ) : (
-                                                                                    <X className="size-3" />
-                                                                                )}
-                                                                            </button>
-                                                                        )}
-                                                                    </span>
-                                                                ))}
-                                                            </div>
-                                                        )}
                                                     </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                    </div>
+                                                    <div className="flex items-center gap-1 shrink-0 bg-[#0e1518]/80 border border-[#2a343c] rounded-[10px] p-1">
                                                         {canManageSubtitles && t.probe_status !== 'pending' && t.probe_status !== 'scanning' && (
                                                             <label
                                                                 title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Bu ses dosyasına altyazı yükle'}
@@ -2794,6 +2700,108 @@ export default function AdminMediaPage() {
                                                             </button>
                                                         )}
                                                     </div>
+                                                    </div>
+                                                    <div className="pl-6 space-y-1.5 min-w-0">
+                                                        <p className="text-[#9ca3af] text-[10.5px] font-mono truncate" title={t.file_name}>
+                                                            {t.file_name}
+                                                        </p>
+                                                        {(t.audio_edition_ref?.image_url || t.edition || t.gateway_server || t.is_renaming || t.probe_status === 'pending' || t.probe_status === 'scanning' || t.probe_status === 'failed' || t.probe_status === 'cancelled') && (
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                {t.audio_edition_ref?.image_url ? (
+                                                                    <img
+                                                                        src={t.audio_edition_ref.image_url}
+                                                                        alt={t.edition || ''}
+                                                                        className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                                                    />
+                                                                ) : t.edition ? (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                                                        {t.edition}
+                                                                    </span>
+                                                                ) : null}
+                                                                {t.gateway_server && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
+                                                                        {t.gateway_server.name}
+                                                                    </span>
+                                                                )}
+                                                                {t.is_renaming && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
+                                                                        <Loader2 className="size-2.5 animate-spin" />
+                                                                        Dosya güncelleniyor...
+                                                                    </span>
+                                                                )}
+                                                                {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
+                                                                        <Loader2 className="size-2.5 animate-spin" />
+                                                                        {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
+                                                                    </span>
+                                                                )}
+                                                                {t.probe_status === 'failed' && (
+                                                                    <span
+                                                                        title={t.probe_stage || 'Tarama hatası'}
+                                                                        className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0"
+                                                                    >
+                                                                        Tarama hatası
+                                                                    </span>
+                                                                )}
+                                                                {t.probe_status === 'cancelled' && (
+                                                                    <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
+                                                                        İptal edildi
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                        {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                            <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
+                                                                <div
+                                                                    className="h-full bg-[#38bdf8] transition-all duration-300"
+                                                                    style={{ width: `${Math.max(2, Math.min(100, Number(t.probe_progress ?? 0)))}%` }}
+                                                                />
+                                                            </div>
+                                                        )}
+                                                        {t.probe_status === 'failed' && (
+                                                            <p className="text-[11px] text-[#f87171] bg-[#ef4444]/10 border border-[#ef4444]/25 rounded-[8px] px-2.5 py-1 break-words">
+                                                                Sebep: {t.probe_stage || 'Bilinmeyen tarama hatası (detay kaydedilmedi)'}
+                                                            </p>
+                                                        )}
+                                                        {t.note && (
+                                                            <p className="text-[11px] text-[#f5c518]/90 bg-[#f5c518]/10 border border-[#f5c518]/25 rounded-[8px] px-2.5 py-1 whitespace-pre-line">
+                                                                Not: {t.note}
+                                                            </p>
+                                                        )}
+                                                        {Array.isArray(t.subtitles) && t.subtitles.length > 0 && (
+                                                            <div className="flex flex-wrap gap-1.5">
+                                                                {t.subtitles.map((sub) => (
+                                                                    <span
+                                                                        key={sub.id}
+                                                                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[7px] bg-[#0e1518] border border-[#2a343c] text-[10.5px] font-mono text-[#d5dbe0] max-w-full"
+                                                                        title={sub.file_name}
+                                                                    >
+                                                                        <Subtitles className="size-3 text-[#38bdf8] shrink-0" />
+                                                                        <span className="truncate">{sub.file_name}</span>
+                                                                        {sub.is_forced && (
+                                                                            <span className="px-1 py-0.2 rounded bg-[#f5c518]/15 text-[#f5c518] text-[9px] font-sans font-bold shrink-0">
+                                                                                Forced
+                                                                            </span>
+                                                                        )}
+                                                                        {canManageSubtitles && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleDeleteSubtitle(t.id, sub.id)}
+                                                                                disabled={deletingSubtitleId === sub.id || Boolean(t.is_renaming)}
+                                                                                title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Altyazıyı Sil'}
+                                                                                className="text-[#959ca3] hover:text-[#ef4444] cursor-pointer shrink-0 disabled:opacity-40 disabled:pointer-events-none"
+                                                                            >
+                                                                                {deletingSubtitleId === sub.id ? (
+                                                                                    <Loader2 className="size-3 animate-spin" />
+                                                                                ) : (
+                                                                                    <X className="size-3" />
+                                                                                )}
+                                                                            </button>
+                                                                        )}
+                                                                    </span>
+                                                                ))}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                     {noteTrackId === t.id && (
                                                         <form
