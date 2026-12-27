@@ -474,7 +474,7 @@ export default function Layout({ children }) {
                     const hasActiveChild = visibleItems.some((item) => isNavItemActive(location.pathname, item));
                     const sectionBadge = section.id === 'support-help'
                         ? supportUnread
-                        : section.id === 'my-library'
+                        : section.id === 'library'
                             ? activeTorrentCount
                             : 0;
 
