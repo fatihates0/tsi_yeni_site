@@ -27,6 +27,17 @@ export default function TorrentSearchModal({ track, media, onClose }) {
     const [selectedQuality, setSelectedQuality] = useState('all');
 
     useEffect(() => {
+        if (!track) return undefined;
+        const onKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                onClose?.();
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [track, onClose]);
+
+    useEffect(() => {
         if (!track) return;
         let cancelled = false;
         setLoading(true);
@@ -117,8 +128,14 @@ export default function TorrentSearchModal({ track, media, onClose }) {
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-            <div className="bg-[#161e24] border border-[#2a343c] rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+        <div
+            onClick={onClose}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-[#161e24] border border-[#2a343c] rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl"
+            >
                 <div className="px-5 py-4 border-b border-[#2a343c] flex items-center justify-between gap-3">
                     <div>
                         <h2 className="text-base font-bold text-[#f9f8ff] flex items-center gap-2">
