@@ -104,7 +104,9 @@ class TorrentioService
         }
 
         usort($results, static function (array $a, array $b): int {
-            $cmp = $b['compatibility_score'] <=> $a['compatibility_score'];
+            $sizeA = $a['size_bytes'] ?? PHP_INT_MAX;
+            $sizeB = $b['size_bytes'] ?? PHP_INT_MAX;
+            $cmp = $sizeA <=> $sizeB;
             if ($cmp !== 0) {
                 return $cmp;
             }

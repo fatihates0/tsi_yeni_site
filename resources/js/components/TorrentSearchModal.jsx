@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Download, HardDrive, Loader2, Sparkles, Users, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, HardDrive, Loader2, Search, Sparkles, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -12,6 +12,8 @@ function formatBytes(bytes) {
     return `${mb.toFixed(0)} MB`;
 }
 
+const QUALITY_ORDER = ['2160p', '4K', '1080p', '720p', '480p', 'Bilinmiyor'];
+
 export default function TorrentSearchModal({ track, media, onClose }) {
     const { notify } = useApp();
     const [loading, setLoading] = useState(true);
@@ -21,12 +23,17 @@ export default function TorrentSearchModal({ track, media, onClose }) {
     const [requestingHash, setRequestingHash] = useState(null);
     const [requestedSuccess, setRequestedSuccess] = useState(false);
 
+    const [searchQuery, setSearchQuery] = useState('');
+    const [selectedQuality, setSelectedQuality] = useState('all');
+
     useEffect(() => {
         if (!track) return;
         let cancelled = false;
         setLoading(true);
         setError(null);
         setRequestedSuccess(false);
+        setSearchQuery('');
+        setSelectedQuality('all');
 
         api.get(`/torrents/search?audio_track_id=${track.id}`)
             .then((res) => {
@@ -45,6 +52,35 @@ export default function TorrentSearchModal({ track, media, onClose }) {
             cancelled = true;
         };
     }, [track]);
+
+    const availableQualities = useMemo(() => {
+        const set = new Set(results.map((r) => r.quality).filter(Boolean));
+        return Array.from(set).sort((a, b) => {
+            const ia = QUALITY_ORDER.indexOf(a);
+            const ib = QUALITY_ORDER.indexOf(b);
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+    }, [results]);
+
+    const filteredResults = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        return results
+            .filter((item) => {
+                if (selectedQuality !== 'all' && item.quality !== selectedQuality) {
+                    return false;
+                }
+                if (q !== '' && !String(item.title || '').toLowerCase().includes(q)) {
+                    return false;
+                }
+                return true;
+            })
+            .sort((a, b) => {
+                const sa = a.size_bytes ?? Number.MAX_SAFE_INTEGER;
+                const sb = b.size_bytes ?? Number.MAX_SAFE_INTEGER;
+                if (sa !== sb) return sa - sb;
+                return (b.seeders || 0) - (a.seeders || 0);
+            });
+    }, [results, searchQuery, selectedQuality]);
 
     if (!track) return null;
 
@@ -98,6 +134,62 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                     </button>
                 </div>
 
+                {!loading && !error && results.length > 0 && (
+                    <div className="px-5 pt-3.5 pb-2 border-b border-[#2a343c]/60 flex flex-col gap-2.5 bg-[#12191f]">
+                        <div className="relative">
+                            <Search className="size-3.5 text-[#959ca3] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                                type="text"
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                placeholder="Torrent adında ara (örn. WEB-DL, BluRay, YTS, x265)..."
+                                className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518]/60 rounded-xl pl-8 pr-8 py-2 text-xs text-[#f9f8ff] placeholder-[#6c757d] outline-none"
+                            />
+                            {searchQuery && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSearchQuery('')}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#959ca3] hover:text-white cursor-pointer"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedQuality('all')}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+                                        selectedQuality === 'all'
+                                            ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                            : 'bg-[#2a343c] text-[#d6dce2] hover:bg-[#35424c]'
+                                    }`}
+                                >
+                                    Tümü ({results.length})
+                                </button>
+                                {availableQualities.map((q) => (
+                                    <button
+                                        key={q}
+                                        type="button"
+                                        onClick={() => setSelectedQuality(q)}
+                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${
+                                            selectedQuality === q
+                                                ? 'bg-[#f5c518] text-[#0e1518] font-bold'
+                                                : 'bg-[#2a343c] text-[#d6dce2] hover:bg-[#35424c]'
+                                        }`}
+                                    >
+                                        {q}
+                                    </button>
+                                ))}
+                            </div>
+                            <span className="text-[11px] text-[#959ca3]">
+                                {filteredResults.length} sonuç • Boyut: küçükten büyüğe
+                            </span>
+                        </div>
+                    </div>
+                )}
+
                 {requestedSuccess && (
                     <div className="mx-5 mt-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
                         <span className="text-xs text-emerald-400 flex items-center gap-2">
@@ -125,13 +217,15 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                             <AlertCircle className="size-4 shrink-0" />
                             <span>{error}</span>
                         </div>
-                    ) : results.length === 0 ? (
+                    ) : filteredResults.length === 0 ? (
                         <div className="py-10 text-center text-xs text-[#959ca3]">
-                            Bu içerik için uygun video torrenti bulunamadı.
+                            {results.length === 0
+                                ? 'Bu içerik için uygun video torrenti bulunamadı.'
+                                : 'Seçili filtre veya arama kriterine uyan torrent bulunamadı.'}
                         </div>
                     ) : (
                         <div className="flex flex-col gap-2.5">
-                            {results.map((item) => {
+                            {filteredResults.map((item) => {
                                 const key = `${item.info_hash}:${item.file_index}`;
                                 const isBusy = requestingHash === key;
                                 return (
@@ -155,10 +249,10 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                                                         Anında Hazır (Önbellekte)
                                                     </span>
                                                 )}
-                                                <span className="text-[11px] text-[#959ca3] inline-flex items-center gap-1 ml-1">
-                                                    <Users className="size-3" /> {item.seeders}
+                                                <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-semibold inline-flex items-center gap-1">
+                                                    <Users className="size-3" /> {item.seeders} Seed
                                                 </span>
-                                                <span className="text-[11px] text-[#959ca3]">• {formatBytes(item.size_bytes)}</span>
+                                                <span className="text-[11px] text-[#959ca3] font-medium">• {formatBytes(item.size_bytes)}</span>
                                             </div>
                                             <p className="text-xs text-[#d6dce2] break-all font-medium">{item.title}</p>
                                         </div>

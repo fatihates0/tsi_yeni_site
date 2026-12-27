@@ -121,6 +121,8 @@ export default function MyTorrentsPage() {
             navigate(`/converter/${res.uuid}`, {
                 state: {
                     targetFps: item.video_fps || undefined,
+                    torrentUuid: item.uuid,
+                    torrentTitle: item.file_name || item.title,
                     sourceTrack: {
                         ...item.audio_track,
                         media_item: item.media,

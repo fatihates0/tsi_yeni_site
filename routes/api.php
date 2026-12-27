@@ -86,6 +86,7 @@ Route::get('/torrents/search', [TorrentController::class, 'search']);
 Route::post('/torrents/request', [TorrentController::class, 'requestDownload'])->middleware('throttle:user-writes');
 Route::get('/torrents/my', [TorrentController::class, 'myTorrents']);
 Route::post('/torrents/{uuid}/download', [TorrentController::class, 'downloadUrl'])->middleware('throttle:user-writes');
+Route::get('/torrents/{uuid}/audio-preview', [TorrentController::class, 'audioPreview']);
 Route::delete('/torrents/{uuid}', [TorrentController::class, 'destroy'])->middleware('throttle:user-writes');
 
 Route::get('/support', [SupportController::class, 'index']);

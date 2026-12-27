@@ -351,6 +351,8 @@ export default function ConverterPage() {
                         sourceTrack={sourceTrack}
                         delayMs={delayMs}
                         onDelayChange={setDelayMs}
+                        torrentUuid={state?.torrentUuid}
+                        torrentTitle={state?.torrentTitle}
                     />
 
                     {/* Settings Grid */}

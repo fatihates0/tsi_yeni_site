@@ -147,10 +147,10 @@ function formatTime(sec) {
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
 }
 
-export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onDelayChange }) {
-    const [isOpen, setIsOpen] = useState(false);
+export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onDelayChange, torrentUuid, torrentTitle }) {
+    const [isOpen, setIsOpen] = useState(Boolean(torrentUuid));
 
-    const [refFileName, setRefFileName] = useState('');
+    const [refFileName, setRefFileName] = useState(torrentTitle || '');
     const [refBuffer, setRefBuffer] = useState(null);
     const [dubBuffer, setDubBuffer] = useState(null);
 
@@ -265,6 +265,42 @@ export default function AudioSyncStudio({ sessionUuid, sourceTrack, delayMs, onD
             loadDubPreview();
         }
     }, [isOpen, dubBuffer, loadingDub, loadDubPreview]);
+
+    const loadTorrentReference = useCallback(async () => {
+        if (!torrentUuid || refBuffer || loadingRef) return;
+        setLoadingRef(true);
+        setErrorText('');
+        try {
+            setStatusText('Torrent videosundan orijinal referans ses çekiliyor...');
+            const response = await fetch(`/api/torrents/${torrentUuid}/audio-preview`, {
+                credentials: 'same-origin',
+            });
+            if (!response.ok) {
+                throw new Error('Torrent referans sesi sunucudan alınamadı.');
+            }
+            const headerName = response.headers.get('X-Audio-File-Name');
+            const fileName = headerName
+                ? decodeURIComponent(headerName)
+                : torrentTitle || 'reference.mkv';
+            setRefFileName(fileName);
+            const arrayBuffer = await response.arrayBuffer();
+            const ctx = getAudioCtx();
+            const decoded = await decodeToAudioBuffer(ctx, arrayBuffer, fileName, setStatusText);
+            setRefBuffer(decoded);
+            setStatusText('');
+        } catch (err) {
+            setErrorText(err?.message || 'Torrent referans sesi çözümlenemedi.');
+            setStatusText('');
+        } finally {
+            setLoadingRef(false);
+        }
+    }, [torrentUuid, torrentTitle, refBuffer, loadingRef, getAudioCtx]);
+
+    useEffect(() => {
+        if (isOpen && torrentUuid && !refBuffer && !loadingRef) {
+            loadTorrentReference();
+        }
+    }, [isOpen, torrentUuid, refBuffer, loadingRef, loadTorrentReference]);
 
     const handleSelectReferenceFile = async (e) => {
         const file = e.target.files?.[0];

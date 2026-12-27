@@ -14,6 +14,7 @@ use App\Services\VipAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -305,6 +306,73 @@ class TorrentController extends Controller
         return response()->json([
             'url' => $issued['url'],
             'expires_at' => $issued['expires_at'],
+        ]);
+    }
+
+    public function audioPreview(
+        Request $request,
+        string $uuid,
+        GatewayTokenService $tokens,
+    ) {
+        $user = $request->user();
+        abort_unless($user, 401, 'Giriş yapmalısınız.');
+
+        $dl = TorrentDownload::with('cache.gatewayServer')
+            ->where('uuid', $uuid)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $cache = $dl->cache;
+        if (! $cache || $cache->status !== 'completed' || $cache->deleted_at !== null || empty($cache->file_path)) {
+            return response()->json(['message' => 'Torrent dosyası henüz hazır değil veya silinmiş.'], 409);
+        }
+
+        $gateway = $cache->gatewayServer;
+        if (! $gateway) {
+            return response()->json(['message' => 'Gateway sunucusu bulunamadı.'], 503);
+        }
+
+        $maxBytes = 48 * 1024 * 1024;
+        $fileName = $cache->file_name ?: basename($cache->file_path);
+        $issued = $tokens->issueDownloadUrl($gateway, [
+            'uid' => $user->id,
+            'kind' => 'torrent',
+            'path' => $cache->file_path,
+            'name' => $fileName,
+            'ip' => null,
+        ]);
+        $gatewayUrl = $issued['url'];
+
+        return response()->stream(function () use ($gatewayUrl, $maxBytes) {
+            $response = Http::timeout(60)
+                ->withOptions(['stream' => true])
+                ->withHeaders(['Range' => 'bytes=0-'.($maxBytes - 1)])
+                ->get($gatewayUrl);
+
+            if ($response->failed()) {
+                return;
+            }
+
+            $body = $response->toPsrResponse()->getBody();
+            $sent = 0;
+            while (! $body->eof() && $sent < $maxBytes) {
+                $chunk = $body->read(min(65536, $maxBytes - $sent));
+                if ($chunk === '') {
+                    break;
+                }
+                echo $chunk;
+                $sent += strlen($chunk);
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            }
+        }, 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'private, no-store',
+            'X-Audio-File-Name' => rawurlencode($fileName),
+            'X-Preview-Bytes' => (string) $maxBytes,
+            'Access-Control-Expose-Headers' => 'X-Audio-File-Name, X-Preview-Bytes',
         ]);
     }
 
