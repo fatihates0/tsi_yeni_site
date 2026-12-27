@@ -17,9 +17,7 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
     const [fpsSync, setFpsSync] = useState('');
     const [delayMs, setDelayMs] = useState('0');
 
-    useEscapeKey(() => {
-        if (!submitting) onClose();
-    });
+    useEscapeKey(!submitting, onClose);
 
     useEffect(() => {
         let cancelled = false;
@@ -144,7 +142,7 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                 if (e.target === e.currentTarget && !submitting) onClose();
             }}
         >
-            <div className="w-full max-w-lg rounded-[16px] border border-[#2a343c] bg-[#141b20] shadow-2xl overflow-hidden">
+            <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-[16px] border border-[#2a343c] bg-[#141b20] shadow-2xl overflow-hidden">
                 <div className="flex items-center justify-between px-5 py-4 border-b border-[#2a343c] bg-[#192229]">
                     <div className="flex items-center gap-2.5 min-w-0">
                         <div className="size-8 rounded-[10px] bg-[#f5c518]/15 text-[#f5c518] flex items-center justify-center shrink-0">
@@ -165,7 +163,7 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                     </button>
                 </div>
 
-                <div className="p-5 space-y-4">
+                <div className="p-5 space-y-4 overflow-y-auto">
                     <div className="flex items-start gap-2.5 rounded-[10px] border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-3 py-2.5 text-[11.5px] text-[#fcd34d]">
                         <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[#f59e0b]" />
                         <span>
@@ -245,72 +243,119 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-3 text-[12px]">
-                                        <label className="flex flex-col gap-1 text-[#d1d5db]">
-                                            <span className="text-[11px] font-semibold">Bitrate</span>
-                                            <select
-                                                value={bitrate}
-                                                onChange={(e) => setBitrate(e.target.value)}
-                                                className="rounded-[9px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            >
-                                                {(selectedCodecObj?.bitrates || []).map((br) => (
-                                                    <option key={br} value={br}>{br} kbps</option>
-                                                ))}
-                                            </select>
-                                        </label>
-
-                                        <label className="flex flex-col gap-1 text-[#d1d5db]">
-                                            <span className="text-[11px] font-semibold">Kanal Düzeni</span>
-                                            <select
-                                                value={channels}
-                                                onChange={(e) => setChannels(e.target.value)}
-                                                className="rounded-[9px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            >
-                                                {(selectedCodecObj?.channels || []).map((ch) => (
-                                                    <option key={ch.value} value={ch.value}>{ch.label}</option>
-                                                ))}
-                                            </select>
-                                        </label>
-
-                                        <label className="flex flex-col gap-1 text-[#d1d5db]">
-                                            <span className="text-[11px] font-semibold">Örnekleme Hızı</span>
-                                            <select
-                                                value={sampleRateHz}
-                                                onChange={(e) => setSampleRateHz(e.target.value)}
-                                                className="rounded-[9px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            >
-                                                {(selectedCodecObj?.sample_rates || []).map((sr) => (
-                                                    <option key={sr.hz} value={sr.hz}>{sr.label}</option>
-                                                ))}
-                                            </select>
-                                        </label>
-
-                                        <label className="flex flex-col gap-1 text-[#d1d5db]">
-                                            <span className="text-[11px] font-semibold">FPS Senkronizasyonu</span>
-                                            <select
-                                                value={fpsSync}
-                                                onChange={(e) => setFpsSync(e.target.value)}
-                                                className="rounded-[9px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                            >
-                                                {(rules?.fps_options || []).map((f) => (
-                                                    <option key={f.value} value={f.value}>{f.label}</option>
-                                                ))}
-                                            </select>
-                                        </label>
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-[#d1d5db] mb-1.5">Bitrate (kbps)</label>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {(selectedCodecObj?.bitrates || []).map((br) => (
+                                                <button
+                                                    key={br}
+                                                    type="button"
+                                                    onClick={() => setBitrate(String(br))}
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                                        String(bitrate) === String(br)
+                                                            ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
+                                                            : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
+                                                    }`}
+                                                >
+                                                    {br}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
 
-                                    <label className="flex flex-col gap-1 text-[#d1d5db] text-[12px]">
-                                        <span className="text-[11px] font-semibold">Ses Gecikmesi (ms) — Opsiyonel (-30000 / +30000)</span>
-                                        <input
-                                            type="number"
-                                            min="-30000"
-                                            max="30000"
-                                            step="1"
-                                            value={delayMs}
-                                            onChange={(e) => setDelayMs(e.target.value)}
-                                            className="rounded-[9px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
-                                        />
-                                    </label>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-[#d1d5db] mb-1.5">Kanal Düzeni</label>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {(selectedCodecObj?.channels || []).map((ch) => (
+                                                    <button
+                                                        key={ch.value}
+                                                        type="button"
+                                                        onClick={() => setChannels(ch.value)}
+                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                                            channels === ch.value
+                                                                ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
+                                                                : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
+                                                        }`}
+                                                    >
+                                                        {ch.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-[11px] font-semibold text-[#d1d5db] mb-1.5">Örnekleme Hızı</label>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {(selectedCodecObj?.sample_rates || []).map((sr) => (
+                                                    <button
+                                                        key={sr.hz}
+                                                        type="button"
+                                                        onClick={() => setSampleRateHz(String(sr.hz))}
+                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                                            String(sampleRateHz) === String(sr.hz)
+                                                                ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
+                                                                : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
+                                                        }`}
+                                                    >
+                                                        {sr.label}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-[11px] font-semibold text-[#d1d5db] mb-1.5">FPS Senkronizasyonu</label>
+                                        <div className="flex flex-wrap gap-1.5">
+                                            {(rules?.fps_options || []).map((f) => (
+                                                <button
+                                                    key={f.value}
+                                                    type="button"
+                                                    onClick={() => setFpsSync(f.value)}
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                                                        fpsSync === f.value
+                                                            ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
+                                                            : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
+                                                    }`}
+                                                >
+                                                    {f.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1.5">
+                                            <label className="text-[11px] font-semibold text-[#d1d5db]">Ses Gecikmesi (ms)</label>
+                                            <span className="text-[10.5px] text-[#959ca3]">-30000 / +30000</span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            {[-1000, -500, 0, 500, 1000].map((preset) => (
+                                                <button
+                                                    key={preset}
+                                                    type="button"
+                                                    onClick={() => setDelayMs(String(preset))}
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                                        Number(delayMs || 0) === preset
+                                                            ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
+                                                            : 'border-[#2a343c] bg-[#0e1518] text-[#959ca3] hover:text-[#d5dbe0] hover:border-[#4b5563]'
+                                                    }`}
+                                                >
+                                                    {preset > 0 ? `+${preset}` : preset} ms
+                                                </button>
+                                            ))}
+                                            <input
+                                                type="number"
+                                                min="-30000"
+                                                max="30000"
+                                                step="1"
+                                                value={delayMs}
+                                                onChange={(e) => setDelayMs(e.target.value)}
+                                                className="w-24 rounded-[8px] border border-[#2a343c] bg-[#0e1518] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                            />
+                                        </div>
+                                    </div>
 
                                     <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#2a343c]">
                                         <button
