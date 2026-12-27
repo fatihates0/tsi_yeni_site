@@ -236,7 +236,13 @@ export default function Layout({ children }) {
             const res = await api.get('/torrents/active-count');
             setActiveTorrentCount(Number(res.count || 0));
         } catch {
-            // ignore transient polling errors
+            try {
+                const res = await api.get('/torrents/my');
+                const list = Array.isArray(res.torrents) ? res.torrents : [];
+                setActiveTorrentCount(list.filter((t) => t.status === 'queued' || t.status === 'downloading').length);
+            } catch {
+                // ignore transient polling errors
+            }
         }
     }, [user, torrentEnabled]);
 
@@ -245,9 +251,18 @@ export default function Layout({ children }) {
     }, [refreshActiveTorrentCount, location.pathname]);
 
     useEffect(() => {
-        const handler = () => refreshActiveTorrentCount();
-        window.addEventListener('tsi:torrents-changed', handler);
-        return () => window.removeEventListener('tsi:torrents-changed', handler);
+        const handleChanged = () => refreshActiveTorrentCount();
+        const handleCount = (e) => {
+            if (typeof e?.detail === 'number') {
+                setActiveTorrentCount(e.detail);
+            }
+        };
+        window.addEventListener('tsi:torrents-changed', handleChanged);
+        window.addEventListener('tsi:torrents-count', handleCount);
+        return () => {
+            window.removeEventListener('tsi:torrents-changed', handleChanged);
+            window.removeEventListener('tsi:torrents-count', handleCount);
+        };
     }, [refreshActiveTorrentCount]);
 
     usePolling(refreshActiveTorrentCount, 15000, Boolean(user && torrentEnabled));

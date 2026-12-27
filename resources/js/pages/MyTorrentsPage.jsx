@@ -70,8 +70,12 @@ export default function MyTorrentsPage() {
         if (!silent) setLoading(true);
         try {
             const res = await api.get('/torrents/my');
-            setTorrents(res.torrents || []);
+            const list = res.torrents || [];
+            setTorrents(list);
             setVipSummary(res.vip_torrent_summary || null);
+            window.dispatchEvent(new CustomEvent('tsi:torrents-count', {
+                detail: list.filter((t) => t.status === 'queued' || t.status === 'downloading').length,
+            }));
         } catch (err) {
             if (!silent) notify(err.message || 'Torrent listesi yüklenemedi.', 'error');
         } finally {
