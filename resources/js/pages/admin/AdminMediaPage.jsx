@@ -2555,7 +2555,7 @@ export default function AdminMediaPage() {
                                                                 className="accent-[#f5c518] size-3.5 shrink-0 mt-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                                                             />
                                                             <div className="min-w-0 flex-1">
-                                                                <p className="font-semibold text-[#f9f8ff] truncate flex items-center gap-1.5">
+                                                                <div className="font-semibold text-[#f9f8ff] flex flex-wrap items-center gap-1.5">
                                                                     {t.episode_code && (
                                                                         <span className="px-1.5 py-0.5 rounded-[5px] bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-bold shrink-0">
                                                                             {t.episode_code}
@@ -2585,7 +2585,48 @@ export default function AdminMediaPage() {
                                                                         {!t.audio_source_ref?.image_url && t.audio_source ? `${t.audio_source} - ` : ''}
                                                                         {t.title}
                                                                     </span>
-                                                                </p>
+                                                                    {t.audio_edition_ref?.image_url ? (
+                                                                        <img
+                                                                            src={t.audio_edition_ref.image_url}
+                                                                            alt={t.edition || ''}
+                                                                            className="h-4 w-auto max-w-[56px] object-contain shrink-0"
+                                                                        />
+                                                                    ) : t.edition ? (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
+                                                                            {t.edition}
+                                                                        </span>
+                                                                    ) : null}
+                                                                    {t.gateway_server && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
+                                                                            {t.gateway_server.name}
+                                                                        </span>
+                                                                    )}
+                                                                    {t.is_renaming && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
+                                                                            <Loader2 className="size-2.5 animate-spin" />
+                                                                            Dosya güncelleniyor...
+                                                                        </span>
+                                                                    )}
+                                                                    {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
+                                                                            <Loader2 className="size-2.5 animate-spin" />
+                                                                            {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
+                                                                        </span>
+                                                                    )}
+                                                                    {t.probe_status === 'failed' && (
+                                                                        <span
+                                                                            title={t.probe_stage || 'Tarama hatası'}
+                                                                            className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0"
+                                                                        >
+                                                                            Tarama hatası
+                                                                        </span>
+                                                                    )}
+                                                                    {t.probe_status === 'cancelled' && (
+                                                                        <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
+                                                                            İptal edildi
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                                 <p className="text-[#959ca3] text-[11px] mt-0.5 truncate">
                                                                     {t.channels} {t.codec} • {t.bitrate} • {t.sample_rate} • {t.fps} • {t.file_size_text}
                                                                     {t.duration_text ? ` • ${t.duration_text}` : t.duration_minutes ? ` • ${t.duration_minutes} dk` : ''}
@@ -2699,51 +2740,6 @@ export default function AdminMediaPage() {
                                                         <p className="text-[#9ca3af] text-[10.5px] font-mono truncate" title={t.file_name}>
                                                             {t.file_name}
                                                         </p>
-                                                        {(t.audio_edition_ref?.image_url || t.edition || t.gateway_server || t.is_renaming || t.probe_status === 'pending' || t.probe_status === 'scanning' || t.probe_status === 'failed' || t.probe_status === 'cancelled') && (
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                {t.audio_edition_ref?.image_url ? (
-                                                                    <img
-                                                                        src={t.audio_edition_ref.image_url}
-                                                                        alt={t.edition || ''}
-                                                                        className="h-4 w-auto max-w-[56px] object-contain shrink-0"
-                                                                    />
-                                                                ) : t.edition ? (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#a855f7]/15 text-[#c084fc] text-[10px] font-semibold shrink-0">
-                                                                        {t.edition}
-                                                                    </span>
-                                                                ) : null}
-                                                                {t.gateway_server && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] text-[10px] font-semibold shrink-0">
-                                                                        {t.gateway_server.name}
-                                                                    </span>
-                                                                )}
-                                                                {t.is_renaming && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 inline-flex items-center gap-1">
-                                                                        <Loader2 className="size-2.5 animate-spin" />
-                                                                        Dosya güncelleniyor...
-                                                                    </span>
-                                                                )}
-                                                                {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#38bdf8]/15 text-[#38bdf8] text-[10px] font-semibold shrink-0 flex items-center gap-1">
-                                                                        <Loader2 className="size-2.5 animate-spin" />
-                                                                        {t.probe_stage || 'Analiz'} • %{Math.max(0, Math.min(100, Number(t.probe_progress ?? 0)))}
-                                                                    </span>
-                                                                )}
-                                                                {t.probe_status === 'failed' && (
-                                                                    <span
-                                                                        title={t.probe_stage || 'Tarama hatası'}
-                                                                        className="px-1.5 py-0.5 rounded bg-[#ef4444]/15 text-[#f87171] text-[10px] font-semibold shrink-0"
-                                                                    >
-                                                                        Tarama hatası
-                                                                    </span>
-                                                                )}
-                                                                {t.probe_status === 'cancelled' && (
-                                                                    <span className="px-1.5 py-0.5 rounded bg-[#959ca3]/15 text-[#959ca3] text-[10px] font-semibold shrink-0">
-                                                                        İptal edildi
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )}
                                                         {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
                                                             <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
                                                                 <div
