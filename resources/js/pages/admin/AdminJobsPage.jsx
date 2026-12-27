@@ -332,12 +332,14 @@ export default function AdminJobsPage() {
                                     {job.ffmpeg_command}
                                 </code>
                             )}
-                            <div className="bg-[#263038] h-[6px] rounded-[3px] w-full overflow-hidden">
-                                <div
-                                    className={`h-full rounded-[3px] transition-all ${job.status === 'failed' ? 'bg-red-500/70' : 'bg-[#f5c518]'}`}
-                                    style={{ width: `${job.progress}%` }}
-                                />
-                            </div>
+                            {job.status !== 'completed' && (
+                                <div className="bg-[#263038] h-[6px] rounded-[3px] w-full overflow-hidden">
+                                    <div
+                                        className={`h-full rounded-[3px] transition-all ${job.status === 'failed' ? 'bg-red-500/70' : 'bg-[#f5c518]'}`}
+                                        style={{ width: `${job.progress}%` }}
+                                    />
+                                </div>
+                            )}
                         </div>
                     );
                 })}
