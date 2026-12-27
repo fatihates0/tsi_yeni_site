@@ -2794,9 +2794,16 @@ class AdminController extends Controller
     public function jobsIndex(Request $request): JsonResponse
     {
         $perPage = max(5, min(100, (int) $request->integer('per_page', 10)));
-        $paginator = ConversionJob::with('user:id,name')
-            ->latest()
-            ->paginate($perPage);
+        $scope = $request->string('scope', 'user')->toString();
+
+        $query = ConversionJob::with('user:id,name')->latest();
+        if ($scope === 'admin') {
+            $query->where('replace_track', true);
+        } elseif ($scope === 'user') {
+            $query->where('replace_track', false);
+        }
+
+        $paginator = $query->paginate($perPage);
 
         return response()->json([
             'data' => $paginator->items(),
@@ -2805,6 +2812,8 @@ class AdminController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
+                'user_count' => ConversionJob::where('replace_track', false)->count(),
+                'admin_count' => ConversionJob::where('replace_track', true)->count(),
             ],
         ]);
     }
@@ -3354,9 +3363,43 @@ class AdminController extends Controller
     public function jobDestroy(int $id): JsonResponse
     {
         $job = ConversionJob::with('gatewayServer')->findOrFail($id);
+        $this->deleteConversionJob($job);
 
+        return response()->json([
+            'message' => 'Dönüştürme işi ve varsa çıktısı silindi.',
+        ]);
+    }
+
+    public function jobsBulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:200'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $jobs = ConversionJob::with('gatewayServer')
+            ->whereIn('id', $validated['ids'])
+            ->get();
+
+        foreach ($jobs as $job) {
+            $this->deleteConversionJob($job);
+        }
+
+        $deleted = $jobs->count();
+
+        return response()->json([
+            'deleted' => $deleted,
+            'message' => "{$deleted} dönüştürme işi silindi.",
+        ]);
+    }
+
+    private function deleteConversionJob(ConversionJob $job): void
+    {
         if (in_array($job->status, ['queued', 'processing'], true)) {
             Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
+            if ($job->replace_track && $job->audio_track_id) {
+                Cache::forget(AudioTrack::renamingCacheKey($job->audio_track_id));
+            }
             if ($job->gatewayServer && $job->gatewayServer->effectiveBaseUrl() && $job->gatewayServer->api_secret) {
                 try {
                     app(GatewayClientService::class)->cancelConvert($job->gatewayServer, $job->id);
@@ -3366,7 +3409,11 @@ class AdminController extends Controller
             }
         }
 
-        if (! empty($job->output_path)) {
+        // Never delete active media files for completed admin track-replacement jobs.
+        $canDeleteOutput = ! empty($job->output_path)
+            && (! $job->replace_track || str_starts_with((string) $job->output_path, 'convert/'));
+
+        if ($canDeleteOutput) {
             if ($job->gatewayServer && $job->gatewayServer->effectiveBaseUrl() && $job->gatewayServer->api_secret) {
                 try {
                     app(GatewayClientService::class)->deleteFile($job->gatewayServer, ['path' => $job->output_path]);
@@ -3379,10 +3426,6 @@ class AdminController extends Controller
         }
 
         $job->delete();
-
-        return response()->json([
-            'message' => 'Dönüştürme işi ve varsa çıktısı silindi.',
-        ]);
     }
 
     public function fetchImdb(Request $request, ImdbScraperService $imdb): JsonResponse

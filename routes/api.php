@@ -270,6 +270,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/storage-audit', [AdminController::class, 'storageAudit'])->middleware('permission:jobs.storage_audit');
     Route::post('/storage-audit', [AdminController::class, 'startStorageAudit'])->middleware(['throttle:user-writes', 'permission:jobs.storage_audit']);
     Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop'])->middleware('permission:jobs.stop');
+    Route::post('/jobs/bulk-delete', [AdminController::class, 'jobsBulkDestroy'])->middleware('permission:jobs.delete');
     Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy'])->middleware('permission:jobs.delete');
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb'])->middleware('permission:media.imdb.sync');
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings'])->middleware('permission:media.imdb.sync');

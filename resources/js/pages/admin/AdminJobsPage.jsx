@@ -15,7 +15,10 @@ export default function AdminJobsPage() {
     const { notify } = useApp();
     const { hasPermission } = usePermission();
     const [jobs, setJobs] = useState([]);
-    const [meta, setMeta] = useState({ current_page: 1, last_page: 1, per_page: PER_PAGE, total: 0 });
+    const [activeTab, setActiveTab] = useState('user');
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkDeleting, setBulkDeleting] = useState(false);
+    const [meta, setMeta] = useState({ current_page: 1, last_page: 1, per_page: PER_PAGE, total: 0, user_count: 0, admin_count: 0 });
     const { uploading, targetMedia, statusText, stats } = useTrackUpload();
     const [busyId, setBusyId] = useState(null);
     const [now, setNow] = useState(() => Date.now());
@@ -26,16 +29,26 @@ export default function AdminJobsPage() {
             const params = new URLSearchParams({
                 page: String(page),
                 per_page: String(PER_PAGE),
+                scope: activeTab,
             });
             const res = await api.get(`/admin/jobs?${params.toString()}`);
-            setJobs(res.data || []);
+            const nextJobs = res.data || [];
+            setJobs(nextJobs);
+            setSelectedIds((prev) => prev.filter((id) => nextJobs.some((j) => j.id === id)));
             if (res.meta) {
                 setMeta(res.meta);
             }
         } catch {
             // ignore transient polling errors
         }
-    }, [page]);
+    }, [page, activeTab]);
+
+    const handleTabChange = (nextTab) => {
+        if (nextTab === activeTab) return;
+        setActiveTab(nextTab);
+        setSelectedIds([]);
+        setPage(1);
+    };
 
     useEffect(() => {
         loadJobs();
@@ -89,7 +102,10 @@ export default function AdminJobsPage() {
     };
 
     const handleDelete = async (job) => {
-        if (!window.confirm(`"${job.output_file || job.source_file}" işini ve varsa dönüştürülmüş çıktısını silmek istiyor musunuz?`)) {
+        const confirmMsg = job.replace_track
+            ? `"${job.source_file}" yönetici dönüştürme kaydını silmek istiyor musunuz? (Aktif ses dosyası korunur.)`
+            : `"${job.output_file || job.source_file}" işini ve varsa dönüştürülmüş çıktısını silmek istiyor musunuz?`;
+        if (!window.confirm(confirmMsg)) {
             return;
         }
         setBusyId(job.id);
@@ -101,6 +117,41 @@ export default function AdminJobsPage() {
             notify(err.message || 'İş silinemedi.', 'error');
         } finally {
             setBusyId(null);
+        }
+    };
+
+    const allSelected = jobs.length > 0 && jobs.every((j) => selectedIds.includes(j.id));
+
+    const toggleSelectAll = () => {
+        if (allSelected) {
+            setSelectedIds([]);
+        } else {
+            setSelectedIds(jobs.map((j) => j.id));
+        }
+    };
+
+    const toggleSelect = (id) => {
+        setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+    };
+
+    const handleBulkDelete = async () => {
+        if (selectedIds.length === 0 || bulkDeleting) return;
+        const confirmMsg = activeTab === 'admin'
+            ? `Seçili ${selectedIds.length} yönetici FFmpeg kaydını silmek istiyor musunuz? (Aktif ses dosyaları silinmez.)`
+            : `Seçili ${selectedIds.length} FFmpeg işini ve varsa dönüştürülmüş çıktı dosyalarını silmek istiyor musunuz?`;
+        if (!window.confirm(confirmMsg)) {
+            return;
+        }
+        setBulkDeleting(true);
+        try {
+            const res = await api.post('/admin/jobs/bulk-delete', { ids: selectedIds });
+            notify(res.message || 'Seçili işler silindi.');
+            setSelectedIds([]);
+            await loadJobs();
+        } catch (err) {
+            notify(err.message || 'Toplu silme başarısız oldu.', 'error');
+        } finally {
+            setBulkDeleting(false);
         }
     };
 
@@ -130,25 +181,91 @@ export default function AdminJobsPage() {
                     {targetMedia?.title} • {statusText} • %{stats.percentLabel}
                 </div>
             )}
-            <h2 className="font-semibold text-[#f9f8ff]">FFmpeg dönüştürmeleri</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="inline-flex items-center gap-1 rounded-[12px] border border-[#2a343c] bg-[#161e24] p-1">
+                    <button
+                        type="button"
+                        onClick={() => handleTabChange('user')}
+                        className={`px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                            activeTab === 'user'
+                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        Kullanıcı FFmpeg ({meta.user_count ?? 0})
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => handleTabChange('admin')}
+                        className={`px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                            activeTab === 'admin'
+                                ? 'bg-[#f5c518] text-[#0e1518]'
+                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        Admin FFmpeg ({meta.admin_count ?? 0})
+                    </button>
+                </div>
+
+                {hasPermission('jobs.delete') && jobs.length > 0 && (
+                    <div className="flex items-center gap-2">
+                        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[10px] border border-[#2a343c] bg-[#161e24] text-[12px] font-semibold text-[#d1d5db] cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={allSelected}
+                                onChange={toggleSelectAll}
+                                disabled={bulkDeleting}
+                                className="accent-[#f5c518] size-3.5 cursor-pointer"
+                            />
+                            <span>Tümünü Seç ({jobs.length})</span>
+                        </label>
+                        {selectedIds.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleBulkDelete}
+                                disabled={bulkDeleting}
+                                className="inline-flex items-center gap-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 px-3.5 py-1.5 rounded-[10px] text-[12px] font-bold cursor-pointer disabled:opacity-50 transition-colors"
+                            >
+                                {bulkDeleting ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                                <span>Seçilenleri Sil ({selectedIds.length})</span>
+                            </button>
+                        )}
+                    </div>
+                )}
+            </div>
             <div className="flex flex-col gap-3">
                 {jobs.length === 0 && (
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-8 text-center text-[#959ca3] text-[13px]">
-                        Kayıtlı dönüştürme işi bulunmuyor.
+                        {activeTab === 'admin'
+                            ? 'Kayıtlı admin ses dönüştürme işi bulunmuyor.'
+                            : 'Kayıtlı kullanıcı dönüştürme işi bulunmuyor.'}
                     </div>
                 )}
                 {jobs.map((job) => {
                     const badge = statusBadge(job);
                     const isActive = job.status === 'queued' || job.status === 'processing';
-                    const isBusy = busyId === job.id;
+                    const isBusy = busyId === job.id || bulkDeleting;
+                    const isSelected = selectedIds.includes(job.id);
 
                     return (
                         <div
                             key={job.id}
-                            className={`bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-3 transition-opacity ${isBusy ? 'opacity-60' : ''}`}
+                            className={`bg-[#161e24] border rounded-[18px] p-5 flex flex-col gap-3 transition-all ${
+                                isSelected ? 'border-[#f5c518]/60 bg-[#f5c518]/[0.03]' : 'border-[#2a343c]'
+                            } ${isBusy ? 'opacity-60' : ''}`}
                         >
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="min-w-0">
+                                <div className="flex items-start gap-3 min-w-0 flex-1">
+                                    {hasPermission('jobs.delete') && (
+                                        <input
+                                            type="checkbox"
+                                            checked={isSelected}
+                                            onChange={() => toggleSelect(job.id)}
+                                            disabled={isBusy}
+                                            className="accent-[#f5c518] size-3.5 mt-1 shrink-0 cursor-pointer"
+                                        />
+                                    )}
+                                    <div className="min-w-0">
                                     <p className="font-semibold text-[15px] text-[#f9f8ff] flex items-center gap-2 flex-wrap">
                                         <span>
                                             {job.source_file} → {job.target_codec} {job.channels} ({job.bitrate})
@@ -171,6 +288,7 @@ export default function AdminJobsPage() {
                                         Son güncelleme {formatTime(job.updated_at)}
                                         {job.status === 'queued' && ' • Bekliyor: ' + waitTime(job.updated_at)}
                                     </p>
+                                </div>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
                                     <span className={`px-3 py-1 rounded-[10px] text-[12px] font-bold ${badge.cls}`}>

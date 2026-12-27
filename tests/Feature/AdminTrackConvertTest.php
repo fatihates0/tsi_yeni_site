@@ -218,4 +218,92 @@ class AdminTrackConvertTest extends TestCase
         Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
             && ($req['path'] ?? null) === $oldPath);
     }
+
+    public function test_admin_jobs_scope_tabs_and_bulk_delete_preserve_active_media_files(): void
+    {
+        Http::fake([
+            'http://127.0.0.1:18080/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $admin = $this->createAdmin();
+        $gateway = $this->createActiveGateway();
+
+        $userJob = ConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $admin->id,
+            'gateway_server_id' => $gateway->id,
+            'replace_track' => false,
+            'source_title' => 'User Track',
+            'source_file' => 'user.aac',
+            'target_codec' => 'AC3',
+            'channels' => '2.0',
+            'bitrate' => '192 kbps',
+            'sample_rate' => '48 kHz',
+            'source_fps' => '25.000',
+            'fps_sync' => '25.000',
+            'delay_ms' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '10 MB',
+            'progress' => 100,
+            'status' => 'completed',
+            'queue_name' => 'convert',
+            'stage' => 'Tamamlandı',
+            'output_file' => 'user.ac3',
+            'output_path' => 'convert/user.ac3',
+        ]);
+
+        $adminJob = ConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $admin->id,
+            'gateway_server_id' => $gateway->id,
+            'replace_track' => true,
+            'source_title' => 'Admin Track',
+            'source_file' => 'admin.aac',
+            'target_codec' => 'E-AC3',
+            'channels' => '2.0',
+            'bitrate' => '128 kbps',
+            'sample_rate' => '48 kHz',
+            'source_fps' => '25.000',
+            'fps_sync' => '25.000',
+            'delay_ms' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '10 MB',
+            'progress' => 100,
+            'status' => 'completed',
+            'queue_name' => 'admin_convert',
+            'stage' => 'Ses güncellendi',
+            'output_file' => 'admin.eac3',
+            'output_path' => 'media/test/admin.eac3',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/jobs?scope=user')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $userJob->id)
+            ->assertJsonPath('meta.user_count', 1)
+            ->assertJsonPath('meta.admin_count', 1);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/jobs?scope=admin')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $adminJob->id);
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/jobs/bulk-delete', [
+                'ids' => [$userJob->id, $adminJob->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('deleted', 2);
+
+        $this->assertDatabaseMissing('conversion_jobs', ['id' => $userJob->id]);
+        $this->assertDatabaseMissing('conversion_jobs', ['id' => $adminJob->id]);
+
+        // User job output was deleted, while active media file from admin replace job was NOT deleted.
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && ($req['path'] ?? null) === 'convert/user.ac3');
+        Http::assertNotSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
+            && ($req['path'] ?? null) === 'media/test/admin.eac3');
+    }
 }
