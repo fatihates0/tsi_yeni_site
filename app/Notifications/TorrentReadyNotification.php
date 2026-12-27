@@ -68,7 +68,7 @@ class TorrentReadyNotification extends BaseQueuedMailNotification
             category: 'Torrent Bildirimi',
             tone: 'success',
             introLines: [
-                'Aktif torrent listenizdeki videonun Gateway sunucusuna indirilmesi tamamlandı. Artık dosyayı indirebilir veya sesi bu videoya göre senkronlayabilirsiniz.',
+                'Aktif torrent listenizdeki içeriğin indirilmesi tamamlandı. Artık dosyayı indirebilir veya sese bu videoya göre delay verebilirsiniz..',
             ],
             details: $details,
             actionText: 'Aktif Torrentlerime Git',
