@@ -2746,9 +2746,13 @@ export default function AdminMediaPage() {
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => setConvertTrack(t)}
-                                                                    disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
-                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#a855f7] text-[#c084fc] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
-                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sesi Dönüştür ve Değiştir'}
+                                                                    disabled={deletingTrackId === t.id}
+                                                                    className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${
+                                                                        t.is_renaming
+                                                                            ? 'bg-[#a855f7]/25 text-[#c084fc] hover:bg-[#a855f7] hover:text-[#0e1518] animate-pulse'
+                                                                            : 'bg-[#263038] hover:bg-[#a855f7] text-[#c084fc] hover:text-[#0e1518]'
+                                                                    }`}
+                                                                    title={t.is_renaming ? 'Dönüştürme / Güncelleme durumunu görüntüle' : 'Sesi Dönüştür ve Değiştir'}
                                                                 >
                                                                     <ArrowRightLeft className="size-3.5" />
                                                                 </button>
