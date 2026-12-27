@@ -445,6 +445,33 @@ class GatewayCallbackController extends Controller
             $outputPath = (string) ($validated['output_path'] ?? ('convert/'.$job->output_file));
             $outputSize = (int) ($validated['output_size_bytes'] ?? 0);
 
+            if ($job->replace_track) {
+                try {
+                    app(\App\Services\AdminTrackReplaceService::class)->applyReplacement(
+                        $job,
+                        $gateway,
+                        $outputPath,
+                        $outputSize,
+                        $validated['sha256'] ?? null,
+                        (string) ($validated['ffmpeg_command'] ?? ''),
+                    );
+                } catch (\Throwable $e) {
+                    $job->update([
+                        'status' => 'failed',
+                        'stage' => 'Ses değiştirme başarısız',
+                        'error_message' => mb_substr($e->getMessage(), 0, 1000),
+                    ]);
+                    if ($job->audio_track_id) {
+                        Cache::forget(\App\Models\AudioTrack::renamingCacheKey($job->audio_track_id));
+                    }
+                    report($e);
+                }
+
+                Cache::forget("conversion_cancel:{$job->id}");
+
+                return response()->json(['ok' => true]);
+            }
+
             DB::transaction(function () use ($job, $gateway, $outputPath, $outputSize, $validated): void {
                 $user = $job->user_id ? User::whereKey($job->user_id)->lockForUpdate()->first() : null;
                 $locked = ConversionJob::whereKey($job->id)->lockForUpdate()->first();
@@ -497,6 +524,9 @@ class GatewayCallbackController extends Controller
             'stage' => $status === 'cancelled' ? 'Durduruldu' : 'Hata oluştu',
             'error_message' => mb_substr((string) ($validated['error'] ?: ($status === 'cancelled' ? 'İşlem durduruldu.' : 'Dönüştürme başarısız oldu.')), 0, 1000),
         ]);
+        if ($job->replace_track && $job->audio_track_id) {
+            Cache::forget(\App\Models\AudioTrack::renamingCacheKey($job->audio_track_id));
+        }
         Cache::forget("conversion_cancel:{$job->id}");
 
         return response()->json(['ok' => true]);

@@ -189,6 +189,9 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/scan-disk', [AdminController::class, 'mediaScanDisk'])->middleware(['throttle:user-writes', 'permission:media.scan_disk']);
     Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy'])->middleware('permission:media.tracks.manage');
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate'])->middleware('permission:media.tracks.manage');
+    Route::get('/tracks/{trackId}/convert-options', [AdminController::class, 'trackConvertOptions'])->whereNumber('trackId')->middleware('permission:media.tracks.manage');
+    Route::post('/tracks/{trackId}/convert', [AdminController::class, 'trackConvertStore'])->whereNumber('trackId')->middleware('permission:media.tracks.manage');
+    Route::get('/convert-jobs/{uuid}', [AdminController::class, 'trackConvertJobShow'])->whereUuid('uuid')->middleware('permission:media.tracks.manage');
     Route::post('/tracks/{trackId}/subtitles', [AdminController::class, 'trackSubtitleStore'])->middleware('permission:media.subtitles.manage');
     Route::post('/media/{mediaId}/subtitles', [AdminController::class, 'seriesSubtitleStore'])->middleware('permission:media.subtitles.manage');
     Route::delete('/subtitles/{subtitleId}', [AdminController::class, 'trackSubtitleDestroy'])->middleware('permission:media.subtitles.manage');

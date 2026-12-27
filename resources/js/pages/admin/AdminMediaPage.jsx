@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock, ArrowRightLeft } from 'lucide-react';
+import AdminTrackConvertModal from '../../components/AdminTrackConvertModal';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
 import { collectFilesFromDataTransfer, isExtractableVideoFile } from '../../lib/video/fileCollector';
 import AdminLayout from './AdminLayout';
@@ -350,6 +351,7 @@ export default function AdminMediaPage() {
     const [trackEditForm, setTrackEditForm] = useState({});
     const [savingTrack, setSavingTrack] = useState(false);
     const [noteTrackId, setNoteTrackId] = useState(null);
+    const [convertTrack, setConvertTrack] = useState(null);
     const [trackNoteDraft, setTrackNoteDraft] = useState('');
     const [savingTrackNote, setSavingTrackNote] = useState(false);
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
@@ -2743,6 +2745,15 @@ export default function AdminMediaPage() {
                                                                 </button>
                                                                 <button
                                                                     type="button"
+                                                                    onClick={() => setConvertTrack(t)}
+                                                                    disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
+                                                                    className="p-1.5 rounded-[8px] bg-[#263038] hover:bg-[#a855f7] text-[#c084fc] hover:text-[#0e1518] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none"
+                                                                    title={t.is_renaming ? 'Dosya güncellenirken işlem yapılamaz' : 'Sesi Dönüştür ve Değiştir'}
+                                                                >
+                                                                    <ArrowRightLeft className="size-3.5" />
+                                                                </button>
+                                                                <button
+                                                                    type="button"
                                                                     onClick={() => openTrackNote(t)}
                                                                     disabled={deletingTrackId === t.id || Boolean(t.is_renaming)}
                                                                     className={`p-1.5 rounded-[8px] transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none ${noteTrackId === t.id || t.note
@@ -3156,6 +3167,18 @@ export default function AdminMediaPage() {
                         </div>
                     </div>
                 </div>
+            )}
+            {convertTrack && (
+                <AdminTrackConvertModal
+                    track={convertTrack}
+                    onClose={() => setConvertTrack(null)}
+                    onCompleted={() => {
+                        if (tracksModalItem?.id) {
+                            refreshTracksModal(tracksModalItem.id);
+                        }
+                    }}
+                    notify={notify}
+                />
             )}
         </AdminLayout>
     );

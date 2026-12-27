@@ -10,6 +10,7 @@ class ConversionJob extends Model
     protected $guarded = [];
 
     protected $casts = [
+        'replace_track' => 'boolean',
         'delay_ms' => 'integer',
         'loudnorm' => 'boolean',
         'center_boost_db' => 'float',

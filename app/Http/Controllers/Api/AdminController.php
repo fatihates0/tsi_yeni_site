@@ -27,6 +27,7 @@ use App\Models\User;
 use App\Models\VipPlan;
 use App\Notifications\Account\AccountStatusChangedNotification;
 use App\Notifications\Support\SupportRequestUpdatedNotification;
+use App\Services\AudioConversionRules;
 use App\Services\AudioFileNamer;
 use App\Services\AudioProbeService;
 use App\Services\AuditLogService;
@@ -1805,6 +1806,142 @@ class AdminController extends Controller
                 ->where('fileable_id', $track->id)
                 ->delete();
         }
+    }
+
+    public function trackConvertOptions(int $trackId, AudioConversionRules $rules): JsonResponse
+    {
+        $track = AudioTrack::with([
+            'mediaItem:id,title,slug,type,release_year',
+            'audioSourceRef:id,name,image_path,bg_color',
+            'fpsProfileRef:id,name,image_path',
+            'audioEditionRef:id,name,image_path',
+        ])->findOrFail($trackId);
+
+        $activeJob = ConversionJob::where('audio_track_id', $track->id)
+            ->where('replace_track', true)
+            ->whereIn('status', ['queued', 'processing'])
+            ->latest()
+            ->first();
+
+        return response()->json([
+            'track' => $track->makeHidden(['public_url', 'file_path', 'gateway_server_id']),
+            'rules' => $rules->buildOptionsForTrack($track),
+            'active_job' => $activeJob?->makeHidden(['ffmpeg_command']),
+        ]);
+    }
+
+    public function trackConvertStore(Request $request, int $trackId, AudioConversionRules $rules, AudioFileNamer $namer): JsonResponse
+    {
+        $validated = $request->validate([
+            'target_codec' => ['required', 'string', 'in:'.implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
+            'channels' => ['required', 'string', 'max:30'],
+            'bitrate' => ['required', 'integer', 'min:32', 'max:10000'],
+            'sample_rate_hz' => ['nullable', 'integer', 'in:32000,44100,48000,96000'],
+            'fps_sync' => ['required', 'string', 'max:30'],
+            'delay_ms' => ['required', 'integer', 'min:-30000', 'max:30000'],
+        ]);
+
+        $track = AudioTrack::with(['mediaItem', 'gatewayServer', 'audioSourceRef'])->findOrFail($trackId);
+        if (empty($track->file_path)) {
+            return response()->json(['message' => 'Dönüştürme için kaynak ses dosyası bulunamadı.'], 404);
+        }
+        if (in_array($track->probe_status, ['pending', 'scanning'], true) || Cache::get(AudioTrack::renamingCacheKey($track->id))) {
+            return response()->json(['message' => 'Ses dosyası şu anda başka bir işlemde. Lütfen tamamlanmasını bekleyin.'], 409);
+        }
+
+        $alreadyRunning = ConversionJob::where('audio_track_id', $track->id)
+            ->where('replace_track', true)
+            ->whereIn('status', ['queued', 'processing'])
+            ->exists();
+        if ($alreadyRunning) {
+            return response()->json(['message' => 'Bu ses dosyası için zaten devam eden bir dönüştürme işi var.'], 409);
+        }
+
+        $check = $rules->validateSelection(
+            $track,
+            $validated['target_codec'],
+            (int) $validated['bitrate'],
+            $validated['channels'],
+            $validated['fps_sync'],
+            isset($validated['sample_rate_hz']) ? (int) $validated['sample_rate_hz'] : null,
+        );
+        if (isset($check['error'])) {
+            return response()->json(['message' => $check['error']], 422);
+        }
+
+        $cfg = $check['codec_config'];
+        $source = $check['source'];
+        $brLabel = "{$check['bitrate_kbps']} kbps";
+        $rawName = $track->mediaItem
+            ? $namer->build(
+                $track->mediaItem,
+                $track->episode_code,
+                $brLabel,
+                $check['target_fps'],
+                $check['channel_label'],
+                $validated['target_codec'],
+                $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
+                $cfg['ext'],
+                $track->edition,
+            )
+            : (Str::slug(pathinfo((string) $track->file_name, PATHINFO_FILENAME) ?: 'ses', '_').'.'.$cfg['ext']);
+        $outputFile = $namer->makeUniqueFileName('convert', $rawName);
+
+        $job = ConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $request->user()?->id,
+            'audio_track_id' => $track->id,
+            'replace_track' => true,
+            'source_title' => trim(($track->mediaItem?->title ? $track->mediaItem->title.' — ' : '').$track->title),
+            'source_file' => $track->file_name ?: $track->title,
+            'target_codec' => $validated['target_codec'],
+            'channels' => $check['channel_label'],
+            'bitrate' => $brLabel,
+            'sample_rate' => $check['sample_rate_label'],
+            'source_fps' => $source['fps_label'],
+            'fps_sync' => $check['target_fps'],
+            'delay_ms' => (int) $validated['delay_ms'],
+            'loudnorm' => false,
+            'center_boost_db' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '—',
+            'progress' => 0,
+            'status' => 'queued',
+            'queue_name' => 'admin_convert',
+            'stage' => 'Kuyrukta bekleniyor...',
+            'output_file' => $outputFile,
+        ]);
+
+        Cache::put(AudioTrack::renamingCacheKey($track->id), true, now()->addMinutes(30));
+
+        try {
+            ConvertAudioTrackJob::dispatch($job->id)->onQueue('admin_convert');
+        } catch (\Throwable $error) {
+            Cache::forget(AudioTrack::renamingCacheKey($track->id));
+            $job->update([
+                'status' => 'failed',
+                'error_message' => 'Dönüştürme işi kuyruğa alınamadı.',
+            ]);
+            report($error);
+
+            return response()->json(['message' => 'Dönüştürme işi kuyruğa alınamadı.'], 503);
+        }
+
+        return response()->json([
+            'message' => 'Ses dönüştürme işlemi başlatıldı. Tamamlandığında kaynak ses değiştirilecek.',
+            'data' => $job->makeHidden(['ffmpeg_command']),
+        ], 201);
+    }
+
+    public function trackConvertJobShow(string $uuid): JsonResponse
+    {
+        $job = ConversionJob::where('uuid', $uuid)
+            ->where('replace_track', true)
+            ->firstOrFail();
+
+        return response()->json([
+            'data' => $job->makeHidden(['ffmpeg_command']),
+        ]);
     }
 
     private function deleteStoredFile(?GatewayServer $gateway, ?string $path): void

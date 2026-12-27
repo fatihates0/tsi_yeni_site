@@ -31,6 +31,7 @@ class ConverterController extends Controller
         $queueName = $this->resolveQueueName($request);
 
         $query = ConversionJob::query()
+            ->where('replace_track', false)
             ->where(function ($q) {
                 $q->whereNull('expires_at')
                     ->orWhere('expires_at', '>', now());
