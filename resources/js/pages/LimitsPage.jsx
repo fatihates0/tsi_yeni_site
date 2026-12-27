@@ -10,6 +10,7 @@ import {
     Crown,
     Archive,
     FolderDown,
+    HardDrive,
     Lock,
     Sparkles,
 } from 'lucide-react';
@@ -70,7 +71,7 @@ function buildActiveQuota(group, labels, isAdmin) {
     };
 }
 
-function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
+function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null, extraMeta = null }) {
     const isUnlimited = Boolean(row.unlimited);
     const isDisabled = Boolean(row.disabled);
     const total = Number(row.total ?? 0);
@@ -175,6 +176,12 @@ function FeatureLimitCard({ title, icon: Icon, row, extraConcurrent = null }) {
                     <span className="font-semibold text-[#f9f8ff]">
                         {extraConcurrent.active} / {extraConcurrent.limit} aktif
                     </span>
+                </div>
+            )}
+            {extraMeta && !isDisabled && (
+                <div className="pt-2.5 border-t border-[#2a343c]/60 flex items-center justify-between text-[12px]">
+                    <span className="text-[#959ca3]">{extraMeta.label}</span>
+                    <span className="font-semibold text-[#f9f8ff]">{extraMeta.value}</span>
                 </div>
             )}
         </div>
@@ -305,6 +312,25 @@ export default function LimitsPage() {
         },
         isAdmin
     );
+
+    const torrentQuota = buildActiveQuota(
+        usage.torrent,
+        {
+            daily: 'Günlük Torrent İndirme',
+            weekly: 'Haftalık Torrent İndirme',
+            monthly: 'Aylık Torrent İndirme',
+            unlimited: 'Sınırsız Torrent İndirme',
+        },
+        isAdmin
+    );
+
+    const maxTorrentSizeGb = limits.max_torrent_size_gb;
+    const torrentSizeMeta = {
+        label: 'Maks. Dosya Boyutu',
+        value: isAdmin || maxTorrentSizeGb === null || maxTorrentSizeGb === undefined
+            ? 'Sınırsız'
+            : `${maxTorrentSizeGb} GB`,
+    };
 
     const concurrentExtra =
         !isAdmin && hasLimit(usage.convert?.concurrent, true)
@@ -444,6 +470,12 @@ export default function LimitsPage() {
                     />
                     <FeatureLimitCard title="Ses Talebi" icon={MessageSquare} row={requestQuota} />
                     <FeatureLimitCard title="ZIP Dosya İndirme" icon={FolderDown} row={zipDownloadQuota} />
+                    <FeatureLimitCard
+                        title="Torrent İndirme"
+                        icon={HardDrive}
+                        row={torrentQuota}
+                        extraMeta={torrentSizeMeta}
+                    />
                 </div>
             )}
         </div>
