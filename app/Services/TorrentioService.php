@@ -89,8 +89,6 @@ class TorrentioService
             $seeders = $this->parseSeeders($rawTitle);
             $quality = $this->detectQuality($rawName.' '.$displayTitle);
 
-            $compat = $this->scoreCompatibility($displayTitle, $rawName, $track);
-
             $results[] = [
                 'info_hash' => $infoHash,
                 'file_index' => $fileIdx,
@@ -98,8 +96,6 @@ class TorrentioService
                 'quality' => $quality,
                 'size_bytes' => $sizeBytes,
                 'seeders' => $seeders,
-                'compatibility_score' => $compat['score'],
-                'compatibility_label' => $compat['label'],
             ];
         }
 
@@ -165,53 +161,5 @@ class TorrentioService
         }
 
         return 'Bilinmiyor';
-    }
-
-    /**
-     * @return array{score: int, label: string|null}
-     */
-    private function scoreCompatibility(string $title, string $providerName, ?AudioTrack $track): array
-    {
-        if (! $track) {
-            return ['score' => 0, 'label' => null];
-        }
-
-        $score = 0;
-        $haystack = strtolower($title.' '.$providerName);
-        $trackMeta = strtolower(implode(' ', array_filter([
-            (string) ($track->audio_source ?? ''),
-            (string) ($track->file_name ?? ''),
-            (string) ($track->original_file_name ?? ''),
-            (string) ($track->note ?? ''),
-        ])));
-
-        $sources = [
-            'web-dl' => ['web-dl', 'webdl', 'webrip', 'amzn', 'nf', 'dsnp', 'atvp', 'hmax'],
-            'bluray' => ['bluray', 'bdrip', 'brrip', 'remux'],
-            'hdtv' => ['hdtv', 'pdtv'],
-        ];
-
-        foreach ($sources as $group => $tokens) {
-            $trackHas = false;
-            $torrentHas = false;
-            foreach ($tokens as $token) {
-                if (str_contains($trackMeta, $token)) {
-                    $trackHas = true;
-                }
-                if (str_contains($haystack, $token)) {
-                    $torrentHas = true;
-                }
-            }
-            if ($trackHas && $torrentHas) {
-                $score += 50;
-                break;
-            }
-        }
-
-        if ($score >= 50) {
-            return ['score' => $score, 'label' => 'Sesle Uyumlu'];
-        }
-
-        return ['score' => $score, 'label' => null];
     }
 }

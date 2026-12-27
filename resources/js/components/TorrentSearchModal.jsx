@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Download, HardDrive, Loader2, Search, Sparkles, Users, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Download, HardDrive, Loader2, Search, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -238,12 +238,6 @@ export default function TorrentSearchModal({ track, media, onClose }) {
                                                 <span className="px-2 py-0.5 rounded bg-[#2a343c] text-[#f9f8ff] text-[10px] font-semibold">
                                                     {item.quality}
                                                 </span>
-                                                {item.compatibility_label && (
-                                                    <span className="px-2 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 text-[10px] font-semibold inline-flex items-center gap-1">
-                                                        <Sparkles className="size-2.5" />
-                                                        {item.compatibility_label}
-                                                    </span>
-                                                )}
                                                 {item.is_cached && (
                                                     <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">
                                                         Anında Hazır (Önbellekte)
