@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
 import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock, ArrowRightLeft } from 'lucide-react';
 import AdminTrackConvertModal from '../../components/AdminTrackConvertModal';
+import AdminTrackBulkConvertModal from '../../components/AdminTrackBulkConvertModal';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
 import { collectFilesFromDataTransfer, isExtractableVideoFile } from '../../lib/video/fileCollector';
 import AdminLayout from './AdminLayout';
@@ -352,6 +353,7 @@ export default function AdminMediaPage() {
     const [savingTrack, setSavingTrack] = useState(false);
     const [noteTrackId, setNoteTrackId] = useState(null);
     const [convertTrack, setConvertTrack] = useState(null);
+    const [bulkConvertOpen, setBulkConvertOpen] = useState(false);
     const [trackNoteDraft, setTrackNoteDraft] = useState('');
     const [savingTrackNote, setSavingTrackNote] = useState(false);
     const [trackOptions, setTrackOptions] = useState(EMPTY_TRACK_OPTIONS);
@@ -2116,6 +2118,15 @@ export default function AdminMediaPage() {
                                                         </button>
                                                         <button
                                                             type="button"
+                                                            onClick={() => setBulkConvertOpen(true)}
+                                                            disabled={bulkDeletingTracks || bulkRetryingTracks}
+                                                            className="bg-[#a855f7]/15 hover:bg-[#a855f7]/25 border border-[#a855f7]/35 text-[#c084fc] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
+                                                        >
+                                                            <ArrowRightLeft className="size-3.5" />
+                                                            <span>Dönüştür ({selectedTrackIds.length})</span>
+                                                        </button>
+                                                        <button
+                                                            type="button"
                                                             onClick={handleBulkDeleteTracks}
                                                             disabled={bulkDeletingTracks || bulkRetryingTracks}
                                                             className="bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/35 text-[#f87171] font-semibold text-[12px] px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shrink-0"
@@ -3173,6 +3184,19 @@ export default function AdminMediaPage() {
                     track={convertTrack}
                     onClose={() => setConvertTrack(null)}
                     onCompleted={() => {
+                        if (tracksModalItem?.id) {
+                            refreshTracksModal(tracksModalItem.id);
+                        }
+                    }}
+                    notify={notify}
+                />
+            )}
+            {bulkConvertOpen && selectedTrackIds.length > 0 && (
+                <AdminTrackBulkConvertModal
+                    trackIds={selectedTrackIds}
+                    onClose={() => setBulkConvertOpen(false)}
+                    onCompleted={() => {
+                        setSelectedTrackIds([]);
                         if (tracksModalItem?.id) {
                             refreshTracksModal(tracksModalItem.id);
                         }

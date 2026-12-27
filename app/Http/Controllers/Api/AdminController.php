@@ -1869,6 +1869,214 @@ class AdminController extends Controller
             return response()->json(['message' => $check['error']], 422);
         }
 
+        try {
+            $job = $this->createAndDispatchReplaceConvertJob($track, $validated, $check, $request->user()?->id, $namer);
+        } catch (\Throwable $error) {
+            report($error);
+
+            return response()->json(['message' => 'Dönüştürme işi kuyruğa alınamadı.'], 503);
+        }
+
+        return response()->json([
+            'message' => 'Ses dönüştürme işlemi başlatıldı. Tamamlandığında kaynak ses değiştirilecek.',
+            'data' => $job->makeHidden(['ffmpeg_command']),
+        ], 201);
+    }
+
+    public function trackBulkConvertOptions(Request $request, AudioConversionRules $rules): JsonResponse
+    {
+        $validated = $request->validate([
+            'track_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'track_ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $trackIds = array_values(array_unique(array_map('intval', $validated['track_ids'])));
+        $tracks = AudioTrack::with([
+            'mediaItem:id,title,slug,type,release_year',
+            'audioSourceRef:id,name,image_path,bg_color',
+            'fpsProfileRef:id,name,image_path',
+            'audioEditionRef:id,name,image_path',
+        ])->whereIn('id', $trackIds)->get()->keyBy('id');
+
+        $activeTrackIds = ConversionJob::whereIn('audio_track_id', $trackIds)
+            ->where('replace_track', true)
+            ->whereIn('status', ['queued', 'processing'])
+            ->pluck('audio_track_id')
+            ->flip()
+            ->all();
+
+        $groups = [];
+        $skipped = [];
+
+        foreach ($trackIds as $id) {
+            /** @var AudioTrack|null $track */
+            $track = $tracks->get($id);
+            if (! $track) {
+                continue;
+            }
+            if (empty($track->file_path)) {
+                $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Kaynak dosya yolu bulunamadı'];
+                continue;
+            }
+            if (in_array($track->probe_status, ['pending', 'scanning'], true) || Cache::get(AudioTrack::renamingCacheKey($track->id))) {
+                $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Dosya şu anda başka bir işlemde'];
+                continue;
+            }
+            if (isset($activeTrackIds[$track->id])) {
+                $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Zaten devam eden bir dönüştürme işi var'];
+                continue;
+            }
+
+            $trackRules = $rules->buildOptionsForTrack($track);
+            if (empty($trackRules['codecs'])) {
+                $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Uyumlu hedef format bulunamadı'];
+                continue;
+            }
+
+            $source = $trackRules['source'];
+            $groupKey = md5(json_encode([
+                'codec' => $source['codec'],
+                'channels' => $source['channel_count'],
+                'fps' => $source['fps_label'],
+                'codecs' => $trackRules['codecs'],
+            ]));
+
+            if (! isset($groups[$groupKey])) {
+                $groups[$groupKey] = [
+                    'group_key' => $groupKey,
+                    'codec' => $source['codec'],
+                    'channel_label' => $track->channels ?: ($source['channel_count'].'ch'),
+                    'sample_rate_label' => $source['sample_rate_label'],
+                    'fps_label' => $source['fps_label'],
+                    'min_bitrate' => $source['bitrate_kbps'],
+                    'max_bitrate' => $source['bitrate_kbps'],
+                    'track_ids' => [],
+                    'tracks' => [],
+                    'rules' => $trackRules,
+                ];
+            }
+
+            if ($source['bitrate_kbps'] !== null) {
+                $groups[$groupKey]['min_bitrate'] = $groups[$groupKey]['min_bitrate'] === null
+                    ? $source['bitrate_kbps']
+                    : min($groups[$groupKey]['min_bitrate'], $source['bitrate_kbps']);
+                $groups[$groupKey]['max_bitrate'] = $groups[$groupKey]['max_bitrate'] === null
+                    ? $source['bitrate_kbps']
+                    : max($groups[$groupKey]['max_bitrate'], $source['bitrate_kbps']);
+            }
+
+            $groups[$groupKey]['track_ids'][] = $track->id;
+            $groups[$groupKey]['tracks'][] = [
+                'id' => $track->id,
+                'episode_code' => $track->episode_code,
+                'title' => $track->title,
+                'file_name' => $track->file_name,
+                'bitrate' => $track->bitrate,
+                'channels' => $track->channels,
+            ];
+        }
+
+        return response()->json([
+            'groups' => array_values($groups),
+            'skipped' => $skipped,
+        ]);
+    }
+
+    public function trackBulkConvertStore(Request $request, AudioConversionRules $rules, AudioFileNamer $namer): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.track_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'items.*.track_ids.*' => ['integer', 'min:1'],
+            'items.*.target_codec' => ['required', 'string', 'in:'.implode(',', array_keys(AudioConversionRules::TARGET_CODECS))],
+            'items.*.channels' => ['required', 'string', 'max:30'],
+            'items.*.bitrate' => ['required', 'integer', 'min:32', 'max:10000'],
+            'items.*.sample_rate_hz' => ['nullable', 'integer', 'in:32000,44100,48000,96000'],
+            'items.*.fps_sync' => ['required', 'string', 'max:30'],
+            'items.*.delay_ms' => ['required', 'integer', 'min:-30000', 'max:30000'],
+        ]);
+
+        $allTrackIds = [];
+        foreach ($validated['items'] as $item) {
+            foreach ($item['track_ids'] as $id) {
+                $allTrackIds[] = (int) $id;
+            }
+        }
+        $allTrackIds = array_values(array_unique($allTrackIds));
+
+        $tracks = AudioTrack::with(['mediaItem', 'gatewayServer', 'audioSourceRef'])
+            ->whereIn('id', $allTrackIds)
+            ->get()
+            ->keyBy('id');
+
+        $activeTrackIds = ConversionJob::whereIn('audio_track_id', $allTrackIds)
+            ->where('replace_track', true)
+            ->whereIn('status', ['queued', 'processing'])
+            ->pluck('audio_track_id')
+            ->flip()
+            ->all();
+
+        $validatedTasks = [];
+        foreach ($validated['items'] as $item) {
+            foreach (array_unique(array_map('intval', $item['track_ids'])) as $id) {
+                /** @var AudioTrack|null $track */
+                $track = $tracks->get($id);
+                if (! $track || empty($track->file_path)) {
+                    continue;
+                }
+                if (in_array($track->probe_status, ['pending', 'scanning'], true)
+                    || Cache::get(AudioTrack::renamingCacheKey($track->id))
+                    || isset($activeTrackIds[$track->id])) {
+                    continue;
+                }
+
+                $check = $rules->validateSelection(
+                    $track,
+                    $item['target_codec'],
+                    (int) $item['bitrate'],
+                    $item['channels'],
+                    $item['fps_sync'],
+                    isset($item['sample_rate_hz']) ? (int) $item['sample_rate_hz'] : null,
+                );
+                if (isset($check['error'])) {
+                    return response()->json([
+                        'message' => ($track->file_name ?: $track->title).': '.$check['error'],
+                    ], 422);
+                }
+
+                $validatedTasks[] = [$track, $item, $check];
+                $activeTrackIds[$track->id] = true;
+            }
+        }
+
+        if (empty($validatedTasks)) {
+            return response()->json(['message' => 'Dönüştürülecek uygun ses dosyası bulunamadı.'], 422);
+        }
+
+        $queuedCount = 0;
+        $userId = $request->user()?->id;
+        foreach ($validatedTasks as [$track, $item, $check]) {
+            try {
+                $this->createAndDispatchReplaceConvertJob($track, $item, $check, $userId, $namer);
+                $queuedCount++;
+            } catch (\Throwable $error) {
+                report($error);
+            }
+        }
+
+        return response()->json([
+            'queued' => $queuedCount,
+            'message' => "{$queuedCount} ses dosyası dönüştürme kuyruğuna eklendi.",
+        ], 201);
+    }
+
+    private function createAndDispatchReplaceConvertJob(
+        AudioTrack $track,
+        array $selection,
+        array $check,
+        ?int $userId,
+        AudioFileNamer $namer,
+    ): ConversionJob {
         $cfg = $check['codec_config'];
         $source = $check['source'];
         $brLabel = "{$check['bitrate_kbps']} kbps";
@@ -1879,7 +2087,7 @@ class AdminController extends Controller
                 $brLabel,
                 $check['target_fps'],
                 $check['channel_label'],
-                $validated['target_codec'],
+                $selection['target_codec'],
                 $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
                 $cfg['ext'],
                 $track->edition,
@@ -1889,18 +2097,18 @@ class AdminController extends Controller
 
         $job = ConversionJob::create([
             'uuid' => (string) Str::uuid(),
-            'user_id' => $request->user()?->id,
+            'user_id' => $userId,
             'audio_track_id' => $track->id,
             'replace_track' => true,
             'source_title' => trim(($track->mediaItem?->title ? $track->mediaItem->title.' — ' : '').$track->title),
             'source_file' => $track->file_name ?: $track->title,
-            'target_codec' => $validated['target_codec'],
+            'target_codec' => $selection['target_codec'],
             'channels' => $check['channel_label'],
             'bitrate' => $brLabel,
             'sample_rate' => $check['sample_rate_label'],
             'source_fps' => $source['fps_label'],
             'fps_sync' => $check['target_fps'],
-            'delay_ms' => (int) $validated['delay_ms'],
+            'delay_ms' => (int) $selection['delay_ms'],
             'loudnorm' => false,
             'center_boost_db' => 0,
             'ffmpeg_command' => '',
@@ -1922,15 +2130,10 @@ class AdminController extends Controller
                 'status' => 'failed',
                 'error_message' => 'Dönüştürme işi kuyruğa alınamadı.',
             ]);
-            report($error);
-
-            return response()->json(['message' => 'Dönüştürme işi kuyruğa alınamadı.'], 503);
+            throw $error;
         }
 
-        return response()->json([
-            'message' => 'Ses dönüştürme işlemi başlatıldı. Tamamlandığında kaynak ses değiştirilecek.',
-            'data' => $job->makeHidden(['ffmpeg_command']),
-        ], 201);
+        return $job;
     }
 
     public function trackConvertJobShow(string $uuid): JsonResponse

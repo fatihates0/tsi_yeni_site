@@ -188,6 +188,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/media/{mediaId}/tracks', [AdminController::class, 'trackStore'])->middleware('permission:media.tracks.manage');
     Route::post('/media/{mediaId}/scan-disk', [AdminController::class, 'mediaScanDisk'])->middleware(['throttle:user-writes', 'permission:media.scan_disk']);
     Route::post('/tracks/bulk-delete', [AdminController::class, 'trackBulkDestroy'])->middleware('permission:media.tracks.manage');
+    Route::post('/tracks/bulk-convert-options', [AdminController::class, 'trackBulkConvertOptions'])->middleware('permission:media.tracks.manage');
+    Route::post('/tracks/bulk-convert', [AdminController::class, 'trackBulkConvertStore'])->middleware('permission:media.tracks.manage');
     Route::put('/tracks/{trackId}', [AdminController::class, 'trackUpdate'])->middleware('permission:media.tracks.manage');
     Route::get('/tracks/{trackId}/convert-options', [AdminController::class, 'trackConvertOptions'])->whereNumber('trackId')->middleware('permission:media.tracks.manage');
     Route::post('/tracks/{trackId}/convert', [AdminController::class, 'trackConvertStore'])->whereNumber('trackId')->middleware('permission:media.tracks.manage');

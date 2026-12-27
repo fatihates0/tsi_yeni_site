@@ -306,4 +306,115 @@ class AdminTrackConvertTest extends TestCase
         Http::assertNotSent(fn ($req) => str_ends_with($req->url(), '/internal/v1/files/delete')
             && ($req['path'] ?? null) === 'media/test/admin.eac3');
     }
+
+    public function test_bulk_convert_groups_tracks_by_profile_and_queues_each_group_with_its_settings(): void
+    {
+        Queue::fake();
+
+        $admin = $this->createAdmin();
+        $gateway = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'title' => 'Bodyguard',
+            'slug' => 'bodyguard',
+            'type' => 'series',
+        ]);
+
+        $t1 = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'episode_code' => 'S01E01',
+            'title' => '2.0 AAC (131 kbps)',
+            'codec' => 'AAC',
+            'channels' => '2.0',
+            'bitrate' => '131 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '25 FPS',
+            'file_name' => 'Bodyguard.S01E01.aac',
+            'file_path' => 'media/bodyguard/Bodyguard.S01E01.aac',
+            'probe_status' => 'completed',
+        ]);
+
+        $t2 = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'episode_code' => 'S01E02',
+            'title' => '2.0 AAC (130 kbps)',
+            'codec' => 'AAC',
+            'channels' => '2.0',
+            'bitrate' => '130 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '25 FPS',
+            'file_name' => 'Bodyguard.S01E02.aac',
+            'file_path' => 'media/bodyguard/Bodyguard.S01E02.aac',
+            'probe_status' => 'completed',
+        ]);
+
+        $t3 = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'episode_code' => 'S01E03',
+            'title' => '5.1 AAC (300 kbps)',
+            'codec' => 'AAC',
+            'channels' => '5.1',
+            'bitrate' => '300 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '25 FPS',
+            'file_name' => 'Bodyguard.S01E03.aac',
+            'file_path' => 'media/bodyguard/Bodyguard.S01E03.aac',
+            'probe_status' => 'completed',
+        ]);
+
+        $optRes = $this->actingAs($admin)
+            ->postJson('/api/admin/tracks/bulk-convert-options', [
+                'track_ids' => [$t1->id, $t2->id, $t3->id],
+            ])
+            ->assertOk();
+
+        $groups = $optRes->json('groups');
+        $this->assertCount(2, $groups);
+        $this->assertSame([$t1->id, $t2->id], $groups[0]['track_ids']);
+        $this->assertSame([$t3->id], $groups[1]['track_ids']);
+
+        $this->actingAs($admin)
+            ->postJson('/api/admin/tracks/bulk-convert', [
+                'items' => [
+                    [
+                        'track_ids' => $groups[0]['track_ids'],
+                        'target_codec' => 'E-AC3',
+                        'channels' => '2.0',
+                        'bitrate' => 128,
+                        'sample_rate_hz' => 48000,
+                        'fps_sync' => '25.000',
+                        'delay_ms' => 0,
+                    ],
+                    [
+                        'track_ids' => $groups[1]['track_ids'],
+                        'target_codec' => 'E-AC3',
+                        'channels' => '5.1',
+                        'bitrate' => 256,
+                        'sample_rate_hz' => 48000,
+                        'fps_sync' => '25.000',
+                        'delay_ms' => 0,
+                    ],
+                ],
+            ])
+            ->assertStatus(201)
+            ->assertJsonPath('queued', 3);
+
+        $this->assertDatabaseHas('conversion_jobs', [
+            'audio_track_id' => $t1->id,
+            'replace_track' => true,
+            'target_codec' => 'E-AC3',
+            'bitrate' => '128 kbps',
+            'channels' => '2.0',
+        ]);
+        $this->assertDatabaseHas('conversion_jobs', [
+            'audio_track_id' => $t3->id,
+            'replace_track' => true,
+            'target_codec' => 'E-AC3',
+            'bitrate' => '256 kbps',
+            'channels' => '5.1',
+        ]);
+        Queue::assertPushedOn('admin_convert', ConvertAudioTrackJob::class);
+    }
 }
