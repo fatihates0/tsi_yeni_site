@@ -164,13 +164,6 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                 </div>
 
                 <div className="p-5 space-y-4 overflow-y-auto">
-                    <div className="flex items-start gap-2.5 rounded-[10px] border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-3 py-2.5 text-[11.5px] text-[#fcd34d]">
-                        <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[#f59e0b]" />
-                        <span>
-                            Dönüştürme tamamlandığında <strong>kaynak ses dosyası silinir</strong>, yerine yeni ses dosyası konur ve bağlı altyazılar yeni sese göre güncellenir.
-                        </span>
-                    </div>
-
                     {loading ? (
                         <div className="py-10 flex flex-col items-center justify-center gap-2 text-[#959ca3] text-[12px]">
                             <Loader2 className="size-5 animate-spin text-[#f5c518]" />
@@ -231,11 +224,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                     key={c.codec}
                                                     type="button"
                                                     onClick={() => handleCodecChange(c.codec)}
-                                                    className={`px-2.5 py-2 rounded-[9px] border text-[12px] font-semibold transition-colors cursor-pointer ${
-                                                        targetCodec === c.codec
+                                                    className={`px-2.5 py-2 rounded-[9px] border text-[12px] font-semibold transition-colors cursor-pointer ${targetCodec === c.codec
                                                             ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                             : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
-                                                    }`}
+                                                        }`}
                                                 >
                                                     {c.label}
                                                 </button>
@@ -251,11 +243,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                     key={br}
                                                     type="button"
                                                     onClick={() => setBitrate(String(br))}
-                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                                                        String(bitrate) === String(br)
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${String(bitrate) === String(br)
                                                             ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                             : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
-                                                    }`}
+                                                        }`}
                                                 >
                                                     {br}
                                                 </button>
@@ -272,11 +263,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                         key={ch.value}
                                                         type="button"
                                                         onClick={() => setChannels(ch.value)}
-                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                                                            channels === ch.value
+                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${channels === ch.value
                                                                 ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                                 : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
-                                                        }`}
+                                                            }`}
                                                     >
                                                         {ch.label}
                                                     </button>
@@ -292,11 +282,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                         key={sr.hz}
                                                         type="button"
                                                         onClick={() => setSampleRateHz(String(sr.hz))}
-                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                                                            String(sampleRateHz) === String(sr.hz)
+                                                        className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${String(sampleRateHz) === String(sr.hz)
                                                                 ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                                 : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
-                                                        }`}
+                                                            }`}
                                                     >
                                                         {sr.label}
                                                     </button>
@@ -313,11 +302,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                     key={f.value}
                                                     type="button"
                                                     onClick={() => setFpsSync(f.value)}
-                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${
-                                                        fpsSync === f.value
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11.5px] font-semibold transition-colors cursor-pointer ${fpsSync === f.value
                                                             ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                             : 'border-[#2a343c] bg-[#0e1518] text-[#d5dbe0] hover:border-[#4b5563]'
-                                                    }`}
+                                                        }`}
                                                 >
                                                     {f.label}
                                                 </button>
@@ -336,11 +324,10 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                                     key={preset}
                                                     type="button"
                                                     onClick={() => setDelayMs(String(preset))}
-                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11px] font-semibold transition-colors cursor-pointer ${
-                                                        Number(delayMs || 0) === preset
+                                                    className={`px-2.5 py-1.5 rounded-[8px] border text-[11px] font-semibold transition-colors cursor-pointer ${Number(delayMs || 0) === preset
                                                             ? 'border-[#f5c518] bg-[#f5c518]/15 text-[#f5c518]'
                                                             : 'border-[#2a343c] bg-[#0e1518] text-[#959ca3] hover:text-[#d5dbe0] hover:border-[#4b5563]'
-                                                    }`}
+                                                        }`}
                                                 >
                                                     {preset > 0 ? `+${preset}` : preset} ms
                                                 </button>
