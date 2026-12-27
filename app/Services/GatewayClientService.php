@@ -365,9 +365,34 @@ class GatewayClientService
     }
 
     /**
+     * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private function decodeResponse(GatewayServer $gateway, Response $response): array
+    public function submitTorrent(GatewayServer $gateway, array $payload): array
+    {
+        return $this->post($gateway, '/internal/v1/torrents/submit', $payload);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function cancelTorrent(GatewayServer $gateway, string $infoHash): array
+    {
+        return $this->post($gateway, "/internal/v1/torrents/{$infoHash}/cancel");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function deleteTorrent(GatewayServer $gateway, string $infoHash): array
+    {
+        return $this->post($gateway, "/internal/v1/torrents/{$infoHash}/delete");
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function decodeResponse(GatewayServer $gateway, Response $response): array
     {
         if ($response->failed()) {
             $message = (string) ($response->json('error') ?? $response->json('message') ?? $response->body());

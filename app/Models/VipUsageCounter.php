@@ -15,6 +15,7 @@ class VipUsageCounter extends Model
         'download_used' => 'integer',
         'zip_used' => 'integer',
         'zip_download_used' => 'integer',
+        'torrent_used' => 'integer',
         'rollover_convert' => 'integer',
         'rollover_request' => 'integer',
         'period_starts_at' => 'datetime',

@@ -62,6 +62,7 @@ const NAV_SECTIONS = [
             { to: '/favorites', label: 'Favoriler', icon: Heart },
             { to: '/lists', label: 'Listelerim', icon: ListChecks },
             { to: '/download-list', label: 'İndirme Listesi', icon: FolderArchive },
+            { to: '/my-torrents', label: 'Aktif Torrentlerim', icon: Download },
         ],
     },
     {

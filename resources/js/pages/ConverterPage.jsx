@@ -100,7 +100,7 @@ export default function ConverterPage() {
                     const firstAllowed = res.rules.codecs.find((c) => c.vip_allowed !== false) || res.rules.codecs[0];
                     applyCodecDefaults(firstAllowed, res.rules?.source?.sample_rate_hz);
                 }
-                const origFps = res.rules?.source?.fps_label || '23.976';
+                const origFps = state?.targetFps ? String(state.targetFps) : (res.rules?.source?.fps_label || '23.976');
                 setFpsSync(origFps);
             })
             .catch((err) => {

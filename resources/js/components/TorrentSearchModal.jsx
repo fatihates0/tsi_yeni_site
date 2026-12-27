@@ -1,0 +1,192 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Download, HardDrive, Loader2, Sparkles, Users, X } from 'lucide-react';
+import { api } from '../lib/api';
+import { useApp } from '../context/AppContext';
+
+function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return 'Bilinmiyor';
+    const gb = bytes / (1024 * 1024 * 1024);
+    if (gb >= 1) return `${gb.toFixed(2)} GB`;
+    const mb = bytes / (1024 * 1024);
+    return `${mb.toFixed(0)} MB`;
+}
+
+export default function TorrentSearchModal({ track, media, onClose }) {
+    const { notify } = useApp();
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [results, setResults] = useState([]);
+    const [vipSummary, setVipSummary] = useState(null);
+    const [requestingHash, setRequestingHash] = useState(null);
+    const [requestedSuccess, setRequestedSuccess] = useState(false);
+
+    useEffect(() => {
+        if (!track) return;
+        let cancelled = false;
+        setLoading(true);
+        setError(null);
+        setRequestedSuccess(false);
+
+        api.get(`/torrents/search?audio_track_id=${track.id}`)
+            .then((res) => {
+                if (cancelled) return;
+                setResults(res.results || []);
+                setVipSummary(res.vip_torrent_summary || null);
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err.message || 'Torrent araması başarısız oldu.');
+            })
+            .finally(() => {
+                if (!cancelled) setLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [track]);
+
+    if (!track) return null;
+
+    const handleRequest = async (item) => {
+        setRequestingHash(`${item.info_hash}:${item.file_index}`);
+        try {
+            const res = await api.post('/torrents/request', {
+                info_hash: item.info_hash,
+                file_index: item.file_index,
+                title: item.title,
+                quality: item.quality,
+                size_bytes: item.size_bytes,
+                media_item_id: media?.id,
+                audio_track_id: track.id,
+                imdb_id: media?.imdb_id,
+            });
+            setRequestedSuccess(true);
+            notify(
+                res.deduplicated
+                    ? 'Bu dosya zaten önbellekte/kuyrukta; Aktif Torrentlerim listene eklendi.'
+                    : 'Torrent Gateway sunucusuna indiriliyor! Aktif Torrentlerim sayfasından takip edebilirsiniz.',
+                'success'
+            );
+        } catch (err) {
+            notify(err.message || 'Torrent talebi başlatılamadı.', 'error');
+        } finally {
+            setRequestingHash(null);
+        }
+    };
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+            <div className="bg-[#161e24] border border-[#2a343c] rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+                <div className="px-5 py-4 border-b border-[#2a343c] flex items-center justify-between gap-3">
+                    <div>
+                        <h2 className="text-base font-bold text-[#f9f8ff] flex items-center gap-2">
+                            <HardDrive className="size-4 text-[#f5c518]" />
+                            Uyumlu Torrent Bul ({media?.imdb_id})
+                        </h2>
+                        <p className="text-xs text-[#959ca3] mt-0.5 truncate max-w-xl">
+                            {track.file_name}
+                            {vipSummary?.max_size_gb != null ? ` • Paket Sınırı: Maks. ${vipSummary.max_size_gb} GB` : ''}
+                        </p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="p-1.5 rounded-lg bg-[#2a343c] hover:bg-[#35424c] text-[#959ca3] hover:text-white cursor-pointer"
+                    >
+                        <X className="size-4" />
+                    </button>
+                </div>
+
+                {requestedSuccess && (
+                    <div className="mx-5 mt-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-xs text-emerald-400 flex items-center gap-2">
+                            <CheckCircle2 className="size-4 shrink-0" />
+                            Talebiniz alındı! İlerlemeyi Aktif Torrentlerim bölümünden izleyebilirsiniz.
+                        </span>
+                        <Link
+                            to="/my-torrents"
+                            onClick={onClose}
+                            className="bg-emerald-500 text-[#0e1518] font-bold px-3 py-1 rounded-lg text-xs shrink-0"
+                        >
+                            Aktif Torrentlerim
+                        </Link>
+                    </div>
+                )}
+
+                <div className="p-5 overflow-y-auto flex-1">
+                    {loading ? (
+                        <div className="py-12 flex flex-col items-center justify-center gap-2 text-[#959ca3] text-xs">
+                            <Loader2 className="size-6 animate-spin text-[#f5c518]" />
+                            <span>Torrentio üzerinden eşleşen video kaynakları taranıyor...</span>
+                        </div>
+                    ) : error ? (
+                        <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 text-xs text-rose-400 flex items-center gap-2">
+                            <AlertCircle className="size-4 shrink-0" />
+                            <span>{error}</span>
+                        </div>
+                    ) : results.length === 0 ? (
+                        <div className="py-10 text-center text-xs text-[#959ca3]">
+                            Bu içerik için uygun video torrenti bulunamadı.
+                        </div>
+                    ) : (
+                        <div className="flex flex-col gap-2.5">
+                            {results.map((item) => {
+                                const key = `${item.info_hash}:${item.file_index}`;
+                                const isBusy = requestingHash === key;
+                                return (
+                                    <div
+                                        key={key}
+                                        className="bg-[#0e1518] border border-[#2a343c] rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                                    >
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                                <span className="px-2 py-0.5 rounded bg-[#2a343c] text-[#f9f8ff] text-[10px] font-semibold">
+                                                    {item.quality}
+                                                </span>
+                                                {item.compatibility_label && (
+                                                    <span className="px-2 py-0.5 rounded bg-[#f5c518]/15 text-[#f5c518] border border-[#f5c518]/30 text-[10px] font-semibold inline-flex items-center gap-1">
+                                                        <Sparkles className="size-2.5" />
+                                                        {item.compatibility_label}
+                                                    </span>
+                                                )}
+                                                {item.is_cached && (
+                                                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[10px] font-semibold">
+                                                        Anında Hazır (Önbellekte)
+                                                    </span>
+                                                )}
+                                                <span className="text-[11px] text-[#959ca3] inline-flex items-center gap-1 ml-1">
+                                                    <Users className="size-3" /> {item.seeders}
+                                                </span>
+                                                <span className="text-[11px] text-[#959ca3]">• {formatBytes(item.size_bytes)}</span>
+                                            </div>
+                                            <p className="text-xs text-[#d6dce2] break-all font-medium">{item.title}</p>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            disabled={item.exceeds_limit || isBusy}
+                                            onClick={() => handleRequest(item)}
+                                            className={`px-3.5 py-2 rounded-xl text-xs font-bold shrink-0 inline-flex items-center gap-1.5 transition-all ${
+                                                item.exceeds_limit
+                                                    ? 'bg-[#2a343c]/60 text-[#6c757d] cursor-not-allowed'
+                                                    : 'bg-[#f5c518] hover:brightness-105 text-[#0e1518] cursor-pointer'
+                                            }`}
+                                        >
+                                            {isBusy ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : (
+                                                <Download className="size-3.5" />
+                                            )}
+                                            {item.exceeds_limit ? 'Boyut Sınırını Aşıyor' : "Gateway'e İndir"}
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

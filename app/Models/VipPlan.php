@@ -41,6 +41,9 @@ class VipPlan extends Model
         'daily_zip_download_limit' => 'integer',
         'weekly_zip_download_limit' => 'integer',
         'monthly_zip_download_limit' => 'integer',
+        'daily_torrent_limit' => 'integer',
+        'weekly_torrent_limit' => 'integer',
+        'monthly_torrent_limit' => 'integer',
         'concurrent_convert_limit' => 'integer',
         'max_file_size_mb' => 'integer',
         'min_bitrate_kbps' => 'integer',
@@ -51,6 +54,7 @@ class VipPlan extends Model
         'max_zip_size_mb' => 'integer',
         'max_zip_file_count' => 'integer',
         'max_download_list_items' => 'integer',
+        'max_torrent_size_gb' => 'integer',
         'download_priority' => 'integer',
         'sort_order' => 'integer',
     ];
@@ -236,6 +240,18 @@ class VipPlan extends Model
             $items[] = 'Sınırsız aylık paketli ZIP indirme';
         } elseif ($zipDownloadQuota['limit'] > 0) {
             $items[] = "{$zipDownloadQuota['period']} {$zipDownloadQuota['limit']} paketli ZIP indirme hakkı";
+        }
+
+        $torrentQuota = $resolvePeriodQuota($cfg['daily_torrent_limit'] ?? 0, $cfg['weekly_torrent_limit'] ?? 0, $cfg['monthly_torrent_limit'] ?? 0);
+        if ($torrentQuota['limit'] === null) {
+            $items[] = 'Sınırsız aylık torrent indirme';
+        } elseif ($torrentQuota['limit'] > 0) {
+            $items[] = "{$torrentQuota['period']} {$torrentQuota['limit']} torrent indirme hakkı";
+        }
+        if (($cfg['max_torrent_size_gb'] ?? null) !== null && $cfg['max_torrent_size_gb'] > 0) {
+            $items[] = "Maks. {$cfg['max_torrent_size_gb']} GB torrent dosya boyutu";
+        } elseif (($cfg['max_torrent_size_gb'] ?? null) === null && ($torrentQuota['limit'] === null || $torrentQuota['limit'] > 0)) {
+            $items[] = 'Sınırsız torrent dosya boyutu';
         }
 
         if ($cfg['max_download_list_items'] === null) {

@@ -7,6 +7,8 @@ use App\Models\AudioTrack;
 use App\Models\ConversionJob;
 use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
+use App\Models\TorrentCache;
+use App\Models\TorrentDownload;
 use App\Models\User;
 use App\Notifications\MediaReadyNotification;
 use App\Services\AudioFileNamer;
@@ -528,6 +530,108 @@ class GatewayCallbackController extends Controller
             Cache::forget(\App\Models\AudioTrack::renamingCacheKey($job->audio_track_id));
         }
         Cache::forget("conversion_cancel:{$job->id}");
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Torrent download progress/completion callback from Go Gateway.
+     */
+    public function torrentCallback(Request $request, VipAccessService $vip): JsonResponse
+    {
+        /** @var GatewayServer $gateway */
+        $gateway = $request->attributes->get('gateway_server');
+
+        $validated = $request->validate([
+            'info_hash' => ['required', 'string', 'size:40'],
+            'file_index' => ['nullable', 'integer'],
+            'status' => ['required', 'string', 'in:queued,downloading,completed,failed,cancelled'],
+            'progress' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'downloaded_bytes' => ['nullable', 'integer', 'min:0'],
+            'total_bytes' => ['nullable', 'integer', 'min:0'],
+            'speed_bps' => ['nullable', 'integer', 'min:0'],
+            'peers' => ['nullable', 'integer', 'min:0'],
+            'file_path' => ['nullable', 'string', 'max:500'],
+            'file_name' => ['nullable', 'string', 'max:255'],
+            'file_size_bytes' => ['nullable', 'integer', 'min:0'],
+            'video_fps' => ['nullable', 'numeric', 'min:0'],
+            'duration_seconds' => ['nullable', 'numeric', 'min:0'],
+            'error' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $infoHash = strtolower($validated['info_hash']);
+        $status = $validated['status'];
+
+        $caches = TorrentCache::where('gateway_server_id', $gateway->id)
+            ->where('info_hash', $infoHash)
+            ->get();
+
+        if ($caches->isEmpty()) {
+            return response()->json(['ok' => true]);
+        }
+
+        foreach ($caches as $cache) {
+            if ($status === 'downloading') {
+                $cache->update([
+                    'status' => 'downloading',
+                    'progress' => (int) ($validated['progress'] ?? $cache->progress),
+                    'downloaded_bytes' => (int) ($validated['downloaded_bytes'] ?? $cache->downloaded_bytes),
+                    'file_size_bytes' => isset($validated['total_bytes']) && $validated['total_bytes'] > 0
+                        ? (int) $validated['total_bytes']
+                        : $cache->file_size_bytes,
+                    'speed_bps' => (int) ($validated['speed_bps'] ?? 0),
+                    'peers' => (int) ($validated['peers'] ?? 0),
+                    'file_name' => $validated['file_name'] ?? $cache->file_name,
+                ]);
+                $cache->downloads()->whereIn('status', ['queued', 'downloading'])->update(['status' => 'downloading']);
+                continue;
+            }
+
+            if ($status === 'completed') {
+                $completedAt = now();
+                $expiresAt = $completedAt->copy()->addDays(3);
+
+                $cache->update([
+                    'status' => 'completed',
+                    'progress' => 100,
+                    'downloaded_bytes' => (int) ($validated['file_size_bytes'] ?? $validated['total_bytes'] ?? $cache->file_size_bytes ?? 0),
+                    'file_size_bytes' => (int) ($validated['file_size_bytes'] ?? $validated['total_bytes'] ?? $cache->file_size_bytes ?? 0),
+                    'speed_bps' => 0,
+                    'file_path' => $validated['file_path'] ?? $cache->file_path,
+                    'file_name' => $validated['file_name'] ?? $cache->file_name,
+                    'video_fps' => isset($validated['video_fps']) && (float) $validated['video_fps'] > 0 ? (float) $validated['video_fps'] : $cache->video_fps,
+                    'duration_seconds' => isset($validated['duration_seconds']) && (float) $validated['duration_seconds'] > 0 ? (float) $validated['duration_seconds'] : $cache->duration_seconds,
+                    'completed_at' => $completedAt,
+                    'deleted_at' => null,
+                    'error_message' => null,
+                ]);
+
+                $pendingDownloads = $cache->downloads()
+                    ->whereIn('status', ['queued', 'downloading'])
+                    ->with('user')
+                    ->get();
+
+                foreach ($pendingDownloads as $dl) {
+                    $dl->update([
+                        'status' => 'completed',
+                        'expires_at' => $dl->expires_at ?? $expiresAt,
+                    ]);
+                    if (! $dl->usage_counted && $dl->user) {
+                        $vip->incrementUsageAtomic($dl->user, 'torrent');
+                        $dl->update(['usage_counted' => true]);
+                    }
+                }
+                continue;
+            }
+
+            // failed or cancelled
+            $cache->update([
+                'status' => $status,
+                'speed_bps' => 0,
+                'error_message' => $validated['error'] ?? ($status === 'cancelled' ? 'İptal edildi.' : 'Torrent indirilemedi.'),
+            ]);
+            $cache->downloads()->whereIn('status', ['queued', 'downloading'])->update(['status' => $status]);
+        }
 
         return response()->json(['ok' => true]);
     }

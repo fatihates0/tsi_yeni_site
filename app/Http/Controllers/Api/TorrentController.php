@@ -1,0 +1,396 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AudioTrack;
+use App\Models\TorrentCache;
+use App\Models\TorrentDownload;
+use App\Services\GatewayClientService;
+use App\Services\GatewaySelectorService;
+use App\Services\GatewayTokenService;
+use App\Services\TorrentioService;
+use App\Services\VipAccessService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Throwable;
+
+class TorrentController extends Controller
+{
+    public function search(Request $request, TorrentioService $torrentio, VipAccessService $vip): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'Torrent aramak için giriş yapın.');
+
+        $validated = $request->validate([
+            'audio_track_id' => ['required', 'integer', 'exists:audio_tracks,id'],
+        ]);
+
+        $track = AudioTrack::with(['mediaItem', 'fpsProfileRef'])->findOrFail($validated['audio_track_id']);
+        $media = $track->mediaItem;
+
+        if (! $media || empty($media->imdb_id)) {
+            return response()->json([
+                'message' => 'Bu içerikte IMDb ID tanımlı olmadığı için torrent aranamıyor.',
+            ], 422);
+        }
+
+        $results = $torrentio->search(
+            $media->imdb_id,
+            $media->type ?? 'movie',
+            $track->season_number,
+            $track->episode_number,
+            $track,
+        );
+
+        $torrentSummary = $vip->getUsageSnapshot($user)['torrent'];
+        $maxSizeGb = $user->role === 'admin' ? null : ($torrentSummary['max_size_gb'] ?? null);
+        $maxSizeBytes = $maxSizeGb !== null ? $maxSizeGb * 1024 * 1024 * 1024 : null;
+
+        $cachedHashes = TorrentCache::whereIn('info_hash', array_column($results, 'info_hash'))
+            ->where('status', 'completed')
+            ->whereNull('deleted_at')
+            ->pluck('info_hash')
+            ->flip()
+            ->all();
+
+        $results = array_map(static function (array $item) use ($maxSizeBytes, $cachedHashes): array {
+            $item['exceeds_limit'] = $maxSizeBytes !== null
+                && $item['size_bytes'] !== null
+                && $item['size_bytes'] > $maxSizeBytes;
+            $item['is_cached'] = isset($cachedHashes[$item['info_hash']]);
+
+            return $item;
+        }, $results);
+
+        return response()->json([
+            'results' => $results,
+            'media' => [
+                'id' => $media->id,
+                'title' => $media->title,
+                'imdb_id' => $media->imdb_id,
+                'type' => $media->type,
+            ],
+            'track' => [
+                'id' => $track->id,
+                'file_name' => $track->file_name,
+                'fps' => $track->fpsProfileRef?->name,
+                'season_number' => $track->season_number,
+                'episode_number' => $track->episode_number,
+            ],
+            'vip_torrent_summary' => $torrentSummary,
+        ]);
+    }
+
+    public function requestDownload(
+        Request $request,
+        VipAccessService $vip,
+        GatewaySelectorService $selector,
+        GatewayClientService $client,
+    ): JsonResponse {
+        $user = $request->user();
+        abort_unless($user, 401, 'Torrent indirmek için giriş yapın.');
+
+        $validated = $request->validate([
+            'info_hash' => ['required', 'string', 'regex:/^[a-fA-F0-9]{40}$/'],
+            'file_index' => ['nullable', 'integer', 'min:-1'],
+            'title' => ['required', 'string', 'max:255'],
+            'quality' => ['nullable', 'string', 'max:64'],
+            'size_bytes' => ['nullable', 'integer', 'min:0'],
+            'media_item_id' => ['nullable', 'integer', 'exists:media_items,id'],
+            'audio_track_id' => ['nullable', 'integer', 'exists:audio_tracks,id'],
+            'imdb_id' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $infoHash = strtolower($validated['info_hash']);
+        $fileIndex = (int) ($validated['file_index'] ?? -1);
+        $sizeBytes = isset($validated['size_bytes']) ? (int) $validated['size_bytes'] : null;
+
+        if ($deny = $vip->checkCanDownloadTorrent($user, $sizeBytes, $request->ip())) {
+            return response()->json(['message' => $deny], 403);
+        }
+
+        // Return existing active/non-expired user request for the same torrent if present.
+        $existingUserDl = TorrentDownload::with('cache')
+            ->where('user_id', $user->id)
+            ->whereHas('cache', fn ($q) => $q->where('info_hash', $infoHash)->whereNull('deleted_at'))
+            ->whereIn('status', ['queued', 'downloading', 'completed'])
+            ->where(function ($q) {
+                $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+            })
+            ->latest()
+            ->first();
+
+        if ($existingUserDl) {
+            return response()->json([
+                'download' => $this->serializeDownload($existingUserDl),
+                'deduplicated' => true,
+            ], 200);
+        }
+
+        $gateway = $selector->selectBestHealthy();
+        if (! $gateway) {
+            return response()->json(['message' => 'Şu anda aktif bir Gateway sunucusu bulunamadı.'], 503);
+        }
+
+        $limits = $vip->effectiveLimits($user);
+        $maxSizeBytes = $user->role === 'admin' || ($limits['max_torrent_size_gb'] ?? null) === null
+            ? 0
+            : (int) $limits['max_torrent_size_gb'] * 1024 * 1024 * 1024;
+
+        $shouldDispatchGateway = false;
+
+        $download = DB::transaction(function () use (
+            $user,
+            $gateway,
+            $infoHash,
+            $fileIndex,
+            $validated,
+            $sizeBytes,
+            $vip,
+            &$shouldDispatchGateway
+        ): TorrentDownload {
+            $cache = TorrentCache::where('gateway_server_id', $gateway->id)
+                ->where('info_hash', $infoHash)
+                ->where('file_index', $fileIndex)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $cache) {
+                $cache = TorrentCache::create([
+                    'gateway_server_id' => $gateway->id,
+                    'info_hash' => $infoHash,
+                    'file_index' => $fileIndex,
+                    'file_size_bytes' => $sizeBytes,
+                    'status' => 'queued',
+                ]);
+                $shouldDispatchGateway = true;
+            } elseif (in_array($cache->status, ['failed', 'cancelled', 'expired'], true) || $cache->deleted_at !== null) {
+                $cache->update([
+                    'status' => 'queued',
+                    'progress' => 0,
+                    'downloaded_bytes' => 0,
+                    'speed_bps' => 0,
+                    'peers' => 0,
+                    'error_message' => null,
+                    'deleted_at' => null,
+                    'completed_at' => null,
+                ]);
+                $shouldDispatchGateway = true;
+            }
+
+            $isCompleted = $cache->status === 'completed' && $cache->deleted_at === null && ! empty($cache->file_path);
+
+            $dl = TorrentDownload::create([
+                'uuid' => (string) Str::uuid(),
+                'user_id' => $user->id,
+                'torrent_cache_id' => $cache->id,
+                'media_item_id' => $validated['media_item_id'] ?? null,
+                'audio_track_id' => $validated['audio_track_id'] ?? null,
+                'title' => $validated['title'],
+                'imdb_id' => $validated['imdb_id'] ?? null,
+                'quality' => $validated['quality'] ?? null,
+                'status' => $isCompleted ? 'completed' : $cache->status,
+                'usage_counted' => $isCompleted,
+                'expires_at' => $isCompleted ? now()->addDays(3) : null,
+            ]);
+
+            if ($isCompleted) {
+                $vip->incrementUsageAtomic($user, 'torrent');
+            }
+
+            return $dl->load('cache');
+        });
+
+        if ($shouldDispatchGateway) {
+            try {
+                $client->submitTorrent($gateway, [
+                    'info_hash' => $infoHash,
+                    'file_index' => $fileIndex,
+                    'max_size_bytes' => $maxSizeBytes,
+                    'callback_url' => rtrim((string) config('app.url'), '/').'/api/gateway/v1/callbacks/torrent',
+                ]);
+            } catch (Throwable $e) {
+                $download->cache?->update([
+                    'status' => 'failed',
+                    'error_message' => mb_substr($e->getMessage(), 0, 500),
+                ]);
+                $download->update(['status' => 'failed']);
+
+                return response()->json([
+                    'message' => 'Gateway sunucusuna torrent talebi iletilemedi: '.$e->getMessage(),
+                ], 502);
+            }
+        }
+
+        return response()->json([
+            'download' => $this->serializeDownload($download),
+            'deduplicated' => ! $shouldDispatchGateway,
+        ], 201);
+    }
+
+    public function myTorrents(Request $request, VipAccessService $vip): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'Giriş yapmalısınız.');
+
+        $items = TorrentDownload::with([
+            'cache',
+            'mediaItem:id,title,slug,poster_url,type,imdb_id',
+            'audioTrack:id,media_item_id,file_name,fps_profile_id,season_number,episode_number',
+            'audioTrack.fpsProfileRef:id,name',
+        ])
+            ->where('user_id', $user->id)
+            ->where('created_at', '>=', now()->subDays(14))
+            ->latest()
+            ->limit(50)
+            ->get()
+            ->map(fn (TorrentDownload $dl) => $this->serializeDownload($dl));
+
+        return response()->json([
+            'torrents' => $items,
+            'vip_torrent_summary' => $vip->getUsageSnapshot($user)['torrent'],
+        ]);
+    }
+
+    public function downloadUrl(
+        Request $request,
+        string $uuid,
+        GatewayTokenService $tokens,
+        VipAccessService $vip,
+    ): JsonResponse {
+        $user = $request->user();
+        abort_unless($user, 401, 'Giriş yapmalısınız.');
+
+        $dl = TorrentDownload::with('cache.gatewayServer')
+            ->where('uuid', $uuid)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $cache = $dl->cache;
+        if (! $cache || $cache->status !== 'completed' || $cache->deleted_at !== null || empty($cache->file_path)) {
+            return response()->json(['message' => 'Torrent dosyası henüz hazır değil veya silinmiş.'], 409);
+        }
+
+        if ($dl->expires_at && $dl->expires_at->isPast()) {
+            return response()->json(['message' => 'Bu torrent dosyasının 3 günlük indirme süresi dolmuş.'], 410);
+        }
+
+        $gateway = $cache->gatewayServer;
+        if (! $gateway) {
+            return response()->json(['message' => 'Gateway sunucusu bulunamadı.'], 503);
+        }
+
+        $limits = $vip->effectiveLimits($user);
+        $maxSpeedKbps = (int) ($limits['max_download_speed_kbps'] ?? 0);
+        $maxConns = (int) ($limits['max_connections_per_download'] ?? 0);
+
+        $issued = $tokens->issueDownloadUrl($gateway, [
+            'uid' => $user->id,
+            'kind' => 'torrent',
+            'path' => $cache->file_path,
+            'name' => $cache->file_name ?: basename($cache->file_path),
+            'max_bps' => $maxSpeedKbps > 0 ? $maxSpeedKbps * 1024 : 0,
+            'max_conns' => $maxConns > 0 ? $maxConns : 0,
+            'prio' => (int) ($limits['download_priority'] ?? 0),
+            'ip' => $request->ip(),
+        ]);
+
+        if (! $dl->downloaded_at) {
+            $dl->update(['downloaded_at' => now()]);
+        }
+
+        return response()->json([
+            'url' => $issued['url'],
+            'expires_at' => $issued['expires_at'],
+        ]);
+    }
+
+    public function destroy(Request $request, string $uuid, GatewayClientService $client): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'Giriş yapmalısınız.');
+
+        $dl = TorrentDownload::with('cache.gatewayServer')
+            ->where('uuid', $uuid)
+            ->where('user_id', $user->id)
+            ->firstOrFail();
+
+        $cache = $dl->cache;
+        $dl->delete();
+
+        if ($cache) {
+            $hasOthers = $cache->downloads()
+                ->whereIn('status', ['queued', 'downloading', 'completed'])
+                ->where(function ($q) {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                })
+                ->exists();
+
+            if (! $hasOthers && $cache->gatewayServer) {
+                try {
+                    if (in_array($cache->status, ['queued', 'downloading'], true)) {
+                        $client->cancelTorrent($cache->gatewayServer, $cache->info_hash);
+                    } else {
+                        $client->deleteTorrent($cache->gatewayServer, $cache->info_hash);
+                    }
+                } catch (Throwable $e) {
+                    report($e);
+                }
+                $cache->update([
+                    'status' => 'expired',
+                    'deleted_at' => now(),
+                ]);
+            }
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeDownload(TorrentDownload $dl): array
+    {
+        $cache = $dl->cache;
+        $track = $dl->audioTrack;
+        $media = $dl->mediaItem;
+
+        return [
+            'id' => $dl->id,
+            'uuid' => $dl->uuid,
+            'title' => $dl->title,
+            'imdb_id' => $dl->imdb_id,
+            'quality' => $dl->quality,
+            'status' => $dl->status,
+            'progress' => (int) ($cache?->progress ?? 0),
+            'downloaded_bytes' => (int) ($cache?->downloaded_bytes ?? 0),
+            'file_size_bytes' => $cache?->file_size_bytes,
+            'speed_bps' => (int) ($cache?->speed_bps ?? 0),
+            'peers' => (int) ($cache?->peers ?? 0),
+            'file_name' => $cache?->file_name,
+            'video_fps' => $cache?->video_fps,
+            'duration_seconds' => $cache?->duration_seconds,
+            'error_message' => $cache?->error_message,
+            'downloaded_at' => $dl->downloaded_at?->toIso8601String(),
+            'expires_at' => $dl->expires_at?->toIso8601String(),
+            'created_at' => $dl->created_at?->toIso8601String(),
+            'media' => $media ? [
+                'id' => $media->id,
+                'title' => $media->title,
+                'slug' => $media->slug,
+                'poster_url' => $media->poster_url,
+                'type' => $media->type,
+            ] : null,
+            'audio_track' => $track ? [
+                'id' => $track->id,
+                'file_name' => $track->file_name,
+                'fps' => $track->fpsProfileRef?->name,
+                'season_number' => $track->season_number,
+                'episode_number' => $track->episode_number,
+            ] : null,
+        ];
+    }
+}

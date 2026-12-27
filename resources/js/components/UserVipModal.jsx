@@ -119,6 +119,14 @@ const QUOTA_LIMIT_GROUPS = [
             { key: 'monthly_zip_download_limit', label: 'Aylık ZIP İndirme', min: 0 },
         ],
     },
+    {
+        title: 'Torrent İndirme',
+        fields: [
+            { key: 'daily_torrent_limit', label: 'Günlük Torrent', min: 0 },
+            { key: 'weekly_torrent_limit', label: 'Haftalık Torrent', min: 0 },
+            { key: 'monthly_torrent_limit', label: 'Aylık Torrent', min: 0 },
+        ],
+    },
 ];
 
 const TECHNICAL_LIMIT_FIELDS = [
@@ -127,6 +135,7 @@ const TECHNICAL_LIMIT_FIELDS = [
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 0 },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 0 },
     { key: 'max_download_speed_kbps', label: 'Maks. İndirme Hızı (KB/s)', min: 0 },
+    { key: 'max_torrent_size_gb', label: 'Maks. Torrent Boyutu (GB)', min: 0 },
     { key: 'priority_level', label: 'Öncelik Seviyesi', min: 0 },
 ];
 

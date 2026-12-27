@@ -57,6 +57,11 @@ Schedule::command('converter:clean-expired')
     ->hourly()
     ->withoutOverlapping(10);
 
+// Hourly cleanup of cached torrent files whose 3-day window has expired.
+Schedule::command('torrents:clean-expired')
+    ->hourly()
+    ->withoutOverlapping(10);
+
 Schedule::call([AuditMediaStorage::class, 'start'])->name('audit-media-storage')->dailyAt('04:00')->onOneServer();
 
 // Hourly VIP expiry sweep.

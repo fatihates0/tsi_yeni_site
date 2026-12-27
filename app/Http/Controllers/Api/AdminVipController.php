@@ -899,6 +899,9 @@ class AdminVipController extends Controller
             'daily_zip_download_limit' => ['nullable', 'integer', 'min:0'],
             'weekly_zip_download_limit' => ['nullable', 'integer', 'min:0'],
             'monthly_zip_download_limit' => ['nullable', 'integer', 'min:0'],
+            'daily_torrent_limit' => ['nullable', 'integer', 'min:0'],
+            'weekly_torrent_limit' => ['nullable', 'integer', 'min:0'],
+            'monthly_torrent_limit' => ['nullable', 'integer', 'min:0'],
             'concurrent_convert_limit' => ['nullable', 'integer', 'min:1', 'max:100'],
             'max_file_size_mb' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'min_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
@@ -909,6 +912,7 @@ class AdminVipController extends Controller
             'max_zip_size_mb' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'max_zip_file_count' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'max_download_list_items' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'max_torrent_size_gb' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'download_priority' => ['nullable', 'integer', 'min:0', 'max:100'],
             'allowed_channels' => ['nullable', 'array'],
             'features' => ['nullable', 'array'],
@@ -934,6 +938,9 @@ class AdminVipController extends Controller
             $rules["{$prefix}.daily_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.weekly_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.monthly_zip_download_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.daily_torrent_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.weekly_torrent_limit"] = ['nullable', 'integer', 'min:0'];
+            $rules["{$prefix}.monthly_torrent_limit"] = ['nullable', 'integer', 'min:0'];
             $rules["{$prefix}.concurrent_convert_limit"] = ['nullable', 'integer', 'min:1', 'max:100'];
             $rules["{$prefix}.max_file_size_mb"] = ['nullable', 'integer', 'min:1', 'max:100000'];
             $rules["{$prefix}.min_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
@@ -944,6 +951,7 @@ class AdminVipController extends Controller
             $rules["{$prefix}.max_zip_size_mb"] = ['nullable', 'integer', 'min:0', 'max:1000000'];
             $rules["{$prefix}.max_zip_file_count"] = ['nullable', 'integer', 'min:0', 'max:10000'];
             $rules["{$prefix}.max_download_list_items"] = ['nullable', 'integer', 'min:0', 'max:10000'];
+            $rules["{$prefix}.max_torrent_size_gb"] = ['nullable', 'integer', 'min:0', 'max:10000'];
             $rules["{$prefix}.download_priority"] = ['nullable', 'integer', 'min:0', 'max:100'];
             $rules["{$prefix}.priority_level"] = ['nullable', 'integer', 'min:0', 'max:100'];
             $rules["{$prefix}.allowed_channels"] = ['nullable', 'array'];

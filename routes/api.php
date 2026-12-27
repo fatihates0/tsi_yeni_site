@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Controllers\Api\SupportController;
+use App\Http\Controllers\Api\TorrentController;
 use App\Http\Controllers\Api\TwoFactorController;
 use App\Http\Controllers\Api\UserListController;
 use Illuminate\Support\Facades\Route;
@@ -80,6 +81,12 @@ Route::delete('/converter/failed', [ConverterController::class, 'clearFailed'])-
 Route::delete('/converter/{uuidOrId}', [ConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
 Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
 Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
+
+Route::get('/torrents/search', [TorrentController::class, 'search']);
+Route::post('/torrents/request', [TorrentController::class, 'requestDownload'])->middleware('throttle:user-writes');
+Route::get('/torrents/my', [TorrentController::class, 'myTorrents']);
+Route::post('/torrents/{uuid}/download', [TorrentController::class, 'downloadUrl'])->middleware('throttle:user-writes');
+Route::delete('/torrents/{uuid}', [TorrentController::class, 'destroy'])->middleware('throttle:user-writes');
 
 Route::get('/support', [SupportController::class, 'index']);
 Route::get('/support/unread-count', [SupportController::class, 'unreadCount']);
@@ -164,6 +171,7 @@ Route::prefix('gateway/v1')->group(function () {
         Route::post('/callbacks/convert', [GatewayCallbackController::class, 'convertCallback']);
         Route::post('/callbacks/upload', [GatewayCallbackController::class, 'uploadCallback']);
         Route::post('/callbacks/transfer', [GatewayCallbackController::class, 'transferCallback']);
+        Route::post('/callbacks/torrent', [GatewayCallbackController::class, 'torrentCallback']);
     });
 });
 

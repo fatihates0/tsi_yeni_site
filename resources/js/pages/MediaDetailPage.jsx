@@ -5,6 +5,7 @@ import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import MediaListPickerModal from '../components/MediaListPickerModal';
+import TorrentSearchModal from '../components/TorrentSearchModal';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { api } from '../lib/api';
@@ -28,6 +29,7 @@ export default function MediaDetailPage() {
     const [loading, setLoading] = useState(true);
     const [trailerOpen, setTrailerOpen] = useState(false);
     const [listModalOpen, setListModalOpen] = useState(false);
+    const [torrentSearchTrack, setTorrentSearchTrack] = useState(null);
     const [userListCount, setUserListCount] = useState(0);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -926,6 +928,15 @@ export default function MediaDetailPage() {
                                                             )}
                                                         </button>
                                                     )}
+                                                    {user && media.imdb_id && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setTorrentSearchTrack(track)}
+                                                            className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f5c518] text-[11px] cursor-pointer shrink-0 transition-colors"
+                                                        >
+                                                            Torrent Bul
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={() => handleConvertTrack(track)}
                                                         className="bg-[#2a343c] hover:bg-[#35424c] px-[12px] py-[6px] rounded-[10px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer shrink-0 transition-colors"
@@ -1158,6 +1169,11 @@ export default function MediaDetailPage() {
                 onClose={() => setListModalOpen(false)}
                 media={media}
                 onSaved={(count) => setUserListCount(count)}
+            />
+            <TorrentSearchModal
+                track={torrentSearchTrack}
+                media={media}
+                onClose={() => setTorrentSearchTrack(null)}
             />
         </div>
     );

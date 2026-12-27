@@ -19,6 +19,7 @@ import RecentCommentsPage from './pages/RecentCommentsPage';
 import SupportCenterPage from './pages/SupportCenterPage';
 import LimitsPage from './pages/LimitsPage';
 import DownloadListPage from './pages/DownloadListPage';
+import MyTorrentsPage from './pages/MyTorrentsPage';
 import InvitationsPage from './pages/InvitationsPage';
 import NotificationsPage from './pages/NotificationsPage';
 import AudioRequestsPage from './pages/AudioRequestsPage';
@@ -158,6 +159,7 @@ function AppRoutes() {
                             <Route path="/support/:uuid" element={<SupportCenterPage />} />
                             <Route path="/limits" element={<LimitsPage />} />
                             <Route path="/download-list" element={<DownloadListPage />} />
+                            <Route path="/my-torrents" element={<MyTorrentsPage />} />
                             <Route path="/invitations" element={<InvitationsPage />} />
                             <Route path="/notifications" element={<NotificationsPage />} />
                             <Route path="/audio-requests" element={<AudioRequestsPage />} />

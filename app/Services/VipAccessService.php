@@ -38,6 +38,9 @@ class VipAccessService
         'daily_zip_download_limit',
         'weekly_zip_download_limit',
         'monthly_zip_download_limit',
+        'daily_torrent_limit',
+        'weekly_torrent_limit',
+        'monthly_torrent_limit',
         'concurrent_convert_limit',
         'max_file_size_mb',
         'min_bitrate_kbps',
@@ -48,6 +51,7 @@ class VipAccessService
         'max_zip_size_mb',
         'max_zip_file_count',
         'max_download_list_items',
+        'max_torrent_size_gb',
         'download_priority',
         'priority_level',
     ];
@@ -439,6 +443,12 @@ class VipAccessService
                 'weekly' => $buildMetric('weekly', 'zip_download_used', 'weekly_zip_download_limit'),
                 'monthly' => $buildMetric('monthly', 'zip_download_used', 'monthly_zip_download_limit'),
             ],
+            'torrent' => [
+                'daily' => $buildMetric('daily', 'torrent_used', 'daily_torrent_limit'),
+                'weekly' => $buildMetric('weekly', 'torrent_used', 'weekly_torrent_limit'),
+                'monthly' => $buildMetric('monthly', 'torrent_used', 'monthly_torrent_limit'),
+                'max_size_gb' => $limits['max_torrent_size_gb'],
+            ],
         ];
     }
 
@@ -738,6 +748,58 @@ class VipAccessService
         return $this->checkCanDownloadZip($user, $ip, 'sezon ZIP');
     }
 
+    public function checkCanDownloadTorrent(User $user, ?int $fileSizeBytes = null, ?string $ip = null): ?string
+    {
+        if ($user->role === 'admin') {
+            return null;
+        }
+
+        $plan = $this->resolveEffectivePlan($user);
+        if (! $plan) {
+            $this->logDenied($user, null, 'torrent', 'no_active_plan', [], $ip);
+
+            return 'Aktif bir üyelik paketiniz bulunmadığı için torrent indiremezsiniz.';
+        }
+
+        $limits = $this->effectiveLimits($user);
+        $maxSizeGb = $limits['max_torrent_size_gb'] ?? null;
+        if ($maxSizeGb !== null) {
+            if ($maxSizeGb <= 0) {
+                $this->logDenied($user, $plan, 'torrent', 'torrent_disabled_for_plan', [], $ip);
+
+                return 'Mevcut paketinizde torrent indirme yetkisi bulunmuyor.';
+            }
+            if ($fileSizeBytes !== null && $fileSizeBytes > ($maxSizeGb * 1024 * 1024 * 1024)) {
+                $sizeGb = round($fileSizeBytes / (1024 * 1024 * 1024), 2);
+                $this->logDenied($user, $plan, 'torrent', 'torrent_size_exceeded', [
+                    'file_size_gb' => $sizeGb,
+                    'max_torrent_size_gb' => $maxSizeGb,
+                ], $ip);
+
+                return "Bu torrent dosyasının boyutu ({$sizeGb} GB), paketinizin {$maxSizeGb} GB sınırını aşıyor.";
+            }
+        }
+
+        $usage = $this->getUsageSnapshot($user)['torrent'];
+        foreach (['daily' => 'günlük', 'weekly' => 'haftalık', 'monthly' => 'aylık'] as $p => $label) {
+            if ($usage[$p]['effective_limit'] !== null) {
+                if ($usage[$p]['effective_limit'] <= 0) {
+                    $this->logDenied($user, $plan, 'torrent', 'torrent_disabled_for_plan', $usage[$p], $ip);
+
+                    return 'Mevcut paketinizde torrent indirme yetkisi bulunmuyor.';
+                }
+                if ($usage[$p]['remaining'] !== null && $usage[$p]['remaining'] <= 0) {
+                    $this->logDenied($user, $plan, 'torrent', "{$p}_torrent_limit_reached", $usage[$p], $ip);
+
+                    return "Bu {$label} dönemdeki torrent indirme limitiniz ({$usage[$p]['effective_limit']}) dolmuştur.";
+                }
+                break;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Atomically increment usage across daily, weekly, and monthly counters.
      * Call ONLY after the underlying operation has succeeded.
@@ -753,6 +815,7 @@ class VipAccessService
             'request' => 'request_used',
             'download' => 'download_used',
             'zip_download' => 'zip_download_used',
+            'torrent' => 'torrent_used',
             default => throw new RuntimeException("Unknown VIP usage metric: {$metric}"),
         };
 
