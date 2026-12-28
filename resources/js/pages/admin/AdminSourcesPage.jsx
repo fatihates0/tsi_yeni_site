@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { invalidateAdminTaxonomyCache } from './AdminMediaPage';
 
 const EDITION_POSITIONS = [
     { value: 'after_title', label: 'Başlık sonrası', before: 'Titanic.', after: '.1997...' },
@@ -236,6 +237,7 @@ export default function AdminSourcesPage() {
                 }
             }
             setModalOpen(false);
+            invalidateAdminTaxonomyCache();
             loadAll();
         } catch (err) {
             notify(err.message, 'error');
@@ -249,6 +251,7 @@ export default function AdminSourcesPage() {
         try {
             const res = await api.delete(`${endpoint}/${item.id}`);
             notify(res.message || 'Silindi.');
+            invalidateAdminTaxonomyCache();
             loadAll();
         } catch (err) {
             notify(err.message, 'error');

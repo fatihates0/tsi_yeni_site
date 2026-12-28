@@ -116,6 +116,10 @@ let adminTaxonomyCache = {
     subtitleExtensions: null,
 };
 
+export function invalidateAdminTaxonomyCache() {
+    adminTaxonomyCache.fetchedAt = 0;
+}
+
 const MediaTableRow = React.memo(
     function MediaTableRow({
         item,
@@ -281,7 +285,11 @@ export default function AdminMediaPage() {
     const [audioCodecs, setAudioCodecs] = useState(adminTaxonomyCache.audioCodecs || []);
     const [sourceReleases, setSourceReleases] = useState(adminTaxonomyCache.sourceReleases || []);
     const sourceReleaseOptions = useMemo(() => {
-        const active = sourceReleases.filter((r) => r.is_active !== false).map((r) => r.name);
+        const active = sourceReleases
+            .filter((r) => r.is_active !== false)
+            .slice()
+            .sort((a, b) => (Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0)) || (Number(a.id ?? 0) - Number(b.id ?? 0)))
+            .map((r) => r.name);
         return active.length > 0 ? active : SOURCE_RELEASE_OPTIONS;
     }, [sourceReleases]);
     const [search, setSearch] = useState('');
