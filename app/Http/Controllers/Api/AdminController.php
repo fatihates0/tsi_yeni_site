@@ -20,6 +20,7 @@ use App\Models\GatewayFileReplica;
 use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\Role;
+use App\Models\SourceRelease;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
@@ -750,6 +751,7 @@ class AdminController extends Controller
         $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedFps = $matcher->matchFpsProfile($validated['file_name'].' '.($meta['title'] ?? ''));
         $matchedEditions = $matcher->matchAudioEditions($validated['file_name'].' '.($meta['title'] ?? ''));
+        $resolvedSourceRelease = $this->resolveSourceReleaseForTrack($matcher, $overrideSource, $validated['file_name'].' '.($meta['title'] ?? ''));
 
         $track = AudioTrack::create([
             'media_item_id' => $mediaId,
@@ -760,7 +762,8 @@ class AdminController extends Controller
             'sample_rate' => $meta['sample_rate'],
             'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
             'fps_profile_id' => $matchedFps?->id,
-            'source_release' => $overrideSource,
+            'source_release' => $resolvedSourceRelease['source_release'],
+            'source_release_id' => $resolvedSourceRelease['source_release_id'],
             'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
             'audio_edition_id' => $matchedEditions[0]?->id ?? null,
             'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
@@ -946,6 +949,7 @@ class AdminController extends Controller
         $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
         $matchedFps = $matcher->matchFpsProfile($originalName);
         $matchedEditions = $matcher->matchAudioEditions($originalName);
+        $resolvedSourceRelease = $this->resolveSourceReleaseForTrack($matcher, $overrideSource, $originalName);
         $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
         $filesDir = app(AudioFileNamer::class)->filesDir($media);
         $tempKey = $filesDir.'/'.Str::uuid().'.'.($ext ?: 'bin');
@@ -975,7 +979,8 @@ class AdminController extends Controller
             'sample_rate' => $meta['sample_rate'],
             'fps' => $resolvedFps,
             'fps_profile_id' => $matchedFps?->id,
-            'source_release' => $overrideSource,
+            'source_release' => $resolvedSourceRelease['source_release'],
+            'source_release_id' => $resolvedSourceRelease['source_release_id'],
             'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
             'audio_edition_id' => $matchedEditions[0]?->id ?? null,
             'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
@@ -1171,6 +1176,7 @@ class AdminController extends Controller
                 $matchedSubSource = $matcher->matchAudioSubSource($matchedSource, $originalName);
                 $matchedFps = $matcher->matchFpsProfile($originalName);
                 $matchedEditions = $matcher->matchAudioEditions($originalName);
+                $resolvedSourceRelease = $this->resolveSourceReleaseForTrack($matcher, $overrideSource, $originalName);
                 $resolvedFps = $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']);
                 $canonicalName = $originalName;
                 $filesDir = app(AudioFileNamer::class)->filesDir($media);
@@ -1199,7 +1205,8 @@ class AdminController extends Controller
                     'sample_rate' => $meta['sample_rate'],
                     'fps' => $matchedFps ? $matchedFps->name : ($overrideFps !== '' ? $overrideFps : $meta['fps']),
                     'fps_profile_id' => $matchedFps?->id,
-                    'source_release' => $overrideSource,
+                    'source_release' => $resolvedSourceRelease['source_release'],
+                    'source_release_id' => $resolvedSourceRelease['source_release_id'],
                     'edition' => $matchedEditions !== [] ? implode(' + ', array_map(fn ($e) => $e->name, $matchedEditions)) : null,
                     'audio_edition_id' => $matchedEditions[0]?->id ?? null,
                     'audio_edition_ids' => $matchedEditions !== [] ? array_map(fn ($e) => $e->id, $matchedEditions) : null,
@@ -1379,8 +1386,12 @@ class AdminController extends Controller
             }
         }
 
-        if (array_key_exists('source_release', $validated) && $validated['source_release'] === null) {
-            $validated['source_release'] = '';
+        if (array_key_exists('source_release', $validated)) {
+            $releaseName = trim((string) ($validated['source_release'] ?? ''));
+            $validated['source_release'] = $releaseName;
+            $validated['source_release_id'] = $releaseName !== ''
+                ? SourceRelease::whereRaw('LOWER(name) = ?', [mb_strtolower($releaseName, 'UTF-8')])->value('id')
+                : null;
         }
 
         if (empty($validated['episode_code']) && ! empty($validated['season_number']) && ! empty($validated['episode_number'])) {
@@ -3998,14 +4009,66 @@ class AdminController extends Controller
     }
 
     /**
-     * @param  class-string<AudioSource|FpsProfile|AudioEdition|AudioCodec>  $modelClass
+     * @return array{source_release: string, source_release_id: ?int}
+     */
+    private function resolveSourceReleaseForTrack(TrackTaxonomyMatcher $matcher, string $overrideSource, string $haystack): array
+    {
+        if ($overrideSource !== '') {
+            $id = SourceRelease::whereRaw('LOWER(name) = ?', [mb_strtolower($overrideSource, 'UTF-8')])->value('id');
+
+            return [
+                'source_release' => $overrideSource,
+                'source_release_id' => $id ? (int) $id : null,
+            ];
+        }
+
+        $matched = $matcher->matchSourceRelease($haystack);
+
+        return [
+            'source_release' => $matched ? $matched->name : '',
+            'source_release_id' => $matched?->id,
+        ];
+    }
+
+    public function sourceReleasesIndex(): JsonResponse
+    {
+        return response()->json([
+            'data' => SourceRelease::withCount('audioTracks')->orderBy('sort_order')->orderBy('id')->get(),
+        ]);
+    }
+
+    public function sourceReleaseStore(Request $request): JsonResponse
+    {
+        return $this->saveTaxonomy($request, SourceRelease::class, 'source_releases', 'Uyumlu sürüm (kaynak) eklendi.');
+    }
+
+    public function sourceReleaseUpdate(Request $request, int $id): JsonResponse
+    {
+        $item = SourceRelease::findOrFail($id);
+
+        return $this->saveTaxonomy($request, SourceRelease::class, 'source_releases', 'Uyumlu sürüm (kaynak) güncellendi.', $item);
+    }
+
+    public function sourceReleaseDestroy(int $id): JsonResponse
+    {
+        $item = SourceRelease::findOrFail($id);
+        if ($item->image_path) {
+            Storage::disk('public')->delete($item->image_path);
+        }
+        $item->delete();
+
+        return response()->json(['message' => 'Uyumlu sürüm (kaynak) silindi.']);
+    }
+
+    /**
+     * @param  class-string<AudioSource|FpsProfile|AudioEdition|AudioCodec|SourceRelease>  $modelClass
      */
     private function saveTaxonomy(
         Request $request,
         string $modelClass,
         string $table,
         string $message,
-        AudioSource|FpsProfile|AudioEdition|AudioCodec|null $existing = null,
+        AudioSource|FpsProfile|AudioEdition|AudioCodec|SourceRelease|null $existing = null,
     ): JsonResponse {
         $uniqueRule = $existing
             ? "unique:{$table},name,{$existing->id}"

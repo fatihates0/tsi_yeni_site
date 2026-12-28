@@ -168,6 +168,11 @@ class AudioTrack extends Model
         return $this->belongsTo(AudioCodec::class, 'audio_codec_id');
     }
 
+    public function sourceReleaseRef(): BelongsTo
+    {
+        return $this->belongsTo(SourceRelease::class, 'source_release_id');
+    }
+
     public function subtitles(): HasMany
     {
         return $this->hasMany(TrackSubtitle::class)->orderBy('is_forced')->orderBy('id');

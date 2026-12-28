@@ -6,6 +6,7 @@ use App\Models\AudioCodec;
 use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\FpsProfile;
+use App\Models\SourceRelease;
 use Illuminate\Database\Eloquent\Model;
 
 class TrackTaxonomyMatcher
@@ -184,6 +185,13 @@ class TrackTaxonomyMatcher
     {
         $items = FpsProfile::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
         /** @var FpsProfile|null */
+        return $this->matchFromCollection($items, $haystack);
+    }
+
+    public function matchSourceRelease(string $haystack): ?SourceRelease
+    {
+        $items = SourceRelease::where('is_active', true)->orderBy('sort_order')->orderBy('id')->get();
+        /** @var SourceRelease|null */
         return $this->matchFromCollection($items, $haystack);
     }
 

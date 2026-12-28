@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, ChevronDown, ArrowRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, Disc, ChevronDown, ArrowRight } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
@@ -36,11 +36,12 @@ const EMPTY_FORM = {
 export default function AdminSourcesPage() {
     const { notify } = useApp();
     const { hasPermission } = usePermission();
-    const [tab, setTab] = useState('audio_sources'); // 'audio_sources' | 'fps_profiles' | 'audio_editions' | 'audio_codecs'
+    const [tab, setTab] = useState('audio_sources'); // 'audio_sources' | 'fps_profiles' | 'audio_editions' | 'audio_codecs' | 'source_releases'
     const [sources, setSources] = useState([]);
     const [fpsList, setFpsList] = useState([]);
     const [editions, setEditions] = useState([]);
     const [codecs, setCodecs] = useState([]);
+    const [sourceReleases, setSourceReleases] = useState([]);
     const [loading, setLoading] = useState(true);
 
     const [modalOpen, setModalOpen] = useState(false);
@@ -57,29 +58,42 @@ export default function AdminSourcesPage() {
     const isFps = tab === 'fps_profiles';
     const isCodecs = tab === 'audio_codecs';
     const isEditions = tab === 'audio_editions';
+    const isSourceReleases = tab === 'source_releases';
     const endpoint = isSources
         ? '/admin/audio-sources'
         : isFps
         ? '/admin/fps-profiles'
         : isCodecs
         ? '/admin/audio-codecs'
+        : isSourceReleases
+        ? '/admin/source-releases'
         : '/admin/audio-editions';
-    const rows = isSources ? sources : isFps ? fpsList : isCodecs ? codecs : editions;
+    const rows = isSources
+        ? sources
+        : isFps
+        ? fpsList
+        : isCodecs
+        ? codecs
+        : isSourceReleases
+        ? sourceReleases
+        : editions;
 
     const [renamePrompt, setRenamePrompt] = useState(null);
     const loadAll = async () => {
         setLoading(true);
         try {
-            const [sRes, fRes, eRes, cRes] = await Promise.all([
+            const [sRes, fRes, eRes, cRes, rRes] = await Promise.all([
                 api.get('/admin/audio-sources'),
                 api.get('/admin/fps-profiles'),
                 api.get('/admin/audio-editions'),
                 api.get('/admin/audio-codecs'),
+                api.get('/admin/source-releases'),
             ]);
             setSources(sRes.data || []);
             setFpsList(fRes.data || []);
             setEditions(eRes.data || []);
             setCodecs(cRes.data || []);
+            setSourceReleases(rRes.data || []);
         } catch (err) {
             notify(err.message, 'error');
         } finally {
@@ -244,7 +258,7 @@ export default function AdminSourcesPage() {
     return (
         <AdminLayout
             title="Ses Tanımları"
-            subtitle="Ses kaynaklarını, FPS değerlerini, sürüm/kurgu etiketlerini ve codec tanımlarını görselleri ve eşleşme anahtarlarıyla yönetin"
+            subtitle="Ses kaynaklarını, FPS değerlerini, sürüm/kurgu etiketlerini, codec tanımlarını ve uyumlu sürüm (kaynak) seçeneklerini yönetin"
         >
             {renamePrompt && (
                 <div className="bg-[#f5c518]/12 border border-[#f5c518]/40 rounded-[14px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -271,7 +285,7 @@ export default function AdminSourcesPage() {
             )}
             {/* Tabs + Create Button */}
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-2 bg-[#161e24] border border-[#2a343c] p-1 rounded-[14px]">
+                <div className="flex flex-wrap items-center gap-2 bg-[#161e24] border border-[#2a343c] p-1 rounded-[14px]">
                     <button
                         type="button"
                         onClick={() => setTab('audio_sources')}
@@ -312,6 +326,16 @@ export default function AdminSourcesPage() {
                         <AudioWaveform className="size-4" />
                         Codecler ({codecs.length})
                     </button>
+                    <button
+                        type="button"
+                        onClick={() => setTab('source_releases')}
+                        className={`flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-semibold cursor-pointer transition-colors ${
+                            isSourceReleases ? 'bg-[#f5c518] text-[#0e1518]' : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        <Disc className="size-4" />
+                        Uyumlu Sürüm (Kaynak) ({sourceReleases.length})
+                    </button>
                 </div>
 
                 {hasPermission('sources.create') && (
@@ -321,7 +345,15 @@ export default function AdminSourcesPage() {
                         className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-5 py-2.5 rounded-[14px] flex items-center gap-2 cursor-pointer"
                     >
                         <Plus className="size-4" />
-                        {isSources ? 'Yeni Ses Kaynağı' : isFps ? 'Yeni FPS Değeri' : isCodecs ? 'Yeni Codec' : 'Yeni Sürüm'}
+                        {isSources
+                            ? 'Yeni Ses Kaynağı'
+                            : isFps
+                            ? 'Yeni FPS Değeri'
+                            : isCodecs
+                            ? 'Yeni Codec'
+                            : isSourceReleases
+                            ? 'Yeni Uyumlu Sürüm'
+                            : 'Yeni Sürüm'}
                     </button>
                 )}
             </div>
@@ -457,8 +489,24 @@ export default function AdminSourcesPage() {
                         <div className="flex items-center justify-between px-6 py-4 border-b border-[#2a343c] shrink-0">
                             <h3 className="font-bold text-[18px] text-[#f9f8ff]">
                                 {editingItem
-                                    ? (isSources ? 'Ses Kaynağını Düzenle' : isFps ? 'FPS Değerini Düzenle' : isCodecs ? 'Codec Düzenle' : 'Sürümü Düzenle')
-                                    : (isSources ? 'Yeni Ses Kaynağı Ekle' : isFps ? 'Yeni FPS Değeri Ekle' : isCodecs ? 'Yeni Codec Ekle' : 'Yeni Sürüm Ekle')}
+                                    ? (isSources
+                                        ? 'Ses Kaynağını Düzenle'
+                                        : isFps
+                                        ? 'FPS Değerini Düzenle'
+                                        : isCodecs
+                                        ? 'Codec Düzenle'
+                                        : isSourceReleases
+                                        ? 'Uyumlu Sürümü (Kaynak) Düzenle'
+                                        : 'Sürümü Düzenle')
+                                    : (isSources
+                                        ? 'Yeni Ses Kaynağı Ekle'
+                                        : isFps
+                                        ? 'Yeni FPS Değeri Ekle'
+                                        : isCodecs
+                                        ? 'Yeni Codec Ekle'
+                                        : isSourceReleases
+                                        ? 'Yeni Uyumlu Sürüm (Kaynak) Ekle'
+                                        : 'Yeni Sürüm Ekle')}
                             </h3>
                             <button
                                 type="button"
@@ -480,13 +528,25 @@ export default function AdminSourcesPage() {
                                     ? 'FPS Adı * (Örn: 23.976 FPS)'
                                     : isCodecs
                                     ? 'Codec Adı * (Örn: TrueHD Atmos, DTS-HD MA)'
+                                    : isSourceReleases
+                                    ? 'Uyumlu Sürüm (Kaynak) Adı * (Örn: BluRay, WEB-DL)'
                                     : "Sürüm Adı * (Örn: Extended Cut, Director's Cut)"}
                             </span>
                             <input
                                 required
                                 value={form.name}
                                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                                placeholder={isSources ? 'TIVIBU' : isFps ? '23.976 FPS' : isCodecs ? 'TrueHD Atmos' : 'Extended Cut'}
+                                placeholder={
+                                    isSources
+                                        ? 'TIVIBU'
+                                        : isFps
+                                        ? '23.976 FPS'
+                                        : isCodecs
+                                        ? 'TrueHD Atmos'
+                                        : isSourceReleases
+                                        ? 'BluRay Remux'
+                                        : 'Extended Cut'
+                                }
                                 className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                             />
                         </label>
@@ -570,7 +630,17 @@ export default function AdminSourcesPage() {
                                 rows={2}
                                 value={form.matching_keys}
                                 onChange={(e) => setForm({ ...form, matching_keys: e.target.value })}
-                                placeholder={isSources ? 'tivibu, tivibugo' : isFps ? '23.976, 23976, 23.98, 23fps' : isCodecs ? 'eac3, e-ac3, ddp, dd+' : 'extended, extended.cut, ext.cut'}
+                                placeholder={
+                                    isSources
+                                        ? 'tivibu, tivibugo'
+                                        : isFps
+                                        ? '23.976, 23976, 23.98, 23fps'
+                                        : isCodecs
+                                        ? 'eac3, e-ac3, ddp, dd+'
+                                        : isSourceReleases
+                                        ? 'bluray remux, bdremux, remux'
+                                        : 'extended, extended.cut, ext.cut'
+                                }
                                 className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3.5 py-2 text-[13px] font-mono text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                             />
                             <span className="text-[10px] text-[#6b7280]">

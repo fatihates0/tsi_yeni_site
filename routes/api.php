@@ -320,6 +320,11 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/audio-codecs/{id}', [AdminController::class, 'audioCodecUpdate'])->middleware('permission:sources.edit');
     Route::delete('/audio-codecs/{id}', [AdminController::class, 'audioCodecDestroy'])->middleware('permission:sources.delete');
 
+    Route::get('/source-releases', [AdminController::class, 'sourceReleasesIndex'])->middleware('permission:sources.view');
+    Route::post('/source-releases', [AdminController::class, 'sourceReleaseStore'])->middleware('permission:sources.create');
+    Route::put('/source-releases/{id}', [AdminController::class, 'sourceReleaseUpdate'])->middleware('permission:sources.edit');
+    Route::delete('/source-releases/{id}', [AdminController::class, 'sourceReleaseDestroy'])->middleware('permission:sources.delete');
+
     // RBAC Management
     Route::get('/rbac/catalog', [AdminRbacController::class, 'catalog'])->middleware('permission:rbac.roles.view|rbac.admins.view');
     Route::get('/rbac/roles', [AdminRbacController::class, 'roles'])->middleware('permission:rbac.roles.view|rbac.admins.view|rbac.admins.create|rbac.admins.edit');

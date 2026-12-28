@@ -111,6 +111,7 @@ let adminTaxonomyCache = {
     fpsProfiles: null,
     audioEditions: null,
     audioCodecs: null,
+    sourceReleases: null,
     allowedExtensions: null,
     subtitleExtensions: null,
 };
@@ -278,6 +279,11 @@ export default function AdminMediaPage() {
     const [fpsProfiles, setFpsProfiles] = useState(adminTaxonomyCache.fpsProfiles || []);
     const [audioEditions, setAudioEditions] = useState(adminTaxonomyCache.audioEditions || []);
     const [audioCodecs, setAudioCodecs] = useState(adminTaxonomyCache.audioCodecs || []);
+    const [sourceReleases, setSourceReleases] = useState(adminTaxonomyCache.sourceReleases || []);
+    const sourceReleaseOptions = useMemo(() => {
+        const active = sourceReleases.filter((r) => r.is_active !== false).map((r) => r.name);
+        return active.length > 0 ? active : SOURCE_RELEASE_OPTIONS;
+    }, [sourceReleases]);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
     const [probeStatusFilter, setProbeStatusFilter] = useState('all');
@@ -686,6 +692,11 @@ export default function AdminMediaPage() {
                 const list = res.data || [];
                 adminTaxonomyCache.audioCodecs = list;
                 setAudioCodecs(list);
+            }).catch(() => { }),
+            api.get('/admin/source-releases').then((res) => {
+                const list = res.data || [];
+                adminTaxonomyCache.sourceReleases = list;
+                setSourceReleases(list);
             }).catch(() => { }),
         ]).then(() => {
             adminTaxonomyCache.fetchedAt = Date.now();
@@ -2323,10 +2334,10 @@ export default function AdminMediaPage() {
                                                                 className="bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2.5 py-1.5 text-[#f9f8ff] outline-none focus:border-[#f5c518]"
                                                             >
                                                                 <option value="">Belirtilmedi</option>
-                                                                {trackEditForm.source_release && !SOURCE_RELEASE_OPTIONS.includes(trackEditForm.source_release) && (
+                                                                {trackEditForm.source_release && !sourceReleaseOptions.includes(trackEditForm.source_release) && (
                                                                     <option value={trackEditForm.source_release}>{trackEditForm.source_release}</option>
                                                                 )}
-                                                                {SOURCE_RELEASE_OPTIONS.map((opt) => (
+                                                                {sourceReleaseOptions.map((opt) => (
                                                                     <option key={opt} value={opt}>{opt}</option>
                                                                 ))}
                                                             </select>
