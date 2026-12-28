@@ -72,6 +72,7 @@ export default function AudioPackCard({ item }) {
                                         {item.best_track_badge.codec}
                                     </span>
                                 </div>
+                            
                                 {item.best_track_badge.channels && item.best_track_badge.channels !== '-' && (
                                     <div className="bg-[#0d141ac7] backdrop-blur-sm border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] flex items-center justify-center">
                                         <span className="font-semibold text-[10px] leading-none text-[#d1d5db] whitespace-nowrap">
