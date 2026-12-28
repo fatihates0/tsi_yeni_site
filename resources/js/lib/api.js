@@ -352,7 +352,7 @@ export function apiPutToUrl(url, file, onProgress, signal = null) {
             if (xhr.status >= 200 && xhr.status < 300) {
                 resolve();
             } else {
-                const message = `S3/RustFS doğrudan yükleme hatası (HTTP ${xhr.status}).`;
+                const message = `Gateway doğrudan yükleme hatası (HTTP ${xhr.status}).`;
                 const error = new Error(message);
                 error.status = xhr.status;
                 error.meta = recordApiError({
@@ -374,7 +374,7 @@ export function apiPutToUrl(url, file, onProgress, signal = null) {
         };
         xhr.onerror = () => {
             cleanup();
-            const error = new Error('S3/RustFS doğrudan yükleme başarısız (CORS ayarını kontrol edin).');
+            const error = new Error('Gateway sunucusuna doğrudan yükleme başarısız (sunucu bağlantısı, SSL veya CORS ayarını kontrol edin).');
             error.meta = recordApiError({
                 url: cleanUrl,
                 method: 'PUT',

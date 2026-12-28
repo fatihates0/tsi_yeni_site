@@ -104,8 +104,8 @@ export function TrackUploadProvider({ children }) {
                     file_name: file.name,
                 });
 
-                if (presign.mode === 's3_direct' || presign.mode === 'gateway_direct') {
-                    currentStage = presign.mode === 's3_direct' ? 'S3/RustFS doğrudan yükleme' : 'Gateway doğrudan yükleme';
+                if (presign.mode === 'gateway_direct') {
+                    currentStage = 'Gateway doğrudan yükleme';
                     setProgress(0);
                     setStats({ percentLabel: '0.0', loadedMB: 0, totalMB: file.size / (1024 * 1024), speedText: '', etaText: '' });
                     setStatusText(`${prefix}${file.name}`);
