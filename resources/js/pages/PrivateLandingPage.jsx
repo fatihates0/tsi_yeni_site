@@ -8,29 +8,41 @@ const REGISTRATION_STATUS_MAP = {
     open: {
         icon: CheckCircle2,
         badge: 'Kayıtlar Açık',
+        shortDesc: 'Serbest üye kaydı aktif',
+        shortApprovalDesc: 'Yönetici onayı ile açık',
         title: 'Yeni Üye Kayıtları Açık',
         desc: 'Platforma şu anda serbestçe kayıt olabilir ve ücretsiz hesabınızı hemen oluşturabilirsiniz.',
         barClass: 'bg-[#0f231c]/90 border-emerald-500/35',
         badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
         iconWrapClass: 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400',
+        accentTextClass: 'text-emerald-400',
+        dotClass: 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]',
     },
     invite_only: {
         icon: Ticket,
         badge: 'Sadece Davetiye İle',
+        shortDesc: 'Davetiye kodu gerekli',
+        shortApprovalDesc: 'Davetiye + yönetici onayı',
         title: 'Kayıtlar Sadece Davetiye İle Açık',
         desc: 'Yeni üye kayıtları şu anda yalnızca mevcut üyelerden alınan geçerli bir davetiye kodu ile yapılmaktadır.',
         barClass: 'bg-[#1b1f24]/95 border-[#f5c518]/35',
         badgeClass: 'bg-[#f5c518]/15 text-[#f5c518] border-[#f5c518]/30',
         iconWrapClass: 'bg-[#f5c518]/15 border-[#f5c518]/30 text-[#f5c518]',
+        accentTextClass: 'text-[#f5c518]',
+        dotClass: 'bg-[#f5c518] shadow-[0_0_10px_rgba(245,197,24,0.8)]',
     },
     closed: {
         icon: Ban,
         badge: 'Kayıtlar Kapalı',
+        shortDesc: 'Yeni alımlar geçici kapalı',
+        shortApprovalDesc: 'Yeni alımlar geçici kapalı',
         title: 'Yeni Üye Kayıtları Kapalı',
         desc: 'Yeni üye alımları şu anda geçici olarak kapatılmıştır. Mevcut üyeler giriş yapmaya devam edebilir.',
         barClass: 'bg-[#2a1216]/90 border-[#ef4444]/35',
         badgeClass: 'bg-[#ef4444]/15 text-[#fca5a5] border-[#ef4444]/30',
         iconWrapClass: 'bg-[#ef4444]/15 border-[#ef4444]/30 text-[#fca5a5]',
+        accentTextClass: 'text-[#fca5a5]',
+        dotClass: 'bg-[#ef4444] shadow-[0_0_10px_rgba(239,68,68,0.8)]',
     },
 };
 
@@ -212,25 +224,27 @@ export default function PrivateLandingPage() {
                             </div>
                         </div>
 
-                        {/* Right Showcase Badge Card — matching HomePage / LoginPage aesthetic */}
-                        <div className="hidden lg:flex flex-col items-end gap-3 shrink-0">
-                            <div className="bg-[#141a1f99] backdrop-blur-md border border-[#ffffff24] rounded-[20px] p-4 w-[240px] flex flex-col gap-3 shadow-xl">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#f5c518]">
-                                        Topluluk Erişimi
+                        {/* Right Showcase Badge Card — dynamic registration status */}
+                        <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
+                            <div className="bg-[#141a1f99] backdrop-blur-md border border-[#ffffff24] rounded-[20px] p-4 w-full sm:w-[270px] lg:w-[250px] flex flex-col gap-3 shadow-xl">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className={`text-[10px] font-bold uppercase tracking-wider ${regStatus ? regStatus.accentTextClass : 'text-[#f5c518]'}`}>
+                                        Üye Kayıt Durumu
                                     </span>
-                                    <span className="size-2 rounded-full bg-[#f5c518] shadow-[0_0_10px_rgba(245,197,24,0.8)]" />
+                                    <span className={`size-2 rounded-full ${regStatus ? regStatus.dotClass : 'bg-[#f5c518] shadow-[0_0_10px_rgba(245,197,24,0.8)]'}`} />
                                 </div>
                                 <div className="flex items-center gap-3">
-                                    <div className="size-10 rounded-[12px] bg-[#ffffff1a] border border-[#ffffff24] flex items-center justify-center text-[#f5c518] shrink-0">
-                                        <Headphones className="size-5" />
+                                    <div className={`size-10 rounded-[12px] border flex items-center justify-center shrink-0 ${regStatus ? regStatus.iconWrapClass : 'bg-[#ffffff1a] border-[#ffffff24] text-[#f5c518]'}`}>
+                                        {RegIcon ? <RegIcon className="size-5" /> : <Lock className="size-5" />}
                                     </div>
                                     <div className="flex flex-col min-w-0">
                                         <span className="text-[13px] font-semibold text-[#f9f8ff] truncate">
-                                            Yalnızca Üyeler
+                                            {regStatus ? regStatus.badge : 'Yükleniyor...'}
                                         </span>
                                         <span className="text-[11.5px] text-[#959ca3] truncate">
-                                            Arama motorlarına kapalı
+                                            {regStatus
+                                                ? (policy?.require_admin_approval ? regStatus.shortApprovalDesc : regStatus.shortDesc)
+                                                : 'Kayıt politikası alınıyor'}
                                         </span>
                                     </div>
                                 </div>
@@ -239,63 +253,21 @@ export default function PrivateLandingPage() {
                     </div>
                 </section>
 
-                {/* Notices Stack — matching SiteNoticeManager NoticeCard style */}
-                {(visitorNote || regStatus) && (
-                    <div className="flex flex-col gap-3.5">
-                        {/* Visitor Note Banner */}
-                        {visitorNote && (
-                            <section className="bg-[#1b1f24]/95 border border-[#f5c518]/40 rounded-[18px] p-4 sm:p-5 flex items-start sm:items-center gap-3.5 shadow-lg">
-                                <div className="size-[42px] rounded-[12px] border border-[#f5c518]/35 bg-[#f5c518]/15 text-[#f5c518] flex items-center justify-center shrink-0">
-                                    <Megaphone className="size-5" />
-                                </div>
-                                <div className="flex flex-col gap-0.5 min-w-0">
-                                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">
-                                        Bilgilendirme
-                                    </span>
-                                    <p className="text-[13.5px] text-[#f9f8ff]/90 leading-relaxed whitespace-pre-line break-words">
-                                        {visitorNote}
-                                    </p>
-                                </div>
-                            </section>
-                        )}
-
-                        {/* Registration Status Banner */}
-                        {regStatus && (
-                            <section
-                                className={`${regStatus.barClass} border rounded-[18px] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg`}
-                            >
-                                <div className="flex items-start sm:items-center gap-3.5">
-                                    <div
-                                        className={`size-[42px] rounded-[12px] border flex items-center justify-center shrink-0 ${regStatus.iconWrapClass}`}
-                                    >
-                                        <RegIcon className="size-5" />
-                                    </div>
-                                    <div className="flex flex-col gap-0.5">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <h2 className="font-semibold text-[15px] text-[#f9f8ff]">
-                                                {regStatus.title}
-                                            </h2>
-                                            {policy?.require_admin_approval && regMode !== 'closed' && (
-                                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-[8px] bg-[#1f2830] border border-[#2a343c] text-[#959ca3]">
-                                                    Yönetici Onaylı
-                                                </span>
-                                            )}
-                                        </div>
-                                        <p className="text-[13px] text-[#959ca3] leading-relaxed">
-                                            {regStatus.desc}
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <span
-                                    className={`self-start sm:self-center shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] border text-[12px] font-semibold whitespace-nowrap ${regStatus.badgeClass}`}
-                                >
-                                    <RegIcon className="size-3.5" />
-                                    <span>{regStatus.badge}</span>
-                                </span>
-                            </section>
-                        )}
-                    </div>
+                {/* Visitor Note Banner — matching SiteNoticeManager NoticeCard style */}
+                {visitorNote && (
+                    <section className="bg-[#1b1f24]/95 border border-[#f5c518]/40 rounded-[18px] p-4 sm:p-5 flex items-start sm:items-center gap-3.5 shadow-lg">
+                        <div className="size-[42px] rounded-[12px] border border-[#f5c518]/35 bg-[#f5c518]/15 text-[#f5c518] flex items-center justify-center shrink-0">
+                            <Megaphone className="size-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">
+                                Bilgilendirme
+                            </span>
+                            <p className="text-[13.5px] text-[#f9f8ff]/90 leading-relaxed whitespace-pre-line break-words">
+                                {visitorNote}
+                            </p>
+                        </div>
+                    </section>
                 )}
 
                 {/* Capabilities Section — matching AudioPackCard & HomePage grid */}
