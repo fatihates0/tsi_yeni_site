@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AudioTrack;
+use App\Models\MediaItem;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\VipPlan;
@@ -151,8 +152,9 @@ class SupportController extends Controller
         $validated = $request->validate([
             'title' => ['required', 'string', 'min:3', 'max:255'],
             'description' => ['required', 'string', 'min:5', 'max:3000'],
+            'media_item_id' => ['nullable', 'integer', 'min:1'],
             'audio_track_id' => ['nullable', 'integer', 'min:1'],
-            'audio_issue' => ['required_with:audio_track_id', 'in:sync,wrong_episode,file_error,other'],
+            'audio_issue' => ['required_with:audio_track_id', 'in:sync,wrong_episode,file_error,other,general'],
             'vip_plan_id' => ['nullable', 'integer', 'min:1'],
             'vip_billing_cycle' => ['nullable', 'string', 'in:1,3,6,12,lifetime'],
             'vip_payment_type' => ['nullable', 'string', 'in:cash,installment'],
@@ -165,6 +167,9 @@ class SupportController extends Controller
         ]);
 
         $track = isset($validated['audio_track_id']) ? $this->reportableTrack((int) $validated['audio_track_id']) : null;
+        $mediaItem = ! $track && isset($validated['media_item_id'])
+            ? MediaItem::whereKey((int) $validated['media_item_id'])->where('status', 'published')->firstOrFail()
+            : null;
         $vipPlan = isset($validated['vip_plan_id'])
             ? VipPlan::whereKey((int) $validated['vip_plan_id'])
                 ->where('slug', '!=', 'standart-uye')
@@ -186,9 +191,15 @@ class SupportController extends Controller
             'uuid' => (string) Str::uuid(),
             'request_no' => SupportRequest::generateRequestNo(),
             'user_id' => $user->id,
-            'type' => $track ? 'sync_issue' : 'guide_question',
+            'type' => $track ? 'sync_issue' : ($mediaItem ? 'media_issue' : 'guide_question'),
             'audio_track_id' => $track?->id,
-            'audio_track_context' => $track ? [...$this->describeTrack($track), 'issue' => $validated['audio_issue']] : null,
+            'audio_track_context' => $track
+                ? [...$this->describeTrack($track), 'issue' => $validated['audio_issue']]
+                : ($mediaItem ? [
+                    'media_id' => $mediaItem->id,
+                    'media_title' => $mediaItem->title,
+                    'issue' => 'general',
+                ] : null),
             'vip_request_context' => $vipRequestContext,
             'priority' => 'normal',
             'title' => trim($validated['title']),

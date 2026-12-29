@@ -6,6 +6,7 @@ export const TRACK_ISSUES = {
     wrong_episode: 'Yanlış bölüm',
     file_error: 'Dosya açılmıyor',
     other: 'Diğer ses sorunu',
+    general: 'İçerik genelinde sorun',
 };
 
 export default function TrackIssueContext({ context, trackId }) {

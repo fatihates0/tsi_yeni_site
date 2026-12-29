@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Flag, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
 import MediaListPickerModal from '../components/MediaListPickerModal';
 import TorrentSearchModal from '../components/TorrentSearchModal';
+import { TRACK_ISSUES } from '../components/TrackIssueContext';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { useMediaCache } from '../context/MediaCacheContext';
@@ -32,6 +33,12 @@ export default function MediaDetailPage() {
     const [trailerOpen, setTrailerOpen] = useState(false);
     const [listModalOpen, setListModalOpen] = useState(false);
     const [torrentSearchTrack, setTorrentSearchTrack] = useState(null);
+    const [reportOpen, setReportOpen] = useState(false);
+    const [reportTrackId, setReportTrackId] = useState('');
+    const [reportIssue, setReportIssue] = useState('sync');
+    const [reportTitle, setReportTitle] = useState('');
+    const [reportDescription, setReportDescription] = useState('');
+    const [reportSubmitting, setReportSubmitting] = useState(false);
     const [userListCount, setUserListCount] = useState(0);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const [descriptionExpanded, setDescriptionExpanded] = useState(false);
@@ -456,6 +463,53 @@ export default function MediaDetailPage() {
 
     const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
     const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).filter(Boolean).join(', ');
+    const reportableTracks = (media.audio_tracks || []).filter((t) => !t.probe_status || t.probe_status === 'done');
+
+    const openReportModal = () => {
+        if (!user) {
+            notify('Sorun bildirmek için lütfen giriş yapın.', 'error');
+            navigate('/login');
+            return;
+        }
+        setReportTrackId('');
+        setReportIssue('sync');
+        setReportTitle('');
+        setReportDescription('');
+        setReportOpen(true);
+    };
+
+    const handleSubmitReport = async (e) => {
+        e.preventDefault();
+        const trimmedDesc = reportDescription.trim();
+        if (trimmedDesc.length < 5) {
+            notify('Lütfen en az 5 karakterlik bir açıklama yazın.', 'error');
+            return;
+        }
+        const computedTitle =
+            reportTitle.trim() ||
+            (reportTrackId ? `${media.title} — Ses Sorunu` : `${media.title} — İçerik Sorunu`);
+
+        setReportSubmitting(true);
+        try {
+            await api.post('/support', {
+                title: computedTitle,
+                description: trimmedDesc,
+                media_item_id: media.id,
+                ...(reportTrackId
+                    ? {
+                          audio_track_id: Number(reportTrackId),
+                          audio_issue: reportIssue,
+                      }
+                    : {}),
+            });
+            notify('Sorun bildiriminiz destek talebi olarak oluşturuldu.');
+            setReportOpen(false);
+        } catch (err) {
+            notify(err.message || 'Destek talebi oluşturulamadı.', 'error');
+        } finally {
+            setReportSubmitting(false);
+        }
+    };
 
     return (
         <div className="flex flex-col gap-[20px] w-full">
@@ -536,32 +590,42 @@ export default function MediaDetailPage() {
                             )}
                         </div>
                     )}
-                    <div className="flex flex-wrap gap-[12px] items-center pt-1">
-                        <button
-                            onClick={() => setTrailerOpen(true)}
-                            className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                        >
-                            Fragmanı İzle
-                        </button>
-                        <button
-                            onClick={handleToggleFav}
-                            className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
-                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
-                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
-                                }`}
-                        >
-                            {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
-                        </button>
+                    <div className="flex flex-wrap gap-[12px] items-center justify-between w-full pt-1">
+                        <div className="flex flex-wrap gap-[12px] items-center">
+                            <button
+                                onClick={() => setTrailerOpen(true)}
+                                className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
+                            >
+                                Fragmanı İzle
+                            </button>
+                            <button
+                                onClick={handleToggleFav}
+                                className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
+                                    ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                    : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                    }`}
+                            >
+                                {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleOpenListPicker}
+                                className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${userListCount > 0
+                                    ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                    : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                    }`}
+                            >
+                                <ListPlus className="size-4" />
+                                <span>{userListCount > 0 ? `Listelerde (${userListCount})` : 'Listeye Ekle'}</span>
+                            </button>
+                        </div>
                         <button
                             type="button"
-                            onClick={handleOpenListPicker}
-                            className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${userListCount > 0
-                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
-                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
-                                }`}
+                            onClick={openReportModal}
+                            className="ml-auto inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] bg-[#ffffff1a] hover:bg-[#ef4444]/20 text-[#d1d5db] hover:text-[#fca5a5] border border-[#ffffff1f] hover:border-[#ef4444]/40 cursor-pointer transition-colors"
                         >
-                            <ListPlus className="size-4" />
-                            <span>{userListCount > 0 ? `Listelerde (${userListCount})` : 'Listeye Ekle'}</span>
+                            <Flag className="size-3.5" />
+                            <span>Sorun Bildir</span>
                         </button>
                     </div>
                 </div>
@@ -967,11 +1031,6 @@ export default function MediaDetailPage() {
                                             </div>
                                         ) : (
                                             <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2a343c]/50">
-                                                {user ? (
-                                                    <Link to={'/support?track=' + track.id} className="text-[11px] text-[#959ca3] hover:text-[#f5c518] sm:order-last">
-                                                        Sorun bildir
-                                                    </Link>
-                                                ) : <span className="sm:hidden" />}
                                                 <div className="flex items-center gap-2 ml-auto sm:ml-0">
                                                     {user && (
                                                         <button
@@ -1252,6 +1311,139 @@ export default function MediaDetailPage() {
                 media={media}
                 onClose={() => setTorrentSearchTrack(null)}
             />
+
+            {/* Content / Track Report Modal */}
+            {reportOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+                    onClick={() => !reportSubmitting && setReportOpen(false)}
+                >
+                    <form
+                        onSubmit={handleSubmitReport}
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-[480px] bg-[#161e24] border border-[#2a343c] rounded-[20px] p-6 shadow-2xl flex flex-col gap-4"
+                    >
+                        <div className="flex items-start justify-between gap-3">
+                            <div>
+                                <h3 className="text-[17px] font-bold text-[#f9f8ff] flex items-center gap-2">
+                                    <Flag className="size-4 text-[#f5c518]" />
+                                    Sorun Bildir
+                                </h3>
+                                <p className="text-[12.5px] text-[#959ca3] mt-1">
+                                    <span className="text-[#f9f8ff] font-medium">{media.title}</span> için içerik genelinde veya belirli bir ses dosyası özelinde destek kaydı açın.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={reportSubmitting}
+                                onClick={() => setReportOpen(false)}
+                                className="w-8 h-8 rounded-[10px] bg-[#0e1518] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] flex items-center justify-center cursor-pointer disabled:opacity-50"
+                                aria-label="Kapat"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-[12px] font-semibold text-[#d1d5db]">
+                                Sorun Kapsamı / Ses Dosyası
+                            </label>
+                            <select
+                                value={reportTrackId}
+                                onChange={(e) => setReportTrackId(e.target.value)}
+                                className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                            >
+                                <option value="">İçerik Geneli ({media.title})</option>
+                                {reportableTracks.map((t) => (
+                                    <option key={t.id} value={String(t.id)}>
+                                        {[
+                                            t.episode_code,
+                                            t.codec,
+                                            t.fps ? `${t.fps} FPS` : null,
+                                            t.file_name,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        {reportTrackId && (
+                            <div className="flex flex-col gap-1.5">
+                                <label className="text-[12px] font-semibold text-[#d1d5db]">
+                                    Ses Sorunu Türü
+                                </label>
+                                <select
+                                    value={reportIssue}
+                                    onChange={(e) => setReportIssue(e.target.value)}
+                                    className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                >
+                                    {Object.entries(TRACK_ISSUES)
+                                        .filter(([key]) => key !== 'general')
+                                        .map(([key, label]) => (
+                                            <option key={key} value={key}>
+                                                {label}
+                                            </option>
+                                        ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-[12px] font-semibold text-[#d1d5db]">
+                                Başlık
+                            </label>
+                            <input
+                                type="text"
+                                value={reportTitle}
+                                onChange={(e) => setReportTitle(e.target.value)}
+                                placeholder={
+                                    reportTrackId
+                                        ? `${media.title} — Ses Sorunu`
+                                        : `${media.title} — İçerik Sorunu`
+                                }
+                                maxLength={255}
+                                className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6b747d] outline-none"
+                            />
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                            <label className="text-[12px] font-semibold text-[#d1d5db]">
+                                Açıklama <span className="text-[#f5c518]">*</span>
+                            </label>
+                            <textarea
+                                required
+                                minLength={5}
+                                maxLength={3000}
+                                rows={4}
+                                value={reportDescription}
+                                onChange={(e) => setReportDescription(e.target.value)}
+                                placeholder="Yaşadığınız sorunu kısaca açıklayın..."
+                                className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] placeholder-[#6b747d] outline-none resize-y"
+                            />
+                        </div>
+
+                        <div className="flex items-center justify-end gap-2.5 pt-1">
+                            <button
+                                type="button"
+                                disabled={reportSubmitting}
+                                onClick={() => setReportOpen(false)}
+                                className="px-4 py-2.5 rounded-[11px] bg-[#1f2830] text-[#d0d6dc] hover:text-[#f9f8ff] text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                                Vazgeç
+                            </button>
+                            <button
+                                type="submit"
+                                disabled={reportSubmitting || reportDescription.trim().length < 5}
+                                className="px-5 py-2.5 rounded-[11px] bg-[#f5c518] text-[#0e1518] hover:brightness-105 text-[13px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {reportSubmitting ? 'Gönderiliyor...' : 'Gönder'}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            )}
         </div>
     );
 }
