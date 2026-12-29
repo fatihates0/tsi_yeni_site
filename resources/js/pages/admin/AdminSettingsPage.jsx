@@ -1690,7 +1690,7 @@ export default function AdminSettingsPage() {
 
                                                     {isOpen && (
                                                         <div
-                                                            className={`absolute top-full ${card.popoverAlign} pt-1.5 z-40 w-full sm:w-[340px]`}
+                                                            className={`absolute bottom-full ${card.popoverAlign} pb-1.5 z-40 w-full sm:w-[340px]`}
                                                         >
                                                             <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.65)] overflow-hidden">
                                                                 <div className="px-3.5 py-2.5 border-b border-[#222b33] flex items-center justify-between gap-2">
