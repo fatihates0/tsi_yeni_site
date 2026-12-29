@@ -12,6 +12,7 @@ import {
     Heart,
     CalendarClock,
     AudioWaveform,
+    Subtitles,
     Crown,
     User,
     Film,
@@ -72,6 +73,7 @@ const NAV_SECTIONS = [
         collapsible: true,
         items: [
             { to: '/converter', label: 'Ses Dönüştürücü', icon: AudioWaveform, requiresAuth: true },
+            { to: '/subtitle-converter', label: 'Altyazı Dönüştürücü', icon: Subtitles, requiresAuth: true },
             { to: '/audio-requests', label: 'Ses İstek', icon: PlusCircle, requiresAuth: true },
             { to: '/comments', label: 'Son Yorumlar', icon: MessageSquare, requiresAuth: true },
         ],

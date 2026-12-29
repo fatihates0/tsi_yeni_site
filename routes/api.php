@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\NoticeController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\SettingsController;
 use App\Http\Controllers\Api\StatisticsController;
+use App\Http\Controllers\Api\SubtitleConverterController;
 use App\Http\Controllers\Api\SupportController;
 use App\Http\Controllers\Api\TorrentController;
 use App\Http\Controllers\Api\TwoFactorController;
@@ -81,6 +82,14 @@ Route::delete('/converter/failed', [ConverterController::class, 'clearFailed'])-
 Route::delete('/converter/{uuidOrId}', [ConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
 Route::get('/converter/{uuidOrId}', [ConverterController::class, 'show']);
 Route::get('/converter/{uuidOrId}/download', [ConverterController::class, 'download']);
+
+Route::get('/subtitle-converter', [SubtitleConverterController::class, 'index']);
+Route::post('/subtitle-converter/session', [SubtitleConverterController::class, 'createSession'])->middleware('throttle:user-writes');
+Route::get('/subtitle-converter/session/{uuid}', [SubtitleConverterController::class, 'showSession']);
+Route::post('/subtitle-converter', [SubtitleConverterController::class, 'store'])->middleware('throttle:user-writes');
+Route::delete('/subtitle-converter/failed', [SubtitleConverterController::class, 'clearFailed'])->middleware('throttle:user-writes');
+Route::delete('/subtitle-converter/{uuidOrId}', [SubtitleConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
+Route::get('/subtitle-converter/{uuidOrId}/download', [SubtitleConverterController::class, 'download']);
 
 Route::get('/torrents/search', [TorrentController::class, 'search']);
 Route::post('/torrents/request', [TorrentController::class, 'requestDownload'])->middleware('throttle:user-writes');
@@ -292,6 +301,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/system/status', [AdminController::class, 'systemStatus'])->middleware('permission:settings.view');
     Route::get('/system/two-factor-meta', [AdminController::class, 'twoFactorMeta'])->middleware('permission:settings.view|settings.edit');
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');
+    Route::post('/system/install-subtitle-tools', [AdminController::class, 'systemInstallSubtitleTools'])->middleware('permission:settings.system_tools');
     Route::get('/system/export', [AdminController::class, 'systemExport'])->middleware('permission:settings.system_tools');
     Route::post('/system/import', [AdminController::class, 'systemImport'])->middleware('permission:settings.system_tools');
     Route::post('/system/reset-media', [AdminController::class, 'systemResetMedia'])->middleware(['throttle:user-writes', 'permission:settings.system_tools']);

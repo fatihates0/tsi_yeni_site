@@ -26,6 +26,7 @@ import AudioRequestsPage from './pages/AudioRequestsPage';
 import MediaDetailPage from './pages/MediaDetailPage';
 import ActorProfilePage from './pages/ActorProfilePage';
 import ConverterPage from './pages/ConverterPage';
+import SubtitleConverterPage from './pages/SubtitleConverterPage';
 import VipPlansPage from './pages/VipPlansPage';
 import SettingsSupportPage from './pages/SettingsSupportPage';
 import LoginPage from './pages/LoginPage';
@@ -168,6 +169,8 @@ function AppRoutes() {
                             <Route path="/actor/:name" element={<ActorProfilePage />} />
                             <Route path="/converter" element={<ConverterPage />} />
                             <Route path="/converter/:uuid" element={<ConverterPage />} />
+                            <Route path="/subtitle-converter" element={<SubtitleConverterPage />} />
+                            <Route path="/subtitle-converter/:uuid" element={<SubtitleConverterPage />} />
                             <Route path="/vip" element={<VipPlansPage />} />
                             <Route path="/profil" element={<SettingsSupportPage />} />
                             <Route path="*" element={<NotFoundPage />} />

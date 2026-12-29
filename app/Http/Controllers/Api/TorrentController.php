@@ -253,7 +253,7 @@ class TorrentController extends Controller
     public function activeCount(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (! $user || ! app(SiteSettingsService::class)->torrentEnabled()) {
+        if (! $user || ! app(SiteSettingsService::class)->isTorrentEnabled()) {
             return response()->json(['count' => 0]);
         }
 

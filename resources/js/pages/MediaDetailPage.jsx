@@ -403,6 +403,31 @@ export default function MediaDetailPage() {
         }
     };
 
+    const handleConvertSubtitle = async (sub, track) => {
+        if (!user) {
+            navigate('/login');
+            return;
+        }
+        try {
+            const res = await api.post('/subtitle-converter/session', {
+                track_subtitle_id: sub.id,
+            });
+            navigate(`/subtitle-converter/${res.uuid}`, {
+                state: {
+                    sourceSubtitle: {
+                        ...sub,
+                        audio_track: {
+                            ...track,
+                            media_item: media,
+                        },
+                    },
+                },
+            });
+        } catch (err) {
+            notify(err.message || 'Altyazı dönüştürme oturumu oluşturulamadı.', 'error');
+        }
+    };
+
     const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
     const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).filter(Boolean).join(', ');
 
@@ -995,13 +1020,22 @@ export default function MediaDetailPage() {
                                                             {track.is_renaming ? 'Güncelleniyor...' : 'Altyazı İndir'}
                                                         </button>
                                                     ) : (
-                                                        <a
-                                                            href={user ? `/api/subtitles/${sub.id}/stream` : '/login'}
-                                                            download={user ? sub.file_name || undefined : undefined}
-                                                            className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
-                                                        >
-                                                            Altyazı İndir
-                                                        </a>
+                                                        <div className="flex items-center gap-1.5 shrink-0">
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleConvertSubtitle(sub, track)}
+                                                                className="bg-[#2a343c] hover:bg-[#f5c518] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
+                                                            >
+                                                                Dönüştür
+                                                            </button>
+                                                            <a
+                                                                href={user ? `/api/subtitles/${sub.id}/stream` : '/login'}
+                                                                download={user ? sub.file_name || undefined : undefined}
+                                                                className="bg-[#2a343c] hover:bg-[#38bdf8] text-[#f9f8ff] hover:text-[#0e1518] px-2.5 py-1 rounded-[8px] font-semibold text-[10.5px] transition-colors shrink-0"
+                                                            >
+                                                                Altyazı İndir
+                                                            </a>
+                                                        </div>
                                                     )}
                                                 </div>
                                             ))}

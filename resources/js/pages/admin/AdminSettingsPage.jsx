@@ -174,6 +174,7 @@ export default function AdminSettingsPage() {
     const [status, setStatus] = useState(null);
     const [loadingStatus, setLoadingStatus] = useState(false);
     const [installing, setInstalling] = useState(false);
+    const [installingSubtitleTools, setInstallingSubtitleTools] = useState(false);
     const [importing, setImporting] = useState(false);
     const [importResult, setImportResult] = useState(null);
 
@@ -547,6 +548,20 @@ export default function AdminSettingsPage() {
         }
     };
 
+    const handleInstallSubtitleTools = async () => {
+        setInstallingSubtitleTools(true);
+        try {
+            const res = await api.post('/admin/system/install-subtitle-tools');
+            setStatus(res.status);
+            notify(res.message || 'Subtitle Edit CLI (seconv) kuruldu.');
+        } catch (err) {
+            notify(err.message, 'error');
+            loadStatus();
+        } finally {
+            setInstallingSubtitleTools(false);
+        }
+    };
+
     const handleImport = async (e) => {
         const file = e.target.files?.[0];
         e.target.value = '';
@@ -837,6 +852,7 @@ export default function AdminSettingsPage() {
 
     const commands = [
         { label: 'Proje İçi Otomatik Kurulum (Önerilen, root gerekmez)', cmd: 'php artisan system:install-ffprobe' },
+        { label: 'Altyazı SUP/OCR CLI Otomatik Kurulumu (seconv)', cmd: 'php artisan system:install-subtitle-tools' },
         { label: 'Ubuntu / Debian (apt)', cmd: 'sudo apt update && sudo apt install -y ffmpeg' },
         { label: 'AlmaLinux / Rocky / CentOS (dnf)', cmd: 'sudo dnf install -y epel-release && sudo dnf install -y ffmpeg' },
     ];
@@ -1887,26 +1903,42 @@ export default function AdminSettingsPage() {
                                         )}
                                     </div>
                                     {canUseSystemTools && (
-                                        <button
-                                            type="button"
-                                            onClick={handleInstall}
-                                            disabled={installing || !status.can_auto_install}
-                                            className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
-                                        >
-                                            {installing ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-                                            {installing
-                                                ? 'Kuruluyor...'
-                                                : status.ffprobe.installed
-                                                  ? 'ffprobe / ffmpeg Güncelle'
-                                                  : 'ffprobe & ffmpeg Otomatik Kur'}
-                                        </button>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={handleInstall}
+                                                disabled={installing || !status.can_auto_install}
+                                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                                {installing ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                                                {installing
+                                                    ? 'Kuruluyor...'
+                                                    : status.ffprobe.installed
+                                                      ? 'ffprobe / ffmpeg Güncelle'
+                                                      : 'ffprobe & ffmpeg Otomatik Kur'}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleInstallSubtitleTools}
+                                                disabled={installingSubtitleTools || !status.can_auto_install}
+                                                className="bg-[#38bdf8] hover:brightness-105 disabled:opacity-50 text-[#0e1518] font-bold text-[12.5px] px-4 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                                {installingSubtitleTools ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                                                {installingSubtitleTools
+                                                    ? 'Kuruluyor...'
+                                                    : status.subtitle_edit?.installed
+                                                      ? 'Altyazı CLI (seconv) Güncelle'
+                                                      : 'Altyazı CLI (seconv) Otomatik Kur'}
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                                     {[
                                         { label: 'ffprobe', info: status.ffprobe },
                                         { label: 'ffmpeg', info: status.ffmpeg },
+                                        ...(status.subtitle_edit ? [{ label: 'seconv (Altyazı SUP/OCR)', info: status.subtitle_edit }] : []),
                                     ].map(({ label, info }) => (
                                         <div key={label} className="bg-[#1f2830] border border-[#2a343c] rounded-[12px] p-3.5 flex flex-col gap-1 text-[12px]">
                                             <div className="flex items-center justify-between">

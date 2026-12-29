@@ -106,7 +106,7 @@ function CommentCard({
     deletingId,
     onDelete,
 }) {
-    const { hasPermission } = usePermission();
+    const { isAdmin, hasPermission } = usePermission();
     const author = comment.user;
     const canDelete = user && (user.id === comment.user_id || hasPermission('comments.delete'));
     const canPin = isRoot && hasPermission('comments.pin');

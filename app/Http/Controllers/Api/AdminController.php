@@ -1927,20 +1927,24 @@ class AdminController extends Controller
             }
             if (empty($track->file_path)) {
                 $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Kaynak dosya yolu bulunamadı'];
+
                 continue;
             }
             if (in_array($track->probe_status, ['pending', 'scanning'], true) || Cache::get(AudioTrack::renamingCacheKey($track->id))) {
                 $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Dosya şu anda başka bir işlemde'];
+
                 continue;
             }
             if (isset($activeTrackIds[$track->id])) {
                 $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Zaten devam eden bir dönüştürme işi var'];
+
                 continue;
             }
 
             $trackRules = $rules->buildOptionsForTrack($track);
             if (empty($trackRules['codecs'])) {
                 $skipped[] = ['id' => $track->id, 'title' => $track->file_name ?: $track->title, 'reason' => 'Uyumlu hedef format bulunamadı'];
+
                 continue;
             }
 
@@ -3746,6 +3750,20 @@ class AdminController extends Controller
         }
     }
 
+    public function systemInstallSubtitleTools(SystemDiagnosticsService $diagnostics): JsonResponse
+    {
+        try {
+            $result = $diagnostics->installSubtitleBinaries();
+
+            return response()->json($result);
+        } catch (\RuntimeException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'status' => $diagnostics->status(),
+            ], 422);
+        }
+    }
+
     public function systemExport(SettingsBackupService $backup)
     {
         try {
@@ -3968,7 +3986,7 @@ class AdminController extends Controller
 
         if (is_string($triggeredAt) && $triggeredAt !== '') {
             try {
-                $completedQuery->where('created_at', '<=', \Illuminate\Support\Carbon::parse($triggeredAt));
+                $completedQuery->where('created_at', '<=', Carbon::parse($triggeredAt));
             } catch (\Throwable) {
                 // Keep unfiltered if timestamp cannot be parsed
             }

@@ -18,9 +18,11 @@ class SystemDiagnosticsService
         $binDir = storage_path('app/bin');
         $ffprobePath = $this->probe->resolveFfprobe();
         $ffmpegPath = $this->resolveBinary('ffmpeg');
+        $subtitleEditPath = $this->resolveSubtitleEdit();
 
         $ffprobeSource = $this->detectSource($ffprobePath);
         $ffmpegSource = $this->detectSource($ffmpegPath);
+        $subtitleEditSource = $this->detectSource($subtitleEditPath);
 
         $extensions = ['curl', 'openssl', 'pdo_mysql', 'mbstring', 'fileinfo', 'json', 'zip'];
         $extStatus = [];
@@ -40,6 +42,7 @@ class SystemDiagnosticsService
             ['key' => 'php', 'label' => 'PHP Sürümü (8.3+)', 'value' => PHP_VERSION, 'ok' => $phpOk, 'critical' => true],
             ['key' => 'ffprobe', 'label' => 'ffprobe (Ses & Video Analizi)', 'value' => $ffprobePath ?: 'Yüklü değil', 'ok' => $ffprobePath !== null, 'critical' => true],
             ['key' => 'ffmpeg', 'label' => 'ffmpeg (Dönüştürücü)', 'value' => $ffmpegPath ?: 'Yüklü değil', 'ok' => $ffmpegPath !== null, 'critical' => false],
+            ['key' => 'subtitle_edit', 'label' => 'Subtitle Edit CLI / seconv (Altyazı SUP/OCR)', 'value' => $subtitleEditPath ?: 'Yüklü değil', 'ok' => $subtitleEditPath !== null, 'critical' => false],
             ['key' => 'proc_open', 'label' => 'proc_open() Fonksiyonu', 'value' => $procOpenOk ? 'Aktif' : 'Kapalı', 'ok' => $procOpenOk, 'critical' => false],
             ['key' => 'popen', 'label' => 'popen() Fonksiyonu (Tam Tarama)', 'value' => $popenOk ? 'Aktif' : 'Kapalı', 'ok' => $popenOk, 'critical' => false],
             ['key' => 'storage', 'label' => 'storage/app Yazma İzni', 'value' => $storageWritable ? 'Yazılabilir' : 'Yazılamıyor', 'ok' => $storageWritable, 'critical' => true],
@@ -78,6 +81,12 @@ class SystemDiagnosticsService
                 'path' => $ffmpegPath,
                 'source' => $ffmpegSource,
                 'version' => $ffmpegPath ? $this->readVersion($ffmpegPath) : null,
+            ],
+            'subtitle_edit' => [
+                'installed' => $subtitleEditPath !== null,
+                'path' => $subtitleEditPath,
+                'source' => $subtitleEditSource,
+                'version' => $subtitleEditPath ? $this->readVersion($subtitleEditPath, '--version') : null,
             ],
             'extensions' => $extStatus,
             'checks' => $checks,
@@ -119,6 +128,148 @@ class SystemDiagnosticsService
             'message' => 'ffprobe ve ffmpeg başarıyla projeye (storage/app/bin/) kuruldu.',
             'status' => $status,
         ];
+    }
+
+    /**
+     * Downloads headless Subtitle Edit CLI (seconv) into storage/app/bin/subtitleedit/.
+     *
+     * @return array{message: string, status: array}
+     */
+    public function installSubtitleBinaries(): array
+    {
+        @set_time_limit(0);
+
+        if (! extension_loaded('curl')) {
+            throw new RuntimeException('Otomatik kurulum için PHP curl eklentisi etkin olmalıdır.');
+        }
+
+        $targetDir = storage_path('app/bin/subtitleedit');
+        if (! is_dir($targetDir) && ! mkdir($targetDir, 0755, true) && ! is_dir($targetDir)) {
+            throw new RuntimeException("'{$targetDir}' klasörü oluşturulamadı. Yazma iznini kontrol edin.");
+        }
+
+        $assetUrl = $this->resolveSubtitleEditAssetUrl();
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            if (! class_exists(ZipArchive::class)) {
+                throw new RuntimeException('Windows otomatik kurulumu için PHP zip eklentisi gereklidir.');
+            }
+
+            $tmpZip = tempnam(sys_get_temp_dir(), 'tsi_seconv_').'.zip';
+            try {
+                $this->downloadFile($assetUrl, $tmpZip);
+                $zip = new ZipArchive;
+                if ($zip->open($tmpZip) !== true) {
+                    throw new RuntimeException('İndirilen seconv zip arşivi açılamadı.');
+                }
+                File::cleanDirectory($targetDir);
+                $zip->extractTo($targetDir);
+                $zip->close();
+            } finally {
+                @unlink($tmpZip);
+            }
+        } elseif (PHP_OS_FAMILY === 'Linux') {
+            if (! function_exists('proc_open')) {
+                throw new RuntimeException('Arşivi açmak için proc_open() gerekli. SSH üzerinden "php artisan system:install-subtitle-tools" çalıştırabilirsiniz.');
+            }
+
+            $tmpArchive = tempnam(sys_get_temp_dir(), 'tsi_seconv_').'.tar.gz';
+            try {
+                $this->downloadFile($assetUrl, $tmpArchive);
+                File::cleanDirectory($targetDir);
+                $proc = new Process(['tar', '-xzf', $tmpArchive, '-C', $targetDir]);
+                $proc->setTimeout(180);
+                $proc->run();
+
+                if (! $proc->isSuccessful()) {
+                    throw new RuntimeException('seconv arşivi açılamadı: '.trim($proc->getErrorOutput() ?: $proc->getOutput()));
+                }
+
+                $bin = $targetDir.'/seconv';
+                if (is_file($bin)) {
+                    @chmod($bin, 0755);
+                }
+            } finally {
+                @unlink($tmpArchive);
+            }
+        } else {
+            throw new RuntimeException('Otomatik ikili kurulumu yalnızca Linux ve Windows için destekleniyor.');
+        }
+
+        $status = $this->status();
+        if (! $status['subtitle_edit']['installed']) {
+            throw new RuntimeException('Kurulum tamamlandı ancak seconv / Subtitle Edit CLI çalıştırılamadı.');
+        }
+
+        return [
+            'message' => 'Subtitle Edit CLI (seconv) başarıyla projeye (storage/app/bin/subtitleedit/) kuruldu.',
+            'status' => $status,
+        ];
+    }
+
+    private function resolveSubtitleEditAssetUrl(): string
+    {
+        $ch = curl_init('https://api.github.com/repos/SubtitleEdit/subtitleedit/releases/latest');
+        try {
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT => 30,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_USERAGENT => 'TSI-System-Installer/1.0',
+            ]);
+            $body = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            if ($body === false || $code < 200 || $code >= 300) {
+                throw new RuntimeException("Subtitle Edit sürüm bilgisi GitHub üzerinden alınamadı (HTTP {$code}).");
+            }
+        } finally {
+            curl_close($ch);
+        }
+
+        $release = json_decode((string) $body, true);
+        $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
+
+        $arch = strtolower(php_uname('m'));
+        $isArm = str_contains($arch, 'aarch64') || str_contains($arch, 'arm64');
+
+        $preferredPatterns = PHP_OS_FAMILY === 'Windows'
+            ? ['/^SeConv-Windows-x64\.zip$/i', '/^SeConv-Windows.*\.zip$/i']
+            : ($isArm
+                ? ['/^SeConv-Linux-ARM64\.tar\.gz$/i', '/^SeConv-Linux.*arm.*\.tar\.gz$/i']
+                : ['/^SeConv-Linux-x64\.tar\.gz$/i', '/^SeConv-Linux.*64.*\.tar\.gz$/i']);
+
+        foreach ($preferredPatterns as $pattern) {
+            foreach ($assets as $asset) {
+                $name = (string) ($asset['name'] ?? '');
+                $url = (string) ($asset['browser_download_url'] ?? '');
+                if ($name !== '' && $url !== '' && preg_match($pattern, $name)) {
+                    return $url;
+                }
+            }
+        }
+
+        throw new RuntimeException('Bu işletim sistemi/mimari için uygun SeConv CLI paketi bulunamadı.');
+    }
+
+    public function resolveSubtitleEdit(): ?string
+    {
+        $ext = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
+        $candidates = [
+            storage_path("app/bin/subtitleedit/seconv{$ext}"),
+            storage_path("app/bin/seconv{$ext}"),
+            storage_path("app/bin/subtitleedit/SubtitleEdit{$ext}"),
+            storage_path("app/bin/SubtitleEdit{$ext}"),
+        ];
+
+        foreach ($candidates as $path) {
+            if (is_file($path) && (PHP_OS_FAMILY === 'Windows' || is_executable($path))) {
+                return $path;
+            }
+        }
+
+        return $this->resolveBinary('seconv') ?? $this->resolveBinary('subtitleedit');
     }
 
     private function installLinuxStatic(string $binDir): void
@@ -278,14 +429,14 @@ class SystemDiagnosticsService
         return str_starts_with($normPath, $normLocal) ? 'local' : 'system';
     }
 
-    private function readVersion(string $binaryPath): ?string
+    private function readVersion(string $binaryPath, string $flag = '-version'): ?string
     {
         if (! function_exists('proc_open')) {
             return null;
         }
 
         try {
-            $proc = new Process([$binaryPath, '-version']);
+            $proc = new Process([$binaryPath, $flag]);
             $proc->setTimeout(5);
             $proc->run();
             if ($proc->isSuccessful()) {

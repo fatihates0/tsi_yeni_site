@@ -329,7 +329,7 @@ export default function LoginPage() {
                     )}
 
                     <div className="flex flex-col gap-[6px]">
-                        <label className="font-medium text-[#f9f8ff] text-[12px]">E-posta veya Kullanıcı Adı</label>
+                        <label className="font-medium text-[#f9f8ff] text-[12px]">E-posta</label>
                         <input
                             type="text"
                             required

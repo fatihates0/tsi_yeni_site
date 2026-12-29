@@ -45,6 +45,11 @@ if (config('queue.worker_mode', 'cron') !== 'supervisor') {
         ->everyMinute()
         ->withoutOverlapping(15)
         ->runInBackground();
+
+    Schedule::command('queue:work --queue=altyazi_convert --stop-when-empty --max-time=1800 --timeout=600 --tries=1')
+        ->everyMinute()
+        ->withoutOverlapping(35)
+        ->runInBackground();
 }
 
 // Hourly cleanup of abandoned chunk/scan leftovers older than 2 hours (active uploads are untouched).
@@ -54,6 +59,11 @@ Schedule::command('uploads:clean-stale --hours=2')
 
 // Hourly cleanup of converted audio files older than 7 days (remote storage + DB).
 Schedule::command('converter:clean-expired')
+    ->hourly()
+    ->withoutOverlapping(10);
+
+// Hourly cleanup of converted subtitle files older than 7 days (local storage + DB).
+Schedule::command('subtitle-converter:clean-expired')
     ->hourly()
     ->withoutOverlapping(10);
 
