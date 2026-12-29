@@ -186,8 +186,8 @@ function AppRoutes() {
 function App() {
     return (
         <BrowserRouter>
-            <SeoManager />
             <AppProvider>
+                <SeoManager />
                 <DownloadListProvider>
                 <MediaCacheProvider>
                     <TrackUploadProvider>

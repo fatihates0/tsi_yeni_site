@@ -5,7 +5,7 @@ import { applySeoMeta, resolveStaticRouteSeo } from '../lib/seo';
 
 export default function SeoManager() {
     const { pathname, search } = useLocation();
-    const { user, siteVisibilityMode } = useApp();
+    const { user, siteVisibilityMode } = useApp() || {};
 
     useEffect(() => {
         // Media detail pages manage their own dynamic SEO once data is loaded.
