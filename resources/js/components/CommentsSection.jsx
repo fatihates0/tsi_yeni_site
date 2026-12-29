@@ -358,16 +358,32 @@ export default function CommentsSection({ mediaId }) {
         );
         if (threadIdx === -1) return;
 
-        lastJumpedHashRef.current = hashKey;
         const targetPage = Math.floor(threadIdx / COMMENTS_PER_PAGE) + 1;
         if (page !== targetPage) {
             setPage(targetPage);
+            return;
         }
 
-        const timer = setTimeout(() => {
-            handleJumpToComment(targetId);
-        }, 120);
-        return () => clearTimeout(timer);
+        lastJumpedHashRef.current = hashKey;
+        let attempts = 0;
+        let timerId = null;
+
+        const tryScroll = () => {
+            const el = document.getElementById(`comment-${targetId}`);
+            if (el) {
+                handleJumpToComment(targetId);
+                return;
+            }
+            if (attempts < 10) {
+                attempts += 1;
+                timerId = setTimeout(tryScroll, 100);
+            }
+        };
+
+        timerId = setTimeout(tryScroll, 120);
+        return () => {
+            if (timerId) clearTimeout(timerId);
+        };
     }, [loading, threads, location.hash, mediaId, page]);
 
     const handleSubmit = async (e) => {

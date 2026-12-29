@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Comment;
 use App\Models\MediaItem;
+use App\Notifications\CommentReplyNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -66,7 +67,7 @@ class CommentController extends Controller
             return response()->json(['message' => $user->banMessage()], 403);
         }
 
-        MediaItem::findOrFail($mediaId);
+        $media = MediaItem::findOrFail($mediaId);
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'min:2', 'max:1000'],
@@ -77,9 +78,11 @@ class CommentController extends Controller
             'body.max' => 'Yorum en fazla 1000 karakter olabilir.',
         ]);
 
+        $parent = null;
         $parentId = $validated['parent_id'] ?? null;
         if ($parentId !== null) {
-            $parent = Comment::where('id', $parentId)
+            $parent = Comment::with('user')
+                ->where('id', $parentId)
                 ->where('media_item_id', $mediaId)
                 ->first();
             if (! $parent) {
@@ -96,6 +99,10 @@ class CommentController extends Controller
             'parent_id' => $parentId,
             'body' => trim($validated['body']),
         ]);
+
+        if ($parent && $parent->user && $parent->user_id !== $user->id) {
+            $parent->user->notify(new CommentReplyNotification($media, $user, $comment));
+        }
 
         $comment->load('user:id,name,avatar_url,role');
 
