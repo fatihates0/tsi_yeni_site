@@ -31,6 +31,7 @@ import {
     HardDrive,
     Megaphone,
     Mail,
+    Send,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import AdminTwoFactorPolicyCard from '../../components/AdminTwoFactorPolicyCard';
@@ -185,6 +186,9 @@ export default function AdminSettingsPage() {
     const [savingPrivateLandingNote, setSavingPrivateLandingNote] = useState(false);
     const [contactEmail, setContactEmail] = useState('');
     const [savingContactEmail, setSavingContactEmail] = useState(false);
+    const [resendTestEmail, setResendTestEmail] = useState('');
+    const [testingResend, setTestingResend] = useState(false);
+    const [resendTestResult, setResendTestResult] = useState(null);
     const sitePrivacyMode = siteVisibilityMode !== 'public';
     const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
     const [savingSeo, setSavingSeo] = useState(false);
@@ -648,6 +652,27 @@ export default function AdminSettingsPage() {
             notify(err.message || 'İletişim e-posta adresi kaydedilemedi.', 'error');
         } finally {
             setSavingContactEmail(false);
+        }
+    };
+
+    const handleTestResend = async (e) => {
+        if (e) e.preventDefault();
+        if (testingResend) return;
+        setTestingResend(true);
+        try {
+            const res = await api.post('/admin/system/test-resend', {
+                test_email: resendTestEmail.trim() || null,
+            });
+            setResendTestResult(res);
+            if (res?.ok) {
+                notify('Resend yapılandırma ve bağlantı testi başarılı.');
+            } else {
+                notify('Resend testinde eksik veya hatalı ayar tespit edildi.', 'error');
+            }
+        } catch (err) {
+            notify(err.message || 'Resend testi çalıştırılamadı.', 'error');
+        } finally {
+            setTestingResend(false);
         }
     };
 
@@ -1168,6 +1193,102 @@ export default function AdminSettingsPage() {
                                 </button>
                             </div>
                         </div>
+                    </form>
+
+                    {/* Resend E-posta & Bağlantı Testi */}
+                    <form onSubmit={handleTestResend} className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Send className="size-4 text-[#f5c518]" />
+                                    Resend E-posta & Bağlantı Testi
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Sunucudaki .env / config ayarlarını, Resend API anahtarını, domain doğrulamasını ve isteğe bağlı test e-postası gönderimini kontrol eder.
+                                </p>
+                            </div>
+                            {resendTestResult && (
+                                <span
+                                    className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                        resendTestResult.ok
+                                            ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                                            : 'bg-[#ef4444]/15 border-[#ef4444]/30 text-[#fca5a5]'
+                                    }`}
+                                >
+                                    {resendTestResult.ok ? 'Bağlantı Başarılı' : 'Sorun Tespit Edildi'}
+                                </span>
+                            )}
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                            <input
+                                type="email"
+                                maxLength={150}
+                                value={resendTestEmail}
+                                onChange={(e) => setResendTestEmail(e.target.value)}
+                                disabled={testingResend}
+                                placeholder="İsteğe bağlı: Test maili gönderilecek adres (ör. mail@domain.com)"
+                                className="flex-1 rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 disabled:opacity-60"
+                            />
+                            <button
+                                type="submit"
+                                disabled={testingResend}
+                                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] text-[13px] font-bold bg-[#f5c518] hover:brightness-105 text-[#0e1518] transition-all cursor-pointer disabled:opacity-50 shrink-0"
+                            >
+                                {testingResend ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                                {testingResend ? 'Test Ediliyor...' : 'Resend Bağlantısını Test Et'}
+                            </button>
+                        </div>
+
+                        {resendTestResult?.checks && (
+                            <div className="flex flex-col gap-2 pt-1">
+                                {[
+                                    { key: 'mailer', label: 'MAIL_MAILER' },
+                                    { key: 'api_key', label: 'RESEND_API_KEY' },
+                                    { key: 'from_address', label: 'MAIL_FROM_ADDRESS' },
+                                    { key: 'api_connection', label: 'Resend API İletişimi' },
+                                    { key: 'domain_verified', label: 'Domain Doğrulama' },
+                                    ...(resendTestResult.checks.test_mail ? [{ key: 'test_mail', label: 'Test E-postası' }] : []),
+                                ].map(({ key, label }) => {
+                                    const item = resendTestResult.checks[key];
+                                    if (!item) return null;
+                                    return (
+                                        <div
+                                            key={key}
+                                            className={`flex items-start gap-2.5 rounded-[12px] border px-3.5 py-2.5 text-[12.5px] ${
+                                                item.ok
+                                                    ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                                                    : 'bg-[#ef4444]/10 border-[#ef4444]/25 text-[#fca5a5]'
+                                            }`}
+                                        >
+                                            {item.ok ? (
+                                                <CheckCircle2 className="size-4 text-emerald-400 shrink-0 mt-0.5" />
+                                            ) : (
+                                                <AlertTriangle className="size-4 text-[#fca5a5] shrink-0 mt-0.5" />
+                                            )}
+                                            <div className="min-w-0">
+                                                <span className="font-semibold">{label}: </span>
+                                                <span className="break-words">{item.message}</span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+
+                                {resendTestResult.queue && (
+                                    <div className="rounded-[12px] bg-[#0e1518] border border-[#2a343c] px-3.5 py-2.5 text-[12px] text-[#959ca3] flex flex-wrap items-center gap-x-4 gap-y-1">
+                                        <span>
+                                            Kuyruk Sürücüsü: <strong className="text-[#f9f8ff]">{resendTestResult.queue.connection}</strong>
+                                        </span>
+                                        <span>
+                                            Bekleyen Mail İşi (`mail_gonderimi`): <strong className="text-[#f9f8ff]">{resendTestResult.queue.pending_mail_jobs}</strong>
+                                        </span>
+                                        <span>
+                                            Başarısız Mail İşi: <strong className={resendTestResult.queue.failed_mail_jobs > 0 ? 'text-[#fca5a5]' : 'text-[#f9f8ff]'}>{resendTestResult.queue.failed_mail_jobs}</strong>
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </form>
 
                     {/* Site Logosu */}

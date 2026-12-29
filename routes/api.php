@@ -312,6 +312,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus'])->middleware('permission:media.imdb.sync');
 
     Route::get('/system/status', [AdminController::class, 'systemStatus'])->middleware('permission:settings.view');
+    Route::post('/system/test-resend', [AdminController::class, 'testResend'])->middleware(['throttle:user-writes', 'permission:settings.view|settings.edit|settings.system_tools']);
     Route::get('/system/two-factor-meta', [AdminController::class, 'twoFactorMeta'])->middleware('permission:settings.view|settings.edit');
     Route::post('/system/install-ffprobe', [AdminController::class, 'systemInstallFfprobe'])->middleware('permission:settings.system_tools');
     Route::post('/system/install-subtitle-tools', [AdminController::class, 'systemInstallSubtitleTools'])->middleware('permission:settings.system_tools');

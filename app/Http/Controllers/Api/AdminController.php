@@ -4631,4 +4631,162 @@ class AdminController extends Controller
             'data' => $next,
         ]);
     }
+
+    public function testResend(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'test_email' => ['sometimes', 'nullable', 'email:rfc', 'max:150'],
+        ]);
+
+        $mailer = (string) config('mail.default', 'log');
+        $apiKey = trim((string) config('services.resend.key', ''));
+        $fromAddress = trim((string) config('mail.from.address', ''));
+        $fromName = trim((string) config('mail.from.name', config('app.name', 'TSI')));
+        $queueConnection = (string) config('queue.default', 'sync');
+
+        $maskedKey = null;
+        if ($apiKey !== '') {
+            $maskedKey = mb_substr($apiKey, 0, min(6, mb_strlen($apiKey))) . '••••••••';
+        }
+
+        $pendingMailJobs = 0;
+        $failedMailJobs = 0;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('jobs')) {
+                $pendingMailJobs = DB::table('jobs')->where('queue', 'mail_gonderimi')->count();
+            }
+            if (\Illuminate\Support\Facades\Schema::hasTable('failed_jobs')) {
+                $failedMailJobs = DB::table('failed_jobs')->where('queue', 'mail_gonderimi')->count();
+            }
+        } catch (\Throwable) {
+            // Ignore queue inspection errors
+        }
+
+        $checks = [
+            'mailer' => [
+                'ok' => $mailer === 'resend',
+                'value' => $mailer,
+                'message' => $mailer === 'resend'
+                    ? 'Aktif mail sürücüsü resend olarak ayarlı.'
+                    : "Aktif mail sürücüsü '{$mailer}' olarak görünüyor. Resend için MAIL_MAILER=resend olmalı ve config:clear çalıştırılmalıdır.",
+            ],
+            'api_key' => [
+                'ok' => $apiKey !== '',
+                'value' => $maskedKey,
+                'message' => $apiKey !== ''
+                    ? "RESEND_API_KEY tanımlı ({$maskedKey})."
+                    : 'RESEND_API_KEY .env dosyasında tanımlı değil veya config önbelleği güncellenmemiş.',
+            ],
+            'from_address' => [
+                'ok' => $fromAddress !== '' && $fromAddress !== 'hello@example.com',
+                'value' => $fromAddress !== '' ? $fromAddress : null,
+                'message' => ($fromAddress !== '' && $fromAddress !== 'hello@example.com')
+                    ? "Gönderici adresi: {$fromName} <{$fromAddress}>"
+                    : 'MAIL_FROM_ADDRESS geçerli bir alan adı adresi olarak ayarlanmamış.',
+            ],
+            'api_connection' => [
+                'ok' => false,
+                'domains' => [],
+                'message' => 'RESEND_API_KEY olmadığı için Resend API bağlantısı test edilemedi.',
+            ],
+            'domain_verified' => [
+                'ok' => false,
+                'message' => 'Resend API bağlantısı kurulamadığı için domain doğrulanamadı.',
+            ],
+            'test_mail' => null,
+        ];
+
+        $overallOk = false;
+
+        if ($apiKey !== '') {
+            try {
+                $resend = \Resend::client($apiKey);
+                $domainsResponse = $resend->domains->list();
+                $domains = [];
+                foreach (($domainsResponse->data ?? []) as $domain) {
+                    $domains[] = [
+                        'name' => $domain->name ?? '',
+                        'status' => $domain->status ?? 'unknown',
+                    ];
+                }
+
+                $checks['api_connection'] = [
+                    'ok' => true,
+                    'domains' => $domains,
+                    'message' => 'Resend API ile iletişim başarılı. Hesapta ' . count($domains) . ' domain bulundu.',
+                ];
+
+                $fromDomain = str_contains($fromAddress, '@')
+                    ? mb_strtolower(substr(strrchr($fromAddress, '@'), 1))
+                    : '';
+                $matchedDomain = collect($domains)->first(
+                    fn (array $d): bool => mb_strtolower($d['name']) === $fromDomain
+                );
+
+                if ($matchedDomain && ($matchedDomain['status'] === 'verified')) {
+                    $checks['domain_verified'] = [
+                        'ok' => true,
+                        'message' => "{$fromDomain} domaini Resend üzerinde doğrulanmış (verified).",
+                    ];
+                } elseif ($matchedDomain) {
+                    $checks['domain_verified'] = [
+                        'ok' => false,
+                        'message' => "{$fromDomain} domaini Resend'de bulunuyor ancak durumu '{$matchedDomain['status']}' (verified değil).",
+                    ];
+                } else {
+                    $checks['domain_verified'] = [
+                        'ok' => false,
+                        'message' => $fromDomain !== ''
+                            ? "{$fromDomain} domaini Resend hesabınızda doğrulanmış domainler arasında bulunamadı."
+                            : 'Gönderici adresi domaini belirlenemedi.',
+                    ];
+                }
+
+                $overallOk = $checks['mailer']['ok'] && $checks['api_connection']['ok'] && $checks['domain_verified']['ok'];
+
+                $testEmail = isset($validated['test_email']) ? trim((string) $validated['test_email']) : '';
+                if ($testEmail !== '') {
+                    try {
+                        \Illuminate\Support\Facades\Mail::mailer('resend')->raw(
+                            "Bu e-posta, yönetim panelindeki Resend Bağlantı Testi üzerinden gönderilmiştir.\n\nTarih: " . now()->toDateTimeString(),
+                            function ($message) use ($testEmail): void {
+                                $message->to($testEmail)
+                                    ->subject('TSI — Resend Test E-postası');
+                            }
+                        );
+                        $checks['test_mail'] = [
+                            'ok' => true,
+                            'message' => "Test e-postası {$testEmail} adresine Resend üzerinden başarıyla gönderildi.",
+                        ];
+                    } catch (\Throwable $mailErr) {
+                        $overallOk = false;
+                        $checks['test_mail'] = [
+                            'ok' => false,
+                            'message' => 'Test e-postası gönderilemedi: ' . $mailErr->getMessage(),
+                        ];
+                    }
+                }
+            } catch (\Throwable $e) {
+                $checks['api_connection'] = [
+                    'ok' => false,
+                    'domains' => [],
+                    'message' => 'Resend API bağlantı hatası: ' . $e->getMessage(),
+                ];
+                $checks['domain_verified'] = [
+                    'ok' => false,
+                    'message' => 'API bağlantısı başarısız olduğu için domain durumu kontrol edilemedi.',
+                ];
+            }
+        }
+
+        return response()->json([
+            'ok' => $overallOk,
+            'queue' => [
+                'connection' => $queueConnection,
+                'pending_mail_jobs' => $pendingMailJobs,
+                'failed_mail_jobs' => $failedMailJobs,
+            ],
+            'checks' => $checks,
+        ]);
+    }
 }
