@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
     CheckCircle2,
     AlertTriangle,
@@ -186,6 +187,8 @@ export default function AdminSettingsPage() {
     const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
     const [forceResetResult, setForceResetResult] = useState(null);
     const [forceResetStats, setForceResetStats] = useState(null);
+    const [hoveredResetStat, setHoveredResetStat] = useState(null);
+    const [resetStatSearch, setResetStatSearch] = useState('');
     const [resetMediaModalOpen, setResetMediaModalOpen] = useState(false);
     const [resetMediaPassword, setResetMediaPassword] = useState('');
     const [resettingMedia, setResettingMedia] = useState(false);
@@ -1611,28 +1614,160 @@ export default function AdminSettingsPage() {
                                     {forceResetResult.message}
                                 </div>
                             )}
-                            {forceResetStats?.has_campaign && (
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                                    <div className="bg-[#0e1518]/80 border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
-                                        <span className="text-[12px] text-[#959ca3]">Talepteki Üye</span>
-                                        <span className="text-[14px] font-bold text-[#f9f8ff] tabular-nums">
-                                            {forceResetStats.total_targeted}
-                                        </span>
+                            {forceResetStats?.has_campaign && (() => {
+                                const statCards = [
+                                    {
+                                        key: 'targeted',
+                                        label: 'Talepteki Üye',
+                                        count: forceResetStats.total_targeted,
+                                        users: forceResetStats.targeted_users || [],
+                                        cardClass: 'bg-[#0e1518]/80 border-[#2a343c] hover:border-[#4b5864]',
+                                        labelClass: 'text-[#959ca3]',
+                                        countClass: 'text-[#f9f8ff]',
+                                        badgeClass: 'bg-[#2a343c] text-[#f9f8ff]',
+                                        popoverAlign: 'left-0',
+                                    },
+                                    {
+                                        key: 'completed',
+                                        label: 'Değiştiren',
+                                        count: forceResetStats.completed_count,
+                                        users: forceResetStats.completed_users || [],
+                                        cardClass: 'bg-[#22c55e]/[0.06] border-[#22c55e]/25 hover:border-[#22c55e]/50',
+                                        labelClass: 'text-[#86efac]/90',
+                                        countClass: 'text-[#86efac]',
+                                        badgeClass: 'bg-[#22c55e]/15 text-[#86efac]',
+                                        popoverAlign: 'left-0',
+                                    },
+                                    {
+                                        key: 'pending',
+                                        label: 'Değiştirmeyen',
+                                        count: forceResetStats.pending_count,
+                                        users: forceResetStats.pending_users || [],
+                                        cardClass: 'bg-[#f5c518]/[0.06] border-[#f5c518]/25 hover:border-[#f5c518]/50',
+                                        labelClass: 'text-[#f5c518]/90',
+                                        countClass: 'text-[#f5c518]',
+                                        badgeClass: 'bg-[#f5c518]/15 text-[#f5c518]',
+                                        popoverAlign: 'right-0',
+                                    },
+                                ];
+
+                                const query = resetStatSearch.trim().toLowerCase();
+
+                                return (
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                                        {statCards.map((card) => {
+                                            const isOpen = hoveredResetStat === card.key;
+                                            const filteredUsers = query
+                                                ? card.users.filter(
+                                                      (u) =>
+                                                          (u.name || '').toLowerCase().includes(query) ||
+                                                          (u.email || '').toLowerCase().includes(query)
+                                                  )
+                                                : card.users;
+
+                                            return (
+                                                <div
+                                                    key={card.key}
+                                                    className="relative"
+                                                    onMouseEnter={() => {
+                                                        if (hoveredResetStat !== card.key) {
+                                                            setResetStatSearch('');
+                                                        }
+                                                        setHoveredResetStat(card.key);
+                                                    }}
+                                                    onMouseLeave={() => {
+                                                        setHoveredResetStat((prev) => (prev === card.key ? null : prev));
+                                                    }}
+                                                >
+                                                    <div
+                                                        className={`border rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition-colors ${card.cardClass}`}
+                                                    >
+                                                        <span className={`text-[12px] ${card.labelClass}`}>{card.label}</span>
+                                                        <span className={`text-[14px] font-bold tabular-nums ${card.countClass}`}>
+                                                            {card.count}
+                                                        </span>
+                                                    </div>
+
+                                                    {isOpen && (
+                                                        <div
+                                                            className={`absolute top-full ${card.popoverAlign} pt-1.5 z-40 w-full sm:w-[340px]`}
+                                                        >
+                                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] shadow-[0_18px_48px_rgba(0,0,0,0.65)] overflow-hidden">
+                                                                <div className="px-3.5 py-2.5 border-b border-[#222b33] flex items-center justify-between gap-2">
+                                                                    <span className="text-[12.5px] font-bold text-[#f9f8ff]">
+                                                                        {card.label}
+                                                                    </span>
+                                                                    <span
+                                                                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full tabular-nums ${card.badgeClass}`}
+                                                                    >
+                                                                        {filteredUsers.length}
+                                                                        {query ? ` / ${card.users.length}` : ''}
+                                                                    </span>
+                                                                </div>
+
+                                                                {card.users.length > 8 && (
+                                                                    <div className="px-3 py-2 border-b border-[#222b33]">
+                                                                        <input
+                                                                            type="text"
+                                                                            value={resetStatSearch}
+                                                                            onChange={(e) => setResetStatSearch(e.target.value)}
+                                                                            placeholder="Üye adı veya e-posta ara..."
+                                                                            className="w-full bg-[#161e24] border border-[#2a343c] focus:border-[#4b5864] rounded-[8px] px-2.5 py-1.5 text-[12px] text-[#f9f8ff] placeholder-[#6b7280] outline-none"
+                                                                        />
+                                                                    </div>
+                                                                )}
+
+                                                                <div className="max-h-[260px] overflow-y-auto divide-y divide-[#1b242b]">
+                                                                    {filteredUsers.length === 0 ? (
+                                                                        <div className="px-3.5 py-5 text-center text-[12px] text-[#959ca3]">
+                                                                            {query
+                                                                                ? 'Aramayla eşleşen üye bulunamadı.'
+                                                                                : 'Bu listede üye bulunmuyor.'}
+                                                                        </div>
+                                                                    ) : (
+                                                                        filteredUsers.map((user) => (
+                                                                            <div
+                                                                                key={user.id}
+                                                                                className="px-3.5 py-2 flex items-center justify-between gap-2 hover:bg-[#161e24]/80 transition-colors"
+                                                                            >
+                                                                                <div className="min-w-0">
+                                                                                    <Link
+                                                                                        to={`/admin/users?user=${user.id}`}
+                                                                                        onClick={() => setHoveredResetStat(null)}
+                                                                                        className="block text-[12.5px] font-semibold text-[#f9f8ff] hover:text-[#f5c518] hover:underline truncate transition-colors"
+                                                                                    >
+                                                                                        {user.name}
+                                                                                    </Link>
+                                                                                    <div className="text-[11px] text-[#959ca3] truncate">
+                                                                                        {user.email}
+                                                                                    </div>
+                                                                                </div>
+                                                                                {card.key === 'targeted' && (
+                                                                                    <span
+                                                                                        className={`shrink-0 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
+                                                                                            user.status === 'completed'
+                                                                                                ? 'bg-[#22c55e]/15 text-[#86efac]'
+                                                                                                : 'bg-[#f5c518]/15 text-[#f5c518]'
+                                                                                        }`}
+                                                                                    >
+                                                                                        {user.status === 'completed'
+                                                                                            ? 'Değiştirdi'
+                                                                                            : 'Bekliyor'}
+                                                                                    </span>
+                                                                                )}
+                                                                            </div>
+                                                                        ))
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
-                                    <div className="bg-[#22c55e]/[0.06] border border-[#22c55e]/25 rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
-                                        <span className="text-[12px] text-[#86efac]/90">Değiştiren</span>
-                                        <span className="text-[14px] font-bold text-[#86efac] tabular-nums">
-                                            {forceResetStats.completed_count}
-                                        </span>
-                                    </div>
-                                    <div className="bg-[#f5c518]/[0.06] border border-[#f5c518]/25 rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
-                                        <span className="text-[12px] text-[#f5c518]/90">Değiştirmeyen</span>
-                                        <span className="text-[14px] font-bold text-[#f5c518] tabular-nums">
-                                            {forceResetStats.pending_count}
-                                        </span>
-                                    </div>
-                                </div>
-                            )}
+                                );
+                            })()}
                         </div>
                     )}
 

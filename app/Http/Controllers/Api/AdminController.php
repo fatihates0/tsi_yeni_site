@@ -3913,23 +3913,35 @@ class AdminController extends Controller
     }
 
     /**
-     * @return array{has_campaign: bool, total_targeted: int, completed_count: int, pending_count: int, triggered_at: string|null}
+     * @return array{
+     *     has_campaign: bool,
+     *     total_targeted: int,
+     *     completed_count: int,
+     *     pending_count: int,
+     *     triggered_at: string|null,
+     *     targeted_users: array<int, array{id: int, name: string, email: string, status: string}>,
+     *     completed_users: array<int, array{id: int, name: string, email: string, status: string}>,
+     *     pending_users: array<int, array{id: int, name: string, email: string, status: string}>
+     * }
      */
     private function buildForcePasswordResetStats(SiteSettingsService $siteSettings): array
     {
-        $totalEligible = User::query()
+        $baseQuery = User::query()
             ->where('role', '!=', 'admin')
-            ->where('is_super_admin', false)
-            ->count();
+            ->where('is_super_admin', false);
 
-        $pendingCount = User::query()
-            ->where('role', '!=', 'admin')
-            ->where('is_super_admin', false)
+        $totalEligible = (clone $baseQuery)->count();
+
+        $pendingUsersCollection = (clone $baseQuery)
             ->where('must_reset_password', true)
-            ->count();
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
+
+        $pendingCount = $pendingUsersCollection->count();
 
         $campaign = $siteSettings->get()['force_password_reset_campaign'] ?? null;
         $storedTarget = is_array($campaign) ? (int) ($campaign['total_targeted'] ?? 0) : 0;
+        $triggeredAt = is_array($campaign) ? ($campaign['triggered_at'] ?? null) : null;
 
         if ($storedTarget <= 0 && $pendingCount === 0) {
             return [
@@ -3938,6 +3950,9 @@ class AdminController extends Controller
                 'completed_count' => 0,
                 'pending_count' => 0,
                 'triggered_at' => null,
+                'targeted_users' => [],
+                'completed_users' => [],
+                'pending_users' => [],
             ];
         }
 
@@ -3945,12 +3960,56 @@ class AdminController extends Controller
             ? max($storedTarget, $pendingCount)
             : max($totalEligible, $pendingCount);
 
+        $completedCount = max(0, $totalTargeted - $pendingCount);
+
+        $completedQuery = (clone $baseQuery)
+            ->where('must_reset_password', false)
+            ->orderBy('name');
+
+        if (is_string($triggeredAt) && $triggeredAt !== '') {
+            try {
+                $completedQuery->where('created_at', '<=', \Illuminate\Support\Carbon::parse($triggeredAt));
+            } catch (\Throwable) {
+                // Keep unfiltered if timestamp cannot be parsed
+            }
+        }
+
+        $completedUsersCollection = $completedQuery
+            ->limit($completedCount > 0 ? $completedCount : 0)
+            ->get(['id', 'name', 'email']);
+
+        $mapUser = static fn (User $user, string $status): array => [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'status' => $status,
+        ];
+
+        $pendingUsers = $pendingUsersCollection
+            ->map(static fn (User $u): array => $mapUser($u, 'pending'))
+            ->values()
+            ->all();
+
+        $completedUsers = $completedUsersCollection
+            ->map(static fn (User $u): array => $mapUser($u, 'completed'))
+            ->values()
+            ->all();
+
+        $targetedUsers = collect($completedUsers)
+            ->merge($pendingUsers)
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
+
         return [
             'has_campaign' => true,
             'total_targeted' => $totalTargeted,
-            'completed_count' => max(0, $totalTargeted - $pendingCount),
+            'completed_count' => $completedCount,
             'pending_count' => $pendingCount,
-            'triggered_at' => is_array($campaign) ? ($campaign['triggered_at'] ?? null) : null,
+            'triggered_at' => $triggeredAt,
+            'targeted_users' => $targetedUsers,
+            'completed_users' => $completedUsers,
+            'pending_users' => $pendingUsers,
         ];
     }
 
