@@ -108,34 +108,34 @@ export default function PrivateLandingPage() {
 
     return (
         <div
-            className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col"
+            className="min-h-screen bg-[#0e1518] text-[#f9f8ff] flex flex-col overflow-x-clip"
             style={{
                 backgroundImage: 'radial-gradient(ellipse 80% 40% at 50% 0%, rgba(245, 197, 24, 0.06), transparent)',
             }}
         >
             {/* Top Header — matching Layout.jsx */}
-            <header className="sticky top-0 z-30 bg-[#0e1518]/85 backdrop-blur-md border-b border-[#2a343c]/60">
-                <div className="w-full max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-[28px] py-[14px] flex items-center justify-between gap-4">
-                    <Link to="/" className="flex items-center gap-[10px] min-w-0 shrink-0">
+            <header className="bg-[#0e1518] border-b border-[#2a343c]/60">
+                <div className="w-full max-w-[1240px] mx-auto px-3.5 sm:px-6 lg:px-[28px] py-[12px] sm:py-[14px] flex items-center justify-between gap-2 sm:gap-4">
+                    <Link to="/" className="flex items-center gap-2 sm:gap-[10px] min-w-0 flex-1">
                         <img
                             src={siteLogo}
                             alt={displayName}
                             style={{
                                 height: `${siteLogoHeight || 32}px`,
                                 width: 'auto',
-                                maxWidth: hasBrandText ? '160px' : '240px',
+                                maxWidth: hasBrandText ? '120px' : '200px',
                             }}
                             className="object-contain object-left shrink-0"
                         />
                         {hasBrandText && (
-                            <div className="flex flex-col items-start whitespace-nowrap min-w-0">
+                            <div className="flex flex-col items-start min-w-0 flex-1">
                                 {siteBrandName && (
-                                    <span className="font-bold leading-[22px] text-[#f9f8ff] text-[19px] truncate">
+                                    <span className="font-bold leading-[20px] sm:leading-[22px] text-[#f9f8ff] text-[17px] sm:text-[19px] truncate w-full">
                                         {siteBrandName}
                                     </span>
                                 )}
                                 {siteBrandTagline && (
-                                    <span className="font-medium leading-[13px] text-[#959ca3] text-[10px] truncate">
+                                    <span className="hidden sm:block font-medium leading-[13px] text-[#959ca3] text-[10px] truncate w-full">
                                         {siteBrandTagline}
                                     </span>
                                 )}
@@ -143,19 +143,19 @@ export default function PrivateLandingPage() {
                         )}
                     </Link>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                         <Link
                             to="/login"
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c]/70 text-[#f9f8ff] font-medium text-[13px] px-3.5 sm:px-4 h-[42px] sm:h-[46px] rounded-[12px] sm:rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c]/70 text-[#f9f8ff] font-medium text-[12px] sm:text-[13px] px-2.5 sm:px-4 h-[38px] sm:h-[46px] rounded-[11px] sm:rounded-[14px] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
                         >
-                            <LogIn className="size-4 text-[#f5c518]" />
+                            <LogIn className="size-3.5 sm:size-4 text-[#f5c518] shrink-0" />
                             <span>Giriş Yap</span>
                         </Link>
                         <Link
                             to="/register"
-                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] px-3.5 sm:px-4 h-[42px] sm:h-[46px] rounded-[12px] sm:rounded-[14px] flex items-center gap-1.5 transition-all whitespace-nowrap shadow-[0_8px_24px_-8px_rgba(245,197,24,0.45)]"
+                            className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[12px] sm:text-[13px] px-2.5 sm:px-4 h-[38px] sm:h-[46px] rounded-[11px] sm:rounded-[14px] flex items-center gap-1 sm:gap-1.5 transition-all whitespace-nowrap shadow-[0_8px_24px_-8px_rgba(245,197,24,0.45)]"
                         >
-                            <UserPlus className="size-4" />
+                            <UserPlus className="size-3.5 sm:size-4 shrink-0" />
                             <span>Kayıt Ol</span>
                         </Link>
                     </div>
