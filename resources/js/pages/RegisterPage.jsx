@@ -143,27 +143,6 @@ export default function RegisterPage() {
                         </div>
                     )}
                 </Link>
-
-                <div className="hidden lg:flex absolute left-[44px] right-[44px] bottom-[56px] flex-col gap-[16px] items-start z-10">
-                    <div className="bg-[#f5c518] px-[12px] py-[5px] rounded-[10px]">
-                        <span className="font-bold text-[#0e1518] text-[11px]">ÜCRETSİZ ÜYELİK</span>
-                    </div>
-                    <h2 className="font-bold text-[#f9f8ff] text-[26px] leading-[34px]">
-                        Ücretsiz Hesap Oluşturun, Türkçe Ses Arşivine Hemen Erişin
-                    </h2>
-                    <div className="flex flex-col gap-[8px]">
-                        {[
-                            'Günlük ücretsiz Türkçe ses dosyası indirme',
-                            'Film & dizi içeriklerini favorileme',
-                            'Türkçe ses dosyalarını anında format ve FPS dönüştürme',
-                        ].map((item) => (
-                            <div key={item} className="flex items-center gap-[10px]">
-                                <img src="/assets/images/586a9ac50209fc4a.svg" alt="" className="size-[16px] shrink-0" />
-                                <span className="font-medium text-[#f9f8ff] text-[13px]">{item}</span>
-                            </div>
-                        ))}
-                    </div>
-                </div>
             </div>
 
             {/* Right: Register Form Container (Figma 24:98) */}
@@ -344,20 +323,6 @@ export default function RegisterPage() {
                         className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 py-[14px] rounded-[14px] font-bold text-[#0e1518] text-[14px] w-full cursor-pointer transition-all"
                     >
                         {submitting ? 'Hesap Oluşturuluyor...' : 'Kayıt Ol'}
-                    </button>
-
-                    <div className="flex items-center gap-[12px] w-full">
-                        <div className="bg-[#2a343c] flex-1 h-px" />
-                        <span className="text-[#959ca3] text-[12px]">veya</span>
-                        <div className="bg-[#2a343c] flex-1 h-px" />
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => notify('Google ile Hızlı Kayıt yakında aktif edilecektir.')}
-                        className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] py-[12px] rounded-[12px] font-medium text-[#f9f8ff] text-[13px] w-full cursor-pointer transition-colors"
-                    >
-                        Google ile Hızlı Kayıt
                     </button>
 
                     <div className="flex items-center justify-center gap-[6px] text-[13px]">

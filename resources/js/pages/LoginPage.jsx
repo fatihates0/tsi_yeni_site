@@ -395,29 +395,6 @@ export default function LoginPage() {
                         {submitting ? 'Giriş Yapılıyor...' : 'Giriş Yap'}
                     </button>
 
-                    <div className="flex items-center gap-[12px] w-full">
-                        <div className="bg-[#2a343c] flex-1 h-px" />
-                        <span className="text-[#959ca3] text-[12px]">veya</span>
-                        <div className="bg-[#2a343c] flex-1 h-px" />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-[12px] w-full">
-                        <button
-                            type="button"
-                            onClick={() => notify('Google OAuth yakında aktif edilecektir.')}
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] py-[12px] rounded-[12px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                        >
-                            Google ile Giriş
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => notify('Discord OAuth yakında aktif edilecektir.')}
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] py-[12px] rounded-[12px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                        >
-                            Discord ile Giriş
-                        </button>
-                    </div>
-
                     <div className="flex items-center justify-center gap-[6px] text-[13px]">
                         <span className="text-[#959ca3]">Henüz hesabınız yok mu?</span>
                         <Link to="/register" className="font-semibold text-[#f5c518] hover:underline">
