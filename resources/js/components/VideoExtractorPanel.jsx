@@ -92,6 +92,7 @@ export default function VideoExtractorPanel({
     const folderInputRef = useRef(null);
     const manualSourceOverrideRef = useRef(false);
 
+    const requiresEpisode = isSeries && media?.type !== 'documentary';
     const [queue, setQueue] = useState([]);
     const [activeItemId, setActiveItemId] = useState(null);
     const [isDragging, setIsDragging] = useState(false);
@@ -137,7 +138,7 @@ export default function VideoExtractorPanel({
             const audioSuggestion = suggestAudioTrackSelection(res.audioTracks);
             const subChoices = suggestSubtitleSelections(res.subtitleTracks);
             const hasAudio = audioSuggestion.selectedTrackNumber !== null;
-            const missingEp = isSeries && (!item.seasonNumber || !item.episodeNumber);
+            const missingEp = requiresEpisode && (!item.seasonNumber || !item.episodeNumber);
 
             updateItem(item.id, {
                 analysis: res,
@@ -287,7 +288,7 @@ export default function VideoExtractorPanel({
 
     const handleSelectAudio = (itemId, trackNum) => {
         updateItem(itemId, (it) => {
-            const missingEp = isSeries && (!it.seasonNumber || !it.episodeNumber);
+            const missingEp = requiresEpisode && (!it.seasonNumber || !it.episodeNumber);
             return {
                 ...it,
                 selectedAudioNum: trackNum,
@@ -299,7 +300,7 @@ export default function VideoExtractorPanel({
     const handleUpdateEpisodeField = (itemId, field, value) => {
         updateItem(itemId, (it) => {
             const next = { ...it, [field]: value };
-            const missingEp = isSeries && (!next.seasonNumber || !next.episodeNumber);
+            const missingEp = requiresEpisode && (!next.seasonNumber || !next.episodeNumber);
             if (it.analysis) {
                 next.status = next.selectedAudioNum && !missingEp ? 'ready' : 'needs_choice';
             }
@@ -338,7 +339,7 @@ export default function VideoExtractorPanel({
         if (targets.length === 0) return;
 
         // Check if any item is missing required audio selection or episode code
-        const invalid = targets.find((it) => it.analysis && (!it.selectedAudioNum || (isSeries && (!it.seasonNumber || !it.episodeNumber))));
+        const invalid = targets.find((it) => it.analysis && (!it.selectedAudioNum || (requiresEpisode && (!it.seasonNumber || !it.episodeNumber))));
         if (invalid) {
             setActiveItemId(invalid.id);
             notify(
@@ -375,7 +376,7 @@ export default function VideoExtractorPanel({
                     updateItem(item.id, { status: 'error', error: 'Ses parçası seçilmediği için atlandı.' });
                     continue;
                 }
-                if (isSeries && (!item.seasonNumber || !item.episodeNumber)) {
+                if (requiresEpisode && (!item.seasonNumber || !item.episodeNumber)) {
                     updateItem(item.id, { status: 'error', error: 'Sezon/bölüm numarası eksik.' });
                     continue;
                 }
