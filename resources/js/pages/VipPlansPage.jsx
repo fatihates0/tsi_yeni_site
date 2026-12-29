@@ -79,6 +79,7 @@ export default function VipPlansPage() {
     const [selectedPayments, setSelectedPayments] = useState({});
     const [vipSummary, setVipSummary] = useState(null);
     const [loadingSlug, setLoadingSlug] = useState(null);
+    const [confirmPlan, setConfirmPlan] = useState(null);
     const [mobileCompareKey, setMobileCompareKey] = useState(null);
 
     const getPlanPricing = (plan) => {
@@ -114,7 +115,17 @@ export default function VipPlansPage() {
         api.get('/profile').then((res) => setVipSummary(res.vip_summary || null)).catch(() => { });
     }, [user?.id]);
 
+    const handleSelectClick = (plan) => {
+        if (!user) {
+            notify('VIP üyelik talebi oluşturmak için lütfen giriş yapın.', 'error');
+            navigate('/login');
+            return;
+        }
+        setConfirmPlan(plan);
+    };
+
     const handleSubscribe = async (plan) => {
+        if (!plan) return;
         if (!user) {
             notify('VIP üyelik talebi oluşturmak için lütfen giriş yapın.', 'error');
             navigate('/login');
@@ -148,6 +159,7 @@ export default function VipPlansPage() {
                     : {}),
             });
             notify('VIP üyelik talebiniz destek kaydı olarak oluşturuldu.');
+            setConfirmPlan(null);
             if (res.data?.uuid) {
                 navigate(`/support/${res.data.uuid}`);
             } else {
@@ -346,7 +358,7 @@ export default function VipPlansPage() {
 
                             <button
                                 disabled={isCurrent || loadingSlug === plan.slug}
-                                onClick={() => handleSubscribe(plan)}
+                                onClick={() => handleSelectClick(plan)}
                                 className={`mt-auto w-full py-[12px] rounded-[12px] font-bold text-[13px] transition-all ${isCurrent
                                     ? 'bg-[#1f2830] text-[#959ca3] cursor-default'
                                     : plan.is_popular
@@ -618,6 +630,87 @@ export default function VipPlansPage() {
                                     ))}
                                 </tbody>
                             </table>
+                        </div>
+                    </div>
+                );
+            })()}
+
+            {/* VIP Application Confirmation Modal */}
+            {confirmPlan && (() => {
+                const { key: cycleKey, price, periodLabel, billingLabel } = getPlanPricing(confirmPlan);
+                const cardInstallments = Array.isArray(confirmPlan.installment_options)
+                    ? confirmPlan.installment_options.filter((opt) => !opt.cycle || opt.cycle === cycleKey)
+                    : [];
+                const payChoice = selectedPayments[confirmPlan.id] || 'cash';
+                const chosenInst = payChoice.startsWith('inst-')
+                    ? cardInstallments[Number(payChoice.replace('inst-', ''))] || null
+                    : null;
+                const isSubmitting = loadingSlug === confirmPlan.slug;
+
+                return (
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+                        onClick={() => !isSubmitting && setConfirmPlan(null)}
+                    >
+                        <div
+                            className="w-full max-w-[420px] bg-[#161e24] border border-[#2a343c] rounded-[20px] p-6 shadow-2xl flex flex-col gap-4"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="flex items-start justify-between gap-3">
+                                <div>
+                                    <h3 className="text-[17px] font-bold text-[#f9f8ff]">VIP Başvuru Onayı</h3>
+                                    <p className="text-[13px] text-[#d0d6dc] mt-1.5 leading-relaxed">
+                                        VIP başvuru talebiniz alınacaktır, onaylıyor musunuz?
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={isSubmitting}
+                                    onClick={() => setConfirmPlan(null)}
+                                    className="w-8 h-8 rounded-[10px] bg-[#0e1518] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] flex items-center justify-center text-[15px] cursor-pointer disabled:opacity-50"
+                                    aria-label="Kapat"
+                                >
+                                    ✕
+                                </button>
+                            </div>
+
+                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] p-3.5 flex flex-col gap-1.5 text-[12.5px]">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[#959ca3]">Paket</span>
+                                    <span className="font-semibold text-[#f5c518]">{confirmPlan.name}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[#959ca3]">Dönem</span>
+                                    <span className="font-medium text-[#f9f8ff]">{billingLabel}</span>
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[#959ca3]">Tutar</span>
+                                    <span className="font-semibold text-[#f9f8ff]">
+                                        {chosenInst
+                                            ? `₺${chosenInst.monthly_amount} × ${chosenInst.installment_count} Taksit`
+                                            : `₺${price} ${periodLabel}`}
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div className="flex items-center justify-end gap-2.5 pt-1">
+                                <button
+                                    type="button"
+                                    disabled={isSubmitting}
+                                    onClick={() => setConfirmPlan(null)}
+                                    className="px-4 py-2.5 rounded-[11px] bg-[#1f2830] text-[#d0d6dc] hover:text-[#f9f8ff] text-[13px] font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                    Vazgeç
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={isSubmitting}
+                                    onClick={() => handleSubscribe(confirmPlan)}
+                                    className="px-5 py-2.5 rounded-[11px] bg-[#f5c518] text-[#0e1518] hover:brightness-105 text-[13px] font-bold transition-all cursor-pointer disabled:opacity-60"
+                                >
+                                    {isSubmitting ? 'İşleniyor...' : 'Onayla'}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 );
