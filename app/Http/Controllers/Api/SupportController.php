@@ -8,9 +8,13 @@ use App\Models\MediaItem;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\VipPlan;
+use App\Notifications\Support\SupportRequestAdminAlertNotification;
+use App\Notifications\Support\SupportRequestUpdatedNotification;
+use App\Services\AdminNotificationRecipients;
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -236,6 +240,24 @@ class SupportController extends Controller
             request: $request,
         );
 
+        try {
+            $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
+            if ($admins->isNotEmpty()) {
+                Notification::send($admins, new SupportRequestAdminAlertNotification(
+                    event: 'created',
+                    requestUuid: $record->uuid,
+                    requestNo: $record->request_no,
+                    requestTitle: $record->title,
+                    senderName: $user->name,
+                    senderEmail: (string) $user->email,
+                    status: $record->status,
+                    excerpt: Str::limit(trim($validated['description']), 180),
+                ));
+            }
+        } catch (\Throwable) {
+            // Do not fail support request creation if mail queue dispatch fails.
+        }
+
         return response()->json([
             'message' => 'Destek talebiniz oluşturuldu.',
             'data' => $record,
@@ -285,6 +307,24 @@ class SupportController extends Controller
             ],
             request: $request,
         );
+
+        try {
+            $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
+            if ($admins->isNotEmpty()) {
+                Notification::send($admins, new SupportRequestAdminAlertNotification(
+                    event: 'created',
+                    requestUuid: $record->uuid,
+                    requestNo: $record->request_no,
+                    requestTitle: $record->title,
+                    senderName: $user->name,
+                    senderEmail: (string) $user->email,
+                    status: $record->status,
+                    excerpt: Str::limit(trim($validated['description']), 180),
+                ));
+            }
+        } catch (\Throwable) {
+            // Do not fail support request creation if mail queue dispatch fails.
+        }
 
         return response()->json(['data' => $record]);
     }
@@ -352,6 +392,35 @@ class SupportController extends Controller
 
         $record->update($updates);
         $message->load('user:id,name,role,avatar_url');
+
+        try {
+            $excerpt = $body !== '' ? Str::limit($body, 180) : null;
+            if ($isAdmin && (int) $record->user_id !== (int) $user->id) {
+                $record->user?->notify(new SupportRequestUpdatedNotification(
+                    event: 'replied',
+                    requestUuid: $record->uuid,
+                    requestTitle: $record->title,
+                    status: $record->status,
+                    replyExcerpt: $excerpt,
+                ));
+            } elseif (! $isAdmin) {
+                $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
+                if ($admins->isNotEmpty()) {
+                    Notification::send($admins, new SupportRequestAdminAlertNotification(
+                        event: 'user_replied',
+                        requestUuid: $record->uuid,
+                        requestNo: $record->request_no,
+                        requestTitle: $record->title,
+                        senderName: $user->name,
+                        senderEmail: (string) $user->email,
+                        status: $record->status,
+                        excerpt: $excerpt,
+                    ));
+                }
+            }
+        } catch (\Throwable) {
+            // Do not fail support reply if mail queue dispatch fails.
+        }
 
         return response()->json([
             'message' => 'Mesaj gönderildi.',

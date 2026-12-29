@@ -142,7 +142,10 @@ class ScanAudioTrackMetadataJob implements ShouldBeUnique, ShouldQueue
                     'callback_url' => url('/api/gateway/v1/callbacks/analysis'),
                 ]);
 
-                $track->update(['probe_stage' => 'Gateway analiz kuyruğuna gönderildi']);
+                AudioTrack::whereKey($track->id)
+                    ->where('probe_status', 'scanning')
+                    ->where('probe_progress', '<=', 2)
+                    ->update(['probe_stage' => 'Gateway analiz kuyruğuna gönderildi']);
 
                 return;
             } catch (Throwable $gatewayError) {

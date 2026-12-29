@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\ContactMessage;
 use App\Models\User;
+use App\Notifications\Contact\ContactMessageReceivedNotification;
+use App\Notifications\Support\SupportRequestAdminAlertNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -138,5 +141,68 @@ class ContactMessageTest extends TestCase
         $this->getJson('/api/settings/site')
             ->assertOk()
             ->assertJsonPath('data.contact_email', 'info@turkcesesindir.com');
+    }
+
+    public function test_contact_submission_notifies_admins_by_mail(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'email' => 'admin@turkcesesindir.com',
+        ]);
+        $regularUser = User::factory()->create(['role' => 'user']);
+
+        $this->postJson('/api/contact', [
+            'first_name' => 'Zeynep',
+            'email' => 'zeynep@example.com',
+            'message' => 'Üyelik hakkında sorum var.',
+        ])->assertCreated();
+
+        Notification::assertSentTo($admin, ContactMessageReceivedNotification::class);
+        Notification::assertNotSentTo($regularUser, ContactMessageReceivedNotification::class);
+    }
+
+    public function test_support_request_create_and_user_reply_notify_admins_by_mail(): void
+    {
+        Notification::fake();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'email' => 'admin@turkcesesindir.com',
+        ]);
+        $user = User::factory()->create([
+            'role' => 'user',
+            'email' => 'uye@example.com',
+        ]);
+
+        $createRes = $this->actingAs($user)
+            ->postJson('/api/support', [
+                'title' => 'Senkron sorunu',
+                'description' => 'Ses dosyası videoyla uyuşmuyor.',
+            ])
+            ->assertCreated();
+
+        $uuid = $createRes->json('data.uuid');
+
+        Notification::assertSentTo(
+            $admin,
+            SupportRequestAdminAlertNotification::class,
+            fn (SupportRequestAdminAlertNotification $n): bool => $n->event === 'created' && $n->requestUuid === $uuid
+        );
+
+        $this->actingAs($user)
+            ->postJson("/api/support/{$uuid}/reply", [
+                'body' => 'Ek bilgi: 23.976 fps sürüm.',
+            ])
+            ->assertCreated();
+
+        Notification::assertSentTo(
+            $admin,
+            SupportRequestAdminAlertNotification::class,
+            fn (SupportRequestAdminAlertNotification $n): bool => $n->event === 'user_replied' && $n->requestUuid === $uuid
+        );
     }
 }

@@ -4,8 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ContactMessage;
+use App\Notifications\Contact\ContactMessageReceivedNotification;
+use App\Services\AdminNotificationRecipients;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification;
 
 class ContactMessageController extends Controller
 {
@@ -40,6 +43,23 @@ class ContactMessageController extends Controller
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent() ? mb_substr($request->userAgent(), 0, 500) : null,
         ]);
+
+        try {
+            $admins = AdminNotificationRecipients::forPermission('contact_messages.view');
+            if ($admins->isNotEmpty()) {
+                $fullName = trim($contact->first_name.' '.($contact->last_name ?? ''));
+                Notification::send($admins, new ContactMessageReceivedNotification(
+                    contactId: (int) $contact->id,
+                    senderName: $fullName,
+                    senderEmail: $contact->email,
+                    senderPhone: $contact->phone,
+                    messageBody: $contact->message,
+                    ipAddress: $contact->ip_address,
+                ));
+            }
+        } catch (\Throwable) {
+            // Do not fail contact submission if mail queue dispatch fails.
+        }
 
         return response()->json([
             'message' => 'Mesajınız başarıyla iletildi. En kısa sürede dönüş yapılacaktır.',
