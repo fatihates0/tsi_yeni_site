@@ -19,6 +19,7 @@ class BulkMailService
         'standard_users' => 'Standart Üyeler',
         'vip_plan' => 'Belirli VIP Planı',
         'role' => 'Belirli Rol',
+        'single_user' => 'Tek Bir Üye',
     ];
 
     /**
@@ -56,6 +57,7 @@ class BulkMailService
             'vip_plan' => $query->where('vip_plan_id', (int) $targetId)
                 ->where('vip_status', 'active'),
             'role' => $query->whereHas('roles', fn (Builder $q) => $q->where('roles.id', (int) $targetId)),
+            'single_user' => $query->whereKey((int) $targetId),
             default => null,
         };
 
@@ -74,6 +76,12 @@ class BulkMailService
             $roleName = Role::query()->whereKey($targetId)->value('name');
 
             return $roleName ? "Rol: {$roleName}" : 'Belirli Rol';
+        }
+
+        if ($targetType === 'single_user' && $targetId !== null) {
+            $user = User::query()->whereKey($targetId)->first(['name', 'email']);
+
+            return $user ? "Üye: {$user->name} ({$user->email})" : 'Tek Bir Üye';
         }
 
         return self::TARGET_TYPES[$targetType] ?? 'Tüm Üyeler';

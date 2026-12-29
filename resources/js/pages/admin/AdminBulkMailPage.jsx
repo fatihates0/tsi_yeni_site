@@ -10,6 +10,7 @@ import {
     Mail,
     RefreshCw,
     RotateCcw,
+    Search,
     Send,
     Users,
     X,
@@ -81,6 +82,10 @@ export default function AdminBulkMailPage() {
 
     // Compose state
     const [form, setForm] = useState(INITIAL_FORM);
+    const [userSearch, setUserSearch] = useState('');
+    const [userResults, setUserResults] = useState([]);
+    const [searchingUsers, setSearchingUsers] = useState(false);
+    const [selectedUser, setSelectedUser] = useState(null);
     const [preview, setPreview] = useState({ count: null, target_label: '', sample: [], loading: false });
     const [previewModal, setPreviewModal] = useState({
         open: false,
@@ -170,12 +175,48 @@ export default function AdminBulkMailPage() {
         }
     }, hasActiveQueue ? 3000 : 8000);
 
+    // Search single user when target_type === 'single_user'
+    useEffect(() => {
+        if (!canSend || activeTab !== 'compose' || form.target_type !== 'single_user') {
+            return;
+        }
+
+        let cancelled = false;
+        setSearchingUsers(true);
+
+        const timer = setTimeout(async () => {
+            try {
+                const params = new URLSearchParams();
+                if (userSearch.trim()) {
+                    params.set('search', userSearch.trim());
+                }
+                const res = await api.get(`/admin/bulk-mail/users?${params.toString()}`);
+                if (!cancelled) {
+                    setUserResults(res.data || []);
+                }
+            } catch {
+                if (!cancelled) {
+                    setUserResults([]);
+                }
+            } finally {
+                if (!cancelled) {
+                    setSearchingUsers(false);
+                }
+            }
+        }, 250);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [canSend, activeTab, form.target_type, userSearch]);
+
     // Live recipient count preview on compose tab
     useEffect(() => {
         if (!canSend || activeTab !== 'compose') {
             return;
         }
-        if ((form.target_type === 'vip_plan' || form.target_type === 'role') && !form.target_id) {
+        if ((form.target_type === 'vip_plan' || form.target_type === 'role' || form.target_type === 'single_user') && !form.target_id) {
             setPreview({ count: null, target_label: '', sample: [], loading: false });
             return;
         }
@@ -267,8 +308,8 @@ export default function AdminBulkMailPage() {
         e.preventDefault();
         if (!canSend || submitting) return;
 
-        if ((form.target_type === 'vip_plan' || form.target_type === 'role') && !form.target_id) {
-            notify('Lütfen hedef grubu seçin.', 'error');
+        if ((form.target_type === 'vip_plan' || form.target_type === 'role' || form.target_type === 'single_user') && !form.target_id) {
+            notify(form.target_type === 'single_user' ? 'Lütfen gönderim yapılacak üyeyi seçin.' : 'Lütfen hedef grubu seçin.', 'error');
             return;
         }
 
@@ -593,7 +634,11 @@ export default function AdminBulkMailPage() {
                                 <label className="block text-[12px] font-medium text-[#959ca3] mb-1.5">Üye Grubu</label>
                                 <select
                                     value={form.target_type}
-                                    onChange={(e) => setForm((f) => ({ ...f, target_type: e.target.value, target_id: '' }))}
+                                    onChange={(e) => {
+                                        setForm((f) => ({ ...f, target_type: e.target.value, target_id: '' }));
+                                        setSelectedUser(null);
+                                        setUserSearch('');
+                                    }}
                                     className={INPUT_CLASS}
                                 >
                                     {(meta.target_types || []).map((t) => (
@@ -635,6 +680,84 @@ export default function AdminBulkMailPage() {
                                             <option key={role.id} value={role.id}>{role.name}</option>
                                         ))}
                                     </select>
+                                </div>
+                            )}
+
+                            {form.target_type === 'single_user' && (
+                                <div className="space-y-2">
+                                    <label className="block text-[12px] font-medium text-[#959ca3]">Üye Seçin</label>
+
+                                    {selectedUser ? (
+                                        <div className="flex items-center justify-between gap-2 rounded-[12px] bg-[#0e1518] border border-[#f5c518]/50 px-3.5 py-2.5">
+                                            <div className="min-w-0">
+                                                <div className="text-[13px] font-semibold text-[#f9f8ff] truncate">
+                                                    {selectedUser.name}
+                                                </div>
+                                                <div className="text-[11.5px] text-[#959ca3] truncate">
+                                                    {selectedUser.email}
+                                                </div>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSelectedUser(null);
+                                                    setForm((f) => ({ ...f, target_id: '' }));
+                                                }}
+                                                className="p-1 rounded-lg text-[#959ca3] hover:text-[#f9f8ff] hover:bg-[#1f2830] cursor-pointer shrink-0"
+                                                title="Seçimi temizle"
+                                            >
+                                                <X className="size-4" />
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <div className="relative">
+                                                <Search className="size-4 text-[#6c757d] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                                <input
+                                                    type="text"
+                                                    value={userSearch}
+                                                    onChange={(e) => setUserSearch(e.target.value)}
+                                                    placeholder="Ad, e-posta veya ID ile üye ara..."
+                                                    className={`${INPUT_CLASS} pl-9`}
+                                                />
+                                                {searchingUsers && (
+                                                    <Loader2 className="size-3.5 animate-spin text-[#f5c518] absolute right-3 top-1/2 -translate-y-1/2" />
+                                                )}
+                                            </div>
+
+                                            <div className="max-h-48 overflow-y-auto rounded-[12px] bg-[#0e1518] border border-[#2a343c] divide-y divide-[#2a343c]/60">
+                                                {userResults.length === 0 ? (
+                                                    <div className="px-3.5 py-3 text-[12px] text-[#959ca3] text-center">
+                                                        {searchingUsers ? 'Üyeler aranıyor...' : 'Eşleşen üye bulunamadı.'}
+                                                    </div>
+                                                ) : (
+                                                    userResults.map((u) => (
+                                                        <button
+                                                            key={u.id}
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setSelectedUser(u);
+                                                                setForm((f) => ({ ...f, target_id: String(u.id) }));
+                                                            }}
+                                                            className="w-full text-left px-3.5 py-2 hover:bg-[#1f2830] transition-colors flex items-center justify-between gap-2 cursor-pointer"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <div className="text-[12.5px] font-medium text-[#f9f8ff] truncate">
+                                                                    {u.name}
+                                                                </div>
+                                                                <div className="text-[11px] text-[#959ca3] truncate">
+                                                                    {u.email}
+                                                                </div>
+                                                            </div>
+                                                            <span className="text-[10.5px] text-[#959ca3] bg-[#161e24] border border-[#2a343c] px-2 py-0.5 rounded-[6px] shrink-0">
+                                                                #{u.id}
+                                                            </span>
+                                                        </button>
+                                                    ))
+                                                )}
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             )}
 

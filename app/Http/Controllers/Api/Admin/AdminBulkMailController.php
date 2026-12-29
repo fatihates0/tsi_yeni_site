@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BulkMailCampaign;
 use App\Models\BulkMailRecipient;
 use App\Models\Role;
+use App\Models\User;
 use App\Models\VipPlan;
 use App\Services\AuditLogService;
 use App\Services\BulkMailService;
@@ -57,6 +58,45 @@ class AdminBulkMailController extends Controller
                     ->where('status', BulkMailRecipient::STATUS_PENDING)
                     ->count(),
             ],
+        ]);
+    }
+
+    public function searchUsers(Request $request): JsonResponse
+    {
+        $search = $request->string('search')->trim()->toString();
+
+        $query = User::query()
+            ->whereNotNull('email')
+            ->where('email', '!=', '')
+            ->where(function ($q): void {
+                $q->whereNull('account_status')
+                    ->orWhere('account_status', 'active');
+            })
+            ->where(function ($q): void {
+                $q->whereNull('banned_at')
+                    ->orWhere(function ($bq): void {
+                        $bq->whereNotNull('banned_until')
+                            ->where('banned_until', '<=', now());
+                    });
+            });
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%");
+                if (ctype_digit($search)) {
+                    $q->orWhere('id', (int) $search);
+                }
+            });
+        }
+
+        $users = $query
+            ->orderBy('name')
+            ->limit(20)
+            ->get(['id', 'name', 'email', 'vip_plan', 'vip_status', 'email_verified_at']);
+
+        return response()->json([
+            'data' => $users,
         ]);
     }
 
@@ -113,8 +153,8 @@ class AdminBulkMailController extends Controller
     {
         $validated = $request->validate([
             'channel' => ['nullable', 'in:mail,notification,both'],
-            'target_type' => ['required', 'in:all_users,all_vip,standard_users,vip_plan,role'],
-            'target_id' => ['nullable', 'integer', 'required_if:target_type,vip_plan,role'],
+            'target_type' => ['required', 'in:all_users,all_vip,standard_users,vip_plan,role,single_user'],
+            'target_id' => ['nullable', 'integer', 'required_if:target_type,vip_plan,role,single_user'],
             'only_verified' => ['boolean'],
             'subject' => ['required', 'string', 'max:255'],
             'heading' => ['nullable', 'string', 'max:255'],
@@ -128,6 +168,8 @@ class AdminBulkMailController extends Controller
             VipPlan::query()->findOrFail((int) $validated['target_id']);
         } elseif ($validated['target_type'] === 'role') {
             Role::query()->findOrFail((int) $validated['target_id']);
+        } elseif ($validated['target_type'] === 'single_user') {
+            User::query()->findOrFail((int) $validated['target_id']);
         }
 
         $campaign = $this->bulkMailService->createAndQueueCampaign($request->user(), $validated);
@@ -267,8 +309,8 @@ class AdminBulkMailController extends Controller
     private function validateTarget(Request $request): array
     {
         return $request->validate([
-            'target_type' => ['required', 'in:all_users,all_vip,standard_users,vip_plan,role'],
-            'target_id' => ['nullable', 'integer', 'required_if:target_type,vip_plan,role'],
+            'target_type' => ['required', 'in:all_users,all_vip,standard_users,vip_plan,role,single_user'],
+            'target_id' => ['nullable', 'integer', 'required_if:target_type,vip_plan,role,single_user'],
             'only_verified' => ['boolean'],
         ]);
     }

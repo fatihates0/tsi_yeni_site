@@ -401,6 +401,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     // Bulk Mail (Queue & History)
     Route::get('/bulk-mail/meta', [AdminBulkMailController::class, 'meta'])->middleware('permission:mail.view|mail.send');
+    Route::get('/bulk-mail/users', [AdminBulkMailController::class, 'searchUsers'])->middleware('permission:mail.send');
     Route::post('/bulk-mail/preview', [AdminBulkMailController::class, 'preview'])->middleware('permission:mail.send');
     Route::get('/bulk-mail/queue', [AdminBulkMailController::class, 'queue'])->middleware('permission:mail.view');
     Route::get('/bulk-mail/campaigns', [AdminBulkMailController::class, 'campaigns'])->middleware('permission:mail.view');
