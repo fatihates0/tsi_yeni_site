@@ -171,7 +171,7 @@ const MediaTableRow = React.memo(
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
                             {(item.created_at || item.creator?.name) && (
                                 <p className="text-[10.5px] text-[#959ca3]/90">
-                                    Eklendi: {[formatDateTime(item.created_at), item.creator?.name].filter(Boolean).join(' • ')}
+                                    Eklendi: {[formatDateTime(item.created_at), item.creator?.name || 'finished'].filter(Boolean).join(' • ')}
                                 </p>
                             )}
                             {(Number(item.failed_tracks_count) > 0 || Number(item.unanalyzed_tracks_count) > 0) && (
@@ -2023,7 +2023,7 @@ export default function AdminMediaPage() {
                                             </p>
                                             {(tracksModalItem.created_at || tracksModalItem.creator?.name) && (
                                                 <span className="text-[10.5px] text-[#959ca3]">
-                                                    • Eklendi: {[formatDateTime(tracksModalItem.created_at), tracksModalItem.creator?.name].filter(Boolean).join(' • ')}
+                                                    • Eklendi: {[formatDateTime(tracksModalItem.created_at), tracksModalItem.creator?.name || 'finished'].filter(Boolean).join(' • ')}
                                                 </span>
                                             )}
                                             {tracksModalItem.slug && (
@@ -2830,7 +2830,7 @@ export default function AdminMediaPage() {
                                                         </p>
                                                         {(t.created_at || t.uploader?.name) && (
                                                             <p className="text-[10.5px] text-[#959ca3]">
-                                                                Yüklendi: {[formatDateTime(t.created_at), t.uploader?.name].filter(Boolean).join(' • ')}
+                                                                Yüklendi: {[formatDateTime(t.created_at), t.uploader?.name || 'finished'].filter(Boolean).join(' • ')}
                                                             </p>
                                                         )}
                                                         {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
