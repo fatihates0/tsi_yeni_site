@@ -461,7 +461,7 @@ export default function VipPlansPage() {
                         ),
                     },
                     {
-                        label: 'Taksit Seçeneği',
+                        label: 'Ödeme Yöntemi',
                         render: (_cfg, plan, cycleKey) => {
                             const opts = Array.isArray(plan.installment_options)
                                 ? plan.installment_options.filter((o) => !o.cycle || o.cycle === cycleKey)
