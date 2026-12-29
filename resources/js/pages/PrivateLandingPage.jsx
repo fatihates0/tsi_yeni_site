@@ -206,7 +206,7 @@ export default function PrivateLandingPage() {
                                 ))}
                             </div>
 
-                            <div className="pt-1 flex flex-wrap items-center gap-3">
+                            <div className="pt-1 flex sm:hidden flex-wrap items-center gap-3">
                                 <Link
                                     to="/login"
                                     className="bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[14px] px-6 h-[46px] rounded-[20px] inline-flex items-center gap-2 transition-all shadow-[0_10px_25px_-10px_rgba(245,197,24,0.5)]"
@@ -219,7 +219,7 @@ export default function PrivateLandingPage() {
                                     className="bg-[#141a1fbf] hover:bg-[#1f2830] backdrop-blur-md border border-[#ffffff2e] text-[#f9f8ff] font-medium text-[14px] px-6 h-[46px] rounded-[20px] inline-flex items-center gap-2 transition-colors"
                                 >
                                     <UserPlus className="size-4 text-[#f5c518]" />
-                                    <span>Hesap Oluştur</span>
+                                    <span>Kayıt Ol</span>
                                 </Link>
                             </div>
                         </div>
