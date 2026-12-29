@@ -198,7 +198,7 @@ class SubtitleConverterController extends Controller
             'target_fps' => $validated['target_fps'],
             'delay_ms' => (int) $validated['delay_ms'],
             'sup_resolution' => $validated['sup_resolution'] ?? '1920x1080',
-            'ocr_language' => $validated['ocr_language'] ?? 'tur',
+            'ocr_language' => 'tur',
             'progress' => 0,
             'status' => 'queued',
             'queue_name' => $queueName,

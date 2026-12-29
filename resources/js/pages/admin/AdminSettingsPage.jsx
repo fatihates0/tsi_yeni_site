@@ -853,6 +853,8 @@ export default function AdminSettingsPage() {
     const commands = [
         { label: 'Proje İçi Otomatik Kurulum (Önerilen, root gerekmez)', cmd: 'php artisan system:install-ffprobe' },
         { label: 'Altyazı SUP/OCR CLI Otomatik Kurulumu (seconv)', cmd: 'php artisan system:install-subtitle-tools' },
+        { label: 'Ubuntu / Debian — SUP → SRT OCR için Tesseract Kurulumu (apt)', cmd: 'sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-tur tesseract-ocr-eng' },
+        { label: 'AlmaLinux / Rocky / CentOS — SUP → SRT OCR için Tesseract Kurulumu (dnf)', cmd: 'sudo dnf install -y epel-release && sudo dnf install -y tesseract tesseract-langpack-tur tesseract-langpack-eng' },
         { label: 'Ubuntu / Debian (apt)', cmd: 'sudo apt update && sudo apt install -y ffmpeg' },
         { label: 'AlmaLinux / Rocky / CentOS (dnf)', cmd: 'sudo dnf install -y epel-release && sudo dnf install -y ffmpeg' },
     ];

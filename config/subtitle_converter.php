@@ -64,12 +64,6 @@ return [
 
     'ocr_languages' => [
         'tur' => 'Türkçe',
-        'eng' => 'İngilizce',
-        'deu' => 'Almanca',
-        'fra' => 'Fransızca',
-        'spa' => 'İspanyolca',
-        'ita' => 'İtalyanca',
-        'jpn' => 'Japonca',
     ],
 
     'binaries' => [

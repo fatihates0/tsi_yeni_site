@@ -20,6 +20,23 @@ const DEFAULT_FPS_PRESETS = ['23.976', '24', '25', '29.97', '30', '50', '59.94',
 
 const DELAY_PRESETS = [-1000, -500, -100, 0, 100, 500, 1000];
 
+function formatRemainingExpiry(expiresAt) {
+    if (!expiresAt) return null;
+    const diffMs = new Date(expiresAt).getTime() - Date.now();
+    if (!Number.isFinite(diffMs)) return null;
+    if (diffMs <= 0) return 'Süresi doldu';
+    const totalHours = Math.ceil(diffMs / (1000 * 60 * 60));
+    if (totalHours >= 24) {
+        const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+        return `${days} gün sonra silinecek`;
+    }
+    if (totalHours >= 1) {
+        return `${totalHours} saat sonra silinecek`;
+    }
+    const mins = Math.max(1, Math.ceil(diffMs / (1000 * 60)));
+    return `${mins} dk sonra silinecek`;
+}
+
 export default function SubtitleConverterPage() {
     const { state } = useLocation();
     const { uuid } = useParams();
@@ -37,7 +54,6 @@ export default function SubtitleConverterPage() {
     const [targetFps, setTargetFps] = useState('23.976');
     const [delayMs, setDelayMs] = useState(0);
     const [supResolution, setSupResolution] = useState('1920x1080');
-    const [ocrLanguage, setOcrLanguage] = useState('tur');
     const [submitting, setSubmitting] = useState(false);
 
     const [jobs, setJobs] = useState([]);
@@ -129,10 +145,6 @@ export default function SubtitleConverterPage() {
         '3840x2160': { label: '2160p (4K UHD)' },
         '1280x720': { label: '720p (HD)' },
     };
-    const ocrLanguages = meta?.ocr_languages || {
-        tur: 'Türkçe',
-        eng: 'İngilizce',
-    };
 
     const sourceFormat = useMemo(() => {
         if (uploadedFile) {
@@ -185,7 +197,7 @@ export default function SubtitleConverterPage() {
                 fd.append('target_fps', targetFps);
                 fd.append('delay_ms', String(Number(delayMs) || 0));
                 fd.append('sup_resolution', supResolution);
-                fd.append('ocr_language', ocrLanguage);
+                fd.append('ocr_language', 'tur');
                 res = await api.post('/subtitle-converter', fd);
             } else {
                 res = await api.post('/subtitle-converter', {
@@ -196,7 +208,7 @@ export default function SubtitleConverterPage() {
                     target_fps: targetFps,
                     delay_ms: Number(delayMs) || 0,
                     sup_resolution: supResolution,
-                    ocr_language: ocrLanguage,
+                    ocr_language: 'tur',
                 });
             }
 
@@ -414,42 +426,21 @@ export default function SubtitleConverterPage() {
                         </div>
                     </div>
 
-                    {/* SUP / OCR Options */}
-                    {(targetFormat === 'sup' || sourceFormat === 'sup') && (
-                        <div className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            {targetFormat === 'sup' && (
-                                <div>
-                                    <label className="block text-[11.5px] font-semibold text-[#d5dbe0] mb-1.5">
-                                        SUP Çözünürlüğü (PGS)
-                                    </label>
-                                    <select
-                                        value={supResolution}
-                                        onChange={(e) => setSupResolution(e.target.value)}
-                                        className="w-full bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12.5px] text-[#f9f8ff]"
-                                    >
-                                        {Object.entries(supResolutions).map(([key, val]) => (
-                                            <option key={key} value={key}>{val.label || key}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
-
-                            {sourceFormat === 'sup' && (
-                                <div>
-                                    <label className="block text-[11.5px] font-semibold text-[#d5dbe0] mb-1.5">
-                                        OCR Kaynak Dili (.sup → Metin)
-                                    </label>
-                                    <select
-                                        value={ocrLanguage}
-                                        onChange={(e) => setOcrLanguage(e.target.value)}
-                                        className="w-full bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12.5px] text-[#f9f8ff]"
-                                    >
-                                        {Object.entries(ocrLanguages).map(([code, label]) => (
-                                            <option key={code} value={code}>{label} ({code})</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
+                    {/* SUP Resolution Option */}
+                    {targetFormat === 'sup' && (
+                        <div className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-4">
+                            <label className="block text-[11.5px] font-semibold text-[#d5dbe0] mb-1.5">
+                                SUP Çözünürlüğü (PGS)
+                            </label>
+                            <select
+                                value={supResolution}
+                                onChange={(e) => setSupResolution(e.target.value)}
+                                className="w-full bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12.5px] text-[#f9f8ff]"
+                            >
+                                {Object.entries(supResolutions).map(([key, val]) => (
+                                    <option key={key} value={key}>{val.label || key}</option>
+                                ))}
+                            </select>
                         </div>
                     )}
 
@@ -485,8 +476,11 @@ export default function SubtitleConverterPage() {
 
                 {/* Right: Jobs Queue */}
                 <div className="lg:col-span-5 bg-[#161e24] border border-[#2a343c]/60 rounded-[20px] p-5 sm:p-6 flex flex-col gap-4">
-                    <div className="flex items-center justify-between">
-                        <h2 className="text-[16px] font-bold text-[#f9f8ff]">Dönüştürme Geçmişi</h2>
+                    <div className="flex items-center justify-between gap-2">
+                        <div>
+                            <h2 className="text-[16px] font-bold text-[#f9f8ff]">Dönüştürme Geçmişi</h2>
+                            <p className="text-[11px] text-[#959ca3]">Oluşturulan dosyalar 3 gün sonra otomatik silinir.</p>
+                        </div>
                         {hasFailedJobs && (
                             <button
                                 type="button"
@@ -526,6 +520,12 @@ export default function SubtitleConverterPage() {
                                                     <span>• {job.delay_ms > 0 ? `+${job.delay_ms}` : job.delay_ms} ms</span>
                                                 )}
                                             </div>
+                                            {job.status === 'completed' && job.expires_at && (
+                                                <div className="text-[11px] text-amber-300/90 mt-1 flex items-center gap-1">
+                                                    <Clock className="size-3 shrink-0" />
+                                                    <span>{formatRemainingExpiry(job.expires_at)}</span>
+                                                </div>
+                                            )}
                                         </div>
 
                                         {(job.status === 'queued' || job.status === 'processing') && (
