@@ -646,7 +646,7 @@ class VipAccessService
                         'max_download_bitrate_kbps' => $maxDownloadBitrate,
                     ], $ip);
 
-                    return "Mevcut VIP paketiniz en fazla {$maxDownloadBitrate} kbps bitrate değerine sahip sesleri indirmenize izin veriyor (bu dosya: {$trackBitrateKbps} kbps).";
+                    return "Mevcut paketiniz en fazla {$maxDownloadBitrate} kbps bitrate değerine sahip sesleri indirmenize izin veriyor (bu dosya: {$trackBitrateKbps} kbps).";
                 }
             }
         }
