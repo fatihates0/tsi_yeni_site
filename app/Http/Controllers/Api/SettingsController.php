@@ -519,6 +519,7 @@ class SettingsController extends Controller
                 'site_visibility_mode' => $settings['site_visibility_mode'],
                 'site_privacy_mode' => $settings['site_privacy_mode'],
                 'private_landing_note' => $settings['private_landing_note'] ?? null,
+                'contact_email' => $settings['contact_email'] ?? null,
                 'site_logo' => $settings['site_logo'],
                 'site_logo_height' => $settings['site_logo_height'],
                 'site_brand_name' => $settings['site_brand_name'],

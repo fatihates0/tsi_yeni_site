@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\Admin\AdminBulkMailController;
 use App\Http\Controllers\Api\Admin\AdminBulkRenameController;
+use App\Http\Controllers\Api\Admin\AdminContactMessageController;
 use App\Http\Controllers\Api\Admin\AdminInvitationController;
 use App\Http\Controllers\Api\Admin\AdminKnowledgeBaseController;
 use App\Http\Controllers\Api\Admin\AdminNoticeController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Api\AdminVipController;
 use App\Http\Controllers\Api\AudioRequestController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CommentController;
+use App\Http\Controllers\Api\ContactMessageController;
 use App\Http\Controllers\Api\ConverterController;
 use App\Http\Controllers\Api\DownloadListController;
 use App\Http\Controllers\Api\FavoriteController;
@@ -139,6 +141,7 @@ Route::post('/profile/two-factor/disable-code', [TwoFactorController::class, 'se
 Route::delete('/profile/two-factor', [TwoFactorController::class, 'destroy'])->middleware('throttle:user-writes');
 Route::get('/vip-plans', [SettingsController::class, 'vipPlans']);
 Route::get('/settings/site', [SettingsController::class, 'siteSettings']);
+Route::post('/contact', [ContactMessageController::class, 'store'])->middleware('throttle:auth-register');
 
 // Site Notices (XenForo-style)
 Route::get('/notices/active', [NoticeController::class, 'active']);
@@ -260,6 +263,13 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate'])->middleware('permission:support.edit');
     Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply'])->middleware('permission:support.reply');
     Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy'])->middleware('permission:support.delete');
+
+    // Contact Messages (Ziyaretçi İletişim Formu)
+    Route::get('/contact-messages', [AdminContactMessageController::class, 'index'])->middleware('permission:contact_messages.view');
+    Route::get('/contact-messages/unread-count', [AdminContactMessageController::class, 'unreadCount'])->middleware('permission:contact_messages.view');
+    Route::get('/contact-messages/{id}', [AdminContactMessageController::class, 'show'])->whereNumber('id')->middleware('permission:contact_messages.view');
+    Route::put('/contact-messages/{id}', [AdminContactMessageController::class, 'update'])->whereNumber('id')->middleware('permission:contact_messages.manage');
+    Route::delete('/contact-messages/{id}', [AdminContactMessageController::class, 'destroy'])->whereNumber('id')->middleware('permission:contact_messages.delete');
 
     // Knowledge Base (Bilgi Bankası) Management
     Route::get('/knowledge-base', [AdminKnowledgeBaseController::class, 'index'])->middleware('permission:knowledge_base.view');

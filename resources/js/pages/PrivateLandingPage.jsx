@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn, CheckCircle2, Ticket, Ban, Megaphone } from 'lucide-react';
+import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn, CheckCircle2, Ticket, Ban, Megaphone, Mail, X, Send, Loader2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 const REGISTRATION_STATUS_MAP = {
     open: {
@@ -75,6 +76,70 @@ export default function PrivateLandingPage() {
     const displayName = siteBrandName || 'TSI';
     const [policy, setPolicy] = useState(null);
     const [visitorNote, setVisitorNote] = useState('');
+    const [contactEmail, setContactEmail] = useState('');
+    const [contactOpen, setContactOpen] = useState(false);
+    const [contactForm, setContactForm] = useState({
+        full_name: '',
+        phone: '',
+        email: '',
+        message: '',
+    });
+    const [contactSubmitting, setContactSubmitting] = useState(false);
+    const [contactError, setContactError] = useState('');
+    const [contactSuccess, setContactSuccess] = useState('');
+
+    useEscapeKey(contactOpen, () => {
+        if (!contactSubmitting) {
+            setContactOpen(false);
+        }
+    });
+
+    const openContactModal = () => {
+        setContactError('');
+        setContactSuccess('');
+        setContactOpen(true);
+    };
+
+    const handleContactSubmit = async (e) => {
+        e.preventDefault();
+        if (contactSubmitting) return;
+        setContactError('');
+        setContactSuccess('');
+
+        if (!contactForm.full_name.trim() || contactForm.full_name.trim().length < 2) {
+            setContactError('Lütfen isim soyisim giriniz.');
+            return;
+        }
+        if (!contactForm.email.trim()) {
+            setContactError('Lütfen e-posta adresinizi giriniz.');
+            return;
+        }
+        if (!contactForm.message.trim() || contactForm.message.trim().length < 5) {
+            setContactError('Lütfen en az 5 karakterlik bir mesaj yazınız.');
+            return;
+        }
+
+        setContactSubmitting(true);
+        try {
+            const res = await api.post('/contact', {
+                first_name: contactForm.full_name.trim(),
+                phone: contactForm.phone.trim() || null,
+                email: contactForm.email.trim(),
+                message: contactForm.message.trim(),
+            });
+            setContactSuccess(res?.message || 'Mesajınız başarıyla iletildi.');
+            setContactForm({
+                full_name: '',
+                phone: '',
+                email: '',
+                message: '',
+            });
+        } catch (err) {
+            setContactError(err?.message || 'Mesaj gönderilemedi. Lütfen tekrar deneyiniz.');
+        } finally {
+            setContactSubmitting(false);
+        }
+    };
 
     useEffect(() => {
         let mounted = true;
@@ -90,6 +155,10 @@ export default function PrivateLandingPage() {
                 const note = res?.data?.private_landing_note;
                 if (mounted && typeof note === 'string' && note.trim() !== '') {
                     setVisitorNote(note.trim());
+                }
+                const email = res?.data?.contact_email;
+                if (mounted && typeof email === 'string' && email.trim() !== '') {
+                    setContactEmail(email.trim());
                 }
             })
             .catch(() => {});
@@ -144,6 +213,14 @@ export default function PrivateLandingPage() {
                     </Link>
 
                     <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                        <button
+                            type="button"
+                            onClick={openContactModal}
+                            className="bg-[#161e24] hover:bg-[#1f2830] border border-[#2a343c]/80 hover:border-[#f5c518]/40 text-[#f9f8ff] font-medium text-[12px] sm:text-[13px] px-2.5 sm:px-3.5 h-[38px] sm:h-[46px] rounded-[11px] sm:rounded-[14px] flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                        >
+                            <Mail className="size-3.5 sm:size-4 text-[#f5c518] shrink-0" />
+                            <span>İletişim</span>
+                        </button>
                         <Link
                             to="/login"
                             className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c]/70 text-[#f9f8ff] font-medium text-[12px] sm:text-[13px] px-2.5 sm:px-4 h-[38px] sm:h-[46px] rounded-[11px] sm:rounded-[14px] flex items-center gap-1 sm:gap-1.5 transition-colors whitespace-nowrap"
@@ -312,13 +389,188 @@ export default function PrivateLandingPage() {
             </main>
 
             {/* Footer */}
-            <footer className="w-full max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-[28px] py-5 border-t border-[#2a343c]/60 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#959ca3]">
-                <span>
-                    {displayName}
-                    {siteBrandTagline ? ` • ${siteBrandTagline}` : ''}
-                </span>
-                <span>İçeriklere erişmek için giriş yapmanız gerekmektedir.</span>
+            <footer className="w-full max-w-[1240px] mx-auto px-4 sm:px-6 lg:px-[28px] py-5 border-t border-[#2a343c]/60 flex flex-wrap items-center justify-between gap-3 text-[12px] text-[#959ca3]">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span>
+                        {displayName}
+                        {siteBrandTagline ? ` • ${siteBrandTagline}` : ''}
+                    </span>
+                    {contactEmail && (
+                        <span className="inline-flex items-center gap-1.5 text-[#d5dbe0]">
+                            <span className="text-[#959ca3]">İletişim:</span>
+                            <a
+                                href={`mailto:${contactEmail}`}
+                                className="text-[#f5c518] hover:underline font-medium"
+                            >
+                                {contactEmail}
+                            </a>
+                        </span>
+                    )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                    <button
+                        type="button"
+                        onClick={openContactModal}
+                        className="text-[#f5c518] hover:underline font-medium cursor-pointer"
+                    >
+                        İletişim Formu
+                    </button>
+                    <span className="text-[#2a343c]">•</span>
+                    <span>İçeriklere erişmek için giriş yapmanız gerekmektedir.</span>
+                </div>
             </footer>
+
+            {/* Contact Modal */}
+            {contactOpen && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+                    onClick={() => {
+                        if (!contactSubmitting) setContactOpen(false);
+                    }}
+                >
+                    <div
+                        className="relative w-full max-w-[520px] bg-[#161e24] border border-[#2a343c] rounded-[22px] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.8)] overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#2a343c]/80">
+                            <div className="flex items-center gap-3">
+                                <div className="size-10 rounded-[12px] bg-[#f5c518]/15 border border-[#f5c518]/30 text-[#f5c518] flex items-center justify-center shrink-0">
+                                    <Mail className="size-5" />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-[17px] text-[#f9f8ff]">İletişim Formu</h3>
+                                    <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                        Mesajınız doğrudan yönetim ekibimize iletilir.
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={contactSubmitting}
+                                onClick={() => setContactOpen(false)}
+                                className="size-8 rounded-[10px] bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                                aria-label="Kapat"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+
+                        {contactSuccess ? (
+                            <div className="p-6 flex flex-col items-center text-center gap-4">
+                                <div className="size-12 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
+                                    <CheckCircle2 className="size-6" />
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                    <h4 className="font-bold text-[16px] text-[#f9f8ff]">Mesajınız İletildi</h4>
+                                    <p className="text-[13.5px] text-[#959ca3]">{contactSuccess}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setContactOpen(false)}
+                                    className="mt-1 px-5 py-2.5 rounded-[12px] bg-[#f5c518] hover:brightness-105 text-[#0e1518] font-bold text-[13px] transition-all cursor-pointer"
+                                >
+                                    Tamam
+                                </button>
+                            </div>
+                        ) : (
+                            <form onSubmit={handleContactSubmit} className="p-6 flex flex-col gap-4">
+                                {contactError && (
+                                    <div className="px-3.5 py-2.5 rounded-[12px] bg-[#ef4444]/10 border border-[#ef4444]/30 text-[#fca5a5] text-[13px]">
+                                        {contactError}
+                                    </div>
+                                )}
+
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12.5px] font-medium text-[#d5dbe0]">
+                                        İsim Soyisim <span className="text-[#f5c518]">*</span>
+                                    </label>
+                                    <input
+                                        type="text"
+                                        required
+                                        maxLength={100}
+                                        value={contactForm.full_name}
+                                        onChange={(e) => setContactForm((p) => ({ ...p, full_name: e.target.value }))}
+                                        disabled={contactSubmitting}
+                                        placeholder="Adınız Soyadınız"
+                                        className="w-full rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 disabled:opacity-60"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[12.5px] font-medium text-[#d5dbe0]">
+                                            E-posta <span className="text-[#f5c518]">*</span>
+                                        </label>
+                                        <input
+                                            type="email"
+                                            required
+                                            maxLength={150}
+                                            value={contactForm.email}
+                                            onChange={(e) => setContactForm((p) => ({ ...p, email: e.target.value }))}
+                                            disabled={contactSubmitting}
+                                            placeholder="ornek@mail.com"
+                                            className="w-full rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 disabled:opacity-60"
+                                        />
+                                    </div>
+                                    <div className="flex flex-col gap-1.5">
+                                        <label className="text-[12.5px] font-medium text-[#d5dbe0]">
+                                            Telefon
+                                        </label>
+                                        <input
+                                            type="tel"
+                                            maxLength={40}
+                                            value={contactForm.phone}
+                                            onChange={(e) => setContactForm((p) => ({ ...p, phone: e.target.value }))}
+                                            disabled={contactSubmitting}
+                                            placeholder="05XX XXX XX XX"
+                                            className="w-full rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 disabled:opacity-60"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="flex flex-col gap-1.5">
+                                    <label className="text-[12.5px] font-medium text-[#d5dbe0]">
+                                        Mesaj <span className="text-[#f5c518]">*</span>
+                                    </label>
+                                    <textarea
+                                        required
+                                        rows={4}
+                                        maxLength={5000}
+                                        value={contactForm.message}
+                                        onChange={(e) => setContactForm((p) => ({ ...p, message: e.target.value }))}
+                                        disabled={contactSubmitting}
+                                        placeholder="İletmek istediğiniz mesajı yazınız..."
+                                        className="w-full rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 resize-y disabled:opacity-60"
+                                    />
+                                </div>
+
+                                <div className="flex items-center justify-end gap-2.5 pt-1">
+                                    <button
+                                        type="button"
+                                        disabled={contactSubmitting}
+                                        onClick={() => setContactOpen(false)}
+                                        className="px-4 py-2.5 rounded-[12px] text-[13px] font-medium border border-[#2a343c] bg-[#1f2830] hover:bg-[#263038] text-[#959ca3] hover:text-[#f9f8ff] transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                        Vazgeç
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={contactSubmitting}
+                                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[12px] text-[13px] font-bold bg-[#f5c518] hover:brightness-105 text-[#0e1518] transition-all cursor-pointer disabled:opacity-50 shadow-[0_8px_24px_-8px_rgba(245,197,24,0.45)]"
+                                    >
+                                        {contactSubmitting ? (
+                                            <Loader2 className="size-4 animate-spin" />
+                                        ) : (
+                                            <Send className="size-4" />
+                                        )}
+                                        {contactSubmitting ? 'Gönderiliyor...' : 'Gönder'}
+                                    </button>
+                                </div>
+                            </form>
+                        )}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

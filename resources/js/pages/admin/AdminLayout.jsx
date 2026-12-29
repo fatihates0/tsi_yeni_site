@@ -43,7 +43,7 @@ import { api } from '../../lib/api';
 import { usePolling } from '../../lib/usePolling';
 
 const ADMIN_BADGE_CACHE_TTL_MS = 15000;
-let adminBadgeCache = { supportUnread: 0, newAudioRequests: 0, fetchedAt: 0 };
+let adminBadgeCache = { supportUnread: 0, newAudioRequests: 0, contactUnread: 0, fetchedAt: 0 };
 
 const ADMIN_STANDALONE_NAV = [
     { to: '/admin', label: 'Genel Bakış', icon: LayoutDashboard, end: true, permission: 'dashboard.view' },
@@ -79,6 +79,7 @@ const ADMIN_NAV_GROUPS = [
         icon: MessageSquare,
         items: [
             { to: '/admin/support', label: 'Destek Merkezi', icon: MessageSquare, permission: 'support.view' },
+            { to: '/admin/contact-messages', label: 'İletişim Mesajları', icon: Mail, permission: 'contact_messages.view' },
             { to: '/admin/audio-requests', label: 'Ses İstekleri', icon: PlusCircle, permission: 'audio_requests.view' },
             { to: '/admin/knowledge-base', label: 'Bilgi Bankası', icon: BookOpen, permission: 'knowledge_base.view' },
             { to: '/admin/bulk-mail', label: 'Toplu Mail & Bildirim', icon: Mail, permission: 'mail.view' },
@@ -155,6 +156,7 @@ export default function AdminLayout({ children, title, subtitle }) {
     };
     const [supportUnread, setSupportUnread] = useState(adminBadgeCache.supportUnread);
     const [newAudioRequests, setNewAudioRequests] = useState(adminBadgeCache.newAudioRequests);
+    const [contactUnread, setContactUnread] = useState(adminBadgeCache.contactUnread);
     const [openGroups, setOpenGroups] = useState(() => {
         const initial = {};
         for (const group of ADMIN_NAV_GROUPS) {
@@ -181,30 +183,34 @@ export default function AdminLayout({ children, title, subtitle }) {
     const isActiveAdmin = Boolean(user && user.role === 'admin' && user.admin_status !== 'suspended');
     const canPollSupport = isActiveAdmin && hasPermission('support.view');
     const canPollAudioRequests = isActiveAdmin && hasPermission('audio_requests.view');
+    const canPollContactMessages = isActiveAdmin && hasPermission('contact_messages.view');
 
     const refreshAdminBadges = useCallback(async (force = false) => {
-        if (!isActiveAdmin || (!canPollSupport && !canPollAudioRequests)) return;
+        if (!isActiveAdmin || (!canPollSupport && !canPollAudioRequests && !canPollContactMessages)) return;
         if (!force && Date.now() - adminBadgeCache.fetchedAt < ADMIN_BADGE_CACHE_TTL_MS) return;
         try {
-            const [supportRes, audioRes] = await Promise.all([
+            const [supportRes, audioRes, contactRes] = await Promise.all([
                 canPollSupport ? api.get('/support/unread-count') : Promise.resolve(null),
                 canPollAudioRequests ? api.get('/admin/audio-requests/new-count') : Promise.resolve(null),
+                canPollContactMessages ? api.get('/admin/contact-messages/unread-count') : Promise.resolve(null),
             ]);
             const nextSupport = supportRes ? Number(supportRes.count || 0) : adminBadgeCache.supportUnread;
             const nextAudio = audioRes ? Number(audioRes.count || 0) : adminBadgeCache.newAudioRequests;
-            adminBadgeCache = { supportUnread: nextSupport, newAudioRequests: nextAudio, fetchedAt: Date.now() };
+            const nextContact = contactRes ? Number(contactRes.count || 0) : adminBadgeCache.contactUnread;
+            adminBadgeCache = { supportUnread: nextSupport, newAudioRequests: nextAudio, contactUnread: nextContact, fetchedAt: Date.now() };
             if (supportRes) setSupportUnread(nextSupport);
             if (audioRes) setNewAudioRequests(nextAudio);
+            if (contactRes) setContactUnread(nextContact);
         } catch {
             // ignore transient polling errors
         }
-    }, [isActiveAdmin, canPollSupport, canPollAudioRequests]);
+    }, [isActiveAdmin, canPollSupport, canPollAudioRequests, canPollContactMessages]);
 
     useEffect(() => {
         refreshAdminBadges(false);
     }, [refreshAdminBadges]);
 
-    usePolling(() => refreshAdminBadges(true), 30000, Boolean(canPollSupport || canPollAudioRequests));
+    usePolling(() => refreshAdminBadges(true), 30000, Boolean(canPollSupport || canPollAudioRequests || canPollContactMessages));
 
     if (authLoading) {
         return (
@@ -264,6 +270,7 @@ export default function AdminLayout({ children, title, subtitle }) {
 
     const getItemBadge = (to) => {
         if (to === '/admin/support' && supportUnread > 0) return supportUnread;
+        if (to === '/admin/contact-messages' && contactUnread > 0) return contactUnread;
         if (to === '/admin/audio-requests' && newAudioRequests > 0) return newAudioRequests;
         return 0;
     };

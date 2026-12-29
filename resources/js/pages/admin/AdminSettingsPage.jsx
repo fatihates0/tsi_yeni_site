@@ -30,6 +30,7 @@ import {
     Home,
     HardDrive,
     Megaphone,
+    Mail,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import AdminTwoFactorPolicyCard from '../../components/AdminTwoFactorPolicyCard';
@@ -182,6 +183,8 @@ export default function AdminSettingsPage() {
     const [savingVisibilityMode, setSavingVisibilityMode] = useState(false);
     const [privateLandingNote, setPrivateLandingNote] = useState('');
     const [savingPrivateLandingNote, setSavingPrivateLandingNote] = useState(false);
+    const [contactEmail, setContactEmail] = useState('');
+    const [savingContactEmail, setSavingContactEmail] = useState(false);
     const sitePrivacyMode = siteVisibilityMode !== 'public';
     const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
     const [savingSeo, setSavingSeo] = useState(false);
@@ -243,6 +246,7 @@ export default function AdminSettingsPage() {
                     setSiteVisibilityMode(data.site_privacy_mode ? 'home_only' : 'public');
                 }
                 setPrivateLandingNote(typeof data.private_landing_note === 'string' ? data.private_landing_note : '');
+                setContactEmail(typeof data.contact_email === 'string' ? data.contact_email : '');
                 if (data.seo_settings && typeof data.seo_settings === 'object') {
                     setSeoSettings({
                         site_name: data.seo_settings.site_name || DEFAULT_SEO_SETTINGS.site_name,
@@ -626,6 +630,24 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Ziyaretçi notu kaydedilemedi.', 'error');
         } finally {
             setSavingPrivateLandingNote(false);
+        }
+    };
+
+    const handleSaveContactEmail = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingContactEmail) return;
+        setSavingContactEmail(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', {
+                contact_email: contactEmail.trim() || null,
+            });
+            const saved = typeof res.data?.contact_email === 'string' ? res.data.contact_email : '';
+            setContactEmail(saved);
+            notify(saved ? 'Platform iletişim e-posta adresi kaydedildi.' : 'Platform iletişim e-posta adresi temizlendi.');
+        } catch (err) {
+            notify(err.message || 'İletişim e-posta adresi kaydedilemedi.', 'error');
+        } finally {
+            setSavingContactEmail(false);
         }
     };
 
@@ -1088,6 +1110,62 @@ export default function AdminSettingsPage() {
                                         {savingPrivateLandingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+                    </form>
+
+                    {/* Platform Geneli İletişim E-posta Adresi */}
+                    <form onSubmit={handleSaveContactEmail} className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Mail className="size-4 text-[#f5c518]" />
+                                    Platform İletişim E-posta Adresi
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Ziyaretçilerin gördüğü sayfanın en altında (İletişim: e-posta) olarak gösterilecek platform geneli iletişim adresi. Boş bırakırsanız gizlenir.
+                                </p>
+                            </div>
+                            <span
+                                className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                    contactEmail.trim()
+                                        ? 'bg-[#f5c518]/10 border-[#f5c518]/30 text-[#f5c518]'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
+                                }`}
+                            >
+                                {contactEmail.trim() ? 'Aktif' : 'Tanımsız'}
+                            </span>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                            <input
+                                type="email"
+                                maxLength={150}
+                                value={contactEmail}
+                                onChange={(e) => setContactEmail(e.target.value)}
+                                disabled={!canEditSettings || savingContactEmail}
+                                placeholder="Örn: info@turkcesesindir.com"
+                                className="flex-1 rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 disabled:opacity-60"
+                            />
+                            <div className="flex items-center gap-2 shrink-0">
+                                {contactEmail.trim() && (
+                                    <button
+                                        type="button"
+                                        disabled={!canEditSettings || savingContactEmail}
+                                        onClick={() => setContactEmail('')}
+                                        className="px-3.5 py-2.5 rounded-[10px] text-[12.5px] font-medium border border-[#2a343c] bg-[#1f2830] hover:bg-[#263038] text-[#959ca3] hover:text-[#f9f8ff] transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                        Temizle
+                                    </button>
+                                )}
+                                <button
+                                    type="submit"
+                                    disabled={!canEditSettings || savingContactEmail}
+                                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-[10px] text-[13px] font-bold bg-[#f5c518] hover:brightness-105 text-[#0e1518] transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                    {savingContactEmail ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                                    {savingContactEmail ? 'Kaydediliyor...' : 'E-postayı Kaydet'}
+                                </button>
                             </div>
                         </div>
                     </form>
@@ -1760,19 +1838,39 @@ export default function AdminSettingsPage() {
                                                                                         {user.email}
                                                                                     </div>
                                                                                 </div>
-                                                                                {card.key === 'targeted' && (
+                                                                                <div className="flex items-center gap-1.5 shrink-0">
                                                                                     <span
-                                                                                        className={`shrink-0 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
-                                                                                            user.status === 'completed'
-                                                                                                ? 'bg-[#22c55e]/15 text-[#86efac]'
-                                                                                                : 'bg-[#f5c518]/15 text-[#f5c518]'
+                                                                                        className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full border ${
+                                                                                            user.active_plan_name
+                                                                                                ? 'bg-[#f5c518]/10 text-[#f5c518] border-[#f5c518]/25'
+                                                                                                : 'bg-[#1b242b] text-[#959ca3] border-[#2a343c]'
                                                                                         }`}
+                                                                                        style={
+                                                                                            user.active_plan_name && user.active_plan_color
+                                                                                                ? {
+                                                                                                    color: user.active_plan_color,
+                                                                                                    borderColor: `${user.active_plan_color}40`,
+                                                                                                    backgroundColor: `${user.active_plan_color}18`,
+                                                                                                }
+                                                                                                : undefined
+                                                                                        }
                                                                                     >
-                                                                                        {user.status === 'completed'
-                                                                                            ? 'Değiştirdi'
-                                                                                            : 'Bekliyor'}
+                                                                                        {user.active_plan_name || 'Paket Yok'}
                                                                                     </span>
-                                                                                )}
+                                                                                    {card.key === 'targeted' && (
+                                                                                        <span
+                                                                                            className={`shrink-0 text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
+                                                                                                user.status === 'completed'
+                                                                                                    ? 'bg-[#22c55e]/15 text-[#86efac]'
+                                                                                                    : 'bg-[#f5c518]/15 text-[#f5c518]'
+                                                                                            }`}
+                                                                                        >
+                                                                                            {user.status === 'completed'
+                                                                                                ? 'Değiştirdi'
+                                                                                                : 'Bekliyor'}
+                                                                                        </span>
+                                                                                    )}
+                                                                                </div>
                                                                             </div>
                                                                         ))
                                                                     )}

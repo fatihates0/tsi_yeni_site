@@ -592,6 +592,10 @@ class SiteSettingsService
             ? trim($raw['private_landing_note'])
             : '';
 
+        $contactEmail = array_key_exists('contact_email', $raw) && is_string($raw['contact_email'])
+            ? trim($raw['contact_email'])
+            : '';
+
         $rawCampaign = is_array($raw['force_password_reset_campaign'] ?? null)
             ? $raw['force_password_reset_campaign']
             : null;
@@ -609,6 +613,7 @@ class SiteSettingsService
             'site_visibility_mode' => $visibilityMode,
             'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
             'private_landing_note' => $privateLandingNote !== '' ? mb_substr($privateLandingNote, 0, 1000) : null,
+            'contact_email' => $contactEmail !== '' ? mb_substr($contactEmail, 0, 150) : null,
             'force_password_reset_campaign' => $forcePasswordResetCampaign,
             'torrent_enabled' => $torrentSettings['enabled'],
             'torrent_settings' => $torrentSettings,

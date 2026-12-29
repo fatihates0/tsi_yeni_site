@@ -230,6 +230,32 @@ return [
                 ],
             ],
         ],
+        'contact_messages' => [
+            'label' => 'İletişim Mesajları',
+            'permissions' => [
+                'contact_messages.view' => [
+                    'page' => 'contact_messages',
+                    'action' => 'view',
+                    'label' => 'İletişim Mesajlarını Görüntüle',
+                    'description' => 'Ziyaretçi iletişim formundan gelen mesajları görüntüler.',
+                    'is_sensitive' => false,
+                ],
+                'contact_messages.manage' => [
+                    'page' => 'contact_messages',
+                    'action' => 'manage',
+                    'label' => 'İletişim Mesajlarını Yönet',
+                    'description' => 'İletişim mesajlarının durumunu günceller ve yönetici notu ekler.',
+                    'is_sensitive' => false,
+                ],
+                'contact_messages.delete' => [
+                    'page' => 'contact_messages',
+                    'action' => 'delete',
+                    'label' => 'İletişim Mesajı Sil',
+                    'description' => 'İletişim mesajlarını kalıcı olarak siler.',
+                    'is_sensitive' => true,
+                ],
+            ],
+        ],
         'knowledge_base' => [
             'label' => 'Bilgi Bankası',
             'permissions' => [

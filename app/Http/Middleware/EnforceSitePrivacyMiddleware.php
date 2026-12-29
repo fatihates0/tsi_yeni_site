@@ -119,7 +119,7 @@ class EnforceSitePrivacyMiddleware
             return true;
         }
 
-        if ($path === '/api/settings/site') {
+        if ($path === '/api/settings/site' || $path === '/api/contact') {
             return true;
         }
 

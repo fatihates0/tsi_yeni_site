@@ -4005,9 +4005,10 @@ class AdminController extends Controller
         $totalEligible = (clone $baseQuery)->count();
 
         $pendingUsersCollection = (clone $baseQuery)
+            ->with('vipPlanRef:id,name,slug,badge_color,is_active')
             ->where('must_reset_password', true)
             ->orderBy('name')
-            ->get(['id', 'name', 'email']);
+            ->get(['id', 'name', 'email', 'vip_plan_id', 'vip_status', 'vip_expires_at']);
 
         $pendingCount = $pendingUsersCollection->count();
 
@@ -4047,15 +4048,26 @@ class AdminController extends Controller
         }
 
         $completedUsersCollection = $completedQuery
+            ->with('vipPlanRef:id,name,slug,badge_color,is_active')
             ->limit($completedCount > 0 ? $completedCount : 0)
-            ->get(['id', 'name', 'email']);
+            ->get(['id', 'name', 'email', 'vip_plan_id', 'vip_status', 'vip_expires_at']);
 
-        $mapUser = static fn (User $user, string $status): array => [
-            'id' => $user->id,
-            'name' => $user->name,
-            'email' => $user->email,
-            'status' => $status,
-        ];
+        $mapUser = static function (User $user, string $status): array {
+            $isActivePlan = $user->vip_plan_id
+                && ! in_array($user->vip_status, ['revoked', 'expired', 'none'], true)
+                && (! $user->vip_expires_at || $user->vip_expires_at->isFuture())
+                && $user->vipPlanRef
+                && $user->vipPlanRef->is_active;
+
+            return [
+                'id' => $user->id,
+                'name' => $user->name,
+                'email' => $user->email,
+                'status' => $status,
+                'active_plan_name' => $isActivePlan ? $user->vipPlanRef->name : null,
+                'active_plan_color' => $isActivePlan ? $user->vipPlanRef->badge_color : null,
+            ];
+        };
 
         $pendingUsers = $pendingUsersCollection
             ->map(static fn (User $u): array => $mapUser($u, 'pending'))
@@ -4352,6 +4364,7 @@ class AdminController extends Controller
             'site_visibility_mode' => ['sometimes', 'string', Rule::in(SiteSettingsService::ALLOWED_VISIBILITY_MODES)],
             'site_privacy_mode' => ['sometimes', 'boolean'],
             'private_landing_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'contact_email' => ['sometimes', 'nullable', 'email:rfc', 'max:150'],
             'torrent_enabled' => ['sometimes', 'boolean'],
             'torrent_settings' => ['sometimes', 'array'],
             'torrent_settings.enabled' => ['sometimes', 'boolean'],
