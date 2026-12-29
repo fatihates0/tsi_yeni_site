@@ -570,6 +570,10 @@ export default function AdminSettingsPage() {
             const res = await api.put('/admin/system/site-settings', { site_visibility_mode: nextMode });
             const savedMode = res.data?.site_visibility_mode || nextMode;
             setSiteVisibilityMode(savedMode);
+            if (typeof window !== 'undefined') {
+                window.__SITE_VISIBILITY_MODE__ = savedMode;
+                window.__SITE_PRIVACY_MODE__ = savedMode !== 'public';
+            }
             if (savedMode === 'private') {
                 notify('Komple gizli mod aktifleştirildi. Üye olmayanlar ve arama motorları yalnızca özel giriş sayfasını görebilir.');
             } else if (savedMode === 'home_only') {

@@ -91,6 +91,12 @@ export function AppProvider({ children }) {
     const initialBranding = readInitialSiteBranding();
     const [user, setUser] = useState(initialAuth.user);
     const [authLoading, setAuthLoading] = useState(!initialAuth.hasInitial);
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            window.__INITIAL_AUTH__ = { user };
+        }
+    }, [user]);
     const [customSiteLogo, setCustomSiteLogo] = useState(readInitialSiteLogo);
     const [customSiteFavicon, setCustomSiteFavicon] = useState(readInitialSiteFavicon);
     const [siteBrandName, setSiteBrandNameState] = useState(initialBranding.brandName);

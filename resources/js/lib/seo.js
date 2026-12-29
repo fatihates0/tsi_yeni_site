@@ -142,17 +142,19 @@ export function applySeoMeta({
 
     if (isPrivacyMode()) {
         const isHome = window.location.pathname === '/';
-        document.title = seo.brand_title;
+        const isAuthenticated = Boolean(window.__INITIAL_AUTH__?.user);
+        const privacyTitle = isAuthenticated ? resolvedTitle : seo.brand_title;
+        document.title = privacyTitle;
         setMetaTag('name', 'description', isHome ? seo.default_description : '');
         setMetaTag('name', 'robots', 'noindex, nofollow, noarchive, nosnippet');
         setCanonical(isHome ? `${origin}/` : null);
         setMetaTag('property', 'og:type', 'website');
-        setMetaTag('property', 'og:title', seo.brand_title);
+        setMetaTag('property', 'og:title', privacyTitle);
         setMetaTag('property', 'og:description', isHome ? seo.default_description : '');
         setMetaTag('property', 'og:url', isHome ? `${origin}/` : '');
         setMetaTag('property', 'og:image', defaultImage);
         setMetaTag('name', 'twitter:card', 'summary');
-        setMetaTag('name', 'twitter:title', seo.brand_title);
+        setMetaTag('name', 'twitter:title', privacyTitle);
         setMetaTag('name', 'twitter:description', isHome ? seo.default_description : '');
         setMetaTag('name', 'twitter:image', defaultImage);
         setJsonLd([]);

@@ -73,10 +73,14 @@ class SeoService
         if ($privacyMode || $visibilityMode !== SiteSettingsService::VISIBILITY_PUBLIC) {
             $isFullyPrivate = $visibilityMode === SiteSettingsService::VISIBILITY_PRIVATE;
             $isHome = $path === '/';
+            $fallbackTitle = $isFullyPrivate ? ($seo['brand_title'] ?: $seo['site_name']) : $seo['brand_title'];
+            $title = $request->user() !== null
+                ? ($this->resolvePublicRoute($request, $path, $baseUrl, $defaultImage, $seo)['title'] ?: $fallbackTitle)
+                : $fallbackTitle;
 
             return [
                 'status' => 200,
-                'title' => $isFullyPrivate ? ($seo['brand_title'] ?: $seo['site_name']) : $seo['brand_title'],
+                'title' => $title,
                 'description' => (! $isFullyPrivate && $isHome) ? $seo['default_description'] : '',
                 'keywords' => '',
                 'robots' => 'noindex, nofollow, noarchive, nosnippet',
