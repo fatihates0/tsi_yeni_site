@@ -18,7 +18,7 @@ export default function AdminJobsPage() {
     const [activeTab, setActiveTab] = useState('user');
     const [selectedIds, setSelectedIds] = useState([]);
     const [bulkDeleting, setBulkDeleting] = useState(false);
-    const [meta, setMeta] = useState({ current_page: 1, last_page: 1, per_page: PER_PAGE, total: 0, user_count: 0, admin_count: 0 });
+    const [meta, setMeta] = useState({ current_page: 1, last_page: 1, per_page: PER_PAGE, total: 0, user_count: 0, subtitle_count: 0, admin_count: 0 });
     const { uploading, targetMedia, statusText, stats } = useTrackUpload();
     const [busyId, setBusyId] = useState(null);
     const [now, setNow] = useState(() => Date.now());
@@ -102,15 +102,18 @@ export default function AdminJobsPage() {
     };
 
     const handleDelete = async (job) => {
-        const confirmMsg = job.replace_track
-            ? `"${job.source_file}" yönetici dönüştürme kaydını silmek istiyor musunuz? (Aktif ses dosyası korunur.)`
-            : `"${job.output_file || job.source_file}" işini ve varsa dönüştürülmüş çıktısını silmek istiyor musunuz?`;
+        const confirmMsg = activeTab === 'subtitle'
+            ? `"${job.output_file || job.source_file}" altyazı dönüştürme işini ve varsa çıktısını silmek istiyor musunuz?`
+            : job.replace_track
+              ? `"${job.source_file}" yönetici dönüştürme kaydını silmek istiyor musunuz? (Aktif ses dosyası korunur.)`
+              : `"${job.output_file || job.source_file}" işini ve varsa dönüştürülmüş çıktısını silmek istiyor musunuz?`;
         if (!window.confirm(confirmMsg)) {
             return;
         }
         setBusyId(job.id);
         try {
-            const res = await api.delete(`/admin/jobs/${job.id}`);
+            const endpoint = activeTab === 'subtitle' ? `/admin/subtitle-jobs/${job.id}` : `/admin/jobs/${job.id}`;
+            const res = await api.delete(endpoint);
             notify(res.message || 'İş silindi.');
             await loadJobs();
         } catch (err) {
@@ -136,15 +139,18 @@ export default function AdminJobsPage() {
 
     const handleBulkDelete = async () => {
         if (selectedIds.length === 0 || bulkDeleting) return;
-        const confirmMsg = activeTab === 'admin'
-            ? `Seçili ${selectedIds.length} yönetici FFmpeg kaydını silmek istiyor musunuz? (Aktif ses dosyaları silinmez.)`
-            : `Seçili ${selectedIds.length} FFmpeg işini ve varsa dönüştürülmüş çıktı dosyalarını silmek istiyor musunuz?`;
+        const confirmMsg = activeTab === 'subtitle'
+            ? `Seçili ${selectedIds.length} altyazı dönüştürme işini ve varsa çıktı dosyalarını silmek istiyor musunuz?`
+            : activeTab === 'admin'
+              ? `Seçili ${selectedIds.length} yönetici FFmpeg kaydını silmek istiyor musunuz? (Aktif ses dosyaları silinmez.)`
+              : `Seçili ${selectedIds.length} FFmpeg işini ve varsa dönüştürülmüş çıktı dosyalarını silmek istiyor musunuz?`;
         if (!window.confirm(confirmMsg)) {
             return;
         }
         setBulkDeleting(true);
         try {
-            const res = await api.post('/admin/jobs/bulk-delete', { ids: selectedIds });
+            const endpoint = activeTab === 'subtitle' ? '/admin/subtitle-jobs/bulk-delete' : '/admin/jobs/bulk-delete';
+            const res = await api.post(endpoint, { ids: selectedIds });
             notify(res.message || 'Seçili işler silindi.');
             setSelectedIds([]);
             await loadJobs();
@@ -196,6 +202,17 @@ export default function AdminJobsPage() {
                     </button>
                     <button
                         type="button"
+                        onClick={() => handleTabChange('subtitle')}
+                        className={`px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                            activeTab === 'subtitle'
+                                ? 'bg-[#38bdf8] text-[#0e1518]'
+                                : 'text-[#959ca3] hover:text-[#f9f8ff]'
+                        }`}
+                    >
+                        Altyazı Dönüştürme ({meta.subtitle_count ?? 0})
+                    </button>
+                    <button
+                        type="button"
                         onClick={() => handleTabChange('admin')}
                         className={`px-3.5 py-1.5 rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer ${
                             activeTab === 'admin'
@@ -236,9 +253,11 @@ export default function AdminJobsPage() {
             <div className="flex flex-col gap-3">
                 {jobs.length === 0 && (
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-8 text-center text-[#959ca3] text-[13px]">
-                        {activeTab === 'admin'
-                            ? 'Kayıtlı admin ses dönüştürme işi bulunmuyor.'
-                            : 'Kayıtlı kullanıcı dönüştürme işi bulunmuyor.'}
+                        {activeTab === 'subtitle'
+                            ? 'Kayıtlı altyazı dönüştürme işi bulunmuyor.'
+                            : activeTab === 'admin'
+                              ? 'Kayıtlı admin ses dönüştürme işi bulunmuyor.'
+                              : 'Kayıtlı kullanıcı dönüştürme işi bulunmuyor.'}
                     </div>
                 )}
                 {jobs.map((job) => {
@@ -268,21 +287,26 @@ export default function AdminJobsPage() {
                                     <div className="min-w-0">
                                     <p className="font-semibold text-[15px] text-[#f9f8ff] flex items-center gap-2 flex-wrap">
                                         <span>
-                                            {job.source_file} → {job.target_codec} {job.channels} ({job.bitrate})
+                                            {activeTab === 'subtitle'
+                                                ? `${job.source_file} → ${String(job.target_format || '').toUpperCase()}`
+                                                : `${job.source_file} → ${job.target_codec} ${job.channels} (${job.bitrate})`}
                                         </span>
                                         {job.queue_name && (
                                             <span className={`text-[10px] font-bold px-2 py-0.5 rounded-[6px] ${
                                                 job.queue_name === 'admin_convert'
                                                     ? 'bg-[#f5c518]/20 text-[#f5c518]'
-                                                    : 'bg-[#2a343c] text-[#d1d5db]'
+                                                    : job.queue_name === 'altyazi_convert'
+                                                      ? 'bg-[#38bdf8]/20 text-[#38bdf8]'
+                                                      : 'bg-[#2a343c] text-[#d1d5db]'
                                             }`}>
                                                 {job.queue_name}
                                             </span>
                                         )}
                                     </p>
                                     <p className="text-[12px] text-[#959ca3]">
-                                        İsteyen: {job.user?.name || 'Misafir'} • FPS: {job.fps_sync} • Çıktı: {job.output_file}
-                                        {job.stage ? ' • ' + job.stage : ''}
+                                        {activeTab === 'subtitle'
+                                            ? `İsteyen: ${job.user?.name || 'Misafir'} • FPS: ${job.source_fps} → ${job.target_fps} • Delay: ${job.delay_ms > 0 ? `+${job.delay_ms}` : job.delay_ms} ms • Çıktı: ${job.output_file}${job.stage ? ' • ' + job.stage : ''}`
+                                            : `İsteyen: ${job.user?.name || 'Misafir'} • FPS: ${job.fps_sync} • Çıktı: ${job.output_file}${job.stage ? ' • ' + job.stage : ''}`}
                                     </p>
                                     <p className="text-[12px] text-[#959ca3]">
                                         Son güncelleme {formatTime(job.updated_at)}
@@ -294,13 +318,13 @@ export default function AdminJobsPage() {
                                     <span className={`px-3 py-1 rounded-[10px] text-[12px] font-bold ${badge.cls}`}>
                                         {badge.text}
                                     </span>
-                                    {job.status === 'failed' && hasPermission('jobs.retry') && (
+                                    {activeTab !== 'subtitle' && job.status === 'failed' && hasPermission('jobs.retry') && (
                                         <button type="button" disabled={isBusy} onClick={() => handleRetry(job.id)}
                                             className="inline-flex items-center gap-1.5 bg-[#263038] text-[#f9f8ff] px-3 py-1 rounded-[10px] text-[12px] cursor-pointer disabled:opacity-50">
                                             <RotateCcw className="size-3" /> Tekrar dene
                                         </button>
                                     )}
-                                    {isActive && hasPermission('jobs.stop') && (
+                                    {activeTab !== 'subtitle' && isActive && hasPermission('jobs.stop') && (
                                         <button
                                             type="button"
                                             disabled={isBusy}

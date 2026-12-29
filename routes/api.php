@@ -87,6 +87,7 @@ Route::get('/subtitle-converter', [SubtitleConverterController::class, 'index'])
 Route::post('/subtitle-converter/session', [SubtitleConverterController::class, 'createSession'])->middleware('throttle:user-writes');
 Route::get('/subtitle-converter/session/{uuid}', [SubtitleConverterController::class, 'showSession']);
 Route::post('/subtitle-converter', [SubtitleConverterController::class, 'store'])->middleware('throttle:user-writes');
+Route::post('/subtitle-converter/{uuidOrId}/cancel', [SubtitleConverterController::class, 'cancel'])->middleware('throttle:user-writes');
 Route::delete('/subtitle-converter/failed', [SubtitleConverterController::class, 'clearFailed'])->middleware('throttle:user-writes');
 Route::delete('/subtitle-converter/{uuidOrId}', [SubtitleConverterController::class, 'destroyFailed'])->middleware('throttle:user-writes');
 Route::get('/subtitle-converter/{uuidOrId}/download', [SubtitleConverterController::class, 'download']);
@@ -294,6 +295,8 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::post('/jobs/{id}/stop', [AdminController::class, 'jobStop'])->middleware('permission:jobs.stop');
     Route::post('/jobs/bulk-delete', [AdminController::class, 'jobsBulkDestroy'])->middleware('permission:jobs.delete');
     Route::delete('/jobs/{id}', [AdminController::class, 'jobDestroy'])->middleware('permission:jobs.delete');
+    Route::post('/subtitle-jobs/bulk-delete', [AdminController::class, 'subtitleJobsBulkDestroy'])->middleware('permission:jobs.delete');
+    Route::delete('/subtitle-jobs/{id}', [AdminController::class, 'subtitleJobDestroy'])->middleware('permission:jobs.delete');
     Route::post('/imdb/fetch', [AdminController::class, 'fetchImdb'])->middleware('permission:media.imdb.sync');
     Route::post('/imdb/refresh-ratings', [AdminController::class, 'refreshImdbRatings'])->middleware('permission:media.imdb.sync');
     Route::get('/imdb/refresh-status', [AdminController::class, 'refreshImdbRatingsStatus'])->middleware('permission:media.imdb.sync');

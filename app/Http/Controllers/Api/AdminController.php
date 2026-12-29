@@ -21,6 +21,7 @@ use App\Models\GatewayServer;
 use App\Models\MediaItem;
 use App\Models\Role;
 use App\Models\SourceRelease;
+use App\Models\SubtitleConversionJob;
 use App\Models\SupportMessage;
 use App\Models\SupportRequest;
 use App\Models\TrackSubtitle;
@@ -697,6 +698,7 @@ class AdminController extends Controller
             'rip_group' => ['nullable', 'string', 'max:80'],
             'season_number' => ['nullable', 'integer', 'min:1'],
             'episode_number' => ['nullable', 'integer', 'min:1'],
+            'download_delay_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
             'probed_meta' => ['nullable', 'array'],
             'probed_meta.title' => ['required_with:probed_meta', 'string', 'max:255'],
             'probed_meta.codec' => ['required_with:probed_meta', 'string', 'max:30'],
@@ -783,6 +785,7 @@ class AdminController extends Controller
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
+            'download_delay_days' => ! empty($validated['download_delay_days']) ? (int) $validated['download_delay_days'] : null,
         ]);
 
         if ($gateway) {
@@ -897,6 +900,7 @@ class AdminController extends Controller
             'rip_group' => ['nullable', 'string', 'max:80'],
             'season_number' => ['nullable', 'integer', 'min:1'],
             'episode_number' => ['nullable', 'integer', 'min:1'],
+            'download_delay_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
         ]);
 
         $partPath = storage_path("app/private/chunks/{$validated['upload_id']}.part");
@@ -1000,6 +1004,7 @@ class AdminController extends Controller
             'season_number' => $season,
             'episode_number' => $episode,
             'episode_code' => $episodeCode,
+            'download_delay_days' => ! empty($validated['download_delay_days']) ? (int) $validated['download_delay_days'] : null,
         ]);
 
         if ($gateway) {
@@ -1134,6 +1139,9 @@ class AdminController extends Controller
             $overrideSource = trim((string) $request->input('source_release', ''));
             $overrideSeason = $request->filled('season_number') ? (int) $request->input('season_number') : null;
             $overrideEpisode = $request->filled('episode_number') ? (int) $request->input('episode_number') : null;
+            $overrideDelayDays = $request->filled('download_delay_days') && (int) $request->input('download_delay_days') > 0
+                ? min(3650, (int) $request->input('download_delay_days'))
+                : null;
 
             $created = [];
             foreach ($files as $file) {
@@ -1226,6 +1234,7 @@ class AdminController extends Controller
                     'season_number' => $season,
                     'episode_number' => $episode,
                     'episode_code' => $episodeCode,
+                    'download_delay_days' => $overrideDelayDays,
                 ]);
 
                 if ($gateway) {
@@ -1277,9 +1286,11 @@ class AdminController extends Controller
             'episode_code' => ['nullable', 'string', 'max:20'],
             'duration_minutes' => ['nullable', 'integer'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'download_delay_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
         ]);
 
         $validated['source_release'] = (string) ($validated['source_release'] ?? '');
+        $validated['download_delay_days'] = ! empty($validated['download_delay_days']) ? (int) $validated['download_delay_days'] : null;
         $track = AudioTrack::create(array_merge($validated, ['media_item_id' => $mediaId]));
 
         $media->syncPrimaryFormatFromTracks();
@@ -1342,7 +1353,14 @@ class AdminController extends Controller
             'episode_number' => ['nullable', 'integer', 'min:1'],
             'episode_code' => ['nullable', 'string', 'max:20'],
             'note' => ['nullable', 'string', 'max:2000'],
+            'download_delay_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
         ]);
+
+        if (array_key_exists('download_delay_days', $validated)) {
+            $validated['download_delay_days'] = ! empty($validated['download_delay_days'])
+                ? (int) $validated['download_delay_days']
+                : null;
+        }
 
         if (array_key_exists('audio_codec_id', $validated) && $validated['audio_codec_id']) {
             $codecModel = AudioCodec::find($validated['audio_codec_id']);
@@ -3014,14 +3032,17 @@ class AdminController extends Controller
         $perPage = max(5, min(100, (int) $request->integer('per_page', 10)));
         $scope = $request->string('scope', 'user')->toString();
 
-        $query = ConversionJob::with('user:id,name')->latest();
-        if ($scope === 'admin') {
-            $query->where('replace_track', true);
-        } elseif ($scope === 'user') {
-            $query->where('replace_track', false);
+        if ($scope === 'subtitle') {
+            $paginator = SubtitleConversionJob::with('user:id,name')->latest()->paginate($perPage);
+        } else {
+            $query = ConversionJob::with('user:id,name')->latest();
+            if ($scope === 'admin') {
+                $query->where('replace_track', true);
+            } elseif ($scope === 'user') {
+                $query->where('replace_track', false);
+            }
+            $paginator = $query->paginate($perPage);
         }
-
-        $paginator = $query->paginate($perPage);
 
         return response()->json([
             'data' => $paginator->items(),
@@ -3031,8 +3052,41 @@ class AdminController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'user_count' => ConversionJob::where('replace_track', false)->count(),
+                'subtitle_count' => SubtitleConversionJob::count(),
                 'admin_count' => ConversionJob::where('replace_track', true)->count(),
             ],
+        ]);
+    }
+
+    public function subtitleJobDestroy(int $id): JsonResponse
+    {
+        $job = SubtitleConversionJob::findOrFail($id);
+        if (! empty($job->output_path)) {
+            Storage::disk('local')->delete($job->output_path);
+        }
+        $job->delete();
+
+        return response()->json(['message' => 'Altyazı dönüştürme işi silindi.']);
+    }
+
+    public function subtitleJobsBulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $jobs = SubtitleConversionJob::whereIn('id', $validated['ids'])->get();
+        foreach ($jobs as $job) {
+            if (! empty($job->output_path)) {
+                Storage::disk('local')->delete($job->output_path);
+            }
+            $job->delete();
+        }
+
+        return response()->json([
+            'deleted' => $jobs->count(),
+            'message' => "{$jobs->count()} altyazı dönüştürme işi silindi.",
         ]);
     }
 

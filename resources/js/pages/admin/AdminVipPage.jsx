@@ -131,6 +131,7 @@ const EMPTY_PLAN = {
     is_lifetime: false,
     billing_cycle_mode: 'anniversary',
     allow_rollover: false,
+    include_in_download_delay: false,
     priority_level: 0,
     queue_name: 'convert',
     all_codecs_allowed: false,
@@ -351,6 +352,7 @@ export default function AdminVipPage() {
             is_lifetime: !!plan.is_lifetime,
             billing_cycle_mode: plan.billing_cycle_mode || 'anniversary',
             allow_rollover: !!plan.allow_rollover,
+            include_in_download_delay: !!plan.include_in_download_delay,
             priority_level: plan.priority_level ?? 0,
             queue_name: plan.queue_name || 'convert',
             all_codecs_allowed: !!plan.all_codecs_allowed,
@@ -451,6 +453,9 @@ export default function AdminVipPage() {
                 if (hasOwn(rawOv, 'allow_rollover')) {
                     cleanedOv.allow_rollover = !!rawOv.allow_rollover;
                 }
+                if (hasOwn(rawOv, 'include_in_download_delay')) {
+                    cleanedOv.include_in_download_delay = !!rawOv.include_in_download_delay;
+                }
                 if (hasOwn(rawOv, 'allowed_channels')) {
                     cleanedOv.allowed_channels =
                         Array.isArray(rawOv.allowed_channels) && rawOv.allowed_channels.length > 0
@@ -493,6 +498,7 @@ export default function AdminVipPage() {
                 is_lifetime: onlyLifetime,
                 billing_cycle_mode: form.billing_cycle_mode,
                 allow_rollover: !!form.allow_rollover,
+                include_in_download_delay: !!form.include_in_download_delay,
                 priority_level: Number(form.priority_level) || 0,
                 queue_name: form.queue_name,
                 all_codecs_allowed: !!form.all_codecs_allowed,
@@ -817,6 +823,7 @@ export default function AdminVipPage() {
                                     </button>
                                 </div>
                                 <div><span className="text-[#959ca3]">Devir:</span> <strong className="text-[#f9f8ff]">{p.allow_rollover ? 'Açık' : 'Kapalı'}</strong></div>
+                                <div><span className="text-[#959ca3]">Geciktirme:</span> <strong className="text-[#f9f8ff]">{p.include_in_download_delay ? 'Dahil' : 'Muaf'}</strong></div>
                             </div>
 
                             <div className="flex flex-wrap gap-1.5">
@@ -1304,6 +1311,10 @@ export default function AdminVipPage() {
                             <label className="flex items-center gap-2.5 cursor-pointer">
                                 <input type="checkbox" checked={form.allow_rollover} onChange={(e) => setForm({ ...form, allow_rollover: e.target.checked })} className="accent-[#f5c518] size-4" />
                                 <span className="font-medium text-[#f9f8ff]">Kullanılmayan hakları devret</span>
+                            </label>
+                            <label className="flex items-center gap-2.5 cursor-pointer">
+                                <input type="checkbox" checked={form.include_in_download_delay} onChange={(e) => setForm({ ...form, include_in_download_delay: e.target.checked })} className="accent-[#f5c518] size-4" />
+                                <span className="font-medium text-[#f9f8ff]">İndirme geciktirmesine dahil et</span>
                             </label>
                         </div>
                         </div>

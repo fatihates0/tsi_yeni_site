@@ -24,6 +24,7 @@ class VipPlan extends Model
         'is_active' => 'boolean',
         'is_lifetime' => 'boolean',
         'allow_rollover' => 'boolean',
+        'include_in_download_delay' => 'boolean',
         'all_codecs_allowed' => 'boolean',
         'monthly_price' => 'integer',
         'yearly_price' => 'integer',
@@ -173,6 +174,10 @@ class VipPlan extends Model
             ? (bool) $cycleOverride['allow_rollover']
             : (bool) $this->allow_rollover;
 
+        $config['include_in_download_delay'] = array_key_exists('include_in_download_delay', $cycleOverride)
+            ? (bool) $cycleOverride['include_in_download_delay']
+            : (bool) $this->include_in_download_delay;
+
         if (array_key_exists('all_codecs_allowed', $cycleOverride)) {
             $config['all_codecs_allowed'] = (bool) $cycleOverride['all_codecs_allowed'];
         } elseif (array_key_exists('audio_codec_ids', $cycleOverride) && is_array($cycleOverride['audio_codec_ids'])) {
@@ -315,6 +320,12 @@ class VipPlan extends Model
 
         if ($cfg['allow_rollover']) {
             $items[] = 'Kullanılmayan aylık haklar sonraki aya devreder';
+        }
+
+        if ($cfg['include_in_download_delay']) {
+            $items[] = 'Gecikmeli ses dosyalarında bekleme süresi uygulanır';
+        } else {
+            $items[] = 'Gecikmeli ses dosyalarına beklemeden anında erişim';
         }
 
         return $items;

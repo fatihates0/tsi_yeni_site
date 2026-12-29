@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -36,11 +36,37 @@ export default function MediaDetailPage() {
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const [descriptionExpanded, setDescriptionExpanded] = useState(false);
     const [descriptionOverflowing, setDescriptionOverflowing] = useState(false);
+    const [nowMs, setNowMs] = useState(() => Date.now());
     const castScrollRef = useRef(null);
     const posterRef = useRef(null);
     const modalPosterRef = useRef(null);
     const closeTimerRef = useRef(null);
     const descriptionRef = useRef(null);
+
+    const hasActiveDelayCountdown = Boolean(
+        media?.tracks?.some((t) => t.is_download_delayed && t.download_available_at)
+    );
+
+    useEffect(() => {
+        if (!hasActiveDelayCountdown) return;
+        setNowMs(Date.now());
+        const timer = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(timer);
+    }, [hasActiveDelayCountdown]);
+
+    const formatDelayCountdown = (availableAtIso) => {
+        if (!availableAtIso) return null;
+        const targetMs = Date.parse(availableAtIso);
+        if (!Number.isFinite(targetMs)) return null;
+        const diffSec = Math.floor((targetMs - nowMs) / 1000);
+        if (diffSec <= 0) return null;
+        const days = Math.floor(diffSec / 86400);
+        const hours = Math.floor((diffSec % 86400) / 3600);
+        const minutes = Math.floor((diffSec % 3600) / 60);
+        const seconds = diffSec % 60;
+        const hms = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+        return days > 0 ? `${days} gün ${hms}` : hms;
+    };
 
     const getPosterInvertTransform = () => {
         const from = posterRef.current?.getBoundingClientRect();
@@ -800,6 +826,19 @@ export default function MediaDetailPage() {
                                                             {track.edition}
                                                         </span>
                                                     ) : null}
+                                                    {(() => {
+                                                        const countdownText = track.is_download_delayed ? formatDelayCountdown(track.download_available_at) : null;
+                                                        if (!countdownText) return null;
+                                                        return (
+                                                            <span
+                                                                title={`İndirmeye açılma tarihi: ${new Date(track.download_available_at).toLocaleString('tr-TR')}`}
+                                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#f5c518]/15 border border-[#f5c518]/30 text-[#f5c518] text-[10px] font-semibold tabular-nums shrink-0"
+                                                            >
+                                                                <Clock className="size-3" />
+                                                                {countdownText}
+                                                            </span>
+                                                        );
+                                                    })()}
                                                 </p>
                                                 {isAnalyzing ? (
                                                     <div className="flex items-center gap-2.5 mt-0.5 max-w-md">
@@ -921,7 +960,9 @@ export default function MediaDetailPage() {
                                                     to="/vip"
                                                     className="text-[10px] text-[#f5c518]/90 hover:text-[#f5c518] whitespace-nowrap text-right"
                                                 >
-                                                    Lütfen VIP üyelik alınız
+                                                    {track.download_block_reason === 'download_delay'
+                                                        ? 'Geciktirme aktif • Beklemeden indirmek için VIP alın'
+                                                        : 'Lütfen VIP üyelik alınız'}
                                                 </Link>
                                             </div>
                                         ) : (

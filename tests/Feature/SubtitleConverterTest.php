@@ -273,5 +273,62 @@ class SubtitleConverterTest extends TestCase
         $this->artisan('subtitle-converter:clean-expired')->assertSuccessful();
         $this->assertDatabaseMissing('subtitle_conversion_jobs', ['id' => $expired->id]);
         Storage::disk('local')->assertMissing($expiredPath);
+
+        $this->assertSame(3, config('subtitle_converter.retention_days'));
+
+        $activeJob = SubtitleConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'source_title' => 'Active',
+            'source_file' => 'sub.srt',
+            'source_format' => 'srt',
+            'target_format' => 'vtt',
+            'output_file' => 'sub.vtt',
+            'status' => 'completed',
+            'queue_name' => 'altyazi_convert',
+            'expires_at' => now()->addDays(3),
+        ]);
+
+        $this->getJson('/api/admin/jobs?scope=subtitle')
+            ->assertOk()
+            ->assertJsonPath('meta.subtitle_count', 1)
+            ->assertJsonPath('data.0.id', $activeJob->id);
+
+        $this->deleteJson("/api/admin/subtitle-jobs/{$activeJob->id}")
+            ->assertOk();
+        $this->assertDatabaseMissing('subtitle_conversion_jobs', ['id' => $activeJob->id]);
+    }
+
+    public function test_user_can_cancel_queued_or_processing_subtitle_conversion(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+
+        $queuedJob = SubtitleConversionJob::create([
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $owner->id,
+            'source_title' => 'Queued Sub',
+            'source_file' => 'movie.srt',
+            'source_format' => 'srt',
+            'target_format' => 'sup',
+            'output_file' => 'movie.sup',
+            'status' => 'queued',
+            'queue_name' => 'altyazi_convert',
+        ]);
+
+        $this->actingAs($other)
+            ->postJson("/api/subtitle-converter/{$queuedJob->uuid}/cancel")
+            ->assertForbidden();
+
+        $this->actingAs($owner)
+            ->postJson("/api/subtitle-converter/{$queuedJob->uuid}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.stage', 'İptal edildi');
+
+        // Already cancelled/failed job cannot be cancelled again
+        $this->actingAs($owner)
+            ->postJson("/api/subtitle-converter/{$queuedJob->uuid}/cancel")
+            ->assertUnprocessable();
     }
 }

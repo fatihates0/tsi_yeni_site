@@ -10,6 +10,7 @@ import {
     SlidersHorizontal,
     Subtitles,
     Trash2,
+    X,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
@@ -526,6 +527,27 @@ export default function SubtitleConverterPage() {
                                                 )}
                                             </div>
                                         </div>
+
+                                        {(job.status === 'queued' || job.status === 'processing') && (
+                                            <button
+                                                type="button"
+                                                onClick={async () => {
+                                                    try {
+                                                        const res = await api.post(`/subtitle-converter/${job.uuid || job.id}/cancel`);
+                                                        if (res?.data) {
+                                                            setJobs((prev) => prev.map((j) => (j.id === job.id ? res.data : j)));
+                                                        }
+                                                        notify(res?.message || 'Dönüştürme işlemi iptal edildi.');
+                                                    } catch (err) {
+                                                        notify(err.message || 'İptal edilemedi.', 'error');
+                                                    }
+                                                }}
+                                                className="bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 px-2.5 py-1.5 rounded-[8px] text-[11.5px] font-semibold flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                                            >
+                                                <X className="size-3.5" />
+                                                İptal Et
+                                            </button>
+                                        )}
 
                                         {job.status === 'completed' && job.download_url && (
                                             <a

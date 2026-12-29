@@ -20,6 +20,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class MediaController extends Controller
 {
@@ -315,28 +316,53 @@ class MediaController extends Controller
             : false;
         $item->setAttribute('is_favorited', $isFav);
 
-        if ($user && $item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
-            $vip = app(VipAccessService::class);
-            $codecIds = $item->tracks->pluck('audio_codec_id')->filter()->unique()->values();
-            $codecs = $codecIds->isNotEmpty()
+        if ($item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
+            $vip = $user ? app(VipAccessService::class) : null;
+            $codecIds = $user ? $item->tracks->pluck('audio_codec_id')->filter()->unique()->values() : collect();
+            $codecs = ($user && $codecIds->isNotEmpty())
                 ? AudioCodec::whereIn('id', $codecIds)->get()->keyBy('id')
                 : collect();
+            $subjectToDelay = $user ? $vip->isSubjectToDownloadDelay($user) : false;
 
-            $item->tracks->each(function (AudioTrack $track) use ($user, $vip, $codecs) {
+            $item->tracks->each(function (AudioTrack $track) use ($user, $vip, $codecs, $subjectToDelay) {
+                $availableAt = $track->downloadAvailableAt();
+                $delayActive = $track->isDownloadDelayActive();
+                $track->setAttribute('download_available_at', $availableAt?->toIso8601String());
+                $track->setAttribute('is_download_delayed', $delayActive);
+
+                if (! $user) {
+                    return;
+                }
+
                 if ($track->probe_status !== 'done') {
                     $track->setAttribute('can_download', false);
+                    $track->setAttribute('download_block_reason', 'not_ready');
 
                     return;
                 }
                 if ($user->role === 'admin') {
                     $track->setAttribute('can_download', true);
+                    $track->setAttribute('download_block_reason', null);
 
                     return;
                 }
                 $codecRef = $track->audio_codec_id
                     ? $codecs->get($track->audio_codec_id)
                     : (string) $track->codec;
-                $track->setAttribute('can_download', $vip->canAccessCodec($user, $codecRef));
+                if (! $vip->canAccessCodec($user, $codecRef)) {
+                    $track->setAttribute('can_download', false);
+                    $track->setAttribute('download_block_reason', 'codec_not_allowed');
+
+                    return;
+                }
+                if ($delayActive && $subjectToDelay) {
+                    $track->setAttribute('can_download', false);
+                    $track->setAttribute('download_block_reason', 'download_delay');
+
+                    return;
+                }
+                $track->setAttribute('can_download', true);
+                $track->setAttribute('download_block_reason', null);
             });
         }
 
@@ -522,7 +548,7 @@ class MediaController extends Controller
         }
 
         $sourceSuffix = $audioSource && $audioSource !== '__other__'
-            ? '_' . \Illuminate\Support\Str::slug($audioSource, '_')
+            ? '_'.Str::slug($audioSource, '_')
             : '';
         $archiveName = sprintf('%s_S%02d%s_TR_Pack.zip', $media->slug, $season, $sourceSuffix !== '_' ? $sourceSuffix : '');
 

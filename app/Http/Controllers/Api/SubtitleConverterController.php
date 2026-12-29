@@ -240,7 +240,7 @@ class SubtitleConverterController extends Controller
         }
 
         if ($job->expires_at && $job->expires_at->isPast()) {
-            abort(410, 'Bu dönüştürülmüş altyazının 7 günlük indirme süresi dolmuştur.');
+            abort(410, 'Bu dönüştürülmüş altyazının 3 günlük indirme süresi dolmuştur.');
         }
 
         if ($job->status !== 'completed' || empty($job->output_path) || ! Storage::disk('local')->exists($job->output_path)) {
@@ -251,6 +251,46 @@ class SubtitleConverterController extends Controller
             Storage::disk('local')->path($job->output_path),
             $job->output_file,
         );
+    }
+
+    public function cancel(Request $request, string $uuidOrId): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user, 401, 'İşlem için giriş yapın.');
+
+        $job = Str::isUuid($uuidOrId)
+            ? SubtitleConversionJob::where('uuid', $uuidOrId)->firstOrFail()
+            : SubtitleConversionJob::findOrFail((int) $uuidOrId);
+
+        if ($job->user_id !== $user->id && $user->role !== 'admin') {
+            return response()->json(['message' => 'Bu dönüştürme işlemini iptal etme yetkiniz yok.'], 403);
+        }
+
+        if (! in_array($job->status, ['queued', 'processing'], true)) {
+            return response()->json(['message' => 'Yalnızca kuyruktaki veya işlenen dönüştürmeler iptal edilebilir.'], 422);
+        }
+
+        Cache::put("subtitle_conversion_cancel:{$job->id}", true, now()->addMinutes(30));
+
+        if (! empty($job->source_temp_path)) {
+            Storage::disk('local')->delete($job->source_temp_path);
+        }
+        if (! empty($job->output_path)) {
+            Storage::disk('local')->delete($job->output_path);
+        }
+
+        $job->update([
+            'status' => 'failed',
+            'stage' => 'İptal edildi',
+            'error_message' => 'Kullanıcı tarafından iptal edildi.',
+            'source_temp_path' => null,
+            'output_path' => null,
+        ]);
+
+        return response()->json([
+            'message' => 'Dönüştürme işlemi iptal edildi.',
+            'data' => $this->serializeJob($job->fresh()),
+        ]);
     }
 
     public function destroyFailed(Request $request, string $uuidOrId): JsonResponse

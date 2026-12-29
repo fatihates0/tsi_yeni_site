@@ -553,7 +553,7 @@ class AdminVipController extends Controller
             } else {
                 $allowedKeys = array_merge(
                     VipAccessService::LIMIT_KEYS,
-                    ['allowed_channels', 'queue_name', 'all_codecs_allowed', 'allowed_codec_ids']
+                    ['allowed_channels', 'queue_name', 'all_codecs_allowed', 'allowed_codec_ids', 'include_in_download_delay']
                 );
                 $cleaned = [];
                 foreach ($validated['vip_custom_limits'] as $k => $v) {
@@ -568,7 +568,7 @@ class AdminVipController extends Controller
                         $cleaned[$k] = is_array($v) ? array_values(array_filter(array_map('strval', $v))) : null;
                     } elseif ($k === 'allowed_codec_ids') {
                         $cleaned[$k] = is_array($v) ? array_values(array_map('intval', $v)) : null;
-                    } elseif ($k === 'all_codecs_allowed') {
+                    } elseif ($k === 'all_codecs_allowed' || $k === 'include_in_download_delay') {
                         $cleaned[$k] = (bool) $v;
                     } elseif ($k === 'queue_name' && in_array($v, ['convert', 'vip_convert'], true)) {
                         $cleaned[$k] = $v;
@@ -884,6 +884,7 @@ class AdminVipController extends Controller
             'is_lifetime' => ['boolean'],
             'billing_cycle_mode' => ['nullable', 'in:anniversary,calendar'],
             'allow_rollover' => ['boolean'],
+            'include_in_download_delay' => ['boolean'],
             'priority_level' => ['nullable', 'integer', 'min:0', 'max:100'],
             'queue_name' => ['nullable', 'in:convert,vip_convert'],
             'all_codecs_allowed' => ['boolean'],
@@ -957,6 +958,7 @@ class AdminVipController extends Controller
             $rules["{$prefix}.allowed_channels"] = ['nullable', 'array'];
             $rules["{$prefix}.queue_name"] = ['nullable', 'in:convert,vip_convert'];
             $rules["{$prefix}.allow_rollover"] = ['nullable', 'boolean'];
+            $rules["{$prefix}.include_in_download_delay"] = ['nullable', 'boolean'];
             $rules["{$prefix}.all_codecs_allowed"] = ['nullable', 'boolean'];
             $rules["{$prefix}.audio_codec_ids"] = ['nullable', 'array'];
             $rules["{$prefix}.audio_codec_ids.*"] = ['integer', 'exists:audio_codecs,id'];
@@ -1011,7 +1013,7 @@ class AdminVipController extends Controller
 
         $allowedKeys = array_merge(
             VipAccessService::LIMIT_KEYS,
-            ['allowed_channels', 'queue_name', 'allow_rollover', 'all_codecs_allowed', 'audio_codec_ids']
+            ['allowed_channels', 'queue_name', 'allow_rollover', 'include_in_download_delay', 'all_codecs_allowed', 'audio_codec_ids']
         );
 
         $normalized = [];
@@ -1032,7 +1034,7 @@ class AdminVipController extends Controller
                     $cleaned[$k] = is_array($v) ? array_values(array_filter(array_map('strval', $v))) : null;
                 } elseif ($k === 'audio_codec_ids') {
                     $cleaned[$k] = is_array($v) ? array_values(array_map('intval', $v)) : null;
-                } elseif ($k === 'all_codecs_allowed' || $k === 'allow_rollover') {
+                } elseif ($k === 'all_codecs_allowed' || $k === 'allow_rollover' || $k === 'include_in_download_delay') {
                     if ($v !== null) {
                         $cleaned[$k] = (bool) $v;
                     }

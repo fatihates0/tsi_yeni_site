@@ -43,6 +43,11 @@ class ConvertSubtitleJob implements ShouldQueue
         return "subtitle_conversion_worker:{$id}";
     }
 
+    public static function cancelKey(int $id): string
+    {
+        return "subtitle_conversion_cancel:{$id}";
+    }
+
     private function process(
         SubtitleTextProcessor $processor,
         SubtitleSupEngine $supEngine,
@@ -51,7 +56,9 @@ class ConvertSubtitleJob implements ShouldQueue
         $job = SubtitleConversionJob::with(['trackSubtitle.gatewayServer', 'trackSubtitle.audioTrack', 'user'])
             ->find($this->subtitleConversionJobId);
 
-        if (! $job || in_array($job->status, ['completed', 'failed'], true)) {
+        if (! $job || in_array($job->status, ['completed', 'failed'], true) || Cache::get(self::cancelKey($this->subtitleConversionJobId))) {
+            Cache::forget(self::cancelKey($this->subtitleConversionJobId));
+
             return;
         }
 
@@ -133,6 +140,15 @@ class ConvertSubtitleJob implements ShouldQueue
                     'title' => $job->source_title,
                 ]);
                 file_put_contents($finalLocalAbsolute, $outputContent);
+            }
+
+            if (Cache::get(self::cancelKey($job->id))) {
+                Cache::forget(self::cancelKey($job->id));
+                if (is_file($finalLocalAbsolute)) {
+                    @unlink($finalLocalAbsolute);
+                }
+
+                return;
             }
 
             if (! is_file($finalLocalAbsolute) || filesize($finalLocalAbsolute) === 0) {

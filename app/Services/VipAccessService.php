@@ -147,6 +147,7 @@ class VipAccessService
             $limits['queue_name'] = 'admin_convert';
             $limits['billing_cycle_mode'] = 'calendar';
             $limits['allow_rollover'] = false;
+            $limits['include_in_download_delay'] = false;
 
             return $limits;
         }
@@ -188,8 +189,23 @@ class VipAccessService
         $limits['queue_name'] = $overrides['queue_name'] ?? ($planConfig['queue_name'] ?? 'convert');
         $limits['billing_cycle_mode'] = $plan?->billing_cycle_mode ?: 'anniversary';
         $limits['allow_rollover'] = (bool) ($planConfig['allow_rollover'] ?? false);
+        $limits['include_in_download_delay'] = array_key_exists('include_in_download_delay', $overrides)
+            ? (bool) $overrides['include_in_download_delay']
+            : (bool) ($planConfig['include_in_download_delay'] ?? false);
 
         return $limits;
+    }
+
+    /**
+     * Determine whether the user is subject to audio track download delays.
+     */
+    public function isSubjectToDownloadDelay(User $user): bool
+    {
+        if ($user->role === 'admin') {
+            return false;
+        }
+
+        return (bool) ($this->effectiveLimits($user)['include_in_download_delay'] ?? false);
     }
 
     /**
@@ -601,6 +617,19 @@ class VipAccessService
             ], $ip);
 
             return "Mevcut VIP paketiniz {$track->codec} formatındaki ses dosyalarını indirme izni vermiyor.";
+        }
+
+        if ($track->isDownloadDelayActive() && $this->isSubjectToDownloadDelay($user)) {
+            $availableAt = $track->downloadAvailableAt();
+            $this->logDenied($user, $plan, 'download', 'download_delay_active', [
+                'track_id' => $track->id,
+                'delay_days' => (int) $track->download_delay_days,
+                'available_at' => $availableAt?->toIso8601String(),
+            ], $ip);
+
+            $formattedDate = $availableAt?->timezone(config('app.timezone', 'Europe/Istanbul'))->format('d.m.Y H:i') ?? '';
+
+            return "Bu ses dosyası için {$track->download_delay_days} günlük indirme geciktirmesi aktif. İndirme tarihi: {$formattedDate}.";
         }
 
         if (! $checkQuota) {
@@ -1671,6 +1700,7 @@ class VipAccessService
                 'priority_level' => (int) $plan->priority_level,
                 'billing_cycle_mode' => $plan->billing_cycle_mode,
                 'allow_rollover' => (bool) $plan->allow_rollover,
+                'include_in_download_delay' => (bool) $plan->include_in_download_delay,
             ] : null,
             'starts_at' => $user->vip_starts_at?->toIso8601String(),
             'expires_at' => $user->vip_expires_at?->toIso8601String(),

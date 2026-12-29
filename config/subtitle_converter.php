@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'retention_days' => (int) env('SUBTITLE_CONVERTER_RETENTION_DAYS', 7),
+    'retention_days' => (int) env('SUBTITLE_CONVERTER_RETENTION_DAYS', 3),
 
     'max_upload_kb' => (int) env('SUBTITLE_CONVERTER_MAX_UPLOAD_KB', 51200), // 50 MB (supports large 4K .sup)
 

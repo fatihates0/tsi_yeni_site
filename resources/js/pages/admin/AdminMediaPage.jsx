@@ -47,6 +47,8 @@ const EMPTY_TRACK_OPTIONS = {
     source_release: '',
     season_number: '',
     episode_number: '',
+    delay_enabled: false,
+    download_delay_days: 7,
 };
 
 const EMPTY_FORM = {
@@ -1044,6 +1046,8 @@ export default function AdminMediaPage() {
             season_number: t.season_number ?? '',
             episode_number: t.episode_number ?? '',
             episode_code: t.episode_code || '',
+            delay_enabled: Number(t.download_delay_days) > 0,
+            download_delay_days: Number(t.download_delay_days) > 0 ? Number(t.download_delay_days) : 7,
         });
     };
 
@@ -1150,6 +1154,9 @@ export default function AdminMediaPage() {
                 audio_edition_ids: trackEditForm.audio_edition_ids || [],
                 season_number: trackEditForm.season_number === '' ? null : Number(trackEditForm.season_number),
                 episode_number: trackEditForm.episode_number === '' ? null : Number(trackEditForm.episode_number),
+                download_delay_days: trackEditForm.delay_enabled && Number(trackEditForm.download_delay_days) > 0
+                    ? Number(trackEditForm.download_delay_days)
+                    : null,
             };
             const res = await api.put(`/admin/tracks/${editingTrackId}`, payload);
             const updated = res.data;
@@ -2542,6 +2549,34 @@ export default function AdminMediaPage() {
                                                             </label>
                                                         </div>
                                                     )}
+                                                    <div className="bg-[#0e1518]/70 border border-[#2a343c]/80 rounded-[10px] p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                                        <label className="flex items-center gap-2 cursor-pointer">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={!!trackEditForm.delay_enabled}
+                                                                onChange={(e) => setTrackEditForm({
+                                                                    ...trackEditForm,
+                                                                    delay_enabled: e.target.checked,
+                                                                    download_delay_days: Number(trackEditForm.download_delay_days) > 0 ? trackEditForm.download_delay_days : 7,
+                                                                })}
+                                                                className="accent-[#f5c518] size-3.5"
+                                                            />
+                                                            <span className="text-[11px] font-medium text-[#f9f8ff]">İndirme Geciktirmesi</span>
+                                                        </label>
+                                                        {trackEditForm.delay_enabled && (
+                                                            <div className="flex items-center gap-1.5">
+                                                                <input
+                                                                    type="number"
+                                                                    min="1"
+                                                                    max="3650"
+                                                                    value={trackEditForm.download_delay_days}
+                                                                    onChange={(e) => setTrackEditForm({ ...trackEditForm, download_delay_days: e.target.value })}
+                                                                    className="w-20 bg-[#0e1518] border border-[#2a343c] rounded-[8px] px-2 py-1 text-[11px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                                                />
+                                                                <span className="text-[11px] text-[#959ca3]">gün</span>
+                                                            </div>
+                                                        )}
+                                                    </div>
                                                     <div className="flex items-center justify-end gap-2 pt-1">
                                                         <button
                                                             type="button"
@@ -2953,6 +2988,37 @@ export default function AdminMediaPage() {
                                                     ))}
                                                 </div>
                                             )}
+
+                                            <div className="bg-[#0e1518] border border-[#2a343c] rounded-[10px] px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                                <label className="flex items-center gap-2 cursor-pointer">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={!!trackOptions.delay_enabled}
+                                                        disabled={uploadingTracks}
+                                                        onChange={(e) => setTrackOptions((prev) => ({
+                                                            ...prev,
+                                                            delay_enabled: e.target.checked,
+                                                            download_delay_days: Number(prev.download_delay_days) > 0 ? prev.download_delay_days : 7,
+                                                        }))}
+                                                        className="accent-[#f5c518] size-3.5"
+                                                    />
+                                                    <span className="text-[#d1d5db] font-medium">İndirme Geciktirmesi</span>
+                                                </label>
+                                                {trackOptions.delay_enabled && (
+                                                    <div className="flex items-center gap-1.5">
+                                                        <input
+                                                            type="number"
+                                                            min="1"
+                                                            max="3650"
+                                                            value={trackOptions.download_delay_days}
+                                                            disabled={uploadingTracks}
+                                                            onChange={(e) => setTrackOptions((prev) => ({ ...prev, download_delay_days: e.target.value }))}
+                                                            className="w-16 rounded-[8px] border border-[#2a343c] bg-[#141d22] px-2 py-1 text-[#f9f8ff]"
+                                                        />
+                                                        <span className="text-[#959ca3]">gün</span>
+                                                    </div>
+                                                )}
+                                            </div>
 
                                             <label
                                                 onDragEnter={(e) => {

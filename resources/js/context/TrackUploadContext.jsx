@@ -123,6 +123,9 @@ export function TrackUploadProvider({ children }) {
                     if (options.source_release?.trim()) completePayload.source_release = options.source_release.trim();
                     if (options.season_number) completePayload.season_number = Number(options.season_number);
                     if (options.episode_number) completePayload.episode_number = Number(options.episode_number);
+                    if (options.delay_enabled && Number(options.download_delay_days) > 0) {
+                        completePayload.download_delay_days = Number(options.download_delay_days);
+                    }
 
                     const completeRes = await api.post(`/admin/media/${media.id}/tracks/complete`, completePayload);
                     const stem = normalizeReleaseStem(file.name);
@@ -201,6 +204,9 @@ export function TrackUploadProvider({ children }) {
                     if (options.source_release?.trim()) finishPayload.source_release = options.source_release.trim();
                     if (options.season_number) finishPayload.season_number = Number(options.season_number);
                     if (options.episode_number) finishPayload.episode_number = Number(options.episode_number);
+                    if (options.delay_enabled && Number(options.download_delay_days) > 0) {
+                        finishPayload.download_delay_days = Number(options.download_delay_days);
+                    }
 
                     const finishRes = await api.post(`/admin/media/${media.id}/tracks/chunk/finish`, finishPayload);
                     const stem = normalizeReleaseStem(file.name);

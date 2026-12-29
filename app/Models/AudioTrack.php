@@ -7,6 +7,7 @@ use App\Services\AudioFileNamer;
 use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
 use App\Services\SubtitleStorageService;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -29,6 +30,7 @@ class AudioTrack extends Model
         'imdb_rating' => 'float',
         'download_count' => 'integer',
         'audio_edition_ids' => 'array',
+        'download_delay_days' => 'integer',
     ];
 
     protected static function booted(): void
@@ -176,6 +178,33 @@ class AudioTrack extends Model
     public function subtitles(): HasMany
     {
         return $this->hasMany(TrackSubtitle::class)->orderBy('is_forced')->orderBy('id');
+    }
+
+    public function downloadAvailableAt(): ?Carbon
+    {
+        $days = (int) ($this->download_delay_days ?? 0);
+        if ($days <= 0 || ! $this->created_at) {
+            return null;
+        }
+
+        return $this->created_at->copy()->addDays($days);
+    }
+
+    public function isDownloadDelayActive(): bool
+    {
+        $availableAt = $this->downloadAvailableAt();
+
+        return $availableAt !== null && $availableAt->isFuture();
+    }
+
+    public function downloadDelayRemainingSeconds(): int
+    {
+        $availableAt = $this->downloadAvailableAt();
+        if ($availableAt === null || ! $availableAt->isFuture()) {
+            return 0;
+        }
+
+        return (int) now()->diffInSeconds($availableAt, false);
     }
 
     public function qualityScore(): int

@@ -11,7 +11,7 @@ class CleanExpiredSubtitleConversionsCommand extends Command
 {
     protected $signature = 'subtitle-converter:clean-expired';
 
-    protected $description = 'Delete converted subtitle files older than retention period from local storage and database';
+    protected $description = 'Delete converted subtitle files older than 3 days (retention period) from local storage and database';
 
     public function handle(): int
     {
