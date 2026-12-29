@@ -463,7 +463,7 @@ export default function MediaDetailPage() {
 
     const genresText = Array.isArray(media.genres) ? media.genres.slice(0, 3).join(', ') : 'Aksiyon';
     const leadVoiceCast = castList.slice(0, 2).map((c) => c.name).filter(Boolean).join(', ');
-    const reportableTracks = (media.audio_tracks || []).filter((t) => !t.probe_status || t.probe_status === 'done');
+    const reportableTracks = tracks.filter((t) => !t.probe_status || t.probe_status === 'done');
 
     const openReportModal = () => {
         if (!user) {
@@ -480,13 +480,18 @@ export default function MediaDetailPage() {
 
     const handleSubmitReport = async (e) => {
         e.preventDefault();
+        const trimmedTitle = reportTitle.trim();
+        if (trimmedTitle.length > 0 && trimmedTitle.length < 3) {
+            notify('Başlık en az 3 karakter olmalıdır (veya boş bırakabilirsiniz).', 'error');
+            return;
+        }
         const trimmedDesc = reportDescription.trim();
         if (trimmedDesc.length < 5) {
             notify('Lütfen en az 5 karakterlik bir açıklama yazın.', 'error');
             return;
         }
         const computedTitle =
-            reportTitle.trim() ||
+            trimmedTitle ||
             (reportTrackId ? `${media.title} — Ses Sorunu` : `${media.title} — İçerik Sorunu`);
 
         setReportSubmitting(true);
@@ -522,6 +527,15 @@ export default function MediaDetailPage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af5] via-[#0d141ae6] to-[#0d141ab3]" />
 
+                <button
+                    type="button"
+                    onClick={openReportModal}
+                    className="absolute top-4 right-4 sm:top-[24px] sm:right-[28px] z-20 inline-flex items-center gap-1.5 px-3 py-2 sm:px-[14px] sm:py-[9px] rounded-[12px] font-medium text-[12px] sm:text-[13px] bg-[#0e1518]/75 hover:bg-[#ef4444]/20 backdrop-blur-sm text-[#d1d5db] hover:text-[#fca5a5] border border-[#ffffff1f] hover:border-[#ef4444]/40 cursor-pointer transition-colors"
+                >
+                    <Flag className="size-3.5" />
+                    <span>Sorun Bildir</span>
+                </button>
+
                 {/* Hero Poster */}
                 <button
                     type="button"
@@ -539,7 +553,7 @@ export default function MediaDetailPage() {
 
                 {/* Hero Info */}
                 <div className="relative z-10 flex flex-col gap-[10px] items-start flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-3 md:pr-36">
                         <p className="font-medium text-[#f5c518] text-[13px]">
                             {isSeries
                                 ? `${media.release_year}  •  ${seasons.length} sezon   •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
@@ -590,42 +604,32 @@ export default function MediaDetailPage() {
                             )}
                         </div>
                     )}
-                    <div className="flex flex-wrap gap-[12px] items-center justify-between w-full pt-1">
-                        <div className="flex flex-wrap gap-[12px] items-center">
-                            <button
-                                onClick={() => setTrailerOpen(true)}
-                                className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
-                            >
-                                Fragmanı İzle
-                            </button>
-                            <button
-                                onClick={handleToggleFav}
-                                className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
-                                    ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
-                                    : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
-                                    }`}
-                            >
-                                {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handleOpenListPicker}
-                                className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${userListCount > 0
-                                    ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
-                                    : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
-                                    }`}
-                            >
-                                <ListPlus className="size-4" />
-                                <span>{userListCount > 0 ? `Listelerde (${userListCount})` : 'Listeye Ekle'}</span>
-                            </button>
-                        </div>
+                    <div className="flex flex-wrap gap-[12px] items-center pt-1">
+                        <button
+                            onClick={() => setTrailerOpen(true)}
+                            className="bg-[#ffffff29] hover:bg-[#ffffff3d] px-[16px] py-[11px] rounded-[14px] font-medium text-[#f9f8ff] text-[13px] cursor-pointer transition-colors"
+                        >
+                            Fragmanı İzle
+                        </button>
+                        <button
+                            onClick={handleToggleFav}
+                            className={`px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${media.is_favorited
+                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                }`}
+                        >
+                            {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
+                        </button>
                         <button
                             type="button"
-                            onClick={openReportModal}
-                            className="ml-auto inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] bg-[#ffffff1a] hover:bg-[#ef4444]/20 text-[#d1d5db] hover:text-[#fca5a5] border border-[#ffffff1f] hover:border-[#ef4444]/40 cursor-pointer transition-colors"
+                            onClick={handleOpenListPicker}
+                            className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors ${userListCount > 0
+                                ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                }`}
                         >
-                            <Flag className="size-3.5" />
-                            <span>Sorun Bildir</span>
+                            <ListPlus className="size-4" />
+                            <span>{userListCount > 0 ? `Listelerde (${userListCount})` : 'Listeye Ekle'}</span>
                         </button>
                     </div>
                 </div>

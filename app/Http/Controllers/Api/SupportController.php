@@ -191,7 +191,7 @@ class SupportController extends Controller
             'uuid' => (string) Str::uuid(),
             'request_no' => SupportRequest::generateRequestNo(),
             'user_id' => $user->id,
-            'type' => $track ? 'sync_issue' : ($mediaItem ? 'media_issue' : 'guide_question'),
+            'type' => ($track || $mediaItem) ? 'sync_issue' : 'guide_question',
             'audio_track_id' => $track?->id,
             'audio_track_context' => $track
                 ? [...$this->describeTrack($track), 'issue' => $validated['audio_issue']]
