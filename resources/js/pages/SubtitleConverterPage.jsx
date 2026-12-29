@@ -5,7 +5,6 @@ import {
     ArrowRight,
     Clock,
     Download,
-    FileUp,
     Loader2,
     SlidersHorizontal,
     Subtitles,
@@ -46,7 +45,6 @@ export default function SubtitleConverterPage() {
     const [loadingSource, setLoadingSource] = useState(Boolean(uuid));
     const [sourceError, setSourceError] = useState(null);
 
-    const [uploadedFile, setUploadedFile] = useState(null);
     const [meta, setMeta] = useState(null);
 
     const [targetFormat, setTargetFormat] = useState('srt');
@@ -147,12 +145,6 @@ export default function SubtitleConverterPage() {
     };
 
     const sourceFormat = useMemo(() => {
-        if (uploadedFile) {
-            const ext = uploadedFile.name.split('.').pop()?.toLowerCase() || '';
-            if (ext === 'ssa') return 'ass';
-            if (ext === 'dfxp' || ext === 'xml') return 'ttml';
-            return ext;
-        }
         if (sessionSubtitle) {
             const ext = (sessionSubtitle.extension || sessionSubtitle.file_name?.split('.').pop() || 'srt').toLowerCase();
             if (ext === 'ssa') return 'ass';
@@ -160,57 +152,30 @@ export default function SubtitleConverterPage() {
             return ext;
         }
         return '';
-    }, [uploadedFile, sessionSubtitle]);
+    }, [sessionSubtitle]);
 
     const capabilities = meta?.capabilities;
     const supEncodeMissing = targetFormat === 'sup' && capabilities && !capabilities.sup_encode;
     const supDecodeMissing = sourceFormat === 'sup' && capabilities && !capabilities.sup_decode;
 
-    const handleFileSelect = (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setUploadedFile(file);
-        setSessionSubtitle(null);
-        let ext = file.name.split('.').pop()?.toLowerCase() || '';
-        if (ext === 'ssa') ext = 'ass';
-        if (ext === 'dfxp' || ext === 'xml') ext = 'ttml';
-        if (['srt', 'vtt', 'ass', 'ttml', 'sup'].includes(ext)) {
-            setTargetFormat(ext);
-        }
-    };
-
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!uploadedFile && !sessionSubtitle && !uuid) {
-            notify('Lütfen bir altyazı dosyası yükleyin veya sistemden altyazı seçin.', 'error');
+        if (!sessionSubtitle && !uuid) {
+            notify('Lütfen sistemdeki bir film veya dizi sayfasından altyazı seçin.', 'error');
             return;
         }
 
         setSubmitting(true);
         try {
-            let res;
-            if (uploadedFile) {
-                const fd = new FormData();
-                fd.append('file', uploadedFile);
-                fd.append('target_format', targetFormat);
-                fd.append('source_fps', sourceFps);
-                fd.append('target_fps', targetFps);
-                fd.append('delay_ms', String(Number(delayMs) || 0));
-                fd.append('sup_resolution', supResolution);
-                fd.append('ocr_language', 'tur');
-                res = await api.post('/subtitle-converter', fd);
-            } else {
-                res = await api.post('/subtitle-converter', {
-                    session_uuid: uuid || undefined,
-                    track_subtitle_id: sessionSubtitle?.id || undefined,
-                    target_format: targetFormat,
-                    source_fps: sourceFps,
-                    target_fps: targetFps,
-                    delay_ms: Number(delayMs) || 0,
-                    sup_resolution: supResolution,
-                    ocr_language: 'tur',
-                });
-            }
+            const res = await api.post('/subtitle-converter', {
+                session_uuid: uuid || undefined,
+                track_subtitle_id: sessionSubtitle?.id || undefined,
+                target_format: targetFormat,
+                source_fps: sourceFps,
+                target_fps: targetFps,
+                delay_ms: Number(delayMs) || 0,
+                sup_resolution: supResolution,
+            });
 
             if (res?.data) {
                 setJobs((prev) => [res.data, ...prev.filter((j) => j.id !== res.data.id)]);
@@ -260,17 +225,6 @@ export default function SubtitleConverterPage() {
                     <div>
                         <div className="flex items-center justify-between mb-2.5">
                             <span className="text-[13px] font-semibold text-[#f9f8ff]">1. Kaynak Altyazı</span>
-                            {(sessionSubtitle || uploadedFile) && (
-                                <label className="text-[12px] text-[#38bdf8] hover:underline cursor-pointer">
-                                    Farklı dosya yükle
-                                    <input
-                                        type="file"
-                                        accept=".srt,.vtt,.ass,.ssa,.ttml,.dfxp,.sup"
-                                        onChange={handleFileSelect}
-                                        className="hidden"
-                                    />
-                                </label>
-                            )}
                         </div>
 
                         {loadingSource ? (
@@ -282,7 +236,7 @@ export default function SubtitleConverterPage() {
                             <div className="bg-red-500/10 border border-red-500/30 rounded-[14px] p-4 text-[13px] text-red-300">
                                 {sourceError}
                             </div>
-                        ) : sessionSubtitle && !uploadedFile ? (
+                        ) : sessionSubtitle ? (
                             <div className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-3.5 flex items-center gap-3.5">
                                 {sessionSubtitle.audio_track?.media_item?.poster_url && (
                                     <img
@@ -307,21 +261,21 @@ export default function SubtitleConverterPage() {
                                 </div>
                             </div>
                         ) : (
-                            <label className="flex flex-col items-center justify-center gap-2 bg-[#1f2830] hover:bg-[#232d36] border border-dashed border-[#38bdf8]/40 rounded-[14px] p-6 cursor-pointer transition-colors text-center">
-                                <FileUp className="size-6 text-[#38bdf8]" />
+                            <div className="bg-[#1f2830] border border-[#2a343c] rounded-[14px] p-5 text-center flex flex-col items-center gap-2">
+                                <Subtitles className="size-6 text-[#38bdf8]" />
                                 <div className="text-[13px] font-medium text-[#f9f8ff]">
-                                    {uploadedFile ? uploadedFile.name : 'Altyazı dosyası seçin veya sürükleyin'}
+                                    Dönüştürmek için sistemden bir altyazı seçin
                                 </div>
-                                <div className="text-[11.5px] text-[#959ca3]">
-                                    Desteklenenler: .srt, .vtt, .ass, .ttml, .sup (Maks. 50 MB)
+                                <div className="text-[12px] text-[#959ca3]">
+                                    Herhangi bir film veya dizi detay sayfasında altyazının yanındaki <span className="text-[#f5c518] font-semibold">Dönüştür</span> butonuna tıklayın.
                                 </div>
-                                <input
-                                    type="file"
-                                    accept=".srt,.vtt,.ass,.ssa,.ttml,.dfxp,.sup"
-                                    onChange={handleFileSelect}
-                                    className="hidden"
-                                />
-                            </label>
+                                <Link
+                                    to="/catalog"
+                                    className="mt-1 text-[12px] font-semibold text-[#38bdf8] hover:underline"
+                                >
+                                    Kataloğa Git →
+                                </Link>
+                            </div>
                         )}
                     </div>
 
@@ -457,7 +411,7 @@ export default function SubtitleConverterPage() {
 
                     <button
                         type="submit"
-                        disabled={submitting || (!uploadedFile && !sessionSubtitle)}
+                        disabled={submitting || !sessionSubtitle}
                         className="w-full bg-[#38bdf8] hover:bg-[#7dd3fc] disabled:opacity-50 disabled:cursor-not-allowed text-[#0e1518] font-bold text-[14px] py-3 rounded-[12px] transition-colors flex items-center justify-center gap-2"
                     >
                         {submitting ? (

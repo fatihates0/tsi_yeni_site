@@ -20,17 +20,61 @@ class SubtitleConverterTest extends TestCase
 
     private string $sampleSrt = "1\n00:00:10,000 --> 00:00:12,000\nMerhaba <i>dünya</i>!\n\n2\n00:01:00,000 --> 00:01:03,000\nİkinci satır\n";
 
-    public function test_user_can_convert_uploaded_srt_to_vtt_ass_and_ttml_with_fps_and_delay(): void
+    private function createSystemSubtitle(string $fileName, string $extension, string $content): TrackSubtitle
+    {
+        $media = MediaItem::create([
+            'slug' => 'media-'.Str::random(8),
+            'type' => 'movie',
+            'title' => 'Test Movie',
+            'release_year' => 2024,
+            'status' => 'published',
+        ]);
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => '5.1 EAC3',
+            'codec' => 'EAC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'fps' => '23.976 FPS',
+            'file_name' => 'Test.Movie.eac3',
+            'file_path' => "files/media-{$media->id}/Test.Movie.eac3",
+            'probe_status' => 'done',
+        ]);
+
+        $subPath = "files/media-{$media->id}/subtitles/{$fileName}";
+        Storage::disk('local')->put($subPath, $content);
+
+        return TrackSubtitle::create([
+            'audio_track_id' => $track->id,
+            'file_name' => $fileName,
+            'original_file_name' => $fileName,
+            'file_path' => $subPath,
+            'extension' => $extension,
+            'is_forced' => false,
+        ]);
+    }
+
+    public function test_external_file_upload_is_rejected_and_system_subtitles_convert_to_vtt_ass_and_ttml(): void
     {
         Storage::fake('local');
         $user = User::factory()->create(['role' => 'admin']);
         $this->actingAs($user);
 
-        // 24 -> 25 fps scales 10000ms to 9600ms, + 500ms delay = 10100ms (00:00:10.100)
-        $file = UploadedFile::fake()->createWithContent('movie.srt', $this->sampleSrt);
+        // External file upload without system subtitle must be rejected
+        $this->postJson('/api/subtitle-converter', [
+            'file' => UploadedFile::fake()->createWithContent('external.srt', $this->sampleSrt),
+            'target_format' => 'vtt',
+            'source_fps' => '24',
+            'target_fps' => '25',
+            'delay_ms' => 500,
+        ])->assertUnprocessable();
 
-        $res = $this->post('/api/subtitle-converter', [
-            'file' => $file,
+        $subtitle = $this->createSystemSubtitle('movie.srt', 'srt', $this->sampleSrt);
+
+        // 24 -> 25 fps scales 10000ms to 9600ms, + 500ms delay = 10100ms (00:00:10.100)
+        $res = $this->postJson('/api/subtitle-converter', [
+            'track_subtitle_id' => $subtitle->id,
             'target_format' => 'vtt',
             'source_fps' => '24',
             'target_fps' => '25',
@@ -53,9 +97,8 @@ class SubtitleConverterTest extends TestCase
             ->assertDownload('movie.25fps.+500ms.vtt');
 
         // Also test ASS and TTML output
-        $assFile = UploadedFile::fake()->createWithContent('movie.srt', $this->sampleSrt);
-        $assRes = $this->post('/api/subtitle-converter', [
-            'file' => $assFile,
+        $assRes = $this->postJson('/api/subtitle-converter', [
+            'track_subtitle_id' => $subtitle->id,
             'target_format' => 'ass',
             'source_fps' => '23.976',
             'target_fps' => '23.976',
@@ -69,9 +112,8 @@ class SubtitleConverterTest extends TestCase
         $this->assertStringContainsString('PlayResY: 2160', $assContent);
         $this->assertStringContainsString('Dialogue: 0,0:00:10.00,0:00:12.00,Default,,0,0,0,,Merhaba {\i1}dünya{\i0}!', $assContent);
 
-        $ttmlFile = UploadedFile::fake()->createWithContent('movie.srt', $this->sampleSrt);
-        $ttmlRes = $this->post('/api/subtitle-converter', [
-            'file' => $ttmlFile,
+        $ttmlRes = $this->postJson('/api/subtitle-converter', [
+            'track_subtitle_id' => $subtitle->id,
             'target_format' => 'ttml',
             'source_fps' => '23.976',
             'target_fps' => '23.976',
@@ -89,37 +131,7 @@ class SubtitleConverterTest extends TestCase
         $user = User::factory()->create(['role' => 'admin']);
         $this->actingAs($user);
 
-        $media = MediaItem::create([
-            'slug' => 'inception-2010',
-            'type' => 'movie',
-            'title' => 'Inception',
-            'release_year' => 2010,
-            'status' => 'published',
-        ]);
-
-        $track = AudioTrack::create([
-            'media_item_id' => $media->id,
-            'title' => '5.1 EAC3',
-            'codec' => 'EAC3',
-            'channels' => '5.1',
-            'bitrate' => '640 kbps',
-            'fps' => '23.976 FPS',
-            'file_name' => 'Inception.2010.eac3',
-            'file_path' => 'files/media-1/Inception.2010.eac3',
-            'probe_status' => 'done',
-        ]);
-
-        $subPath = 'files/media-1/subtitles/Inception.2010.srt';
-        Storage::disk('local')->put($subPath, $this->sampleSrt);
-
-        $subtitle = TrackSubtitle::create([
-            'audio_track_id' => $track->id,
-            'file_name' => 'Inception.2010.srt',
-            'original_file_name' => 'Inception.2010.srt',
-            'file_path' => $subPath,
-            'extension' => 'srt',
-            'is_forced' => false,
-        ]);
+        $subtitle = $this->createSystemSubtitle('Inception.2010.srt', 'srt', $this->sampleSrt);
 
         $sessionRes = $this->postJson('/api/subtitle-converter/session', [
             'track_subtitle_id' => $subtitle->id,
@@ -166,10 +178,10 @@ class SubtitleConverterTest extends TestCase
             return Process::result(output: 'OK');
         });
 
-        $file = UploadedFile::fake()->createWithContent('film.srt', $this->sampleSrt);
+        $subtitle = $this->createSystemSubtitle('film.srt', 'srt', $this->sampleSrt);
 
-        $res = $this->post('/api/subtitle-converter', [
-            'file' => $file,
+        $res = $this->postJson('/api/subtitle-converter', [
+            'track_subtitle_id' => $subtitle->id,
             'target_format' => 'sup',
             'source_fps' => '23.976',
             'target_fps' => '25',
@@ -217,15 +229,14 @@ class SubtitleConverterTest extends TestCase
             return Process::result(output: 'OK');
         });
 
-        $supFile = UploadedFile::fake()->createWithContent('bluray.sup', "PG\x00\x00FAKE_SUP");
+        $subtitle = $this->createSystemSubtitle('bluray.sup', 'sup', "PG\x00\x00FAKE_SUP");
 
-        $res = $this->post('/api/subtitle-converter', [
-            'file' => $supFile,
+        $res = $this->postJson('/api/subtitle-converter', [
+            'track_subtitle_id' => $subtitle->id,
             'target_format' => 'srt',
             'source_fps' => '23.976',
             'target_fps' => '23.976',
             'delay_ms' => 250,
-            'ocr_language' => 'tur',
         ])->assertCreated();
 
         $job = SubtitleConversionJob::findOrFail($res->json('data.id'));

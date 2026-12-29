@@ -103,75 +103,50 @@ class SubtitleConverterController extends Controller
         $user = $request->user();
         abort_unless($user, 401, 'Altyazı dönüştürmek için giriş yapın.');
 
-        $maxKb = (int) config('subtitle_converter.max_upload_kb', 51200);
         $supportedFormats = implode(',', array_keys(config('subtitle_converter.formats', [])));
 
         $validated = $request->validate([
-            'session_uuid' => ['nullable', 'string', 'uuid'],
-            'track_subtitle_id' => ['nullable', 'integer', 'exists:track_subtitles,id'],
-            'file' => ['nullable', 'file', "max:{$maxKb}"],
+            'session_uuid' => ['nullable', 'string', 'uuid', 'required_without:track_subtitle_id'],
+            'track_subtitle_id' => ['nullable', 'integer', 'exists:track_subtitles,id', 'required_without:session_uuid'],
             'target_format' => ['required', 'string', "in:{$supportedFormats}"],
             'source_fps' => ['required', 'string', 'max:20'],
             'target_fps' => ['required', 'string', 'max:20'],
             'delay_ms' => ['required', 'integer', 'min:-300000', 'max:300000'],
             'sup_resolution' => ['nullable', 'string', 'in:1920x1080,3840x2160,1280x720'],
-            'ocr_language' => ['nullable', 'string', 'in:'.implode(',', array_keys(config('subtitle_converter.ocr_languages', [])))],
         ]);
 
-        $subtitle = null;
-        $sourceTempPath = null;
-        $sourceFile = '';
-        $sourceTitle = '';
-        $sourceFormat = '';
-
-        if ($request->hasFile('file')) {
-            $uploaded = $request->file('file');
-            $originalName = $uploaded->getClientOriginalName() ?: 'altyazi.srt';
-            $sourceFormat = $this->normalizeFormat((string) pathinfo($originalName, PATHINFO_EXTENSION));
-            if (! array_key_exists($sourceFormat, config('subtitle_converter.formats', []))) {
-                return response()->json([
-                    'message' => 'Desteklenmeyen kaynak altyazı formatı. Desteklenenler: SRT, VTT, ASS, TTML, SUP.',
-                ], 422);
+        $subtitleId = $validated['track_subtitle_id'] ?? null;
+        if (! $subtitleId && ! empty($validated['session_uuid'])) {
+            $session = $this->getAuthorizedSession($validated['session_uuid'], $request);
+            if ($session instanceof JsonResponse) {
+                return $session;
             }
-
-            $tempUuid = (string) Str::uuid();
-            $sourceTempPath = $uploaded->storeAs('tmp/subtitle-uploads', "{$tempUuid}.{$sourceFormat}", 'local');
-            $sourceFile = $originalName;
-            $sourceTitle = pathinfo($originalName, PATHINFO_FILENAME) ?: 'Yüklenen Altyazı';
-        } else {
-            $subtitleId = $validated['track_subtitle_id'] ?? null;
-            if (! $subtitleId && ! empty($validated['session_uuid'])) {
-                $session = $this->getAuthorizedSession($validated['session_uuid'], $request);
-                if ($session instanceof JsonResponse) {
-                    return $session;
-                }
-                $subtitleId = $session['track_subtitle_id'];
-            }
-
-            if (! $subtitleId) {
-                return response()->json([
-                    'message' => 'Dönüştürme için bir sistem altyazısı seçin veya dosya yükleyin.',
-                ], 422);
-            }
-
-            $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'gatewayServer'])
-                ->whereNotNull('audio_track_id')
-                ->findOrFail($subtitleId);
-
-            $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false);
-            abort_unless($subtitle->file_path, 404, 'Kaynak altyazı dosyası bulunamadı.');
-
-            $sourceFormat = $this->normalizeFormat((string) ($subtitle->extension ?: pathinfo((string) $subtitle->file_name, PATHINFO_EXTENSION)));
-            if (! array_key_exists($sourceFormat, config('subtitle_converter.formats', []))) {
-                return response()->json([
-                    'message' => "Bu altyazı formatı ({$sourceFormat}) dönüştürülemiyor.",
-                ], 422);
-            }
-
-            $sourceFile = $subtitle->file_name ?: basename((string) $subtitle->file_path);
-            $mediaTitle = $subtitle->audioTrack?->mediaItem?->title;
-            $sourceTitle = trim(($mediaTitle ? $mediaTitle.' — ' : '').$sourceFile);
+            $subtitleId = $session['track_subtitle_id'];
         }
+
+        if (! $subtitleId) {
+            return response()->json([
+                'message' => 'Yalnızca sistemdeki altyazılar dönüştürülebilir.',
+            ], 422);
+        }
+
+        $subtitle = TrackSubtitle::with(['audioTrack.mediaItem', 'gatewayServer'])
+            ->whereNotNull('audio_track_id')
+            ->findOrFail($subtitleId);
+
+        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false);
+        abort_unless($subtitle->file_path, 404, 'Kaynak altyazı dosyası bulunamadı.');
+
+        $sourceFormat = $this->normalizeFormat((string) ($subtitle->extension ?: pathinfo((string) $subtitle->file_name, PATHINFO_EXTENSION)));
+        if (! array_key_exists($sourceFormat, config('subtitle_converter.formats', []))) {
+            return response()->json([
+                'message' => "Bu altyazı formatı ({$sourceFormat}) dönüştürülemiyor.",
+            ], 422);
+        }
+
+        $sourceFile = $subtitle->file_name ?: basename((string) $subtitle->file_path);
+        $mediaTitle = $subtitle->audioTrack?->mediaItem?->title;
+        $sourceTitle = trim(($mediaTitle ? $mediaTitle.' — ' : '').$sourceFile);
 
         $targetFormat = strtolower($validated['target_format']);
         $outputFile = $this->buildOutputFileName(
@@ -188,8 +163,8 @@ class SubtitleConverterController extends Controller
         $job = SubtitleConversionJob::create([
             'uuid' => $jobUuid,
             'user_id' => $user->id,
-            'track_subtitle_id' => $subtitle?->id,
-            'audio_track_id' => $subtitle?->audio_track_id,
+            'track_subtitle_id' => $subtitle->id,
+            'audio_track_id' => $subtitle->audio_track_id,
             'source_title' => $sourceTitle,
             'source_file' => $sourceFile,
             'source_format' => $sourceFormat,
@@ -203,7 +178,6 @@ class SubtitleConverterController extends Controller
             'status' => 'queued',
             'queue_name' => $queueName,
             'stage' => 'Kuyrukta bekleniyor...',
-            'source_temp_path' => $sourceTempPath,
             'output_file' => $outputFile,
         ]);
 
