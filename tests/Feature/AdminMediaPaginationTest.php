@@ -217,4 +217,38 @@ class AdminMediaPaginationTest extends TestCase
             ->assertJsonPath('data.0.id', $unanalyzedMedia->id)
             ->assertJsonPath('data.0.unanalyzed_tracks_count', 1);
     }
+
+    public function test_admin_media_and_tracks_record_and_return_uploader_info(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'name' => 'Fatih Admin']);
+        $this->actingAs($admin);
+
+        $media = MediaItem::create([
+            'slug' => 'uploader-test-movie',
+            'type' => 'movie',
+            'title' => 'Uploader Test Movie',
+            'status' => 'published',
+        ]);
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => '5.1 AC3',
+            'channels' => '5.1',
+            'bitrate' => '640 kbps',
+            'file_name' => 'uploader.ac3',
+            'probe_status' => 'done',
+        ]);
+
+        $this->assertSame($admin->id, $media->created_by);
+        $this->assertSame($admin->id, $track->uploaded_by);
+
+        $this->getJson('/api/admin/media?include_tracks=1')
+            ->assertOk()
+            ->assertJsonPath('data.0.creator.name', 'Fatih Admin')
+            ->assertJsonPath('data.0.tracks.0.uploader.name', 'Fatih Admin');
+
+        $this->getJson("/api/admin/media/{$media->id}")
+            ->assertOk()
+            ->assertJsonPath('data.creator.name', 'Fatih Admin')
+            ->assertJsonPath('data.tracks.0.uploader.name', 'Fatih Admin');
+    }
 }

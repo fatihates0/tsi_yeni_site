@@ -22,6 +22,19 @@ const DEFAULT_ALLOWED_AUDIO_EXTENSIONS = [
     'wav', 'ogg', 'opus', 'mlp',
 ];
 
+function formatDateTime(value) {
+    if (!value) return null;
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return null;
+    return d.toLocaleString('tr-TR', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+}
+
 const DEFAULT_ALLOWED_SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'vtt'];
 
 const SOURCE_RELEASE_OPTIONS = [
@@ -156,6 +169,11 @@ const MediaTableRow = React.memo(
                         <div>
                             <p className="font-semibold text-[#f9f8ff]">{item.title}</p>
                             <p className="text-[11px] text-[#959ca3]">{item.release_year} • IMDB {item.imdb_rating}</p>
+                            {(item.created_at || item.creator?.name) && (
+                                <p className="text-[10.5px] text-[#959ca3]/90">
+                                    Eklendi: {[formatDateTime(item.created_at), item.creator?.name].filter(Boolean).join(' • ')}
+                                </p>
+                            )}
                             {(Number(item.failed_tracks_count) > 0 || Number(item.unanalyzed_tracks_count) > 0) && (
                                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
                                     {Number(item.failed_tracks_count) > 0 && (
@@ -2003,6 +2021,11 @@ export default function AdminMediaPage() {
                                             <p className="text-[11px] text-[#959ca3] truncate">
                                                 {[tracksModalItem.release_year, tracksModalItem.imdb_id].filter(Boolean).join(' • ') || 'Ses sürümlerini görüntüleyin, düzenleyin ve yeni dosyalar yükleyin'}
                                             </p>
+                                            {(tracksModalItem.created_at || tracksModalItem.creator?.name) && (
+                                                <span className="text-[10.5px] text-[#959ca3]">
+                                                    • Eklendi: {[formatDateTime(tracksModalItem.created_at), tracksModalItem.creator?.name].filter(Boolean).join(' • ')}
+                                                </span>
+                                            )}
                                             {tracksModalItem.slug && (
                                                 <a
                                                     href={`/${tracksModalItem.type === 'series' ? 'series' : 'movie'}/${tracksModalItem.slug}`}
@@ -2805,6 +2828,11 @@ export default function AdminMediaPage() {
                                                         <p className="text-[#9ca3af] text-[10.5px] font-mono truncate" title={t.file_name}>
                                                             {t.file_name}
                                                         </p>
+                                                        {(t.created_at || t.uploader?.name) && (
+                                                            <p className="text-[10.5px] text-[#959ca3]">
+                                                                Yüklendi: {[formatDateTime(t.created_at), t.uploader?.name].filter(Boolean).join(' • ')}
+                                                            </p>
+                                                        )}
                                                         {(t.probe_status === 'pending' || t.probe_status === 'scanning') && (
                                                             <div className="w-full h-1.5 rounded-full bg-[#0e1518] overflow-hidden">
                                                                 <div

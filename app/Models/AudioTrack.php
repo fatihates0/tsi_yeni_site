@@ -39,6 +39,9 @@ class AudioTrack extends Model
             if (empty($track->original_file_name) && ! empty($track->file_name)) {
                 $track->original_file_name = $track->file_name;
             }
+            if (empty($track->uploaded_by) && auth()->id()) {
+                $track->uploaded_by = auth()->id();
+            }
         });
 
         static::saved(function (AudioTrack $track) {
@@ -133,6 +136,11 @@ class AudioTrack extends Model
     public static function renamingCacheKey(int $trackId): string
     {
         return "track_renaming:{$trackId}";
+    }
+
+    public function uploader(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'uploaded_by');
     }
 
     public function mediaItem(): BelongsTo

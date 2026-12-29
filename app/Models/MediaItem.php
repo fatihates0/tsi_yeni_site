@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\AudioRequestFulfillment;
 use App\Services\SiteSettingsService;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -32,6 +33,12 @@ class MediaItem extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (MediaItem $media): void {
+            if (empty($media->created_by) && auth()->id()) {
+                $media->created_by = auth()->id();
+            }
+        });
+
         static::created(function (MediaItem $media) {
             app(AudioRequestFulfillment::class)->syncWithMedia($media);
         });
@@ -43,6 +50,11 @@ class MediaItem extends Model
                 app(AudioRequestFulfillment::class)->completeLinkedRequests($media);
             }
         });
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public static function slugPrefix(string $title, mixed $releaseYear = null): string

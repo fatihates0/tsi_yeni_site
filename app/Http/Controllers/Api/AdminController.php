@@ -132,14 +132,16 @@ class AdminController extends Controller
 
         $query = ($includeTracks
             ? MediaItem::with([
+                'creator:id,name',
                 'tracks.gatewayServer:id,name,status',
+                'tracks.uploader:id,name',
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
                 'tracks.fpsProfileRef:id,name,image_path',
                 'tracks.audioEditionRef:id,name,image_path',
                 'tracks.subtitles',
                 'pendingSubtitles',
             ])
-            : MediaItem::query())
+            : MediaItem::with(['creator:id,name']))
             ->withCount([
                 'tracks as failed_tracks_count' => fn ($q) => $q->where('probe_status', 'failed'),
                 'tracks as unanalyzed_tracks_count' => $unanalyzedTracksFilter,
@@ -207,7 +209,9 @@ class AdminController extends Controller
     public function mediaShow(int $id): JsonResponse
     {
         $media = MediaItem::with([
+            'creator:id,name',
             'tracks.gatewayServer:id,name,status',
+            'tracks.uploader:id,name',
             'tracks.audioSourceRef:id,name,image_path,bg_color',
             'tracks.fpsProfileRef:id,name,image_path',
             'tracks.audioEditionRef:id,name,image_path',
@@ -305,7 +309,9 @@ class AdminController extends Controller
             $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
             if ($existing) {
                 $existing->load([
+                    'creator:id,name',
                     'tracks.gatewayServer:id,name,status',
+                    'tracks.uploader:id,name',
                     'tracks.audioSourceRef:id,name,image_path,bg_color',
                     'tracks.fpsProfileRef:id,name,image_path',
                     'tracks.audioEditionRef:id,name,image_path',
@@ -343,6 +349,8 @@ class AdminController extends Controller
         if (! empty($item->imdb_id)) {
             FetchImdbMetadataJob::dispatch('media_item', $item->id, $item->imdb_id)->onQueue('imdb_veri_cek');
         }
+
+        $item->load('creator:id,name');
 
         return response()->json(['message' => 'İçerik eklendi. IMDb bilgileri arka planda kontrol edilecek.', 'data' => $item], 201);
     }

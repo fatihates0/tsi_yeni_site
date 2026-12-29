@@ -57,6 +57,24 @@ Schedule::command('uploads:clean-stale --hours=2')
     ->hourly()
     ->withoutOverlapping(10);
 
+// Recover audio tracks stuck in 'scanning' for >30 minutes (e.g. lost gateway webhook or gateway restart).
+Schedule::call(function (): void {
+    $staleIds = \App\Models\AudioTrack::where('probe_status', 'scanning')
+        ->where('updated_at', '<', now()->subMinutes(30))
+        ->pluck('id');
+    if ($staleIds->isNotEmpty()) {
+        \App\Models\AudioTrack::whereIn('id', $staleIds)
+            ->where('probe_status', 'scanning')
+            ->update([
+                'probe_status' => 'failed',
+                'probe_stage' => 'Zaman aşımı: Gateway yanıt vermedi',
+            ]);
+        foreach ($staleIds as $trackId) {
+            \Illuminate\Support\Facades\Cache::forget("track_probe_started_at:{$trackId}");
+        }
+    }
+})->name('analysis-clean-stale')->everyFiveMinutes()->onOneServer();
+
 // Hourly cleanup of converted audio files older than 7 days (remote storage + DB).
 Schedule::command('converter:clean-expired')
     ->hourly()
