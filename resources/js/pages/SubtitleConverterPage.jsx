@@ -270,7 +270,7 @@ export default function SubtitleConverterPage() {
                                     Herhangi bir film veya dizi detay sayfasında altyazının yanındaki <span className="text-[#f5c518] font-semibold">Dönüştür</span> butonuna tıklayın.
                                 </div>
                                 <Link
-                                    to="/catalog"
+                                    to="/"
                                     className="mt-1 text-[12px] font-semibold text-[#38bdf8] hover:underline"
                                 >
                                     Kataloğa Git →
