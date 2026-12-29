@@ -28,6 +28,7 @@ import {
     Shield,
     Home,
     HardDrive,
+    Megaphone,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import AdminTwoFactorPolicyCard from '../../components/AdminTwoFactorPolicyCard';
@@ -177,6 +178,8 @@ export default function AdminSettingsPage() {
 
     // SEO & Visibility Settings state
     const [savingVisibilityMode, setSavingVisibilityMode] = useState(false);
+    const [privateLandingNote, setPrivateLandingNote] = useState('');
+    const [savingPrivateLandingNote, setSavingPrivateLandingNote] = useState(false);
     const sitePrivacyMode = siteVisibilityMode !== 'public';
     const [seoSettings, setSeoSettings] = useState(DEFAULT_SEO_SETTINGS);
     const [savingSeo, setSavingSeo] = useState(false);
@@ -234,6 +237,7 @@ export default function AdminSettingsPage() {
                 } else if (typeof data.site_privacy_mode === 'boolean') {
                     setSiteVisibilityMode(data.site_privacy_mode ? 'home_only' : 'public');
                 }
+                setPrivateLandingNote(typeof data.private_landing_note === 'string' ? data.private_landing_note : '');
                 if (data.seo_settings && typeof data.seo_settings === 'object') {
                     setSeoSettings({
                         site_name: data.seo_settings.site_name || DEFAULT_SEO_SETTINGS.site_name,
@@ -585,6 +589,24 @@ export default function AdminSettingsPage() {
             notify(err.message || 'Görünürlük ayarı kaydedilemedi.', 'error');
         } finally {
             setSavingVisibilityMode(false);
+        }
+    };
+
+    const handleSavePrivateLandingNote = async (e) => {
+        e.preventDefault();
+        if (!canEditSettings || savingPrivateLandingNote) return;
+        setSavingPrivateLandingNote(true);
+        try {
+            const res = await api.put('/admin/system/site-settings', {
+                private_landing_note: privateLandingNote.trim() || null,
+            });
+            const saved = typeof res.data?.private_landing_note === 'string' ? res.data.private_landing_note : '';
+            setPrivateLandingNote(saved);
+            notify(saved ? 'Ziyaretçi notu kaydedildi.' : 'Ziyaretçi notu temizlendi.');
+        } catch (err) {
+            notify(err.message || 'Ziyaretçi notu kaydedilemedi.', 'error');
+        } finally {
+            setSavingPrivateLandingNote(false);
         }
     };
 
@@ -968,6 +990,67 @@ export default function AdminSettingsPage() {
                             })}
                         </div>
                     </div>
+
+                    {/* Özel Mod Ziyaretçi Notu */}
+                    <form onSubmit={handleSavePrivateLandingNote} className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                                <h2 className="font-bold text-[16px] text-[#f9f8ff] flex items-center gap-2">
+                                    <Megaphone className="size-4 text-[#f5c518]" />
+                                    Ziyaretçi Notu (Özel Giriş Sayfası)
+                                </h2>
+                                <p className="text-[12.5px] text-[#959ca3] mt-0.5">
+                                    Komple gizli modda, üye kayıt durumu kartının hemen üzerinde ziyaretçilere gösterilecek isteğe bağlı duyuru veya bilgilendirme notu. Boş bırakırsanız gizlenir.
+                                </p>
+                            </div>
+                            <span
+                                className={`px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium border ${
+                                    privateLandingNote.trim()
+                                        ? 'bg-[#f5c518]/10 border-[#f5c518]/30 text-[#f5c518]'
+                                        : 'bg-[#1f2830] border-[#2a343c] text-[#959ca3]'
+                                }`}
+                            >
+                                {privateLandingNote.trim() ? 'Not Aktif' : 'Not Yok'}
+                            </span>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                            <textarea
+                                rows={3}
+                                maxLength={1000}
+                                value={privateLandingNote}
+                                onChange={(e) => setPrivateLandingNote(e.target.value)}
+                                disabled={!canEditSettings || savingPrivateLandingNote}
+                                placeholder="Örn: Kayıt alımları yakında açılacaktır. Güncel duyurular için bizi takip edin."
+                                className="w-full rounded-[12px] bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] outline-none px-3.5 py-2.5 text-[13.5px] text-[#f9f8ff] placeholder:text-[#959ca3]/60 resize-y disabled:opacity-60"
+                            />
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="text-[11.5px] text-[#959ca3]">
+                                    {privateLandingNote.length} / 1000 karakter
+                                </span>
+                                <div className="flex items-center gap-2">
+                                    {privateLandingNote.trim() && (
+                                        <button
+                                            type="button"
+                                            disabled={!canEditSettings || savingPrivateLandingNote}
+                                            onClick={() => setPrivateLandingNote('')}
+                                            className="px-3.5 py-2 rounded-[10px] text-[12.5px] font-medium border border-[#2a343c] bg-[#1f2830] hover:bg-[#263038] text-[#959ca3] hover:text-[#f9f8ff] transition-colors cursor-pointer disabled:opacity-50"
+                                        >
+                                            Temizle
+                                        </button>
+                                    )}
+                                    <button
+                                        type="submit"
+                                        disabled={!canEditSettings || savingPrivateLandingNote}
+                                        className="inline-flex items-center gap-2 px-4 py-2 rounded-[10px] text-[13px] font-bold bg-[#f5c518] hover:brightness-105 text-[#0e1518] transition-all cursor-pointer disabled:opacity-50"
+                                    >
+                                        {savingPrivateLandingNote ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+                                        {savingPrivateLandingNote ? 'Kaydediliyor...' : 'Notu Kaydet'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
 
                     {/* Site Logosu */}
                     <div className="bg-[#161e24] border border-[#2a343c] rounded-[18px] p-5 flex flex-col gap-4">

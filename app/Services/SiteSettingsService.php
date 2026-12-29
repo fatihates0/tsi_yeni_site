@@ -588,11 +588,16 @@ class SiteSettingsService
 
         $torrentSettings = $this->normalizeTorrentSettings($raw);
 
+        $privateLandingNote = array_key_exists('private_landing_note', $raw) && is_string($raw['private_landing_note'])
+            ? trim($raw['private_landing_note'])
+            : '';
+
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
             'site_visibility_mode' => $visibilityMode,
             'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
+            'private_landing_note' => $privateLandingNote !== '' ? mb_substr($privateLandingNote, 0, 1000) : null,
             'torrent_enabled' => $torrentSettings['enabled'],
             'torrent_settings' => $torrentSettings,
             'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn, CheckCircle2, Ticket, Ban } from 'lucide-react';
+import { Shield, Lock, AudioWaveform, Headphones, ListChecks, UserPlus, LogIn, CheckCircle2, Ticket, Ban, Megaphone } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApp } from '../context/AppContext';
 
@@ -62,6 +62,7 @@ export default function PrivateLandingPage() {
     const hasBrandText = Boolean(siteBrandName || siteBrandTagline);
     const displayName = siteBrandName || 'TSI';
     const [policy, setPolicy] = useState(null);
+    const [visitorNote, setVisitorNote] = useState('');
 
     useEffect(() => {
         let mounted = true;
@@ -69,6 +70,14 @@ export default function PrivateLandingPage() {
             .then((res) => {
                 if (mounted && res) {
                     setPolicy(res);
+                }
+            })
+            .catch(() => {});
+        api.get('/settings/site')
+            .then((res) => {
+                const note = res?.data?.private_landing_note;
+                if (mounted && typeof note === 'string' && note.trim() !== '') {
+                    setVisitorNote(note.trim());
                 }
             })
             .catch(() => {});
@@ -159,8 +168,7 @@ export default function PrivateLandingPage() {
                         </h1>
 
                         <p className="text-[14px] sm:text-[15px] text-[#d5dbe0]/85 leading-relaxed max-w-2xl">
-                            Bu platform yalnızca kayıtlı üyelerin erişimine açıktır. Üyelerimize özel senkronize
-                            Türkçe ses çözümleri, altyazı desteği ve tarayıcı tabanlı ses dönüştürme araçları sunuyoruz.
+                           Üyelerimize özel dijital içerikler, gelişmiş araçlar ve yenilikçi çözümler sunan, sürekli gelişen bir platformuz.
                         </p>
 
                         <div className="flex flex-wrap gap-[10px]">
@@ -192,6 +200,23 @@ export default function PrivateLandingPage() {
                         </div>
                     </div>
                 </section>
+
+                {/* Visitor Note Banner */}
+                {visitorNote && (
+                    <section className="bg-[#161e24] border border-[#f5c518]/30 rounded-[18px] p-4 sm:p-5 flex items-start sm:items-center gap-3.5">
+                        <div className="size-[42px] rounded-[12px] border border-[#f5c518]/30 bg-[#f5c518]/10 text-[#f5c518] flex items-center justify-center shrink-0">
+                            <Megaphone className="size-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                            <h2 className="font-semibold text-[15px] text-[#f9f8ff]">
+                                Bilgilendirme
+                            </h2>
+                            <p className="text-[13.5px] text-[#d5dbe0]/90 leading-relaxed whitespace-pre-line break-words">
+                                {visitorNote}
+                            </p>
+                        </div>
+                    </section>
+                )}
 
                 {/* Registration Status Banner */}
                 {regStatus && (

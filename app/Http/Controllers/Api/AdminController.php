@@ -4154,6 +4154,7 @@ class AdminController extends Controller
             'home_items_limit' => ['sometimes', 'integer', 'min:1', 'max:100'],
             'site_visibility_mode' => ['sometimes', 'string', Rule::in(SiteSettingsService::ALLOWED_VISIBILITY_MODES)],
             'site_privacy_mode' => ['sometimes', 'boolean'],
+            'private_landing_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'torrent_enabled' => ['sometimes', 'boolean'],
             'torrent_settings' => ['sometimes', 'array'],
             'torrent_settings.enabled' => ['sometimes', 'boolean'],
