@@ -45,6 +45,7 @@ class VipAccessService
         'max_file_size_mb',
         'min_bitrate_kbps',
         'max_bitrate_kbps',
+        'max_download_bitrate_kbps',
         'max_download_speed_kbps',
         'max_concurrent_downloads',
         'max_connections_per_download',
@@ -596,7 +597,7 @@ class VipAccessService
         return null;
     }
 
-    public function checkCanDownload(User $user, AudioTrack $track, ?string $ip = null, bool $checkQuota = true): ?string
+    public function checkCanDownload(User $user, AudioTrack $track, ?string $ip = null, bool $checkQuota = true, bool $checkDownloadBitrate = true): ?string
     {
         if ($user->role === 'admin') {
             return null;
@@ -630,6 +631,24 @@ class VipAccessService
             $formattedDate = $availableAt?->timezone(config('app.timezone', 'Europe/Istanbul'))->format('d.m.Y H:i') ?? '';
 
             return "Bu ses dosyası için {$track->download_delay_days} günlük indirme geciktirmesi aktif. İndirme tarihi: {$formattedDate}.";
+        }
+
+        if ($checkDownloadBitrate) {
+            $limits = $this->effectiveLimits($user);
+            $maxDownloadBitrate = $limits['max_download_bitrate_kbps'] ?? null;
+            if ($maxDownloadBitrate !== null && $maxDownloadBitrate > 0) {
+                $trackBitrateKbps = $track->parseBitrateKbps();
+                if ($trackBitrateKbps !== null && $trackBitrateKbps > $maxDownloadBitrate) {
+                    $this->logDenied($user, $plan, 'download', 'download_bitrate_above_max', [
+                        'track_id' => $track->id,
+                        'bitrate' => $track->bitrate,
+                        'bitrate_kbps' => $trackBitrateKbps,
+                        'max_download_bitrate_kbps' => $maxDownloadBitrate,
+                    ], $ip);
+
+                    return "Mevcut VIP paketiniz en fazla {$maxDownloadBitrate} kbps bitrate değerine sahip sesleri indirmenize izin veriyor (bu dosya: {$trackBitrateKbps} kbps).";
+                }
+            }
         }
 
         if (! $checkQuota) {

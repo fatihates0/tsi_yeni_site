@@ -49,6 +49,7 @@ class VipPlan extends Model
         'max_file_size_mb' => 'integer',
         'min_bitrate_kbps' => 'integer',
         'max_bitrate_kbps' => 'integer',
+        'max_download_bitrate_kbps' => 'integer',
         'max_download_speed_kbps' => 'integer',
         'max_concurrent_downloads' => 'integer',
         'max_connections_per_download' => 'integer',
@@ -285,6 +286,10 @@ class VipPlan extends Model
             $items[] = "Maks. {$cfg['max_bitrate_kbps']} kbps bitrate desteği";
         } elseif ($cfg['min_bitrate_kbps'] !== null) {
             $items[] = "Min. {$cfg['min_bitrate_kbps']} kbps bitrate desteği";
+        }
+
+        if (($cfg['max_download_bitrate_kbps'] ?? null) !== null && $cfg['max_download_bitrate_kbps'] > 0) {
+            $items[] = "Maks. {$cfg['max_download_bitrate_kbps']} kbps ses indirme desteği";
         }
 
         if (is_array($cfg['allowed_channels']) && count($cfg['allowed_channels']) > 0) {

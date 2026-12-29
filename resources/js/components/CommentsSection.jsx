@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { CornerDownRight, MessageSquare, Pin, Send, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
@@ -287,6 +287,8 @@ const COMMENTS_PER_PAGE = 10;
 
 export default function CommentsSection({ mediaId }) {
     const { user, authLoading, notify } = useApp();
+    const location = useLocation();
+    const lastJumpedHashRef = useRef('');
     const [comments, setComments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [body, setBody] = useState('');
@@ -342,6 +344,31 @@ export default function CommentsSection({ mediaId }) {
         () => threads.slice((currentPage - 1) * COMMENTS_PER_PAGE, currentPage * COMMENTS_PER_PAGE),
         [threads, currentPage],
     );
+
+    useEffect(() => {
+        if (loading || threads.length === 0) return;
+        const match = /^#comment-(\d+)$/.exec(location.hash || '');
+        if (!match) return;
+        const hashKey = `${mediaId}:${location.hash}`;
+        if (lastJumpedHashRef.current === hashKey) return;
+
+        const targetId = Number(match[1]);
+        const threadIdx = threads.findIndex(
+            (t) => t.root.id === targetId || t.replies.some((r) => r.id === targetId),
+        );
+        if (threadIdx === -1) return;
+
+        lastJumpedHashRef.current = hashKey;
+        const targetPage = Math.floor(threadIdx / COMMENTS_PER_PAGE) + 1;
+        if (page !== targetPage) {
+            setPage(targetPage);
+        }
+
+        const timer = setTimeout(() => {
+            handleJumpToComment(targetId);
+        }, 120);
+        return () => clearTimeout(timer);
+    }, [loading, threads, location.hash, mediaId, page]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();

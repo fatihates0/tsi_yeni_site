@@ -498,7 +498,7 @@ class MediaController extends Controller
             ->whereNotNull('audio_track_id')
             ->findOrFail($subtitleId);
         $user = $request->user();
-        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false);
+        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false, false);
 
         $gatewayDownload = $downloads->issueSubtitleGatewayDownload($user, $subtitle, $request->ip());
         if ($gatewayDownload !== null) {

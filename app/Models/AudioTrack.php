@@ -233,8 +233,20 @@ class AudioTrack extends Model
             : (str_contains($ch, '2.0') || str_contains($ch, '2') ? 2 : 1));
 
         preg_match('/(\d+(?:\.\d+)?)/', (string) $this->bitrate, $m);
-        $brScore = isset($m[1]) ? (int) round((float) $m[1]) : 0;
+        $brScore = $this->parseBitrateKbps() ?? 0;
 
         return ($codecScore * 1_000_000) + ($chScore * 10_000) + min(9999, $brScore);
+    }
+
+    public function parseBitrateKbps(): ?int
+    {
+        $raw = trim((string) $this->bitrate);
+        if ($raw === '' || ! preg_match('/(\d+(?:\.\d+)?)/', $raw, $m)) {
+            return null;
+        }
+
+        $value = (int) round((float) $m[1]);
+
+        return $value > 0 ? $value : null;
     }
 }

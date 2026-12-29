@@ -55,7 +55,7 @@ class SubtitleConverterController extends Controller
             ->whereNotNull('audio_track_id')
             ->findOrFail($validated['track_subtitle_id']);
 
-        $downloads->authorize($request->user(), $subtitle->audioTrack, $request->ip(), false);
+        $downloads->authorize($request->user(), $subtitle->audioTrack, $request->ip(), false, false);
 
         $uuid = (string) Str::uuid();
         Cache::put(
@@ -134,7 +134,7 @@ class SubtitleConverterController extends Controller
             ->whereNotNull('audio_track_id')
             ->findOrFail($subtitleId);
 
-        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false);
+        $downloads->authorize($user, $subtitle->audioTrack, $request->ip(), false, false);
         abort_unless($subtitle->file_path, 404, 'Kaynak altyazı dosyası bulunamadı.');
 
         $sourceFormat = $this->normalizeFormat((string) ($subtitle->extension ?: pathinfo((string) $subtitle->file_name, PATHINFO_EXTENSION)));

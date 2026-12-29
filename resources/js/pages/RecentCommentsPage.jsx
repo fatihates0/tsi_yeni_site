@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MessageSquare, Trash2 } from 'lucide-react';
+import { ArrowUpRight, MessageSquare, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
@@ -189,17 +189,28 @@ export default function RecentCommentsPage() {
                                             </div>
                                         </div>
 
-                                        {canDelete && (
-                                            <button
-                                                type="button"
-                                                onClick={() => handleDelete(comment.id)}
-                                                disabled={deletingId === comment.id}
-                                                aria-label="Yorumu sil"
-                                                className="text-[#6b747d] hover:text-[#f87171] p-1.5 rounded cursor-pointer transition-colors disabled:opacity-50 shrink-0"
-                                            >
-                                                <Trash2 className="size-4" />
-                                            </button>
-                                        )}
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                            {mediaUrl && (
+                                                <Link
+                                                    to={`${mediaUrl}#comment-${comment.id}`}
+                                                    className="inline-flex items-center gap-1 bg-[#1f2830] hover:bg-[#f5c518] text-[#d5dbe0] hover:text-[#0e1518] border border-[#2a343c] px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold transition-colors shrink-0"
+                                                >
+                                                    <span>Yoruma Git</span>
+                                                    <ArrowUpRight className="size-3.5" />
+                                                </Link>
+                                            )}
+                                            {canDelete && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDelete(comment.id)}
+                                                    disabled={deletingId === comment.id}
+                                                    aria-label="Yorumu sil"
+                                                    className="text-[#6b747d] hover:text-[#f87171] p-1.5 rounded cursor-pointer transition-colors disabled:opacity-50 shrink-0"
+                                                >
+                                                    <Trash2 className="size-4" />
+                                                </button>
+                                            )}
+                                        </div>
                                     </div>
 
                                     <p className="text-[13px] text-[#d5dbe0] whitespace-pre-wrap break-words bg-[#1f2830]/70 rounded-[10px] px-3.5 py-2.5">

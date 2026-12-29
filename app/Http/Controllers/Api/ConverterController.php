@@ -63,7 +63,7 @@ class ConverterController extends Controller
         ]);
 
         $track = AudioTrack::with('mediaItem')->findOrFail($validated['audio_track_id']);
-        $downloads->authorize($request->user(), $track, $request->ip(), false);
+        $downloads->authorize($request->user(), $track, $request->ip(), false, false);
 
         $uuid = (string) Str::uuid();
         $sessionData = [
@@ -125,7 +125,7 @@ class ConverterController extends Controller
         }
 
         $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($session['audio_track_id']);
-        $downloads->authorize($request->user(), $track, $request->ip(), false);
+        $downloads->authorize($request->user(), $track, $request->ip(), false, false);
 
         $specs = $rules->parseSourceSpecs($track);
         $targetSeconds = 90;
@@ -238,7 +238,7 @@ class ConverterController extends Controller
         }
 
         $track = AudioTrack::with(['mediaItem', 'gatewayServer'])->findOrFail($session['audio_track_id']);
-        $downloads->authorize($request->user(), $track, $request->ip(), false);
+        $downloads->authorize($request->user(), $track, $request->ip(), false, false);
         abort_unless($track->file_path, 404, 'Dönüştürme için kaynak ses dosyası bulunamadı.');
         $check = $rules->validateSelection(
             $track,

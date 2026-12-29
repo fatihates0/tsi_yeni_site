@@ -21,13 +21,13 @@ class MediaDownloadService
         private readonly GatewayTokenService $gatewayTokens,
     ) {}
 
-    public function authorize(?User $user, AudioTrack $track, ?string $ip, bool $checkQuota = true): void
+    public function authorize(?User $user, AudioTrack $track, ?string $ip, bool $checkQuota = true, bool $checkDownloadBitrate = true): void
     {
         abort_unless($user, 401, 'Dosya indirmek için giriş yapın.');
         abort_if($track->isRenaming(), 409, 'Bu ses dosyası şu anda güncelleniyor. İşlem tamamlanana kadar bekleyin.');
         abort_unless($track->probe_status === 'done' && $track->mediaItem?->status === 'published', 404, 'Ses dosyası indirmeye hazır değil.');
 
-        $error = $this->vip->checkCanDownload($user, $track, $ip, $checkQuota);
+        $error = $this->vip->checkCanDownload($user, $track, $ip, $checkQuota, $checkDownloadBitrate);
         abort_if($error !== null, 403, $error);
     }
 

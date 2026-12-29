@@ -907,6 +907,7 @@ class AdminVipController extends Controller
             'max_file_size_mb' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'min_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
             'max_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
+            'max_download_bitrate_kbps' => ['nullable', 'integer', 'min:16', 'max:20000'],
             'max_download_speed_kbps' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'max_concurrent_downloads' => ['nullable', 'integer', 'min:0', 'max:1000'],
             'max_connections_per_download' => ['nullable', 'integer', 'min:0', 'max:100'],
@@ -946,6 +947,7 @@ class AdminVipController extends Controller
             $rules["{$prefix}.max_file_size_mb"] = ['nullable', 'integer', 'min:1', 'max:100000'];
             $rules["{$prefix}.min_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
             $rules["{$prefix}.max_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
+            $rules["{$prefix}.max_download_bitrate_kbps"] = ['nullable', 'integer', 'min:16', 'max:20000'];
             $rules["{$prefix}.max_download_speed_kbps"] = ['nullable', 'integer', 'min:0', 'max:10000000'];
             $rules["{$prefix}.max_concurrent_downloads"] = ['nullable', 'integer', 'min:0', 'max:1000'];
             $rules["{$prefix}.max_connections_per_download"] = ['nullable', 'integer', 'min:0', 'max:100'];

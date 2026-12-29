@@ -39,6 +39,7 @@ const CYCLE_LIMIT_FIELDS = [
     { key: 'max_download_list_items', label: 'Maks. İndirme Listesi İçeriği', min: 0, placeholder: 'Sınırsız (0=Kapalı)' },
     { key: 'min_bitrate_kbps', label: 'Min. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
     { key: 'max_bitrate_kbps', label: 'Maks. Bitrate (kbps)', min: 16, placeholder: 'Yok' },
+    { key: 'max_download_bitrate_kbps', label: 'Maks. İndirme Bitrate (kbps)', min: 16, placeholder: 'Sınırsız' },
 ];
 
 const LIMIT_FIELD_MAP = Object.fromEntries(CYCLE_LIMIT_FIELDS.map((f) => [f.key, f]));
@@ -63,7 +64,7 @@ const FEATURE_GROUPS = [
         title: 'Ses İndirme',
         offHint: 'Kapalı — kullanıcılar bu pakette tekil ses dosyası indiremez.',
         quotaKeys: ['daily_download_limit', 'weekly_download_limit', 'monthly_download_limit'],
-        extraKeys: ['max_download_speed_kbps', 'max_concurrent_downloads', 'max_connections_per_download', 'download_priority'],
+        extraKeys: ['max_download_bitrate_kbps', 'max_download_speed_kbps', 'max_concurrent_downloads', 'max_connections_per_download', 'download_priority'],
     },
     {
         id: 'zip',
@@ -162,6 +163,7 @@ const EMPTY_PLAN = {
     max_file_size_mb: '',
     min_bitrate_kbps: '',
     max_bitrate_kbps: '',
+    max_download_bitrate_kbps: '',
     allowed_channels: [],
     is_popular: false,
     is_active: true,
@@ -383,6 +385,7 @@ export default function AdminVipPage() {
             max_file_size_mb: plan.max_file_size_mb ?? '',
             min_bitrate_kbps: plan.min_bitrate_kbps ?? '',
             max_bitrate_kbps: plan.max_bitrate_kbps ?? '',
+            max_download_bitrate_kbps: plan.max_download_bitrate_kbps ?? '',
             allowed_channels: Array.isArray(plan.allowed_channels) ? plan.allowed_channels : [],
             is_popular: !!plan.is_popular,
             is_active: plan.is_active !== false,
@@ -529,6 +532,7 @@ export default function AdminVipPage() {
                 max_file_size_mb: nullIfEmpty(form.max_file_size_mb),
                 min_bitrate_kbps: nullIfEmpty(form.min_bitrate_kbps),
                 max_bitrate_kbps: nullIfEmpty(form.max_bitrate_kbps),
+                max_download_bitrate_kbps: nullIfEmpty(form.max_download_bitrate_kbps),
                 allowed_channels: form.allowed_channels.length > 0 ? form.allowed_channels : null,
                 is_popular: !!form.is_popular,
                 is_active: !!form.is_active,
@@ -807,6 +811,7 @@ export default function AdminVipPage() {
                                 <div><span className="text-[#959ca3]">ZIP İndirme:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.monthly_zip_download_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Eşzamanlı İş:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.concurrent_convert_limit)}</strong></div>
                                 <div><span className="text-[#959ca3]">Maks. Boyut:</span> <strong className="text-[#f9f8ff]">{p.max_file_size_mb ? `${p.max_file_size_mb} MB` : 'Sınırsız'}</strong></div>
+                                <div><span className="text-[#959ca3]">Maks. İndirme Bitrate:</span> <strong className="text-[#f9f8ff]">{p.max_download_bitrate_kbps ? `${p.max_download_bitrate_kbps} kbps` : 'Sınırsız'}</strong></div>
                                 <div><span className="text-[#959ca3]">İndirme Hızı:</span> <strong className="text-[#f9f8ff]">{p.max_download_speed_kbps > 0 ? (p.max_download_speed_kbps >= 1024 ? `${(p.max_download_speed_kbps / 1024).toFixed(1)} MB/s` : `${p.max_download_speed_kbps} KB/s`) : 'Limitsiz'}</strong></div>
                                 <div><span className="text-[#959ca3]">Eş Z. İndirme / IDM:</span> <strong className="text-[#f9f8ff]">{fmtLimit(p.max_concurrent_downloads)} / {fmtLimit(p.max_connections_per_download)}</strong></div>
                                 <div><span className="text-[#959ca3]">Kuyruk:</span> <strong className="text-[#f9f8ff]">{p.queue_name === 'vip_convert' ? 'VIP Öncelikli' : 'Standart'}</strong></div>
