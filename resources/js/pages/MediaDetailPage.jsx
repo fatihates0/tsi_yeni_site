@@ -1355,22 +1355,38 @@ export default function MediaDetailPage() {
                             <select
                                 value={reportTrackId}
                                 onChange={(e) => setReportTrackId(e.target.value)}
-                                className="w-full bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
+                                className="w-full max-w-full truncate bg-[#0e1518] border border-[#2a343c] focus:border-[#f5c518] rounded-[11px] px-3 py-2.5 text-[13px] text-[#f9f8ff] outline-none"
                             >
                                 <option value="">İçerik Geneli ({media.title})</option>
-                                {reportableTracks.map((t) => (
-                                    <option key={t.id} value={String(t.id)}>
-                                        {[
-                                            t.episode_code,
-                                            t.codec,
-                                            t.fps ? `${t.fps} FPS` : null,
-                                            t.file_name,
-                                        ]
-                                            .filter(Boolean)
-                                            .join(' · ')}
-                                    </option>
-                                ))}
+                                {reportableTracks.map((t) => {
+                                    const fpsLabel = t.fps
+                                        ? (/fps/i.test(String(t.fps)) ? String(t.fps) : `${t.fps} FPS`)
+                                        : null;
+                                    const rawLabel = [
+                                        t.episode_code,
+                                        t.codec,
+                                        fpsLabel,
+                                        t.file_name,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ');
+                                    const shortLabel =
+                                        rawLabel.length > 52 ? `${rawLabel.slice(0, 49)}...` : rawLabel;
+                                    return (
+                                        <option key={t.id} value={String(t.id)} title={rawLabel}>
+                                            {shortLabel}
+                                        </option>
+                                    );
+                                })}
                             </select>
+                            {reportTrackId && (() => {
+                                const selected = reportableTracks.find((t) => String(t.id) === String(reportTrackId));
+                                return selected?.file_name ? (
+                                    <p className="text-[11px] text-[#959ca3] break-all leading-snug">
+                                        {selected.file_name}
+                                    </p>
+                                ) : null;
+                            })()}
                         </div>
 
                         {reportTrackId && (
