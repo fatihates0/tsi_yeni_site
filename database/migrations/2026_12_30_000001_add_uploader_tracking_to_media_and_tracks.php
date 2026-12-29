@@ -12,7 +12,6 @@ return new class extends Migration
             if (! Schema::hasColumn('media_items', 'created_by')) {
                 $table->foreignId('created_by')
                     ->nullable()
-                    ->after('gateway_server_id')
                     ->constrained('users')
                     ->nullOnDelete();
             }
@@ -22,7 +21,6 @@ return new class extends Migration
             if (! Schema::hasColumn('audio_tracks', 'uploaded_by')) {
                 $table->foreignId('uploaded_by')
                     ->nullable()
-                    ->after('gateway_server_id')
                     ->constrained('users')
                     ->nullOnDelete();
             }
