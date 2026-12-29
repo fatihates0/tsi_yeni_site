@@ -592,12 +592,24 @@ class SiteSettingsService
             ? trim($raw['private_landing_note'])
             : '';
 
+        $rawCampaign = is_array($raw['force_password_reset_campaign'] ?? null)
+            ? $raw['force_password_reset_campaign']
+            : null;
+        $forcePasswordResetCampaign = null;
+        if ($rawCampaign && isset($rawCampaign['total_targeted'])) {
+            $forcePasswordResetCampaign = [
+                'triggered_at' => is_string($rawCampaign['triggered_at'] ?? null) ? $rawCampaign['triggered_at'] : null,
+                'total_targeted' => max(0, (int) $rawCampaign['total_targeted']),
+            ];
+        }
+
         return [
             'carousel_version' => $version,
             'home_items_limit' => $homeItemsLimit,
             'site_visibility_mode' => $visibilityMode,
             'site_privacy_mode' => $visibilityMode !== self::VISIBILITY_PUBLIC,
             'private_landing_note' => $privateLandingNote !== '' ? mb_substr($privateLandingNote, 0, 1000) : null,
+            'force_password_reset_campaign' => $forcePasswordResetCampaign,
             'torrent_enabled' => $torrentSettings['enabled'],
             'torrent_settings' => $torrentSettings,
             'site_logo' => $this->normalizeSiteLogo($raw['site_logo'] ?? null),

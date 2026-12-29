@@ -3858,7 +3858,14 @@ class AdminController extends Controller
         ]);
     }
 
-    public function forcePasswordResetAll(Request $request): JsonResponse
+    public function forcePasswordResetStats(SiteSettingsService $siteSettings): JsonResponse
+    {
+        return response()->json([
+            'data' => $this->buildForcePasswordResetStats($siteSettings),
+        ]);
+    }
+
+    public function forcePasswordResetAll(Request $request, SiteSettingsService $siteSettings): JsonResponse
     {
         $actor = $request->user();
 
@@ -3871,6 +3878,22 @@ class AdminController extends Controller
                 'must_reset_password' => true,
                 'remember_token' => null,
             ]);
+
+        $pendingCount = User::query()
+            ->where('role', '!=', 'admin')
+            ->where('is_super_admin', false)
+            ->where('must_reset_password', true)
+            ->count();
+
+        $existingCampaign = $siteSettings->get()['force_password_reset_campaign'] ?? null;
+        if ($affected > 0 || ($pendingCount > 0 && $existingCampaign === null)) {
+            $siteSettings->update([
+                'force_password_reset_campaign' => [
+                    'triggered_at' => now()->toIso8601String(),
+                    'total_targeted' => $pendingCount,
+                ],
+            ]);
+        }
 
         $this->auditLog->log(
             actor: $actor,
@@ -3885,7 +3908,50 @@ class AdminController extends Controller
                 ? "{$affected} üye için zorunlu şifre sıfırlama aktif edildi. İlk giriş denemelerinde kendilerine şifre sıfırlama e-postası gönderilecektir."
                 : 'Zaten tüm üyeler zorunlu şifre sıfırlama durumunda.',
             'affected_count' => $affected,
+            'stats' => $this->buildForcePasswordResetStats($siteSettings),
         ]);
+    }
+
+    /**
+     * @return array{has_campaign: bool, total_targeted: int, completed_count: int, pending_count: int, triggered_at: string|null}
+     */
+    private function buildForcePasswordResetStats(SiteSettingsService $siteSettings): array
+    {
+        $totalEligible = User::query()
+            ->where('role', '!=', 'admin')
+            ->where('is_super_admin', false)
+            ->count();
+
+        $pendingCount = User::query()
+            ->where('role', '!=', 'admin')
+            ->where('is_super_admin', false)
+            ->where('must_reset_password', true)
+            ->count();
+
+        $campaign = $siteSettings->get()['force_password_reset_campaign'] ?? null;
+        $storedTarget = is_array($campaign) ? (int) ($campaign['total_targeted'] ?? 0) : 0;
+
+        if ($storedTarget <= 0 && $pendingCount === 0) {
+            return [
+                'has_campaign' => false,
+                'total_targeted' => 0,
+                'completed_count' => 0,
+                'pending_count' => 0,
+                'triggered_at' => null,
+            ];
+        }
+
+        $totalTargeted = $storedTarget > 0
+            ? max($storedTarget, $pendingCount)
+            : max($totalEligible, $pendingCount);
+
+        return [
+            'has_campaign' => true,
+            'total_targeted' => $totalTargeted,
+            'completed_count' => max(0, $totalTargeted - $pendingCount),
+            'pending_count' => $pendingCount,
+            'triggered_at' => is_array($campaign) ? ($campaign['triggered_at'] ?? null) : null,
+        ];
     }
 
     public function audioSourcesIndex(): JsonResponse

@@ -185,6 +185,7 @@ export default function AdminSettingsPage() {
     const [savingSeo, setSavingSeo] = useState(false);
     const [forcingPasswordReset, setForcingPasswordReset] = useState(false);
     const [forceResetResult, setForceResetResult] = useState(null);
+    const [forceResetStats, setForceResetStats] = useState(null);
     const [resetMediaModalOpen, setResetMediaModalOpen] = useState(false);
     const [resetMediaPassword, setResetMediaPassword] = useState('');
     const [resettingMedia, setResettingMedia] = useState(false);
@@ -766,6 +767,21 @@ export default function AdminSettingsPage() {
         }
     };
 
+    useEffect(() => {
+        if (!canForcePasswordReset) return;
+        let mounted = true;
+        api.get('/admin/users/force-password-reset/stats')
+            .then((res) => {
+                if (mounted && res?.data) {
+                    setForceResetStats(res.data);
+                }
+            })
+            .catch(() => {});
+        return () => {
+            mounted = false;
+        };
+    }, [canForcePasswordReset]);
+
     const handleForcePasswordResetAll = async () => {
         const confirmed = window.confirm(
             'Admin hesapları hariç tüm üyeler için zorunlu şifre sıfırlama aktif edilecek. Üyeler bir sonraki giriş denemelerinde e-posta ile şifre sıfırlama bağlantısı alacaktır. Devam etmek istiyor musunuz?'
@@ -777,6 +793,9 @@ export default function AdminSettingsPage() {
         try {
             const res = await api.post('/admin/users/force-password-reset');
             setForceResetResult(res);
+            if (res.stats) {
+                setForceResetStats(res.stats);
+            }
             notify(res.message || 'Zorunlu şifre sıfırlama aktif edildi.');
         } catch (err) {
             notify(err.message || 'İşlem başarısız oldu.', 'error');
@@ -1590,6 +1609,28 @@ export default function AdminSettingsPage() {
                             {forceResetResult && (
                                 <div className="bg-[#22c55e]/10 border border-[#22c55e]/30 text-[#86efac] text-[12.5px] px-3.5 py-2.5 rounded-[10px]">
                                     {forceResetResult.message}
+                                </div>
+                            )}
+                            {forceResetStats?.has_campaign && (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                                    <div className="bg-[#0e1518]/80 border border-[#2a343c] rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                        <span className="text-[12px] text-[#959ca3]">Talepteki Üye</span>
+                                        <span className="text-[14px] font-bold text-[#f9f8ff] tabular-nums">
+                                            {forceResetStats.total_targeted}
+                                        </span>
+                                    </div>
+                                    <div className="bg-[#22c55e]/[0.06] border border-[#22c55e]/25 rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                        <span className="text-[12px] text-[#86efac]/90">Değiştiren</span>
+                                        <span className="text-[14px] font-bold text-[#86efac] tabular-nums">
+                                            {forceResetStats.completed_count}
+                                        </span>
+                                    </div>
+                                    <div className="bg-[#f5c518]/[0.06] border border-[#f5c518]/25 rounded-[12px] px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                        <span className="text-[12px] text-[#f5c518]/90">Değiştirmeyen</span>
+                                        <span className="text-[14px] font-bold text-[#f5c518] tabular-nums">
+                                            {forceResetStats.pending_count}
+                                        </span>
+                                    </div>
                                 </div>
                             )}
                         </div>
