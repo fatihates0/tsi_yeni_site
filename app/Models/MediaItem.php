@@ -114,6 +114,11 @@ class MediaItem extends Model
         return $this->hasMany(Favorite::class);
     }
 
+    public function likes(): HasMany
+    {
+        return $this->hasMany(MediaLike::class);
+    }
+
     public function userListItems(): HasMany
     {
         return $this->hasMany(UserListItem::class);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Flag, Loader2, Subtitles, X, ListPlus, Check, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Flag, Loader2, Subtitles, ThumbsUp, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -40,6 +40,7 @@ export default function MediaDetailPage() {
     const [reportDescription, setReportDescription] = useState('');
     const [reportSubmitting, setReportSubmitting] = useState(false);
     const [userListCount, setUserListCount] = useState(0);
+    const [liking, setLiking] = useState(false);
     const [posterState, setPosterState] = useState(null); // { transform: string | null, open: boolean, animate: boolean }
     const [descriptionExpanded, setDescriptionExpanded] = useState(false);
     const [descriptionOverflowing, setDescriptionOverflowing] = useState(false);
@@ -364,6 +365,29 @@ export default function MediaDetailPage() {
         }
     };
 
+    const handleToggleLike = async () => {
+        if (!user) {
+            notify('Beğenmek için giriş yapmalısınız.', 'error');
+            navigate('/login');
+            return;
+        }
+        if (liking || !media) return;
+        setLiking(true);
+        try {
+            const res = await api.post(`/media/${media.id}/like`);
+            setMedia((prev) => ({
+                ...prev,
+                is_liked: Boolean(res.liked),
+                likes_count: Number(res.likes_count ?? 0),
+            }));
+            notify(res.message);
+        } catch (err) {
+            notify(err.message, 'error');
+        } finally {
+            setLiking(false);
+        }
+    };
+
     const handleOpenListPicker = () => {
         if (!user) {
             notify('Listeye eklemek için giriş yapmalısınız.', 'error');
@@ -620,6 +644,28 @@ export default function MediaDetailPage() {
                         >
                             {media.is_favorited ? 'Favorilerde ✓' : 'Favorilere Ekle'}
                         </button>
+                        {(() => {
+                            const likesCount = Number(media.likes_count || 0);
+                            const likeLabel = likesCount > 0
+                                ? (media.is_liked ? `Beğenildi (${likesCount})` : `Beğen (${likesCount})`)
+                                : 'Beğen';
+
+                            return (
+                                <button
+                                    type="button"
+                                    onClick={handleToggleLike}
+                                    disabled={liking}
+                                    aria-pressed={Boolean(media.is_liked)}
+                                    className={`inline-flex items-center gap-1.5 px-[16px] py-[11px] rounded-[14px] font-medium text-[13px] cursor-pointer transition-colors disabled:opacity-60 ${media.is_liked
+                                        ? 'bg-[#f5c518]/25 text-[#f5c518] border border-[#f5c518]/50'
+                                        : 'bg-[#ffffff29] hover:bg-[#ffffff3d] text-[#f9f8ff]'
+                                        }`}
+                                >
+                                    <ThumbsUp className={`size-4 ${media.is_liked ? 'fill-current' : ''}`} />
+                                    <span>{likeLabel}</span>
+                                </button>
+                            );
+                        })()}
                         <button
                             type="button"
                             onClick={handleOpenListPicker}

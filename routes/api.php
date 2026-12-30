@@ -49,6 +49,9 @@ Route::post('/media/{mediaId}/seasons/{season}/zip', [MediaController::class, 'd
 
 Route::get('/favorites', [FavoriteController::class, 'index']);
 Route::post('/favorites/{mediaId}/toggle', [FavoriteController::class, 'toggle']);
+Route::post('/media/{mediaId}/like', [MediaController::class, 'toggleLike'])
+    ->whereNumber('mediaId')
+    ->middleware('throttle:user-writes');
 
 Route::get('/lists', [UserListController::class, 'index']);
 Route::post('/lists', [UserListController::class, 'store'])->middleware('throttle:user-writes');

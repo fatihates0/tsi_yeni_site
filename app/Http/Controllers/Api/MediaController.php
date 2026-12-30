@@ -8,6 +8,7 @@ use App\Models\AudioTrack;
 use App\Models\DownloadLog;
 use App\Models\Favorite;
 use App\Models\MediaItem;
+use App\Models\MediaLike;
 use App\Models\TrackSubtitle;
 use App\Models\User;
 use App\Services\CatalogReadiness;
@@ -148,7 +149,10 @@ class MediaController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = MediaItem::query()
-            ->withCount(['tracks' => fn ($q) => $q->where('probe_status', 'done')])
+            ->withCount([
+                'tracks' => fn ($q) => $q->where('probe_status', 'done'),
+                'likes',
+            ])
             ->with([
                 'tracks' => fn ($q) => $q->select('id', 'media_item_id', 'codec', 'channels', 'bitrate', 'audio_source', 'audio_source_id')->where('probe_status', 'done'),
                 'tracks.audioSourceRef:id,name,image_path,bg_color',
@@ -221,11 +225,15 @@ class MediaController extends Controller
 
         $user = $this->currentUser($request);
         $favIds = $user ? Favorite::where('user_id', $user->id)->pluck('media_item_id')->all() : [];
+        $authUser = $request->user();
+        $likedIds = $authUser ? MediaLike::where('user_id', $authUser->id)->pluck('media_item_id')->all() : [];
 
         $this->applyStrongestCodec($items);
 
-        $items->transform(function (MediaItem $item) use ($favIds) {
+        $items->transform(function (MediaItem $item) use ($favIds, $likedIds) {
             $item->setAttribute('is_favorited', in_array($item->id, $favIds, true));
+            $item->setAttribute('is_liked', in_array($item->id, $likedIds, true));
+            $item->setAttribute('likes_count', (int) ($item->likes_count ?? 0));
             $item->unsetRelation('tracks');
 
             return $item;
@@ -233,6 +241,41 @@ class MediaController extends Controller
 
         return response()->json([
             'data' => $items,
+        ]);
+    }
+
+    public function toggleLike(Request $request, int $mediaId): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Beğenmek için giriş yapmalısınız.'], 401);
+        }
+
+        MediaItem::findOrFail($mediaId);
+
+        $existing = MediaLike::where('user_id', $user->id)
+            ->where('media_item_id', $mediaId)
+            ->first();
+
+        if ($existing) {
+            $existing->delete();
+            $liked = false;
+            $message = 'Beğeni kaldırıldı.';
+        } else {
+            MediaLike::create([
+                'user_id' => $user->id,
+                'media_item_id' => $mediaId,
+            ]);
+            $liked = true;
+            $message = 'İçerik beğenildi.';
+        }
+
+        $likesCount = MediaLike::where('media_item_id', $mediaId)->count();
+
+        return response()->json([
+            'liked' => $liked,
+            'likes_count' => $likesCount,
+            'message' => $message,
         ]);
     }
 
@@ -315,6 +358,13 @@ class MediaController extends Controller
             ? Favorite::where('user_id', $user->id)->where('media_item_id', $item->id)->exists()
             : false;
         $item->setAttribute('is_favorited', $isFav);
+
+        $authUser = $request->user();
+        $isLiked = $authUser
+            ? MediaLike::where('user_id', $authUser->id)->where('media_item_id', $item->id)->exists()
+            : false;
+        $item->setAttribute('is_liked', $isLiked);
+        $item->setAttribute('likes_count', MediaLike::where('media_item_id', $item->id)->count());
 
         if ($item->relationLoaded('tracks') && $item->tracks->isNotEmpty()) {
             $vip = $user ? app(VipAccessService::class) : null;
