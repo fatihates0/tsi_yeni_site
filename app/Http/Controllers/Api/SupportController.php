@@ -14,7 +14,6 @@ use App\Services\AdminNotificationRecipients;
 use App\Services\AuditLogService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -241,19 +240,16 @@ class SupportController extends Controller
         );
 
         try {
-            $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
-            if ($admins->isNotEmpty()) {
-                Notification::send($admins, new SupportRequestAdminAlertNotification(
-                    event: 'created',
-                    requestUuid: $record->uuid,
-                    requestNo: $record->request_no,
-                    requestTitle: $record->title,
-                    senderName: $user->name,
-                    senderEmail: (string) $user->email,
-                    status: $record->status,
-                    excerpt: Str::limit(trim($validated['description']), 180),
-                ));
-            }
+            AdminNotificationRecipients::notifyPlatformContact(new SupportRequestAdminAlertNotification(
+                event: 'created',
+                requestUuid: $record->uuid,
+                requestNo: $record->request_no,
+                requestTitle: $record->title,
+                senderName: $user->name,
+                senderEmail: (string) $user->email,
+                status: $record->status,
+                excerpt: Str::limit(trim($validated['description']), 180),
+            ));
         } catch (\Throwable) {
             // Do not fail support request creation if mail queue dispatch fails.
         }
@@ -309,19 +305,16 @@ class SupportController extends Controller
         );
 
         try {
-            $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
-            if ($admins->isNotEmpty()) {
-                Notification::send($admins, new SupportRequestAdminAlertNotification(
-                    event: 'created',
-                    requestUuid: $record->uuid,
-                    requestNo: $record->request_no,
-                    requestTitle: $record->title,
-                    senderName: $user->name,
-                    senderEmail: (string) $user->email,
-                    status: $record->status,
-                    excerpt: Str::limit(trim($validated['description']), 180),
-                ));
-            }
+            AdminNotificationRecipients::notifyPlatformContact(new SupportRequestAdminAlertNotification(
+                event: 'created',
+                requestUuid: $record->uuid,
+                requestNo: $record->request_no,
+                requestTitle: $record->title,
+                senderName: $user->name,
+                senderEmail: (string) $user->email,
+                status: $record->status,
+                excerpt: Str::limit(trim($validated['description']), 180),
+            ));
         } catch (\Throwable) {
             // Do not fail support request creation if mail queue dispatch fails.
         }
@@ -404,19 +397,16 @@ class SupportController extends Controller
                     replyExcerpt: $excerpt,
                 ));
             } elseif (! $isAdmin) {
-                $admins = AdminNotificationRecipients::forPermission('support.view', (int) $user->id);
-                if ($admins->isNotEmpty()) {
-                    Notification::send($admins, new SupportRequestAdminAlertNotification(
-                        event: 'user_replied',
-                        requestUuid: $record->uuid,
-                        requestNo: $record->request_no,
-                        requestTitle: $record->title,
-                        senderName: $user->name,
-                        senderEmail: (string) $user->email,
-                        status: $record->status,
-                        excerpt: $excerpt,
-                    ));
-                }
+                AdminNotificationRecipients::notifyPlatformContact(new SupportRequestAdminAlertNotification(
+                    event: 'user_replied',
+                    requestUuid: $record->uuid,
+                    requestNo: $record->request_no,
+                    requestTitle: $record->title,
+                    senderName: $user->name,
+                    senderEmail: (string) $user->email,
+                    status: $record->status,
+                    excerpt: $excerpt,
+                ));
             }
         } catch (\Throwable) {
             // Do not fail support reply if mail queue dispatch fails.

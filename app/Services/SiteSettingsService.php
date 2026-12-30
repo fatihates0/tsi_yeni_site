@@ -293,6 +293,20 @@ class SiteSettingsService
         return $this->siteFavicon() ?? self::DEFAULT_SITE_FAVICON;
     }
 
+    public function contactEmail(): ?string
+    {
+        $email = $this->get()['contact_email'] ?? null;
+        if (! is_string($email)) {
+            return null;
+        }
+
+        $trimmed = trim($email);
+
+        return $trimmed !== '' && filter_var($trimmed, FILTER_VALIDATE_EMAIL) !== false
+            ? $trimmed
+            : null;
+    }
+
     /**
      * @return array{site_name: string, brand_title: string, default_description: string, default_keywords: string, titles: array<string, string>}
      */

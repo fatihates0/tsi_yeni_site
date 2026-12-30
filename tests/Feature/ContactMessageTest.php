@@ -6,7 +6,9 @@ use App\Models\ContactMessage;
 use App\Models\User;
 use App\Notifications\Contact\ContactMessageReceivedNotification;
 use App\Notifications\Support\SupportRequestAdminAlertNotification;
+use App\Services\SiteSettingsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -143,9 +145,14 @@ class ContactMessageTest extends TestCase
             ->assertJsonPath('data.contact_email', 'info@turkcesesindir.com');
     }
 
-    public function test_contact_submission_notifies_admins_by_mail(): void
+    public function test_contact_submission_notifies_platform_contact_email_when_configured(): void
     {
+        Storage::fake('local');
         Notification::fake();
+
+        app(SiteSettingsService::class)->update([
+            'contact_email' => 'iletisim@turkcesesindir.com',
+        ]);
 
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -160,13 +167,43 @@ class ContactMessageTest extends TestCase
             'message' => 'Üyelik hakkında sorum var.',
         ])->assertCreated();
 
-        Notification::assertSentTo($admin, ContactMessageReceivedNotification::class);
+        Notification::assertSentOnDemand(
+            ContactMessageReceivedNotification::class,
+            fn (ContactMessageReceivedNotification $n, array $channels, AnonymousNotifiable $notifiable): bool => in_array('mail', $channels, true)
+                && ($notifiable->routes['mail'] ?? null) === 'iletisim@turkcesesindir.com'
+        );
+        Notification::assertNotSentTo($admin, ContactMessageReceivedNotification::class);
         Notification::assertNotSentTo($regularUser, ContactMessageReceivedNotification::class);
     }
 
-    public function test_support_request_create_and_user_reply_notify_admins_by_mail(): void
+    public function test_contact_submission_does_not_send_mail_when_platform_contact_email_is_missing(): void
     {
+        Storage::fake('local');
         Notification::fake();
+
+        User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'email' => 'admin@turkcesesindir.com',
+        ]);
+
+        $this->postJson('/api/contact', [
+            'first_name' => 'Zeynep',
+            'email' => 'zeynep@example.com',
+            'message' => 'Üyelik hakkında sorum var.',
+        ])->assertCreated();
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_support_request_create_and_user_reply_notify_platform_contact_email_when_configured(): void
+    {
+        Storage::fake('local');
+        Notification::fake();
+
+        app(SiteSettingsService::class)->update([
+            'contact_email' => 'destek@turkcesesindir.com',
+        ]);
 
         $admin = User::factory()->create([
             'role' => 'admin',
@@ -187,10 +224,11 @@ class ContactMessageTest extends TestCase
 
         $uuid = $createRes->json('data.uuid');
 
-        Notification::assertSentTo(
-            $admin,
+        Notification::assertSentOnDemand(
             SupportRequestAdminAlertNotification::class,
-            fn (SupportRequestAdminAlertNotification $n): bool => $n->event === 'created' && $n->requestUuid === $uuid
+            fn (SupportRequestAdminAlertNotification $n, array $channels, AnonymousNotifiable $notifiable): bool => $n->event === 'created'
+                && $n->requestUuid === $uuid
+                && ($notifiable->routes['mail'] ?? null) === 'destek@turkcesesindir.com'
         );
 
         $this->actingAs($user)
@@ -199,10 +237,45 @@ class ContactMessageTest extends TestCase
             ])
             ->assertCreated();
 
-        Notification::assertSentTo(
-            $admin,
+        Notification::assertSentOnDemand(
             SupportRequestAdminAlertNotification::class,
-            fn (SupportRequestAdminAlertNotification $n): bool => $n->event === 'user_replied' && $n->requestUuid === $uuid
+            fn (SupportRequestAdminAlertNotification $n, array $channels, AnonymousNotifiable $notifiable): bool => $n->event === 'user_replied'
+                && $n->requestUuid === $uuid
+                && ($notifiable->routes['mail'] ?? null) === 'destek@turkcesesindir.com'
         );
+        Notification::assertNotSentTo($admin, SupportRequestAdminAlertNotification::class);
+    }
+
+    public function test_support_request_create_and_user_reply_do_not_send_mail_when_platform_contact_email_is_missing(): void
+    {
+        Storage::fake('local');
+        Notification::fake();
+
+        User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'email' => 'admin@turkcesesindir.com',
+        ]);
+        $user = User::factory()->create([
+            'role' => 'user',
+            'email' => 'uye@example.com',
+        ]);
+
+        $createRes = $this->actingAs($user)
+            ->postJson('/api/support', [
+                'title' => 'Senkron sorunu',
+                'description' => 'Ses dosyası videoyla uyuşmuyor.',
+            ])
+            ->assertCreated();
+
+        $uuid = $createRes->json('data.uuid');
+
+        $this->actingAs($user)
+            ->postJson("/api/support/{$uuid}/reply", [
+                'body' => 'Ek bilgi: 23.976 fps sürüm.',
+            ])
+            ->assertCreated();
+
+        Notification::assertNothingSent();
     }
 }
