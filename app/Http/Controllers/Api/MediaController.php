@@ -423,7 +423,7 @@ class MediaController extends Controller
             ->where('id', '!=', $item->id)
             ->where('status', 'published')
             ->orderByDesc('download_count')
-            ->limit(5)
+            ->limit(8)
             ->get();
         $this->applyStrongestCodec($similar);
         $similar->each->unsetRelation('tracks');
