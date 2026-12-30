@@ -958,7 +958,11 @@ export default function Layout({ children }) {
                                 className="bg-[#1f2830] hover:bg-[#263038] flex items-center justify-center rounded-[12px] md:rounded-[14px] size-[40px] sm:size-[42px] md:size-[46px] cursor-pointer relative"
                             >
                                 <img src="/assets/images/e94229b96cb30cd3.svg" alt="" className="size-[18px]" />
-                                {inbox.unread_count > 0 && <span className="absolute top-2.5 right-2.5 size-2 rounded-full bg-[#f5c518]" />}
+                                {inbox.unread_count > 0 && (
+                                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                                        {inbox.unread_count > 99 ? '99+' : inbox.unread_count}
+                                    </span>
+                                )}
                             </button>
                             {notifOpen && (
                                 <div className="absolute left-0 right-0 top-[50px] sm:top-auto sm:left-auto sm:right-0 sm:mt-2 w-full sm:w-80 bg-[#161e24] border border-[#2a343c] rounded-[16px] p-4 shadow-2xl z-40">
