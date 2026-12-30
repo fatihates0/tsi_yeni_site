@@ -1102,6 +1102,7 @@ export default function AdminMediaPage() {
     useEscapeKey(modalOpen, () => setModalOpen(false));
     useEscapeKey(Boolean(tracksModalItem), closeTracksModal);
     useEscapeKey(Boolean(deleteConfirm), () => !deletingSingleMedia && !bulkDeletingMedia && setDeleteConfirm(null));
+    useEscapeKey(filtersOpen, () => setFiltersOpen(false));
 
     const handleDirectEntriesAdded = (entries) => {
         if (!entries || entries.length === 0) return;
@@ -1536,28 +1537,24 @@ export default function AdminMediaPage() {
             </div>
 
             {filtersOpen && (
-                <div className="mt-4 bg-[#161d23] border border-[#2a343c] rounded-[18px] p-4 sm:p-5 space-y-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a343c] pb-3">
-                        <div className="flex items-center gap-2">
-                            <SlidersHorizontal className="size-4 text-[#f5c518]" />
-                            <h3 className="text-[14px] font-bold text-[#f9f8ff]">Filtreleme Seçenekleri</h3>
-                            {activeFilterCount > 0 && (
-                                <span className="px-2 py-0.5 rounded-[6px] text-[11px] font-bold bg-[#f5c518]/15 text-[#f5c518]">
-                                    {activeFilterCount} aktif filtre
-                                </span>
-                            )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {activeFilterCount > 0 && (
-                                <button
-                                    type="button"
-                                    onClick={resetMediaFilters}
-                                    className="px-3 py-1.5 rounded-[10px] text-[12px] font-semibold bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d1d5db] flex items-center gap-1.5 cursor-pointer"
-                                >
-                                    <RotateCcw className="size-3.5" />
-                                    Tümünü Sıfırla
-                                </button>
-                            )}
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-5"
+                    onClick={() => setFiltersOpen(false)}
+                >
+                    <div
+                        className="bg-[#161d23] border border-[#2a343c] rounded-[20px] w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a343c] px-5 py-4 shrink-0">
+                            <div className="flex items-center gap-2.5">
+                                <SlidersHorizontal className="size-4 text-[#f5c518]" />
+                                <h3 className="text-[15px] font-bold text-[#f9f8ff]">Filtreleme Seçenekleri</h3>
+                                {activeFilterCount > 0 && (
+                                    <span className="px-2 py-0.5 rounded-[6px] text-[11px] font-bold bg-[#f5c518]/15 text-[#f5c518]">
+                                        {activeFilterCount} aktif filtre
+                                    </span>
+                                )}
+                            </div>
                             <button
                                 type="button"
                                 onClick={() => setFiltersOpen(false)}
@@ -1567,12 +1564,78 @@ export default function AdminMediaPage() {
                                 <X className="size-4" />
                             </button>
                         </div>
-                    </div>
 
-                    {/* Genel İçerik Filtreleri */}
-                    <div className="space-y-2.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#959ca3]">Genel Filtreler</p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="overflow-y-auto p-5 space-y-5">
+                            {/* Hızlı Tarama / Analiz Filtreleri */}
+                            <div className="flex flex-wrap items-center gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        updateMediaFilter(
+                                            'probe_status',
+                                            mediaFilters.probe_status === 'failed' ? 'all' : 'failed'
+                                        )
+                                    }
+                                    className={`px-3.5 py-2 rounded-[12px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${mediaFilters.probe_status === 'failed'
+                                            ? 'bg-[#ef4444]/20 border-[#ef4444]/50 text-[#f87171]'
+                                            : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
+                                        }`}
+                                >
+                                    <AlertTriangle
+                                        className={`size-4 ${mediaFilters.probe_status === 'failed' || failedMediaCount > 0
+                                                ? 'text-[#f87171]'
+                                                : 'text-[#959ca3]'
+                                            }`}
+                                    />
+                                    <span>Tarama Hatası Olanlar</span>
+                                    {failedMediaCount > 0 && (
+                                        <span
+                                            className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${mediaFilters.probe_status === 'failed'
+                                                    ? 'bg-[#ef4444]/30 text-[#fecaca]'
+                                                    : 'bg-[#ef4444]/15 text-[#f87171]'
+                                                }`}
+                                        >
+                                            {failedMediaCount}
+                                        </span>
+                                    )}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        updateMediaFilter(
+                                            'probe_status',
+                                            mediaFilters.probe_status === 'unanalyzed' ? 'all' : 'unanalyzed'
+                                        )
+                                    }
+                                    className={`px-3.5 py-2 rounded-[12px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${mediaFilters.probe_status === 'unanalyzed'
+                                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                            : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
+                                        }`}
+                                >
+                                    <Clock
+                                        className={`size-4 ${mediaFilters.probe_status === 'unanalyzed' || unanalyzedMediaCount > 0
+                                                ? 'text-amber-300'
+                                                : 'text-[#959ca3]'
+                                            }`}
+                                    />
+                                    <span>Analiz Yapılmamışlar</span>
+                                    {unanalyzedMediaCount > 0 && (
+                                        <span
+                                            className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${mediaFilters.probe_status === 'unanalyzed'
+                                                    ? 'bg-amber-500/30 text-amber-100'
+                                                    : 'bg-amber-500/15 text-amber-300'
+                                                }`}
+                                        >
+                                            {unanalyzedMediaCount}
+                                        </span>
+                                    )}
+                                </button>
+                            </div>
+
+                            {/* Genel İçerik Filtreleri */}
+                            <div className="space-y-2.5 pt-2 border-t border-[#2a343c]/70">
+                                <p className="text-[11px] font-bold uppercase tracking-wider text-[#959ca3]">Genel Filtreler</p>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">İçerik Türü</label>
                                 <select
@@ -1799,6 +1862,30 @@ export default function AdminMediaPage() {
                                     className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/60 outline-none focus:border-[#f5c518]"
                                 />
                             </div>
+                        </div>
+                    </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-3 border-t border-[#2a343c] px-5 py-3.5 shrink-0">
+                            {activeFilterCount > 0 ? (
+                                <button
+                                    type="button"
+                                    onClick={resetMediaFilters}
+                                    className="px-3.5 py-2 rounded-[12px] text-[13px] font-semibold bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d1d5db] flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <RotateCcw className="size-3.5" />
+                                    Tümünü Sıfırla
+                                </button>
+                            ) : (
+                                <span className="text-[12px] text-[#959ca3]">Seçilen filtreler anlık uygulanır</span>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setFiltersOpen(false)}
+                                className="px-5 py-2 rounded-[12px] text-[13px] font-bold bg-[#f5c518] hover:brightness-105 text-[#0e1518] cursor-pointer"
+                            >
+                                Kapat
+                            </button>
                         </div>
                     </div>
                 </div>
