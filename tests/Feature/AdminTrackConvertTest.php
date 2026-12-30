@@ -417,4 +417,71 @@ class AdminTrackConvertTest extends TestCase
         ]);
         Queue::assertPushedOn('admin_convert', ConvertAudioTrackJob::class);
     }
+
+    public function test_track_convert_job_can_be_cancelled(): void
+    {
+        $admin = $this->createAdmin();
+        $gateway = $this->createActiveGateway();
+        $media = MediaItem::create([
+            'slug' => 'hannibal',
+            'type' => 'series',
+            'title' => 'Hannibal',
+            'release_year' => 2013,
+            'status' => 'published',
+        ]);
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'gateway_server_id' => $gateway->id,
+            'episode_code' => 'S03E06',
+            'title' => '2.0 AAC (98 kbps)',
+            'codec' => 'AAC',
+            'channels' => '2.0',
+            'bitrate' => '98 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'file_name' => 'Hannibal.S03E06.aac',
+            'file_path' => 'media/hannibal/Hannibal.S03E06.aac',
+            'probe_status' => 'completed',
+        ]);
+
+        $job = ConversionJob::create([
+            'uuid' => (string) \Illuminate\Support\Str::uuid(),
+            'user_id' => $admin->id,
+            'audio_track_id' => $track->id,
+            'gateway_server_id' => $gateway->id,
+            'replace_track' => true,
+            'source_title' => 'Hannibal',
+            'source_file' => $track->file_name,
+            'target_codec' => 'E-AC3',
+            'channels' => '2.0',
+            'bitrate' => '96 kbps',
+            'sample_rate' => '48 kHz',
+            'source_fps' => '23.976 FPS',
+            'fps_sync' => '23.976',
+            'delay_ms' => 0,
+            'ffmpeg_command' => '',
+            'estimated_size' => '—',
+            'progress' => 95,
+            'status' => 'processing',
+            'queue_name' => 'admin_convert',
+            'stage' => 'Havuz depolamaya kaydediliyor...',
+            'output_file' => 'Hannibal.S03E06.eac3',
+        ]);
+
+        \Illuminate\Support\Facades\Cache::put(AudioTrack::renamingCacheKey($track->id), true, now()->addMinutes(30));
+
+        Http::fake([
+            "*/internal/v1/convert/{$job->id}/cancel" => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/admin/convert-jobs/{$job->uuid}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'failed')
+            ->assertJsonPath('data.stage', 'Durduruldu');
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), "/internal/v1/convert/{$job->id}/cancel"));
+        $this->assertTrue((bool) \Illuminate\Support\Facades\Cache::get("conversion_cancel:{$job->id}"));
+        $this->assertNull(\Illuminate\Support\Facades\Cache::get(AudioTrack::renamingCacheKey($track->id)));
+    }
 }

@@ -6,6 +6,7 @@ import { useEscapeKey } from '../hooks/useEscapeKey';
 export default function AdminTrackConvertModal({ track, onClose, onCompleted, notify }) {
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
     const [error, setError] = useState('');
     const [rules, setRules] = useState(null);
     const [activeJob, setActiveJob] = useState(null);
@@ -17,7 +18,7 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
     const [fpsSync, setFpsSync] = useState('');
     const [delayMs, setDelayMs] = useState('0');
 
-    useEscapeKey(!submitting, onClose);
+    useEscapeKey(!submitting && !cancelling, onClose);
 
     useEffect(() => {
         let cancelled = false;
@@ -133,13 +134,30 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
         }
     };
 
+    const handleCancel = async () => {
+        if (!activeJob?.uuid || cancelling) return;
+
+        setCancelling(true);
+        setError('');
+        try {
+            const res = await api.post(`/admin/convert-jobs/${activeJob.uuid}/cancel`);
+            setActiveJob(res.data || null);
+            notify?.('Dönüştürme işlemi iptal edildi.');
+            onCompleted?.();
+        } catch (err) {
+            setError(err.message || 'Dönüştürme iptal edilemedi.');
+        } finally {
+            setCancelling(false);
+        }
+    };
+
     const isJobRunning = activeJob && (activeJob.status === 'queued' || activeJob.status === 'processing');
 
     return (
         <div
             className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
             onClick={(e) => {
-                if (e.target === e.currentTarget && !submitting) onClose();
+                if (e.target === e.currentTarget && !submitting && !cancelling) onClose();
             }}
         >
             <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-[16px] border border-[#2a343c] bg-[#141b20] shadow-2xl overflow-hidden">
@@ -156,8 +174,8 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                     <button
                         type="button"
                         onClick={onClose}
-                        disabled={submitting}
-                        className="p-1.5 rounded-[8px] text-[#959ca3] hover:text-[#f9f8ff] hover:bg-[#263038] cursor-pointer"
+                        disabled={submitting || cancelling}
+                        className="p-1.5 rounded-[8px] text-[#959ca3] hover:text-[#f9f8ff] hover:bg-[#263038] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <X className="size-4" />
                     </button>
@@ -188,9 +206,20 @@ export default function AdminTrackConvertModal({ track, onClose, onCompleted, no
                                     style={{ width: `${Math.min(100, Math.max(2, activeJob.progress ?? 0))}%` }}
                                 />
                             </div>
-                            <p className="text-[11px] text-[#959ca3]">
-                                Hedef: <span className="text-[#d5dbe0]">{activeJob.target_codec} · {activeJob.bitrate} · {activeJob.channels}</span>
-                            </p>
+                            <div className="flex items-center justify-between gap-3 pt-0.5">
+                                <p className="text-[11px] text-[#959ca3]">
+                                    Hedef: <span className="text-[#d5dbe0]">{activeJob.target_codec} · {activeJob.bitrate} · {activeJob.channels}</span>
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={handleCancel}
+                                    disabled={cancelling}
+                                    className="px-3 py-1.5 rounded-[8px] border border-[#ef4444]/40 bg-[#ef4444]/10 hover:bg-[#ef4444]/20 text-[11px] font-semibold text-[#fca5a5] flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    {cancelling && <Loader2 className="size-3.5 animate-spin" />}
+                                    {cancelling ? 'İptal Ediliyor...' : 'İptal Et'}
+                                </button>
+                            </div>
                         </div>
                     ) : (
                         <form onSubmit={handleSubmit} className="space-y-3.5">

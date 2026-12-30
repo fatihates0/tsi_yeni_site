@@ -2443,6 +2443,21 @@ class AdminController extends Controller
         ]);
     }
 
+    public function trackConvertJobCancel(string $uuid): JsonResponse
+    {
+        $job = ConversionJob::with('gatewayServer')
+            ->where('uuid', $uuid)
+            ->where('replace_track', true)
+            ->firstOrFail();
+
+        $stoppedJob = $this->stopConversionJob($job);
+
+        return response()->json([
+            'message' => 'Dönüştürme işlemi iptal edildi.',
+            'data' => $stoppedJob->makeHidden(['ffmpeg_command']),
+        ]);
+    }
+
     private function deleteStoredFile(?GatewayServer $gateway, ?string $path): void
     {
         if (! $path) {
@@ -3892,10 +3907,21 @@ class AdminController extends Controller
     public function jobStop(int $id): JsonResponse
     {
         $job = ConversionJob::with('gatewayServer')->findOrFail($id);
+        $stoppedJob = $this->stopConversionJob($job);
 
-        if (! in_array($job->status, ['queued', 'processing'], true)) {
-            return response()->json(['message' => 'Yalnızca kuyruktaki veya işlenen görevler durdurulabilir.'], 422);
-        }
+        return response()->json([
+            'message' => 'Dönüştürme işlemi durduruldu.',
+            'data' => $stoppedJob->load('user:id,name'),
+        ]);
+    }
+
+    private function stopConversionJob(ConversionJob $job): ConversionJob
+    {
+        abort_unless(
+            in_array($job->status, ['queued', 'processing'], true),
+            422,
+            'Yalnızca kuyruktaki veya işlenen görevler durdurulabilir.'
+        );
 
         // Signal running worker/FFmpeg process to abort cooperatively and skip upload.
         Cache::put("conversion_cancel:{$job->id}", true, now()->addHours(2));
@@ -3914,10 +3940,11 @@ class AdminController extends Controller
         ]);
         abort_unless($stopped, 422, 'Görev durdurulamadan tamamlandı.');
 
-        return response()->json([
-            'message' => 'Dönüştürme işlemi durduruldu.',
-            'data' => $job->fresh()->load('user:id,name'),
-        ]);
+        if ($job->replace_track && $job->audio_track_id) {
+            Cache::forget(AudioTrack::renamingCacheKey($job->audio_track_id));
+        }
+
+        return $job->fresh();
     }
 
     public function jobDestroy(int $id): JsonResponse
