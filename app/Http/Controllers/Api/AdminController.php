@@ -173,6 +173,8 @@ class AdminController extends Controller
         }
         if ($request->filled('status') && $request->string('status')->toString() !== 'all') {
             $query->where('status', $request->string('status')->toString());
+        } else {
+            $query->where('status', '!=', 'coming_soon');
         }
 
         $hasTracks = $request->string('has_tracks')->toString();

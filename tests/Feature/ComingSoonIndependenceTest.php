@@ -43,6 +43,21 @@ class ComingSoonIndependenceTest extends TestCase
 
         $comingSoonId = $created->json('data.id');
 
+        // Normal admin media list (status=all or omitted) must NOT include coming_soon items
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?status=all')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.status', 'published');
+
+        // Coming soon list must ONLY include coming_soon items
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?status=coming_soon')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $comingSoonId)
+            ->assertJsonPath('data.0.status', 'coming_soon');
+
         // Cannot add the same IMDb ID twice to coming_soon
         $this->actingAs($admin)
             ->postJson('/api/admin/media', [
