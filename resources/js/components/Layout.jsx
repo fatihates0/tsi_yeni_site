@@ -588,7 +588,7 @@ export default function Layout({ children }) {
                                     rel="noopener noreferrer"
                                     title={title}
                                     aria-label={title}
-                                    className={`size-9 rounded-[10px] bg-[#161e24] border border-[#2a343c] text-[#959ca3] flex items-center justify-center transition-colors ${meta.hoverClass}`}
+                                    className={`size-9 rounded-[10px] border flex items-center justify-center transition-all hover:brightness-110 ${meta.brandClass}`}
                                 >
                                     <SocialPlatformIcon platform={channel.platform} className="size-4" />
                                 </a>
