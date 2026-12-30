@@ -251,4 +251,86 @@ class AdminMediaPaginationTest extends TestCase
             ->assertJsonPath('data.creator.name', 'Fatih Admin')
             ->assertJsonPath('data.tracks.0.uploader.name', 'Fatih Admin');
     }
+
+    public function test_admin_media_index_supports_audio_specific_filters_and_filter_options(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $gateway = GatewayServer::create([
+            'name' => 'EU-1',
+            'base_url' => 'https://eu1.example.com',
+            'status' => 'online',
+        ]);
+
+        $matchMedia = MediaItem::create([
+            'slug' => 'match-movie',
+            'type' => 'movie',
+            'title' => 'Match Movie',
+            'status' => 'published',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $matchMedia->id,
+            'title' => 'Match Track',
+            'codec' => 'E-AC3 Atmos',
+            'channels' => '5.1',
+            'bitrate' => '768 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'audio_source' => 'Netflix',
+            'source_release' => 'WEB-DL',
+            'rip_group' => 'BigDVD',
+            'download_delay_days' => 5,
+            'gateway_server_id' => $gateway->id,
+            'file_name' => 'match.eac3',
+            'probe_status' => 'done',
+        ]);
+
+        $otherMedia = MediaItem::create([
+            'slug' => 'other-series',
+            'type' => 'series',
+            'title' => 'Other Series',
+            'status' => 'draft',
+        ]);
+        AudioTrack::create([
+            'media_item_id' => $otherMedia->id,
+            'title' => 'Other Track',
+            'codec' => 'AAC',
+            'channels' => '2.0',
+            'bitrate' => '192 kbps',
+            'sample_rate' => '44.1 kHz',
+            'fps' => '25 FPS',
+            'audio_source' => 'BluRay',
+            'source_release' => 'BluRay',
+            'rip_group' => 'OtherGrp',
+            'download_delay_days' => 0,
+            'file_name' => 'other.aac',
+            'probe_status' => 'done',
+        ]);
+
+        $emptyMedia = MediaItem::create([
+            'slug' => 'empty-movie',
+            'type' => 'movie',
+            'title' => 'Empty Movie',
+            'status' => 'coming_soon',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?audio_codec=E-AC3+Atmos&channels=5.1&fps=23.976+FPS&audio_source=Netflix&source_release=WEB-DL&sample_rate=48+kHz&rip_group=BigDVD&delay_status=delayed&gateway_server_id='.$gateway->id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $matchMedia->id);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media?has_tracks=without')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $emptyMedia->id);
+
+        $this->actingAs($admin)
+            ->getJson('/api/admin/media/filter-options')
+            ->assertOk()
+            ->assertJsonFragment(['5.1'])
+            ->assertJsonFragment(['48 kHz'])
+            ->assertJsonFragment(['BigDVD'])
+            ->assertJsonFragment(['name' => 'EU-1']);
+    }
 }

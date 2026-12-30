@@ -174,11 +174,176 @@ class AdminController extends Controller
         if ($request->filled('status') && $request->string('status')->toString() !== 'all') {
             $query->where('status', $request->string('status')->toString());
         }
+
+        $hasTracks = $request->string('has_tracks')->toString();
         $probeStatus = $request->string('probe_status')->toString();
-        if ($probeStatus === 'unanalyzed') {
-            $query->whereHas('tracks', $unanalyzedTracksFilter);
-        } elseif ($probeStatus !== '' && $probeStatus !== 'all' && in_array($probeStatus, ['failed', 'pending', 'scanning', 'cancelled', 'done'], true)) {
-            $query->whereHas('tracks', fn ($tq) => $tq->where('probe_status', $probeStatus));
+        $audioCodec = $request->string('audio_codec')->trim()->toString();
+        $channels = $request->string('channels')->trim()->toString();
+        $audioSource = $request->string('audio_source')->trim()->toString();
+        $sourceRelease = $request->string('source_release')->trim()->toString();
+        $fps = $request->string('fps')->trim()->toString();
+        $audioEdition = $request->string('audio_edition')->trim()->toString();
+        $sampleRate = $request->string('sample_rate')->trim()->toString();
+        $bitrate = $request->string('bitrate')->trim()->toString();
+        $ripGroup = $request->string('rip_group')->trim()->toString();
+        $audioSubSource = $request->string('audio_sub_source')->trim()->toString();
+        $hasSubtitles = $request->string('has_subtitles')->toString();
+        $delayStatus = $request->string('delay_status')->toString();
+        $gatewayServerId = $request->string('gateway_server_id')->trim()->toString();
+
+        $hasAnyTrackFilter = ($probeStatus !== '' && $probeStatus !== 'all')
+            || ($audioCodec !== '' && $audioCodec !== 'all')
+            || ($channels !== '' && $channels !== 'all')
+            || ($audioSource !== '' && $audioSource !== 'all')
+            || ($sourceRelease !== '' && $sourceRelease !== 'all')
+            || ($fps !== '' && $fps !== 'all')
+            || ($audioEdition !== '' && $audioEdition !== 'all')
+            || ($sampleRate !== '' && $sampleRate !== 'all')
+            || $bitrate !== ''
+            || $ripGroup !== ''
+            || $audioSubSource !== ''
+            || ($hasSubtitles !== '' && $hasSubtitles !== 'all')
+            || ($delayStatus !== '' && $delayStatus !== 'all')
+            || ($gatewayServerId !== '' && $gatewayServerId !== 'all');
+
+        if ($hasTracks === 'without') {
+            $query->doesntHave('tracks');
+        } elseif ($hasTracks === 'with' || $hasAnyTrackFilter) {
+            $query->whereHas('tracks', function ($tq) use (
+                $unanalyzedTracksFilter,
+                $probeStatus,
+                $audioCodec,
+                $channels,
+                $audioSource,
+                $sourceRelease,
+                $fps,
+                $audioEdition,
+                $sampleRate,
+                $bitrate,
+                $ripGroup,
+                $audioSubSource,
+                $hasSubtitles,
+                $delayStatus,
+                $gatewayServerId
+            ) {
+                if ($probeStatus === 'unanalyzed') {
+                    $tq->where($unanalyzedTracksFilter);
+                } elseif ($probeStatus !== '' && $probeStatus !== 'all' && in_array($probeStatus, ['failed', 'pending', 'scanning', 'cancelled', 'done'], true)) {
+                    $tq->where('probe_status', $probeStatus);
+                }
+
+                if ($audioCodec !== '' && $audioCodec !== 'all') {
+                    $codecObj = is_numeric($audioCodec)
+                        ? AudioCodec::find((int) $audioCodec)
+                        : AudioCodec::where('name', $audioCodec)->first();
+                    if ($codecObj) {
+                        $tq->where(function ($q) use ($codecObj) {
+                            $q->where('audio_codec_id', $codecObj->id)
+                                ->orWhere('codec', $codecObj->name);
+                        });
+                    } else {
+                        $tq->where('codec', $audioCodec);
+                    }
+                }
+
+                if ($channels !== '' && $channels !== 'all') {
+                    $tq->where('channels', $channels);
+                }
+
+                if ($audioSource !== '' && $audioSource !== 'all') {
+                    $sourceObj = is_numeric($audioSource)
+                        ? AudioSource::find((int) $audioSource)
+                        : AudioSource::where('name', $audioSource)->first();
+                    if ($sourceObj) {
+                        $tq->where(function ($q) use ($sourceObj) {
+                            $q->where('audio_source_id', $sourceObj->id)
+                                ->orWhere('audio_source', $sourceObj->name);
+                        });
+                    } else {
+                        $tq->where('audio_source', $audioSource);
+                    }
+                }
+
+                if ($sourceRelease !== '' && $sourceRelease !== 'all') {
+                    $releaseObj = is_numeric($sourceRelease)
+                        ? SourceRelease::find((int) $sourceRelease)
+                        : SourceRelease::where('name', $sourceRelease)->first();
+                    if ($releaseObj) {
+                        $tq->where(function ($q) use ($releaseObj) {
+                            $q->where('source_release_id', $releaseObj->id)
+                                ->orWhere('source_release', $releaseObj->name);
+                        });
+                    } else {
+                        $tq->where('source_release', $sourceRelease);
+                    }
+                }
+
+                if ($fps !== '' && $fps !== 'all') {
+                    $fpsObj = is_numeric($fps)
+                        ? FpsProfile::find((int) $fps)
+                        : FpsProfile::where('name', $fps)->first();
+                    if ($fpsObj) {
+                        $tq->where(function ($q) use ($fpsObj) {
+                            $q->where('fps_profile_id', $fpsObj->id)
+                                ->orWhere('fps', $fpsObj->name);
+                        });
+                    } else {
+                        $tq->where('fps', $fps);
+                    }
+                }
+
+                if ($audioEdition !== '' && $audioEdition !== 'all') {
+                    $editionObj = is_numeric($audioEdition)
+                        ? AudioEdition::find((int) $audioEdition)
+                        : AudioEdition::where('name', $audioEdition)->first();
+                    if ($editionObj) {
+                        $tq->where(function ($q) use ($editionObj) {
+                            $q->where('audio_edition_id', $editionObj->id)
+                                ->orWhereJsonContains('audio_edition_ids', (int) $editionObj->id)
+                                ->orWhere('edition', 'like', "%{$editionObj->name}%");
+                        });
+                    } else {
+                        $tq->where('edition', 'like', "%{$audioEdition}%");
+                    }
+                }
+
+                if ($sampleRate !== '' && $sampleRate !== 'all') {
+                    $tq->where('sample_rate', $sampleRate);
+                }
+
+                if ($bitrate !== '') {
+                    $tq->where('bitrate', 'like', "%{$bitrate}%");
+                }
+
+                if ($ripGroup !== '') {
+                    $tq->where('rip_group', 'like', "%{$ripGroup}%");
+                }
+
+                if ($audioSubSource !== '') {
+                    $tq->where('audio_sub_source', 'like', "%{$audioSubSource}%");
+                }
+
+                if ($hasSubtitles === 'with') {
+                    $tq->whereHas('subtitles');
+                } elseif ($hasSubtitles === 'without') {
+                    $tq->whereDoesntHave('subtitles');
+                }
+
+                if ($delayStatus === 'delayed') {
+                    $tq->where('download_delay_days', '>', 0);
+                } elseif ($delayStatus === 'no_delay') {
+                    $tq->where(function ($q) {
+                        $q->whereNull('download_delay_days')
+                            ->orWhere('download_delay_days', '<=', 0);
+                    });
+                }
+
+                if ($gatewayServerId === 'local') {
+                    $tq->whereNull('gateway_server_id');
+                } elseif ($gatewayServerId !== '' && $gatewayServerId !== 'all' && is_numeric($gatewayServerId)) {
+                    $tq->where('gateway_server_id', (int) $gatewayServerId);
+                }
+            });
         }
 
         $failedMediaCount = MediaItem::whereHas('tracks', fn ($tq) => $tq->where('probe_status', 'failed'))->count();
@@ -203,6 +368,47 @@ class AdminController extends Controller
             'data' => $query->get(),
             'failed_media_count' => $failedMediaCount,
             'unanalyzed_media_count' => $unanalyzedMediaCount,
+        ]);
+    }
+
+    public function mediaFilterOptions(): JsonResponse
+    {
+        $channels = AudioTrack::query()
+            ->whereNotNull('channels')
+            ->where('channels', '!=', '')
+            ->where('channels', '!=', '-')
+            ->distinct()
+            ->orderBy('channels')
+            ->pluck('channels')
+            ->values();
+
+        $sampleRates = AudioTrack::query()
+            ->whereNotNull('sample_rate')
+            ->where('sample_rate', '!=', '')
+            ->where('sample_rate', '!=', '-')
+            ->distinct()
+            ->orderBy('sample_rate')
+            ->pluck('sample_rate')
+            ->values();
+
+        $ripGroups = AudioTrack::query()
+            ->whereNotNull('rip_group')
+            ->where('rip_group', '!=', '')
+            ->distinct()
+            ->orderBy('rip_group')
+            ->limit(100)
+            ->pluck('rip_group')
+            ->values();
+
+        $gateways = GatewayServer::query()
+            ->orderBy('name')
+            ->get(['id', 'name', 'status']);
+
+        return response()->json([
+            'channels' => $channels,
+            'sample_rates' => $sampleRates,
+            'rip_groups' => $ripGroups,
+            'gateways' => $gateways,
         ]);
     }
 

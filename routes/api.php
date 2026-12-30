@@ -194,6 +194,7 @@ Route::prefix('gateway/v1')->group(function () {
 Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/dashboard', [AdminController::class, 'dashboard'])->middleware('permission:dashboard.view');
     Route::get('/media', [AdminController::class, 'mediaIndex'])->middleware('permission:media.view');
+    Route::get('/media/filter-options', [AdminController::class, 'mediaFilterOptions'])->middleware('permission:media.view');
     Route::get('/media/{id}', [AdminController::class, 'mediaShow'])->whereNumber('id')->middleware('permission:media.view');
     Route::post('/media/readiness', [AdminController::class, 'mediaReadiness'])->middleware('permission:media.view');
     Route::post('/media/upload-poster', [AdminController::class, 'mediaUploadPoster'])->middleware('permission:media.create|media.edit');

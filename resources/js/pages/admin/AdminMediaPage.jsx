@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { usePageParam } from '../../hooks/usePageParam';
-import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock, ArrowRightLeft } from 'lucide-react';
+import { Plus, Pencil, Trash2, Layers, X, Minus, DownloadCloud, Loader2, Upload, RefreshCw, Search, ExternalLink, Subtitles, HardDrive, ArrowUpToLine, StickyNote, Film, AlertTriangle, Clock, ArrowRightLeft, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import AdminTrackConvertModal from '../../components/AdminTrackConvertModal';
 import AdminTrackBulkConvertModal from '../../components/AdminTrackBulkConvertModal';
 import VideoExtractorPanel from '../../components/VideoExtractorPanel';
@@ -63,6 +63,29 @@ const EMPTY_TRACK_OPTIONS = {
     delay_enabled: false,
     download_delay_days: 7,
 };
+
+const EMPTY_MEDIA_FILTERS = {
+    type: 'all',
+    status: 'all',
+    has_tracks: 'all',
+    probe_status: 'all',
+    audio_codec: 'all',
+    channels: 'all',
+    audio_source: 'all',
+    source_release: 'all',
+    fps: 'all',
+    audio_edition: 'all',
+    sample_rate: 'all',
+    has_subtitles: 'all',
+    delay_status: 'all',
+    gateway_server_id: 'all',
+    bitrate: '',
+    rip_group: '',
+    audio_sub_source: '',
+};
+
+const DEFAULT_CHANNEL_OPTIONS = ['1.0', '2.0', '2.1', '3.0', '4.0', '5.0', '5.1', '6.1', '7.1'];
+const DEFAULT_SAMPLE_RATE_OPTIONS = ['44.1 kHz', '48 kHz', '96 kHz', '192 kHz'];
 
 const EMPTY_FORM = {
     title: '',
@@ -127,6 +150,7 @@ let adminTaxonomyCache = {
     audioEditions: null,
     audioCodecs: null,
     sourceReleases: null,
+    filterOptions: null,
     allowedExtensions: null,
     subtitleExtensions: null,
 };
@@ -314,7 +338,16 @@ export default function AdminMediaPage() {
     }, [sourceReleases]);
     const [search, setSearch] = useState('');
     const [debouncedSearch, setDebouncedSearch] = useState('');
-    const [probeStatusFilter, setProbeStatusFilter] = useState('all');
+    const [mediaFilters, setMediaFilters] = useState(EMPTY_MEDIA_FILTERS);
+    const [debouncedTextFilters, setDebouncedTextFilters] = useState({
+        bitrate: '',
+        rip_group: '',
+        audio_sub_source: '',
+    });
+    const [filtersOpen, setFiltersOpen] = useState(false);
+    const [filterOptions, setFilterOptions] = useState(
+        adminTaxonomyCache.filterOptions || { channels: [], sample_rates: [], rip_groups: [], gateways: [] }
+    );
     const [failedMediaCount, setFailedMediaCount] = useState(0);
     const [unanalyzedMediaCount, setUnanalyzedMediaCount] = useState(0);
     const [searchParams, setSearchParams] = useSearchParams();
@@ -632,14 +665,68 @@ export default function AdminMediaPage() {
             });
     };
 
-    const loadMedia = (targetPage = page, targetSearch = debouncedSearch, targetProbeStatus = probeStatusFilter) => {
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedTextFilters({
+                bitrate: mediaFilters.bitrate,
+                rip_group: mediaFilters.rip_group,
+                audio_sub_source: mediaFilters.audio_sub_source,
+            });
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [mediaFilters.bitrate, mediaFilters.rip_group, mediaFilters.audio_sub_source]);
+
+    const activeFilterCount = useMemo(() => {
+        return Object.entries(mediaFilters).filter(([key, value]) => {
+            if (key === 'bitrate' || key === 'rip_group' || key === 'audio_sub_source') {
+                return String(value || '').trim() !== '';
+            }
+            return value && value !== 'all';
+        }).length;
+    }, [mediaFilters]);
+
+    const channelFilterOptions = useMemo(() => {
+        const merged = new Set([...DEFAULT_CHANNEL_OPTIONS, ...(filterOptions.channels || [])]);
+        return Array.from(merged).filter(Boolean);
+    }, [filterOptions.channels]);
+
+    const sampleRateFilterOptions = useMemo(() => {
+        const merged = new Set([...DEFAULT_SAMPLE_RATE_OPTIONS, ...(filterOptions.sample_rates || [])]);
+        return Array.from(merged).filter(Boolean);
+    }, [filterOptions.sample_rates]);
+
+    const updateMediaFilter = (key, value) => {
+        setMediaFilters((prev) => ({ ...prev, [key]: value }));
+        setPage(1, { replace: true });
+    };
+
+    const resetMediaFilters = () => {
+        setMediaFilters(EMPTY_MEDIA_FILTERS);
+        setDebouncedTextFilters({ bitrate: '', rip_group: '', audio_sub_source: '' });
+        setPage(1, { replace: true });
+    };
+
+    const loadMedia = (targetPage = page, targetSearch = debouncedSearch) => {
         const params = new URLSearchParams({
             include_tracks: '0',
             page: String(targetPage),
             per_page: String(MEDIA_PER_PAGE),
         });
         if (targetSearch) params.set('search', targetSearch);
-        if (targetProbeStatus && targetProbeStatus !== 'all') params.set('probe_status', targetProbeStatus);
+
+        const effectiveFilters = {
+            ...mediaFilters,
+            bitrate: debouncedTextFilters.bitrate,
+            rip_group: debouncedTextFilters.rip_group,
+            audio_sub_source: debouncedTextFilters.audio_sub_source,
+        };
+        Object.entries(effectiveFilters).forEach(([key, value]) => {
+            const trimmed = String(value ?? '').trim();
+            if (trimmed && trimmed !== 'all') {
+                params.set(key, trimmed);
+            }
+        });
+
         api.get(`/admin/media?${params.toString()}`).then((res) => {
             setItems(res.data || []);
             setTotalPages(Math.max(1, Number(res.last_page || 1)));
@@ -680,8 +767,28 @@ export default function AdminMediaPage() {
     };
 
     useEffect(() => {
-        loadMedia(page, debouncedSearch, probeStatusFilter);
-    }, [page, debouncedSearch, probeStatusFilter]);
+        loadMedia(page, debouncedSearch);
+    }, [
+        page,
+        debouncedSearch,
+        mediaFilters.type,
+        mediaFilters.status,
+        mediaFilters.has_tracks,
+        mediaFilters.probe_status,
+        mediaFilters.audio_codec,
+        mediaFilters.channels,
+        mediaFilters.audio_source,
+        mediaFilters.source_release,
+        mediaFilters.fps,
+        mediaFilters.audio_edition,
+        mediaFilters.sample_rate,
+        mediaFilters.has_subtitles,
+        mediaFilters.delay_status,
+        mediaFilters.gateway_server_id,
+        debouncedTextFilters.bitrate,
+        debouncedTextFilters.rip_group,
+        debouncedTextFilters.audio_sub_source,
+    ]);
 
     const hasRenamingTrack = Boolean(tracksModalItem?.tracks?.some((t) => t.is_renaming));
     useEffect(() => {
@@ -725,6 +832,16 @@ export default function AdminMediaPage() {
                 const list = res.data || [];
                 adminTaxonomyCache.sourceReleases = list;
                 setSourceReleases(list);
+            }).catch(() => { }),
+            api.get('/admin/media/filter-options').then((res) => {
+                const opts = {
+                    channels: res?.channels || [],
+                    sample_rates: res?.sample_rates || [],
+                    rip_groups: res?.rip_groups || [],
+                    gateways: res?.gateways || [],
+                };
+                adminTaxonomyCache.filterOptions = opts;
+                setFilterOptions(opts);
             }).catch(() => { }),
         ]).then(() => {
             adminTaxonomyCache.fetchedAt = Date.now();
@@ -1352,48 +1469,30 @@ export default function AdminMediaPage() {
                     />
                     <button
                         type="button"
-                        onClick={() => {
-                            setProbeStatusFilter((prev) => (prev === 'failed' ? 'all' : 'failed'));
-                            setPage(1, { replace: true });
-                        }}
-                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${probeStatusFilter === 'failed'
-                                ? 'bg-[#ef4444]/20 border-[#ef4444]/50 text-[#f87171]'
+                        onClick={() => setFiltersOpen((prev) => !prev)}
+                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${filtersOpen || activeFilterCount > 0
+                                ? 'bg-[#f5c518]/15 border-[#f5c518]/45 text-[#f5c518]'
                                 : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
                             }`}
                     >
-                        <AlertTriangle className={`size-4 ${probeStatusFilter === 'failed' || failedMediaCount > 0 ? 'text-[#f87171]' : 'text-[#959ca3]'}`} />
-                        <span>Tarama Hatası Olanlar</span>
-                        {failedMediaCount > 0 && (
-                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${probeStatusFilter === 'failed'
-                                    ? 'bg-[#ef4444]/30 text-[#fecaca]'
-                                    : 'bg-[#ef4444]/15 text-[#f87171]'
-                                }`}>
-                                {failedMediaCount}
+                        <SlidersHorizontal className="size-4" />
+                        <span>Filtrele</span>
+                        {activeFilterCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold bg-[#f5c518] text-[#0e1518]">
+                                {activeFilterCount}
                             </span>
                         )}
                     </button>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setProbeStatusFilter((prev) => (prev === 'unanalyzed' ? 'all' : 'unanalyzed'));
-                            setPage(1, { replace: true });
-                        }}
-                        className={`px-3.5 py-2.5 rounded-[14px] text-[13px] font-semibold border flex items-center gap-2 cursor-pointer transition-colors ${probeStatusFilter === 'unanalyzed'
-                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                                : 'bg-[#1f2830] hover:bg-[#263038] border-[#2a343c] text-[#d1d5db]'
-                            }`}
-                    >
-                        <Clock className={`size-4 ${probeStatusFilter === 'unanalyzed' || unanalyzedMediaCount > 0 ? 'text-amber-300' : 'text-[#959ca3]'}`} />
-                        <span>Analiz Yapılmamışlar</span>
-                        {unanalyzedMediaCount > 0 && (
-                            <span className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold ${probeStatusFilter === 'unanalyzed'
-                                    ? 'bg-amber-500/30 text-amber-100'
-                                    : 'bg-amber-500/15 text-amber-300'
-                                }`}>
-                                {unanalyzedMediaCount}
-                            </span>
-                        )}
-                    </button>
+                    {activeFilterCount > 0 && (
+                        <button
+                            type="button"
+                            onClick={resetMediaFilters}
+                            className="px-3 py-2.5 rounded-[14px] text-[12px] font-semibold bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#959ca3] hover:text-[#f9f8ff] flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                            <RotateCcw className="size-3.5" />
+                            <span>Temizle</span>
+                        </button>
+                    )}
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
                     {canDeleteMedia && selectedMediaIds.length > 0 && (
@@ -1435,6 +1534,275 @@ export default function AdminMediaPage() {
                     )}
                 </div>
             </div>
+
+            {filtersOpen && (
+                <div className="mt-4 bg-[#161d23] border border-[#2a343c] rounded-[18px] p-4 sm:p-5 space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#2a343c] pb-3">
+                        <div className="flex items-center gap-2">
+                            <SlidersHorizontal className="size-4 text-[#f5c518]" />
+                            <h3 className="text-[14px] font-bold text-[#f9f8ff]">Filtreleme Seçenekleri</h3>
+                            {activeFilterCount > 0 && (
+                                <span className="px-2 py-0.5 rounded-[6px] text-[11px] font-bold bg-[#f5c518]/15 text-[#f5c518]">
+                                    {activeFilterCount} aktif filtre
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {activeFilterCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={resetMediaFilters}
+                                    className="px-3 py-1.5 rounded-[10px] text-[12px] font-semibold bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#d1d5db] flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <RotateCcw className="size-3.5" />
+                                    Tümünü Sıfırla
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setFiltersOpen(false)}
+                                className="p-1.5 rounded-[10px] bg-[#1f2830] hover:bg-[#263038] text-[#959ca3] hover:text-[#f9f8ff] cursor-pointer"
+                                title="Kapat"
+                            >
+                                <X className="size-4" />
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Genel İçerik Filtreleri */}
+                    <div className="space-y-2.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#959ca3]">Genel Filtreler</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">İçerik Türü</label>
+                                <select
+                                    value={mediaFilters.type}
+                                    onChange={(e) => updateMediaFilter('type', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="movie">Film</option>
+                                    <option value="series">Dizi</option>
+                                    <option value="documentary">Belgesel</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Yayın Durumu</label>
+                                <select
+                                    value={mediaFilters.status}
+                                    onChange={(e) => updateMediaFilter('status', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="published">Yayında</option>
+                                    <option value="coming_soon">Yakında</option>
+                                    <option value="draft">Taslak</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Ses Sürümü Varlığı</label>
+                                <select
+                                    value={mediaFilters.has_tracks}
+                                    onChange={(e) => updateMediaFilter('has_tracks', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="with">Sürümü Olanlar</option>
+                                    <option value="without">Sürümü Olmayanlar</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Sese Özel Filtreler */}
+                    <div className="space-y-2.5 pt-1 border-t border-[#2a343c]/70">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#f5c518]">Sese Özel Filtreler</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Analiz / Tarama Durumu</label>
+                                <select
+                                    value={mediaFilters.probe_status}
+                                    onChange={(e) => updateMediaFilter('probe_status', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="done">Tamamlandı</option>
+                                    <option value="failed">Tarama Hatası {failedMediaCount > 0 ? `(${failedMediaCount})` : ''}</option>
+                                    <option value="unanalyzed">Analiz Yapılmamış {unanalyzedMediaCount > 0 ? `(${unanalyzedMediaCount})` : ''}</option>
+                                    <option value="pending">Beklemede</option>
+                                    <option value="scanning">Taranıyor</option>
+                                    <option value="cancelled">İptal Edildi</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Ses Kodeği</label>
+                                <select
+                                    value={mediaFilters.audio_codec}
+                                    onChange={(e) => updateMediaFilter('audio_codec', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {audioCodecs.map((c) => (
+                                        <option key={c.id} value={c.name}>{c.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Kanal Düzeni</label>
+                                <select
+                                    value={mediaFilters.channels}
+                                    onChange={(e) => updateMediaFilter('channels', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {channelFilterOptions.map((ch) => (
+                                        <option key={ch} value={ch}>{ch}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Ses Kaynağı</label>
+                                <select
+                                    value={mediaFilters.audio_source}
+                                    onChange={(e) => updateMediaFilter('audio_source', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {audioSources.map((s) => (
+                                        <option key={s.id} value={s.name}>{s.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Kaynak / Video Sürümü</label>
+                                <select
+                                    value={mediaFilters.source_release}
+                                    onChange={(e) => updateMediaFilter('source_release', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {sourceReleaseOptions.map((sr) => (
+                                        <option key={sr} value={sr}>{sr}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">FPS Profili</label>
+                                <select
+                                    value={mediaFilters.fps}
+                                    onChange={(e) => updateMediaFilter('fps', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {fpsProfiles.map((f) => (
+                                        <option key={f.id} value={f.name}>{f.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Ses Edisyonu</label>
+                                <select
+                                    value={mediaFilters.audio_edition}
+                                    onChange={(e) => updateMediaFilter('audio_edition', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {audioEditions.map((ed) => (
+                                        <option key={ed.id} value={ed.name}>{ed.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Örnekleme Hızı</label>
+                                <select
+                                    value={mediaFilters.sample_rate}
+                                    onChange={(e) => updateMediaFilter('sample_rate', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    {sampleRateFilterOptions.map((sr) => (
+                                        <option key={sr} value={sr}>{sr}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Altyazı Durumu</label>
+                                <select
+                                    value={mediaFilters.has_subtitles}
+                                    onChange={(e) => updateMediaFilter('has_subtitles', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="with">Altyazılı Sürüm İçeren</option>
+                                    <option value="without">Altyazısız Sürüm İçeren</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">İndirme Gecikmesi</label>
+                                <select
+                                    value={mediaFilters.delay_status}
+                                    onChange={(e) => updateMediaFilter('delay_status', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="delayed">Gecikmeli Sürüm İçeren</option>
+                                    <option value="no_delay">Gecikmesiz Sürüm İçeren</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Depolama Sunucusu</label>
+                                <select
+                                    value={mediaFilters.gateway_server_id}
+                                    onChange={(e) => updateMediaFilter('gateway_server_id', e.target.value)}
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] outline-none focus:border-[#f5c518]"
+                                >
+                                    <option value="all">Tümü</option>
+                                    <option value="local">Yerel Depolama</option>
+                                    {(filterOptions.gateways || []).map((gw) => (
+                                        <option key={gw.id} value={String(gw.id)}>{gw.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Bitrate</label>
+                                <input
+                                    type="text"
+                                    value={mediaFilters.bitrate}
+                                    onChange={(e) => updateMediaFilter('bitrate', e.target.value)}
+                                    placeholder="Örn: 640 kbps, 1509..."
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/60 outline-none focus:border-[#f5c518]"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Rip Grubu</label>
+                                <input
+                                    type="text"
+                                    list="admin-media-rip-groups"
+                                    value={mediaFilters.rip_group}
+                                    onChange={(e) => updateMediaFilter('rip_group', e.target.value)}
+                                    placeholder="Örn: BigDVD..."
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/60 outline-none focus:border-[#f5c518]"
+                                />
+                                <datalist id="admin-media-rip-groups">
+                                    {(filterOptions.rip_groups || []).map((rg) => (
+                                        <option key={rg} value={rg} />
+                                    ))}
+                                </datalist>
+                            </div>
+                            <div>
+                                <label className="block text-[11px] font-semibold text-[#959ca3] mb-1">Alt Kaynak</label>
+                                <input
+                                    type="text"
+                                    value={mediaFilters.audio_sub_source}
+                                    onChange={(e) => updateMediaFilter('audio_sub_source', e.target.value)}
+                                    placeholder="Alt kaynak ara..."
+                                    className="w-full bg-[#1f2830] border border-[#2a343c] rounded-[12px] px-3 py-2 text-[13px] text-[#f9f8ff] placeholder-[#959ca3]/60 outline-none focus:border-[#f5c518]"
+                                />
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {(() => {
                 const currentPage = Math.min(page, totalPages);
