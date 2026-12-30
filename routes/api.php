@@ -261,6 +261,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/requests', [AdminController::class, 'requestsIndex'])->middleware('permission:support.view');
     Route::get('/requests/{uuid}', [AdminController::class, 'requestShow'])->middleware('permission:support.view');
+    Route::post('/requests/{uuid}/unread', [AdminController::class, 'requestMarkUnread'])->middleware('permission:support.view');
     Route::put('/requests/{uuid}', [AdminController::class, 'requestUpdate'])->middleware('permission:support.edit');
     Route::post('/requests/{uuid}/reply', [AdminController::class, 'requestReply'])->middleware('permission:support.reply');
     Route::delete('/requests/{uuid}', [AdminController::class, 'requestDestroy'])->middleware('permission:support.delete');

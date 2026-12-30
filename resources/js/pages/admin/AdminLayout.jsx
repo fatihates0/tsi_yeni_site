@@ -210,6 +210,12 @@ export default function AdminLayout({ children, title, subtitle }) {
         refreshAdminBadges(false);
     }, [refreshAdminBadges]);
 
+    useEffect(() => {
+        const handleRefresh = () => refreshAdminBadges(true);
+        window.addEventListener('admin:refresh-badges', handleRefresh);
+        return () => window.removeEventListener('admin:refresh-badges', handleRefresh);
+    }, [refreshAdminBadges]);
+
     usePolling(() => refreshAdminBadges(true), 30000, Boolean(canPollSupport || canPollAudioRequests || canPollContactMessages));
 
     if (authLoading) {

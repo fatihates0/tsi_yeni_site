@@ -12,6 +12,7 @@ import {
     Paperclip,
     X,
     Crown,
+    Mail,
 } from 'lucide-react';
 import AdminLayout from './AdminLayout';
 import Pagination from '../../components/Pagination';
@@ -97,6 +98,7 @@ export default function AdminRequestsPage() {
     const [isInternal, setIsInternal] = useState(false);
     const [sending, setSending] = useState(false);
     const [deletingUuid, setDeletingUuid] = useState(null);
+    const [markingUnread, setMarkingUnread] = useState(false);
 
     const messagesEndRef = useRef(null);
     const replyFileRef = useRef(null);
@@ -143,6 +145,7 @@ export default function AdminRequestsPage() {
                 if (!active) return;
                 setActiveRequest(res.data || null);
                 setRequests((prev) => prev.map((r) => (r.uuid === routeUuid ? { ...r, unread_count: 0 } : r)));
+                window.dispatchEvent(new CustomEvent('admin:refresh-badges'));
             })
             .catch((err) => {
                 if (!active) return;
@@ -206,6 +209,21 @@ export default function AdminRequestsPage() {
             notify(res.message || 'Durum güncellendi.');
         } catch (err) {
             notify(err.message || 'Güncellenemedi.', 'error');
+        }
+    };
+
+    const markAsUnread = async () => {
+        if (!activeRequest || markingUnread) return;
+        setMarkingUnread(true);
+        try {
+            const res = await api.post(`/admin/requests/${activeRequest.uuid}/unread`);
+            notify(res.message || 'Talep okunmadı olarak işaretlendi.');
+            window.dispatchEvent(new CustomEvent('admin:refresh-badges'));
+            backToList();
+        } catch (err) {
+            notify(err.message || 'İşlem başarısız.', 'error');
+        } finally {
+            setMarkingUnread(false);
         }
     };
 
@@ -276,6 +294,15 @@ export default function AdminRequestsPage() {
                         </button>
 
                         <div className="flex items-center gap-2 flex-wrap">
+                            <button
+                                type="button"
+                                onClick={markAsUnread}
+                                disabled={markingUnread}
+                                className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                                <Mail className="size-3.5 text-[#f5c518]" />
+                                Okunmadı Yap
+                            </button>
                             {canManageVip && activeRequest.user && vipRequestContext && (
                                 <button
                                     type="button"

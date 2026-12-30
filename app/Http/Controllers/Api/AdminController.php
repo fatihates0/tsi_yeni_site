@@ -3155,6 +3155,22 @@ class AdminController extends Controller
         return response()->json(['data' => $record]);
     }
 
+    public function requestMarkUnread(string $uuid): JsonResponse
+    {
+        $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
+        $record->update(['admin_last_read_at' => null]);
+
+        $unread = SupportMessage::where('support_request_id', $record->id)
+            ->where('is_staff', false)
+            ->count();
+
+        return response()->json([
+            'message' => 'Talep okunmadı olarak işaretlendi.',
+            'data' => $record->fresh(['user:id,name,email,avatar_url']),
+            'unread_count' => $unread,
+        ]);
+    }
+
     public function requestUpdate(Request $request, string $uuid): JsonResponse
     {
         $req = SupportRequest::where('uuid', $uuid)->firstOrFail();
