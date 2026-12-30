@@ -203,7 +203,7 @@ export default function Layout({ children }) {
             return;
         }
         try {
-            const res = await api.get('/support/unread-count');
+            const res = await api.get('/support/unread-count?scope=personal');
             setSupportUnread(Number(res.count || 0));
         } catch {
             // ignore transient polling errors

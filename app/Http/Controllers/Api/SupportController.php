@@ -87,7 +87,9 @@ class SupportController extends Controller
             return response()->json(['count' => 0]);
         }
 
-        if ($user->role === 'admin') {
+        $personalOnly = $request->string('scope')->toString() === 'personal';
+
+        if (! $personalOnly && $user->role === 'admin') {
             if (! $user->isAdmin() || ! $user->hasPermission('support.view')) {
                 return response()->json(['count' => 0]);
             }
@@ -428,8 +430,8 @@ class SupportController extends Controller
 
         $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
         $canCloseAsAdmin = $user->isAdmin() && $user->hasPermission('support.edit');
-        if (! $canCloseAsAdmin && (int) $record->user_id !== (int) $user->id) {
-            return response()->json(['message' => 'Bu talebi kapatma yetkiniz yok.'], 403);
+        if (! $canCloseAsAdmin) {
+            return response()->json(['message' => 'Destek talepleri yalnızca yöneticiler tarafından kapatılabilir.'], 403);
         }
 
         $previousStatus = $record->status;
@@ -440,9 +442,7 @@ class SupportController extends Controller
 
         $this->auditLog->log(
             actor: $user,
-            action: $canCloseAsAdmin && (int) $record->user_id !== (int) $user->id
-                ? 'admin.support.closed'
-                : 'user.support.closed',
+            action: 'admin.support.closed',
             module: 'support',
             targetType: SupportRequest::class,
             targetId: $record->id,

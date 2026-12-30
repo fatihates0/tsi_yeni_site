@@ -397,6 +397,12 @@ class RbacSystemTest extends TestCase
             ->assertOk()
             ->assertJson(['count' => 1]);
 
+        // Personal scope in user sidebar only counts the admin's own tickets
+        $this->actingAs($supportAdmin)
+            ->getJson('/api/support/unread-count?scope=personal')
+            ->assertOk()
+            ->assertJson(['count' => 0]);
+
         $this->actingAs($supportAdmin)
             ->getJson("/api/support/{$ticket->uuid}")
             ->assertOk();

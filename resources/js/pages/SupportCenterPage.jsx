@@ -9,7 +9,6 @@ import {
     ArrowLeft,
     ShieldCheck,
     X,
-    CheckCircle2,
     Lock,
     ChevronRight,
     BellRing,
@@ -56,7 +55,6 @@ export default function SupportCenterPage() {
     const [replyBody, setReplyBody] = useState('');
     const [replyFile, setReplyFile] = useState(null);
     const [sendingReply, setSendingReply] = useState(false);
-    const [closing, setClosing] = useState(false);
 
     const [createOpen, setCreateOpen] = useState(false);
     const [trackContext, setTrackContext] = useState(null);
@@ -269,25 +267,6 @@ export default function SupportCenterPage() {
         }
     };
 
-    const handleClose = async () => {
-        if (!activeRequest || closing) return;
-        setClosing(true);
-        try {
-            const res = await api.post(`/support/${activeRequest.uuid}/close`);
-            setActiveRequest((prev) => (prev ? { ...prev, status: 'rejected', closed_at: res.data?.closed_at } : prev));
-            notify(res.message || 'Talep kapatıldı.');
-        } catch (err) {
-            notify(err.message || 'Talep kapatılamadı.', 'error');
-            if (err?.status === 404) {
-                setActiveRequest(null);
-                loadRequests(true);
-                navigate('/support', { replace: true });
-            }
-        } finally {
-            setClosing(false);
-        }
-    };
-
     if (!authLoading && !user) {
         return (
             <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] p-10 text-center flex flex-col items-center gap-4 max-w-lg mx-auto mt-8">
@@ -326,18 +305,6 @@ export default function SupportCenterPage() {
                         <ArrowLeft className="size-4" />
                         Taleplere Dön
                     </button>
-
-                    {activeRequest.status !== 'rejected' && (
-                        <button
-                            type="button"
-                            onClick={handleClose}
-                            disabled={closing}
-                            className="bg-[#1f2830] hover:bg-[#263038] border border-[#2a343c] text-[#f9f8ff] text-[12px] font-semibold px-3.5 py-2 rounded-[10px] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                        >
-                            <CheckCircle2 className="size-3.5 text-[#4ade80]" />
-                            {closing ? 'Kapatılıyor...' : 'Talebi Kapat'}
-                        </button>
-                    )}
                 </div>
 
                 <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] flex flex-col overflow-hidden">

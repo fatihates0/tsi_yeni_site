@@ -14,8 +14,8 @@ export default function AudioPackCard({ item }) {
             className="group relative flex flex-col gap-[10px] w-full cursor-pointer transition-transform duration-200 hover:-translate-y-1"
         >
             <div
-                className={`relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border ${
-                    isNewInLast24h ? 'new-media-card-frame' : 'border-[#2a343c]/60'
+                className={`relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] ${
+                    isNewInLast24h ? 'border-2 new-media-card-frame' : 'border border-[#2a343c]/60'
                 }`}
             >
                 <img

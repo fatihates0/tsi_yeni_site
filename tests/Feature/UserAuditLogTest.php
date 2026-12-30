@@ -212,11 +212,21 @@ class UserAuditLogTest extends TestCase
 
         $this->actingAs($user)
             ->postJson("/api/support/{$uuid}/close")
+            ->assertForbidden();
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+
+        $this->actingAs($admin)
+            ->postJson("/api/support/{$uuid}/close")
             ->assertOk();
 
         $this->assertDatabaseHas('admin_audit_logs', [
-            'actor_id' => $user->id,
-            'action' => 'user.support.closed',
+            'actor_id' => $admin->id,
+            'action' => 'admin.support.closed',
             'module' => 'support',
         ]);
     }
