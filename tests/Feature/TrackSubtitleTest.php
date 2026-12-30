@@ -411,4 +411,73 @@ class TrackSubtitleTest extends TestCase
         ]);
         $this->assertCount(0, $otherTrack->subtitles()->get());
     }
+
+    public function test_documentary_subtitles_work_without_and_with_episode_codes(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $filmDoc = MediaItem::create([
+            'slug' => 'monkey-kingdom',
+            'type' => 'documentary',
+            'title' => 'Monkey Kingdom',
+            'release_year' => 2015,
+        ]);
+
+        $filmStem = 'Monkey.Kingdom.2015.256Kbps.23Fps.6Ch.E-AC3.HBOMax.TR.Audio.TSI';
+        $filmTrack = AudioTrack::create([
+            'media_item_id' => $filmDoc->id,
+            'title' => "{$filmStem}.eac3",
+            'codec' => 'EAC3',
+            'channels' => '5.1',
+            'bitrate' => '256 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'file_name' => "{$filmStem}.eac3",
+            'file_path' => "files/media-{$filmDoc->id}/{$filmStem}.eac3",
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$filmDoc->id}/subtitles", [
+            'file' => UploadedFile::fake()->create("{$filmStem}.srt", 10),
+        ])->assertCreated()
+            ->assertJsonPath('data.audio_track_id', $filmTrack->id)
+            ->assertJsonPath('data.season_number', null)
+            ->assertJsonPath('data.episode_number', null)
+            ->assertJsonPath('data.file_name', "{$filmStem}.srt");
+
+        $seriesDoc = MediaItem::create([
+            'slug' => 'planet-earth',
+            'type' => 'documentary',
+            'title' => 'Planet Earth',
+            'release_year' => 2006,
+        ]);
+
+        $epStem = 'Planet.Earth.S01E01.256Kbps.23Fps.6Ch.E-AC3.HBOMax.TR.Audio.TSI';
+        $epTrack = AudioTrack::create([
+            'media_item_id' => $seriesDoc->id,
+            'title' => "{$epStem}.eac3",
+            'codec' => 'EAC3',
+            'channels' => '5.1',
+            'bitrate' => '256 kbps',
+            'sample_rate' => '48 kHz',
+            'fps' => '23.976 FPS',
+            'season_number' => 1,
+            'episode_number' => 1,
+            'episode_code' => 'S01E01',
+            'file_name' => "{$epStem}.eac3",
+            'file_path' => "files/media-{$seriesDoc->id}/{$epStem}.eac3",
+            'probe_status' => 'done',
+            'probe_progress' => 100,
+        ]);
+
+        $this->actingAs($admin)->post("/api/admin/media/{$seriesDoc->id}/subtitles", [
+            'file' => UploadedFile::fake()->create("{$epStem}.srt", 10),
+        ])->assertCreated()
+            ->assertJsonPath('data.audio_track_id', $epTrack->id)
+            ->assertJsonPath('data.season_number', 1)
+            ->assertJsonPath('data.episode_number', 1)
+            ->assertJsonPath('data.file_name', "{$epStem}.srt");
+    }
 }

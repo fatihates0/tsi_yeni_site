@@ -1801,7 +1801,6 @@ class AdminController extends Controller
         SubtitleStorageService $subtitleStorage,
     ): JsonResponse {
         $media = MediaItem::findOrFail($mediaId);
-        $isEpisodic = in_array($media->type, ['series', 'documentary'], true);
         $validated = $request->validate([
             'file' => ['required', 'file'],
             'audio_track_id' => ['nullable', 'integer', 'exists:audio_tracks,id'],
@@ -1816,11 +1815,18 @@ class AdminController extends Controller
 
         $season = null;
         $episode = null;
-        if ($isEpisodic) {
+        if (in_array($media->type, ['series', 'documentary'], true)) {
             $hints = $probe->parseFileNameHints($originalName);
             $season = $validated['season_number'] ?? $hints['season_number'];
             $episode = $validated['episode_number'] ?? $hints['episode_number'];
+        }
+
+        $isEpisodic = $media->type === 'series' || ($media->type === 'documentary' && $season && $episode);
+        if ($isEpisodic) {
             abort_unless($season && $episode, 422, 'Altyazı dosya adında S01E01 biçiminde bölüm kodu kullanın veya sezon ve bölüm numaralarını girin.');
+        } else {
+            $season = null;
+            $episode = null;
         }
 
         $isForced = $namer->isForcedSubtitleName($originalName);
