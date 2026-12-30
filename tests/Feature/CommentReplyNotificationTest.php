@@ -69,4 +69,96 @@ class CommentReplyNotificationTest extends TestCase
         $response->assertCreated();
         $this->assertSame(0, $author->notifications()->count());
     }
+
+    public function test_top_level_comment_notifies_admin_who_created_media(): void
+    {
+        $creatorAdmin = User::factory()->create([
+            'name' => 'Yönetici Ali',
+            'role' => 'admin',
+            'admin_status' => 'active',
+        ]);
+        $otherAdmin = User::factory()->create([
+            'name' => 'Yönetici Veli',
+            'role' => 'admin',
+            'admin_status' => 'active',
+        ]);
+        $commenter = User::factory()->create(['name' => 'Ayşe']);
+
+        $media = MediaItem::create([
+            'title' => 'Yeni Film',
+            'slug' => 'yeni-film',
+            'type' => 'movie',
+            'created_by' => $creatorAdmin->id,
+        ]);
+
+        $response = $this->actingAs($commenter)->postJson("/api/media/{$media->id}/comments", [
+            'body' => 'Emeğinize sağlık, çok iyi olmuş.',
+        ]);
+
+        $response->assertCreated();
+
+        $this->assertSame(1, $creatorAdmin->notifications()->count());
+        $notification = $creatorAdmin->notifications()->first();
+        $this->assertSame('Konunuza yeni yorum yapıldı', $notification->data['title']);
+        $this->assertStringContainsString('Ayşe', $notification->data['message']);
+        $this->assertStringContainsString('Yeni Film', $notification->data['message']);
+        $this->assertSame('/movie/yeni-film#comment-1', $notification->data['url']);
+        $this->assertSame(0, $otherAdmin->notifications()->count());
+    }
+
+    public function test_reply_comment_does_not_notify_media_creator_admin(): void
+    {
+        $creatorAdmin = User::factory()->create([
+            'name' => 'Yönetici Ali',
+            'role' => 'admin',
+            'admin_status' => 'active',
+        ]);
+        $author = User::factory()->create(['name' => 'Ahmet']);
+        $replier = User::factory()->create(['name' => 'Mehmet']);
+
+        $media = MediaItem::create([
+            'title' => 'Yeni Dizi',
+            'slug' => 'yeni-dizi',
+            'type' => 'series',
+            'created_by' => $creatorAdmin->id,
+        ]);
+
+        $parent = Comment::create([
+            'media_item_id' => $media->id,
+            'user_id' => $author->id,
+            'body' => 'İlk yorum.',
+        ]);
+
+        $response = $this->actingAs($replier)->postJson("/api/media/{$media->id}/comments", [
+            'body' => 'Ben de aynı fikirdeyim.',
+            'parent_id' => $parent->id,
+        ]);
+
+        $response->assertCreated();
+        $this->assertSame(0, $creatorAdmin->notifications()->count());
+        $this->assertSame(1, $author->notifications()->count());
+    }
+
+    public function test_admin_commenting_on_own_media_does_not_notify_self(): void
+    {
+        $creatorAdmin = User::factory()->create([
+            'name' => 'Yönetici Ali',
+            'role' => 'admin',
+            'admin_status' => 'active',
+        ]);
+
+        $media = MediaItem::create([
+            'title' => 'Kendi Filmi',
+            'slug' => 'kendi-filmi',
+            'type' => 'movie',
+            'created_by' => $creatorAdmin->id,
+        ]);
+
+        $response = $this->actingAs($creatorAdmin)->postJson("/api/media/{$media->id}/comments", [
+            'body' => 'Duyuru yorumu.',
+        ]);
+
+        $response->assertCreated();
+        $this->assertSame(0, $creatorAdmin->notifications()->count());
+    }
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Comment;
 use App\Models\MediaItem;
 use App\Notifications\CommentReplyNotification;
+use App\Notifications\MediaCommentNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -102,6 +103,11 @@ class CommentController extends Controller
 
         if ($parent && $parent->user && $parent->user_id !== $user->id) {
             $parent->user->notify(new CommentReplyNotification($media, $user, $comment));
+        } elseif (! $parent) {
+            $creator = $media->creator;
+            if ($creator && $creator->isAdmin() && ! $creator->isBanned() && (int) $creator->id !== (int) $user->id) {
+                $creator->notify(new MediaCommentNotification($media, $user, $comment));
+            }
         }
 
         $comment->load('user:id,name,avatar_url,role');
