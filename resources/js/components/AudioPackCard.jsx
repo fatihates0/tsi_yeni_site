@@ -14,8 +14,8 @@ export default function AudioPackCard({ item }) {
             className="group relative flex flex-col gap-[10px] w-full cursor-pointer transition-transform duration-200 hover:-translate-y-1"
         >
             <div
-                className={`relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] ${
-                    isNewInLast24h ? 'border-2 new-media-card-frame' : 'border border-[#2a343c]/60'
+                className={`relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border ${
+                    isNewInLast24h ? 'new-media-card-frame' : 'border-[#2a343c]/60'
                 }`}
             >
                 <img
@@ -24,6 +24,7 @@ export default function AudioPackCard({ item }) {
                     className="size-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[#0d141a]/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+                {isNewInLast24h && <div className="new-media-shine" aria-hidden="true" />}
                 {item.has_new_episode && (
                     <div className="absolute bottom-[10px] left-[10px] bg-[#f5c518] border border-[#ffffff2e] px-[7px] py-[4px] rounded-[9px] shadow-md flex items-center justify-center">
                         <span className="font-bold text-[10px] leading-none text-[#0d141a] whitespace-nowrap tracking-wide">

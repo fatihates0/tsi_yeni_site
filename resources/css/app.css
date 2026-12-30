@@ -120,3 +120,47 @@
   border-color: rgba(245, 197, 24, 0.7);
   animation: newMediaBorderPulse 2.8s ease-in-out infinite;
 }
+
+@keyframes newMediaShine {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  55% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0.9;
+  }
+  65%, 100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.new-media-shine {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.new-media-shine::before {
+  content: "";
+  position: absolute;
+  top: -10%;
+  bottom: -10%;
+  left: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(245, 197, 24, 0.08) 30%,
+    rgba(255, 243, 196, 0.28) 50%,
+    rgba(245, 197, 24, 0.08) 70%,
+    transparent 100%
+  );
+  transform: translateX(-140%) skewX(-22deg);
+  animation: newMediaShine 3.6s ease-in-out infinite;
+}
