@@ -209,7 +209,7 @@ class SupportController extends Controller
             'priority' => 'normal',
             'title' => trim($validated['title']),
             'description' => trim($validated['description']),
-            'status' => 'pending',
+            'status' => 'in_progress',
             'last_reply_at' => $now,
             'last_reply_by' => $user->id,
             'user_last_read_at' => $now,
@@ -374,13 +374,13 @@ class SupportController extends Controller
 
         if ($isAdmin) {
             $updates['admin_last_read_at'] = $now;
-            if ($record->status === 'pending') {
-                $updates['status'] = 'in_progress';
+            if ($record->status !== 'rejected') {
+                $updates['status'] = 'pending';
             }
         } else {
             $updates['user_last_read_at'] = $now;
+            $updates['status'] = 'in_progress';
             if ($record->status === 'resolved') {
-                $updates['status'] = 'pending';
                 $updates['closed_at'] = null;
             }
         }

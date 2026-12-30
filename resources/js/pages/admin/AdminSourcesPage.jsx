@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, Disc, ChevronDown, ArrowRight } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Upload, Image as ImageIcon, Loader2, Tags, Gauge, Film, AudioWaveform, Disc, ChevronDown, ArrowRight, AlertTriangle } from 'lucide-react';
 import AdminLayout from './AdminLayout';
+import Pagination from '../../components/Pagination';
 import { api } from '../../lib/api';
 import { useApp } from '../../context/AppContext';
 import { usePermission } from '../../hooks/usePermission';
@@ -80,6 +81,8 @@ export default function AdminSourcesPage() {
         : editions;
 
     const [renamePrompt, setRenamePrompt] = useState(null);
+    const [editionImpact, setEditionImpact] = useState(null);
+    const [editionImpactLoading, setEditionImpactLoading] = useState(false);
     const loadAll = async () => {
         setLoading(true);
         try {
@@ -195,8 +198,31 @@ export default function AdminSourcesPage() {
         }));
     };
 
-    const handleSave = async (e) => {
-        e.preventDefault();
+    const loadEditionImpactPage = async (editionId, nextName, nextPosition, page = 1) => {
+        setEditionImpactLoading(true);
+        try {
+            const res = await api.post(`/admin/audio-editions/${editionId}/preview-impact`, {
+                name: nextName,
+                filename_position: nextPosition,
+                page,
+                per_page: 15,
+            });
+            setEditionImpact({
+                editionId,
+                name: nextName,
+                filename_position: nextPosition,
+                summary: res.summary,
+                items: res.items || [],
+                meta: res.meta || { current_page: 1, last_page: 1, total: 0, per_page: 15 },
+            });
+        } catch (err) {
+            notify(err.message || 'Etki raporu hazırlanamadı.', 'error');
+        } finally {
+            setEditionImpactLoading(false);
+        }
+    };
+
+    const executeSave = async (applyToFiles = false) => {
         setSaving(true);
         try {
             const fd = new FormData();
@@ -223,6 +249,9 @@ export default function AdminSourcesPage() {
             }
             if (isEditions) {
                 fd.append('filename_position', form.filename_position || 'after_year');
+                if (applyToFiles) {
+                    fd.append('apply_to_files', '1');
+                }
             }
             if (editingItem) fd.append('_method', 'PUT');
 
@@ -236,6 +265,7 @@ export default function AdminSourcesPage() {
                     setRenamePrompt({ oldLabel, newLabel });
                 }
             }
+            setEditionImpact(null);
             setModalOpen(false);
             invalidateAdminTaxonomyCache();
             loadAll();
@@ -244,6 +274,20 @@ export default function AdminSourcesPage() {
         } finally {
             setSaving(false);
         }
+    };
+
+    const handleSave = async (e) => {
+        e.preventDefault();
+        if (isEditions && editingItem) {
+            const nextName = form.name.trim();
+            const nextPos = form.filename_position || 'after_year';
+            const prevPos = editingItem.filename_position || 'after_year';
+            if (nextName !== editingItem.name || nextPos !== prevPos) {
+                await loadEditionImpactPage(editingItem.id, nextName, nextPos, 1);
+                return;
+            }
+        }
+        await executeSave(false);
     };
 
     const handleDelete = async (item) => {
@@ -906,14 +950,186 @@ export default function AdminSourcesPage() {
                             </button>
                             <button
                                 type="submit"
-                                disabled={saving}
+                                disabled={saving || editionImpactLoading}
                                 className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[13px] px-6 py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
                             >
-                                {saving && <Loader2 className="size-4 animate-spin" />}
-                                {saving ? 'Kaydediliyor...' : (editingItem ? 'Güncelle' : 'Ekle')}
+                                {(saving || editionImpactLoading) && <Loader2 className="size-4 animate-spin" />}
+                                {editionImpactLoading
+                                    ? 'Rapor Hazırlanıyor...'
+                                    : saving
+                                    ? 'Kaydediliyor...'
+                                    : (editingItem ? 'Güncelle' : 'Ekle')}
                             </button>
                         </div>
                     </form>
+                </div>
+            )}
+
+            {editionImpact && (
+                <div className="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#161e24] border border-[#2a343c] rounded-[20px] w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
+                        <div className="px-6 py-4 border-b border-[#2a343c] flex items-center justify-between gap-3 shrink-0">
+                            <div>
+                                <h3 className="font-bold text-[17px] text-[#f9f8ff]">
+                                    Sürüm Değişikliği Etki Raporu
+                                </h3>
+                                <p className="text-[12px] text-[#959ca3] mt-0.5">
+                                    Onaylamadan önce etkilenecek tüm ses ve altyazı dosyalarını inceleyin.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => setEditionImpact(null)}
+                                className="text-[#959ca3] hover:text-[#f9f8ff] p-1 rounded-[8px] hover:bg-[#1f2830] cursor-pointer"
+                            >
+                                <X className="size-5" />
+                            </button>
+                        </div>
+
+                        <div className="px-6 py-4 overflow-y-auto flex-1 flex flex-col gap-4">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                    <div className="text-[11px] text-[#959ca3]">Sürüm Adı</div>
+                                    <div className="text-[13px] font-semibold text-[#f9f8ff] mt-1 flex items-center gap-1.5 flex-wrap">
+                                        <span className="text-[#959ca3] line-through">{editionImpact.summary.old_name}</span>
+                                        <ArrowRight className="size-3.5 text-[#f5c518]" />
+                                        <span className="text-[#f5c518]">{editionImpact.summary.new_name}</span>
+                                    </div>
+                                </div>
+                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                    <div className="text-[11px] text-[#959ca3]">Etkilenen Ses Kaydı</div>
+                                    <div className="text-[18px] font-bold text-[#f9f8ff] mt-0.5">
+                                        {editionImpact.summary.affected_tracks_count}
+                                    </div>
+                                </div>
+                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                    <div className="text-[11px] text-[#959ca3]">Değişecek Dosya</div>
+                                    <div className="text-[18px] font-bold text-[#f5c518] mt-0.5">
+                                        {editionImpact.summary.total_files}
+                                    </div>
+                                    <div className="text-[11px] text-[#959ca3]">
+                                        {editionImpact.summary.audio_count} ses • {editionImpact.summary.subtitle_count} altyazı
+                                    </div>
+                                </div>
+                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[12px] p-3">
+                                    <div className="text-[11px] text-[#959ca3]">Çakışma</div>
+                                    <div className={`text-[18px] font-bold mt-0.5 ${editionImpact.summary.conflict_count > 0 ? 'text-red-400' : 'text-emerald-400'}`}>
+                                        {editionImpact.summary.conflict_count}
+                                    </div>
+                                </div>
+                            </div>
+
+                            {editionImpact.summary.conflict_count > 0 && (
+                                <div className="bg-amber-500/10 border border-amber-500/30 rounded-[12px] px-4 py-2.5 flex items-center gap-2.5 text-[12px] text-amber-200">
+                                    <AlertTriangle className="size-4 text-amber-400 shrink-0" />
+                                    <span>
+                                        Çakışma tespit edilen {editionImpact.summary.conflict_count} dosya otomatik olarak atlanacak, yalnızca çakışmasız dosyalar yeniden adlandırılacaktır.
+                                    </span>
+                                </div>
+                            )}
+
+                            {editionImpact.items.length === 0 ? (
+                                <div className="bg-[#0e1518] border border-[#2a343c] rounded-[14px] p-6 text-center text-[13px] text-[#959ca3]">
+                                    Bu değişiklikten dosya adı etkilenecek bir ses veya altyazı dosyası bulunmuyor. Onayladığınızda yalnızca sürüm tanımı ve ilişkili ses etiketi güncellenecektir.
+                                </div>
+                            ) : (
+                                <div className="relative border border-[#2a343c] rounded-[14px] overflow-hidden bg-[#0e1518]">
+                                    {editionImpactLoading && (
+                                        <div className="absolute inset-0 bg-[#0e1518]/65 flex items-center justify-center z-10">
+                                            <Loader2 className="size-5 animate-spin text-[#f5c518]" />
+                                        </div>
+                                    )}
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-[12px]">
+                                            <thead className="bg-[#161e24] text-[#959ca3] border-b border-[#2a343c]">
+                                                <tr>
+                                                    <th className="px-3.5 py-2.5 font-semibold">Tür</th>
+                                                    <th className="px-3.5 py-2.5 font-semibold">İçerik</th>
+                                                    <th className="px-3.5 py-2.5 font-semibold">Neydi (Mevcut)</th>
+                                                    <th className="px-3.5 py-2.5 font-semibold">Ne Olacak (Yeni)</th>
+                                                    <th className="px-3.5 py-2.5 font-semibold">Depo</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-[#2a343c]/60">
+                                                {editionImpact.items.map((row) => (
+                                                    <tr key={`${row.item_type}-${row.item_id}`} className={row.has_conflict ? 'bg-red-500/5' : ''}>
+                                                        <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                                            <span
+                                                                className={`inline-flex px-2 py-0.5 rounded-[6px] text-[10px] font-bold ${
+                                                                    row.item_type === 'audio'
+                                                                        ? 'bg-[#f5c518]/15 text-[#f5c518]'
+                                                                        : 'bg-sky-500/15 text-sky-300'
+                                                                }`}
+                                                            >
+                                                                {row.item_type === 'audio' ? 'Ses' : 'Altyazı'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-3.5 py-2.5 text-[#f9f8ff] font-medium max-w-[180px] truncate" title={row.media_title}>
+                                                            {row.media_title}
+                                                        </td>
+                                                        <td className="px-3.5 py-2.5 font-mono text-[11px] text-[#959ca3] break-all">
+                                                            {row.old_file_name}
+                                                        </td>
+                                                        <td className="px-3.5 py-2.5 font-mono text-[11px] break-all">
+                                                            <span className={row.has_conflict ? 'text-red-300' : 'text-emerald-300'}>
+                                                                {row.new_file_name}
+                                                            </span>
+                                                            {row.has_conflict && (
+                                                                <p className="text-[10px] text-red-400 font-sans mt-0.5">
+                                                                    {row.conflict_reason}
+                                                                </p>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-3.5 py-2.5 text-[#959ca3] whitespace-nowrap">
+                                                            {row.gateway_name}
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            )}
+
+                            {editionImpact.meta.last_page > 1 && (
+                                <Pagination
+                                    page={editionImpact.meta.current_page}
+                                    totalPages={editionImpact.meta.last_page}
+                                    onPageChange={(nextPage) =>
+                                        loadEditionImpactPage(
+                                            editionImpact.editionId,
+                                            editionImpact.name,
+                                            editionImpact.filename_position,
+                                            nextPage,
+                                        )
+                                    }
+                                    scrollToTop={false}
+                                    compact
+                                />
+                            )}
+                        </div>
+
+                        <div className="px-6 py-4 border-t border-[#2a343c] bg-[#161e24] shrink-0 flex items-center justify-end gap-2.5">
+                            <button
+                                type="button"
+                                disabled={saving}
+                                onClick={() => setEditionImpact(null)}
+                                className="px-4 py-2.5 rounded-[12px] bg-[#1f2830] hover:bg-[#263038] text-[13px] font-semibold text-[#d1d5db] cursor-pointer disabled:opacity-50"
+                            >
+                                Vazgeç
+                            </button>
+                            <button
+                                type="button"
+                                disabled={saving || editionImpactLoading}
+                                onClick={() => executeSave(true)}
+                                className="bg-[#f5c518] hover:brightness-105 disabled:opacity-60 text-[#0e1518] font-bold text-[13px] px-6 py-2.5 rounded-[12px] flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                                {saving && <Loader2 className="size-4 animate-spin" />}
+                                {saving ? 'Uygulanıyor...' : 'Onayla ve Güncelle'}
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </AdminLayout>

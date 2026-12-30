@@ -203,6 +203,33 @@ class UserAuditLogTest extends TestCase
 
         $uuid = $createResponse->json('data.uuid');
         $this->assertNotEmpty($uuid);
+        $this->assertSame('in_progress', $createResponse->json('data.status'));
+
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+
+        // Admin replies -> status becomes 'pending' (Açık)
+        $this->actingAs($admin)
+            ->postJson("/api/admin/requests/{$uuid}/reply", [
+                'body' => 'Talebiniz incelendi, yanıtımız budur.',
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseHas('support_requests', [
+            'uuid' => $uuid,
+            'status' => 'pending',
+        ]);
+
+        // User replies again -> status returns to 'in_progress' (İnceleniyor)
+        $this->actingAs($user)
+            ->postJson("/api/support/{$uuid}/reply", [
+                'body' => 'Ek bilgi paylaşıyorum.',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('request.status', 'in_progress');
 
         $this->assertDatabaseHas('admin_audit_logs', [
             'actor_id' => $user->id,
@@ -213,12 +240,6 @@ class UserAuditLogTest extends TestCase
         $this->actingAs($user)
             ->postJson("/api/support/{$uuid}/close")
             ->assertForbidden();
-
-        $admin = User::factory()->create([
-            'role' => 'admin',
-            'is_super_admin' => true,
-            'admin_status' => 'active',
-        ]);
 
         $this->actingAs($admin)
             ->postJson("/api/support/{$uuid}/close")

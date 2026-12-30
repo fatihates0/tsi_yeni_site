@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AdminAuditLog;
+use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\AudioTrack;
 use App\Models\BulkRenameBatch;
@@ -187,5 +188,104 @@ class BulkRenameTest extends TestCase
         Storage::disk('local')->assertMissing($oldSubPath);
         Storage::disk('local')->assertExists($newSubPath);
         $this->assertSame('Movie.2024.PrimeVideo.TR.srt', $subtitle->fresh()->file_name);
+    }
+
+    public function test_edition_preview_impact_pagination_and_confirmed_update_renames_files(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+
+        $edition = AudioEdition::firstOrCreate(
+            ['name' => 'Restruction'],
+            [
+                'filename_position' => 'after_year',
+                'matching_keys' => ['restruction'],
+                'is_active' => true,
+                'sort_order' => 10,
+            ]
+        );
+
+        $media = MediaItem::create([
+            'title' => 'Titanic',
+            'slug' => 'titanic-1997',
+            'type' => 'movie',
+            'release_year' => '1997',
+        ]);
+
+        $oldAudioName = 'Titanic.1997.Restruction.640Kbps.23Fps.6Ch.E-AC3.TR.Audio.TSI.ac3';
+        $oldSubName = 'Titanic.1997.Restruction.640Kbps.23Fps.6Ch.E-AC3.TR.Audio.TSI.srt';
+        $oldAudioPath = "audio/{$media->slug}/{$oldAudioName}";
+        $oldSubPath = "subtitles/{$media->slug}/{$oldSubName}";
+
+        Storage::disk('local')->put($oldAudioPath, 'audio-bytes');
+        Storage::disk('local')->put($oldSubPath, 'subtitle-bytes');
+
+        $track = AudioTrack::create([
+            'media_item_id' => $media->id,
+            'title' => 'Titanic TR',
+            'audio_edition_id' => $edition->id,
+            'edition' => 'Restruction',
+            'bitrate' => '640 Kbps',
+            'fps' => '23.976 FPS',
+            'channels' => '5.1',
+            'codec' => 'E-AC3',
+            'file_name' => $oldAudioName,
+            'file_path' => $oldAudioPath,
+        ]);
+
+        $subtitle = TrackSubtitle::create([
+            'audio_track_id' => $track->id,
+            'media_item_id' => $media->id,
+            'extension' => 'srt',
+            'original_file_name' => $oldSubName,
+            'file_name' => $oldSubName,
+            'file_path' => $oldSubPath,
+        ]);
+
+        // Preview with 2 items -> per_page=5 returns page 1 with total=2
+        $previewRes = $this->actingAs($admin)
+            ->postJson("/api/admin/audio-editions/{$edition->id}/preview-impact", [
+                'name' => 'Özel Yapım',
+                'filename_position' => 'after_year',
+                'page' => 1,
+                'per_page' => 5,
+            ])
+            ->assertOk()
+            ->assertJsonPath('summary.old_name', 'Restruction')
+            ->assertJsonPath('summary.new_name', 'Özel Yapım')
+            ->assertJsonPath('summary.affected_tracks_count', 1)
+            ->assertJsonPath('summary.total_files', 2)
+            ->assertJsonPath('summary.audio_count', 1)
+            ->assertJsonPath('summary.subtitle_count', 1)
+            ->assertJsonPath('meta.total', 2);
+
+        $this->assertCount(2, $previewRes->json('items'));
+        // Nothing saved yet
+        $this->assertSame('Restruction', $edition->fresh()->name);
+
+        // Confirm & update with apply_to_files=1
+        $updateRes = $this->actingAs($admin)
+            ->putJson("/api/admin/audio-editions/{$edition->id}", [
+                'name' => 'Özel Yapım',
+                'filename_position' => 'after_year',
+                'matching_keys' => 'restruction',
+                'is_active' => true,
+                'sort_order' => 10,
+                'apply_to_files' => true,
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Özel Yapım')
+            ->assertJsonPath('rename_batch.total_items', 2);
+
+        $this->assertSame('Özel Yapım', $track->fresh()->edition);
+        Storage::disk('local')->assertMissing($oldAudioPath);
+        Storage::disk('local')->assertMissing($oldSubPath);
+        $this->assertNotSame($oldAudioName, $track->fresh()->file_name);
+        $this->assertNotSame($oldSubName, $subtitle->fresh()->file_name);
+        Storage::disk('local')->assertExists($track->fresh()->file_path);
+        Storage::disk('local')->assertExists($subtitle->fresh()->file_path);
     }
 }

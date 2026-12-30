@@ -306,7 +306,14 @@ class AdminController extends Controller
         if (! empty($validated['imdb_id'])) {
             $imdbId = strtolower(trim($validated['imdb_id']));
             $validated['imdb_id'] = $imdbId;
-            $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])->first();
+            $isComingSoon = $validated['status'] === 'coming_soon';
+            $existing = MediaItem::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])
+                ->when(
+                    $isComingSoon,
+                    fn ($q) => $q->where('status', 'coming_soon'),
+                    fn ($q) => $q->where('status', '!=', 'coming_soon'),
+                )
+                ->first();
             if ($existing) {
                 $existing->load([
                     'creator:id,name',
@@ -326,7 +333,9 @@ class AdminController extends Controller
                 };
 
                 return response()->json([
-                    'message' => "Bu IMDb ID ile kayıtlı bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
+                    'message' => $isComingSoon
+                        ? "Bu IMDb ID ile yakında listesinde zaten bir içerik mevcut: {$existing->title}."
+                        : "Bu IMDb ID ile kayıtlı bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
                     'existing_media' => $existing,
                 ], 422);
             }
@@ -396,13 +405,46 @@ class AdminController extends Controller
             $validated['imdb_rating'] = 0;
         }
 
-        if (array_key_exists('imdb_id', $validated) && trim((string) $validated['imdb_id']) !== '') {
-            $imdbId = strtolower(trim((string) $validated['imdb_id']));
-            $validated['imdb_id'] = $imdbId;
+        $targetStatus = $validated['status'] ?? $item->status;
+        $effectiveImdbId = array_key_exists('imdb_id', $validated)
+            ? strtolower(trim((string) $validated['imdb_id']))
+            : strtolower(trim((string) ($item->imdb_id ?? '')));
+
+        if (array_key_exists('imdb_id', $validated)) {
+            $validated['imdb_id'] = $effectiveImdbId !== '' ? $effectiveImdbId : null;
+        }
+
+        $publishingFromComingSoon = $item->status === 'coming_soon'
+            && ($validated['status'] ?? null) === 'published';
+
+        if ($effectiveImdbId !== '' && (! empty($validated['imdb_id']) || $publishingFromComingSoon)) {
+            $targetIsComingSoon = $targetStatus === 'coming_soon';
             $existing = MediaItem::where('id', '!=', $item->id)
-                ->whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])
+                ->whereRaw('LOWER(TRIM(imdb_id)) = ?', [$effectiveImdbId])
+                ->when(
+                    $targetIsComingSoon,
+                    fn ($q) => $q->where('status', 'coming_soon'),
+                    fn ($q) => $q->where('status', '!=', 'coming_soon'),
+                )
                 ->first();
             if ($existing) {
+                if ($publishingFromComingSoon) {
+                    if ($existing->status !== 'published') {
+                        $existing->status = 'published';
+                        $existing->created_at = now();
+                    }
+                    $existing->bumped_at = now();
+                    $existing->save();
+
+                    $item->delete();
+
+                    return response()->json([
+                        'message' => "\"{$existing->title}\" zaten mevcut olduğu için mevcut içerik güncellendi ve Yakında listesinden kaldırıldı.",
+                        'data' => $existing->fresh(),
+                        'merged_into_existing' => true,
+                    ]);
+                }
+
                 $statusLabel = match ($existing->status) {
                     'published' => 'Yayında',
                     'coming_soon' => 'Yakında',
@@ -410,13 +452,12 @@ class AdminController extends Controller
                 };
 
                 return response()->json([
-                    'message' => "Bu IMDb ID ile kayıtlı başka bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
+                    'message' => $targetIsComingSoon
+                        ? "Bu IMDb ID ile yakında listesinde başka bir içerik zaten mevcut: {$existing->title}."
+                        : "Bu IMDb ID ile kayıtlı başka bir içerik zaten mevcut: {$existing->title} ({$statusLabel}).",
                 ], 422);
             }
         }
-
-        $publishingFromComingSoon = $item->status === 'coming_soon'
-            && ($validated['status'] ?? null) === 'published';
 
         $item->fill($validated);
         $slugPrefix = MediaItem::slugPrefix((string) $item->title, $item->release_year);
@@ -2992,8 +3033,8 @@ class AdminController extends Controller
         if (! $isInternal) {
             $updates['last_reply_at'] = $now;
             $updates['last_reply_by'] = $user?->id;
-            if ($record->status === 'pending') {
-                $updates['status'] = 'in_progress';
+            if ($record->status !== 'rejected') {
+                $updates['status'] = 'pending';
             }
         }
         $record->update($updates);
@@ -4177,11 +4218,69 @@ class AdminController extends Controller
         return $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu eklendi.');
     }
 
-    public function audioEditionUpdate(Request $request, int $id): JsonResponse
-    {
-        $item = AudioEdition::findOrFail($id);
+    public function audioEditionPreviewImpact(
+        Request $request,
+        int $id,
+        \App\Services\BulkRenameService $bulkRename,
+    ): JsonResponse {
+        $edition = AudioEdition::findOrFail($id);
 
-        return $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu güncellendi.', $item);
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:80', "unique:audio_editions,name,{$edition->id}"],
+            'filename_position' => ['nullable', 'string', 'in:after_title,after_year,after_bitrate,after_fps,after_channels,after_codec,after_source,after_tsi,none'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
+        ]);
+
+        $report = $bulkRename->previewEditionImpact(
+            edition: $edition,
+            newName: trim($validated['name']),
+            newPosition: trim((string) ($validated['filename_position'] ?? 'after_year')) ?: 'after_year',
+            page: (int) ($validated['page'] ?? 1),
+            perPage: (int) ($validated['per_page'] ?? 15),
+        );
+
+        return response()->json($report);
+    }
+
+    public function audioEditionUpdate(
+        Request $request,
+        int $id,
+        \App\Services\BulkRenameService $bulkRename,
+    ): JsonResponse {
+        $item = AudioEdition::findOrFail($id);
+        $oldName = (string) $item->name;
+
+        $response = $this->saveTaxonomy($request, AudioEdition::class, 'audio_editions', 'Sürüm / kurgu güncellendi.', $item);
+        $payload = $response->getData(true);
+
+        $updated = $item->fresh();
+        if ($updated) {
+            AudioTrack::where('audio_edition_id', $updated->id)
+                ->update(['edition' => $updated->name]);
+
+            if ($request->boolean('apply_to_files') && $request->user()) {
+                $batch = $bulkRename->executeEditionRenameBatch(
+                    actor: $request->user(),
+                    edition: $updated,
+                    oldName: $oldName,
+                    newName: $updated->name,
+                    newPosition: $updated->filename_position ?? 'after_year',
+                );
+
+                if ($batch) {
+                    $payload['rename_batch'] = [
+                        'id' => $batch->id,
+                        'total_items' => $batch->total_items,
+                        'skipped_items' => $batch->skipped_items,
+                    ];
+                    $payload['message'] = "Sürüm güncellendi. {$batch->total_items} dosya yeniden adlandırma kuyruğuna eklendi.";
+                    $response->setData($payload);
+                }
+            }
+        }
+
+        return $response;
     }
 
     public function audioEditionDestroy(int $id): JsonResponse

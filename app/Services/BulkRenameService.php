@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\MediaAudioTracksUpdated;
 use App\Jobs\ProcessBulkRenameItemJob;
+use App\Models\AudioEdition;
 use App\Models\AudioSource;
 use App\Models\AudioTrack;
 use App\Models\BulkRenameBatch;
@@ -617,5 +618,289 @@ class BulkRenameService
         }
 
         return $dir.'/'.$newFileName;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function previewEditionImpact(
+        AudioEdition $edition,
+        string $newName,
+        string $newPosition,
+        int $page = 1,
+        int $perPage = 15,
+    ): array {
+        $built = $this->buildEditionCandidates($edition, $newName, $newPosition);
+        $candidates = $built['candidates'];
+        $total = count($candidates);
+        $perPage = max(5, min(50, $perPage));
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = max(1, min($lastPage, $page));
+        $offset = ($page - 1) * $perPage;
+
+        return [
+            'summary' => [
+                'edition_id' => $edition->id,
+                'old_name' => $edition->name,
+                'new_name' => $newName,
+                'old_filename_position' => $edition->filename_position ?? 'after_year',
+                'new_filename_position' => $newPosition,
+                'affected_tracks_count' => $built['affected_tracks_count'],
+                'total_files' => $total,
+                'audio_count' => $built['audio_count'],
+                'subtitle_count' => $built['subtitle_count'],
+                'conflict_count' => $built['conflict_count'],
+            ],
+            'items' => array_slice($candidates, $offset, $perPage),
+            'meta' => [
+                'current_page' => $page,
+                'last_page' => $lastPage,
+                'per_page' => $perPage,
+                'total' => $total,
+            ],
+        ];
+    }
+
+    public function executeEditionRenameBatch(
+        User $actor,
+        AudioEdition $edition,
+        string $oldName,
+        string $newName,
+        string $newPosition,
+    ): ?BulkRenameBatch {
+        $built = $this->buildEditionCandidates($edition, $newName, $newPosition);
+        $executableItems = array_values(array_filter(
+            $built['candidates'],
+            static fn (array $item): bool => ! $item['has_conflict']
+        ));
+
+        if ($executableItems === []) {
+            return null;
+        }
+
+        $batch = DB::transaction(function () use ($actor, $oldName, $newName, $built, $executableItems): BulkRenameBatch {
+            $batch = BulkRenameBatch::create([
+                'user_id' => $actor->id,
+                'search' => $oldName,
+                'replace' => $newName,
+                'case_sensitive' => true,
+                'target_scope' => 'all',
+                'sync_source_mapping' => false,
+                'target_audio_source_id' => null,
+                'status' => 'processing',
+                'total_items' => count($executableItems),
+                'skipped_items' => $built['conflict_count'],
+                'started_at' => now(),
+            ]);
+
+            $now = now();
+            $rows = [];
+            foreach ($executableItems as $item) {
+                $rows[] = [
+                    'batch_id' => $batch->id,
+                    'item_type' => $item['item_type'],
+                    'item_id' => $item['item_id'],
+                    'media_item_id' => $item['media_item_id'],
+                    'gateway_server_id' => $item['gateway_server_id'],
+                    'old_file_name' => $item['old_file_name'],
+                    'new_file_name' => $item['new_file_name'],
+                    'old_file_path' => $item['old_file_path'],
+                    'new_file_path' => $item['new_file_path'],
+                    'old_audio_source_id' => null,
+                    'new_audio_source_id' => null,
+                    'old_source_name' => null,
+                    'new_source_name' => null,
+                    'status' => 'pending',
+                    'attempts' => 0,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            foreach (array_chunk($rows, 250) as $chunk) {
+                BulkRenameItem::insert($chunk);
+            }
+
+            return $batch;
+        });
+
+        $this->auditLog->log(
+            actor: $actor,
+            action: 'admin.edition_rename.started',
+            module: 'media',
+            targetType: BulkRenameBatch::class,
+            targetId: $batch->id,
+            metadata: [
+                'edition_id' => $edition->id,
+                'old_name' => $oldName,
+                'new_name' => $newName,
+                'total_items' => $batch->total_items,
+                'skipped_items' => $batch->skipped_items,
+            ],
+        );
+
+        $itemIds = BulkRenameItem::where('batch_id', $batch->id)->pluck('id');
+        foreach ($itemIds as $itemId) {
+            ProcessBulkRenameItemJob::dispatch((int) $itemId);
+        }
+
+        return $batch->fresh();
+    }
+
+    /**
+     * @return array{
+     *     candidates: list<array<string, mixed>>,
+     *     affected_tracks_count: int,
+     *     audio_count: int,
+     *     subtitle_count: int,
+     *     conflict_count: int
+     * }
+     */
+    private function buildEditionCandidates(AudioEdition $edition, string $newName, string $newPosition): array
+    {
+        $namer = app(AudioFileNamer::class);
+
+        $tracks = AudioTrack::with([
+            'mediaItem',
+            'gatewayServer:id,name',
+            'audioSourceRef:id,name,file_label',
+            'audioEditionRef:id,name,filename_position',
+            'subtitles.gatewayServer:id,name',
+        ])
+            ->where(function ($q) use ($edition): void {
+                $q->where('audio_edition_id', $edition->id)
+                    ->orWhereJsonContains('audio_edition_ids', $edition->id);
+            })
+            ->orderBy('id')
+            ->get();
+
+        $allEditionIds = $tracks
+            ->flatMap(fn (AudioTrack $t) => is_array($t->audio_edition_ids) ? $t->audio_edition_ids : [])
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $editionsById = $allEditionIds !== []
+            ? AudioEdition::whereIn('id', $allEditionIds)->orderBy('sort_order')->orderBy('id')->get()->keyBy('id')
+            : collect();
+
+        $candidates = [];
+
+        foreach ($tracks as $track) {
+            if (! $track->mediaItem || empty($track->file_name)) {
+                continue;
+            }
+
+            $ids = is_array($track->audio_edition_ids) ? array_values(array_filter($track->audio_edition_ids)) : [];
+            $editionsList = null;
+            if ($ids !== []) {
+                $editionsList = collect($ids)
+                    ->map(fn ($id) => $editionsById->get((int) $id))
+                    ->filter()
+                    ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+                    ->map(fn (AudioEdition $ed) => [
+                        'name' => (int) $ed->id === (int) $edition->id ? $newName : $ed->name,
+                        'position' => (int) $ed->id === (int) $edition->id ? $newPosition : ($ed->filename_position ?? 'after_year'),
+                    ])
+                    ->values()
+                    ->all();
+            }
+
+            $simEditionName = (int) $track->audio_edition_id === (int) $edition->id ? $newName : $track->edition;
+            $simEditionPos = (int) $track->audio_edition_id === (int) $edition->id
+                ? $newPosition
+                : ($track->audioEditionRef?->filename_position ?? 'after_year');
+
+            $ext = strtolower(pathinfo((string) ($track->file_path ?: $track->file_name), PATHINFO_EXTENSION) ?: 'ac3');
+            $newTrackFileName = $namer->build(
+                $track->mediaItem,
+                $track->episode_code,
+                $track->bitrate,
+                $track->fps,
+                $track->channels,
+                $track->codec,
+                $track->audioSourceRef?->file_label ?: $track->audio_source ?: $track->source_release,
+                $ext,
+                $simEditionName,
+                $simEditionPos,
+                $track->audio_sub_source,
+                $editionsList,
+            );
+
+            if ($newTrackFileName !== $track->file_name) {
+                $oldFilePath = (string) ($track->file_path ?: $track->file_name);
+                $newFilePath = $this->buildNewFilePath($oldFilePath, (string) $track->file_name, $newTrackFileName);
+
+                $candidates[] = [
+                    'item_type' => 'audio',
+                    'item_id' => $track->id,
+                    'media_item_id' => $track->media_item_id,
+                    'media_title' => $track->mediaItem?->title ?? '—',
+                    'gateway_server_id' => $track->gateway_server_id,
+                    'gateway_name' => $track->gatewayServer?->name ?? 'Yerel Disk',
+                    'old_file_name' => (string) $track->file_name,
+                    'new_file_name' => $newTrackFileName,
+                    'old_file_path' => $oldFilePath,
+                    'new_file_path' => $newFilePath,
+                    'has_conflict' => false,
+                    'conflict_reason' => null,
+                ];
+            }
+
+            foreach ($track->subtitles as $subtitle) {
+                if (empty($subtitle->file_name)) {
+                    continue;
+                }
+
+                $simTrack = clone $track;
+                $simTrack->file_name = $newTrackFileName;
+                $newSubFileName = $namer->buildSubtitleNameForTrack($simTrack, $track->mediaItem, (string) $subtitle->file_name);
+
+                if ($newSubFileName !== $subtitle->file_name) {
+                    $oldSubPath = (string) ($subtitle->file_path ?: $subtitle->file_name);
+                    $newSubPath = $this->buildNewFilePath($oldSubPath, (string) $subtitle->file_name, $newSubFileName);
+
+                    $candidates[] = [
+                        'item_type' => 'subtitle',
+                        'item_id' => $subtitle->id,
+                        'media_item_id' => $track->media_item_id,
+                        'media_title' => $track->mediaItem?->title ?? '—',
+                        'gateway_server_id' => $subtitle->gateway_server_id,
+                        'gateway_name' => $subtitle->gatewayServer?->name ?? 'Yerel Disk',
+                        'old_file_name' => (string) $subtitle->file_name,
+                        'new_file_name' => $newSubFileName,
+                        'old_file_path' => $oldSubPath,
+                        'new_file_path' => $newSubPath,
+                        'has_conflict' => false,
+                        'conflict_reason' => null,
+                    ];
+                }
+            }
+        }
+
+        $candidates = $this->detectConflicts($candidates);
+
+        $audioCount = 0;
+        $subtitleCount = 0;
+        $conflictCount = 0;
+        foreach ($candidates as $item) {
+            if ($item['item_type'] === 'audio') {
+                $audioCount++;
+            } else {
+                $subtitleCount++;
+            }
+            if ($item['has_conflict']) {
+                $conflictCount++;
+            }
+        }
+
+        return [
+            'candidates' => $candidates,
+            'affected_tracks_count' => $tracks->count(),
+            'audio_count' => $audioCount,
+            'subtitle_count' => $subtitleCount,
+            'conflict_count' => $conflictCount,
+        ];
     }
 }

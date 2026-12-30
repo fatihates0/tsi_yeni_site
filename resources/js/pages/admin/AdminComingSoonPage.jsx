@@ -238,8 +238,8 @@ export default function AdminComingSoonPage() {
                     // Fallback: still publish even if IMDb enrichment fails
                 }
             }
-            await api.put(`/admin/media/${item.id}`, payload);
-            notify(`"${item.title}" yayına alındı.`);
+            const res = await api.put(`/admin/media/${item.id}`, payload);
+            notify(res?.message || `"${item.title}" yayına alındı.`);
             setItems((prev) => prev.filter((i) => i.id !== item.id));
         } catch (err) {
             notify(err.message, 'error');

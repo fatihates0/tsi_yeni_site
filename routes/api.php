@@ -337,6 +337,7 @@ Route::prefix('admin')->middleware('admin')->group(function () {
 
     Route::get('/audio-editions', [AdminController::class, 'audioEditionsIndex'])->middleware('permission:sources.view');
     Route::post('/audio-editions', [AdminController::class, 'audioEditionStore'])->middleware('permission:sources.create');
+    Route::post('/audio-editions/{id}/preview-impact', [AdminController::class, 'audioEditionPreviewImpact'])->whereNumber('id')->middleware('permission:sources.edit');
     Route::put('/audio-editions/{id}', [AdminController::class, 'audioEditionUpdate'])->middleware('permission:sources.edit');
     Route::delete('/audio-editions/{id}', [AdminController::class, 'audioEditionDestroy'])->middleware('permission:sources.delete');
 
