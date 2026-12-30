@@ -4,13 +4,20 @@ import { posterThumbUrl } from '../lib/posterUrl';
 
 export default function AudioPackCard({ item }) {
     const detailPath = item.type === 'series' ? `/series/${item.slug}` : `/movie/${item.slug}`;
+    const createdAtMs = item.created_at ? Date.parse(item.created_at) : NaN;
+    const ageMs = Number.isFinite(createdAtMs) ? Date.now() - createdAtMs : Infinity;
+    const isNewInLast24h = ageMs >= -60_000 && ageMs <= 24 * 60 * 60 * 1000;
 
     return (
         <Link
             to={detailPath}
             className="group relative flex flex-col gap-[10px] w-full cursor-pointer transition-transform duration-200 hover:-translate-y-1"
         >
-            <div className="relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border border-[#2a343c]/60">
+            <div
+                className={`relative aspect-[2/3] w-full rounded-[16px] overflow-hidden bg-[#161e24] border ${
+                    isNewInLast24h ? 'new-media-card-frame' : 'border-[#2a343c]/60'
+                }`}
+            >
                 <img
                     src={posterThumbUrl(item.poster_url) || '/assets/images/84c0ec94d6e945da.png'}
                     alt={item.title}
