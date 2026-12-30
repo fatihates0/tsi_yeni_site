@@ -19,6 +19,7 @@ class MediaDownloadService
         private readonly VipAccessService $vip,
         private readonly GatewaySelectorService $gatewaySelector,
         private readonly GatewayTokenService $gatewayTokens,
+        private readonly GatewayClientService $gatewayClients,
     ) {}
 
     public function authorize(?User $user, AudioTrack $track, ?string $ip, bool $checkQuota = true, bool $checkDownloadBitrate = true): void
@@ -187,25 +188,7 @@ class MediaDownloadService
             return null;
         }
 
-        $policy = $this->vip->downloadPolicy($user);
-        $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
-
-        $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
-            'uid' => (int) $user->id,
-            'kind' => 'zip_stream',
-            'name' => $archiveName,
-            'zip_items' => $items,
-            'zip_mode' => 'store',
-            'max_bps' => $policy['max_bps'],
-            'max_conns' => $policy['max_conns'],
-            'prio' => $policy['prio'],
-            'ip' => $this->tokenBoundIp($ip),
-            'exp' => now()->addSeconds($ttl)->timestamp,
-        ]);
-
-        $issued['gateway'] = $gateway;
-
-        return $issued;
+        return $this->issueZipStreamDownload($gateway, $user, $archiveName, $items, $ip);
     }
 
     /**
@@ -281,22 +264,43 @@ class MediaDownloadService
             return null;
         }
 
+        return $this->issueZipStreamDownload($gateway, $user, $archiveName, $items, $ip);
+    }
+
+    /**
+     * @param  array<int, array{path: string, name: string}>  $items
+     * @return array{url: string, token: string, expires_at: string, jti: string, gateway: GatewayServer}
+     */
+    private function issueZipStreamDownload(
+        GatewayServer $gateway,
+        User $user,
+        string $archiveName,
+        array $items,
+        ?string $ip,
+    ): array {
         $policy = $this->vip->downloadPolicy($user);
         $ttl = (int) config('gateway.zip_token_ttl_seconds', 1800);
+        $sessionId = $this->gatewayClients->createZipStreamSession($gateway, $items, $ttl);
 
-        $issued = $this->gatewayTokens->issueDownloadUrl($gateway, [
+        $claims = [
             'uid' => (int) $user->id,
             'kind' => 'zip_stream',
             'name' => $archiveName,
-            'zip_items' => $items,
             'zip_mode' => 'store',
             'max_bps' => $policy['max_bps'],
             'max_conns' => $policy['max_conns'],
             'prio' => $policy['prio'],
             'ip' => $this->tokenBoundIp($ip),
             'exp' => now()->addSeconds($ttl)->timestamp,
-        ]);
+        ];
 
+        if ($sessionId !== null) {
+            $claims['zip_session_id'] = $sessionId;
+        } else {
+            $claims['zip_items'] = $items;
+        }
+
+        $issued = $this->gatewayTokens->issueDownloadUrl($gateway, $claims);
         $issued['gateway'] = $gateway;
 
         return $issued;

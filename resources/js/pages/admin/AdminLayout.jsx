@@ -33,6 +33,7 @@ import {
     Trash2,
     FileText,
     FileAudio,
+    HardDrive,
     Check,
     ListOrdered,
     Download,
@@ -94,6 +95,7 @@ const ADMIN_NAV_GROUPS = [
             { to: '/admin/gateways', label: 'Gateway Sunucuları', icon: Network, permission: 'gateways.view' },
             { to: '/admin/traffic', label: 'Trafik & İndirmeler', icon: Activity, permission: 'gateways.traffic.view' },
             { to: '/admin/downloads', label: 'İndirmeler', icon: Download, permission: 'users.view' },
+            { to: '/admin/torrents', label: 'Torrent İndirmeleri', icon: HardDrive, permission: 'users.view' },
         ],
     },
     {

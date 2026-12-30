@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AudioTrack;
 use App\Models\TorrentCache;
 use App\Models\TorrentDownload;
+use App\Services\AuditLogService;
 use App\Services\GatewayClientService;
 use App\Services\GatewaySelectorService;
 use App\Services\GatewayTokenService;
@@ -450,6 +451,183 @@ class TorrentController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    public function adminIndex(Request $request): JsonResponse
+    {
+        $perPage = max(5, min(100, (int) $request->integer('per_page', 20)));
+        $status = $request->string('status', 'all')->toString();
+        $search = trim($request->string('search', '')->toString());
+
+        $query = TorrentDownload::query()
+            ->with([
+                'user:id,name,email,role',
+                'cache.gatewayServer:id,name',
+                'mediaItem:id,title,slug,poster_url,type',
+                'audioTrack:id,file_name,season_number,episode_number,fps_profile_id',
+                'audioTrack.fpsProfileRef:id,name',
+            ])
+            ->latest('id');
+
+        if ($status === 'active') {
+            $query->whereIn('status', ['queued', 'downloading']);
+        } elseif (in_array($status, ['queued', 'downloading', 'completed', 'failed', 'cancelled', 'expired'], true)) {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search): void {
+                $q->where('title', 'like', "%{$search}%")
+                    ->orWhere('imdb_id', 'like', "%{$search}%")
+                    ->orWhereHas('cache', fn ($cq) => $cq->where('info_hash', 'like', "%{$search}%")->orWhere('file_name', 'like', "%{$search}%"))
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
+                    ->orWhereHas('mediaItem', fn ($mq) => $mq->where('title', 'like', "%{$search}%"));
+            });
+        }
+
+        $paginator = $query->paginate($perPage);
+
+        $data = collect($paginator->items())->map(function (TorrentDownload $dl): array {
+            $row = $this->serializeDownload($dl);
+            $row['info_hash'] = $dl->cache?->info_hash;
+            $row['gateway_name'] = $dl->cache?->gatewayServer?->name;
+            $row['user'] = $dl->user ? [
+                'id' => $dl->user->id,
+                'name' => $dl->user->name,
+                'email' => $dl->user->email,
+                'role' => $dl->user->role,
+            ] : null;
+
+            return $row;
+        })->values();
+
+        return response()->json([
+            'data' => $data,
+            'meta' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+            ],
+            'summary' => [
+                'total_torrents' => TorrentDownload::count(),
+                'active_torrents' => TorrentDownload::whereIn('status', ['queued', 'downloading'])->count(),
+                'completed_torrents' => TorrentDownload::where('status', 'completed')->count(),
+                'unique_users' => TorrentDownload::distinct('user_id')->count('user_id'),
+            ],
+        ]);
+    }
+
+    public function adminCancel(Request $request, string $uuid, GatewayClientService $client): JsonResponse
+    {
+        $dl = TorrentDownload::with('cache.gatewayServer')
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+
+        if (! in_array($dl->status, ['queued', 'downloading'], true)) {
+            return response()->json(['message' => 'Yalnızca sıradaki veya indirilen torrentler iptal edilebilir.'], 422);
+        }
+
+        $oldStatus = $dl->status;
+        $dl->update(['status' => 'cancelled']);
+
+        $cache = $dl->cache;
+        if ($cache) {
+            $hasOthers = $cache->downloads()
+                ->where('id', '!=', $dl->id)
+                ->whereIn('status', ['queued', 'downloading'])
+                ->exists();
+
+            if (! $hasOthers) {
+                if ($cache->gatewayServer) {
+                    try {
+                        $client->cancelTorrent($cache->gatewayServer, $cache->info_hash);
+                    } catch (Throwable $e) {
+                        report($e);
+                    }
+                }
+                if (in_array($cache->status, ['queued', 'downloading'], true)) {
+                    $cache->update([
+                        'status' => 'cancelled',
+                        'speed_bps' => 0,
+                    ]);
+                }
+            }
+        }
+
+        app(AuditLogService::class)->log(
+            actor: $request->user(),
+            action: 'admin.torrent.cancelled',
+            module: 'torrents',
+            targetType: TorrentDownload::class,
+            targetId: $dl->id,
+            oldValues: ['status' => $oldStatus],
+            newValues: ['status' => 'cancelled', 'title' => $dl->title, 'user_id' => $dl->user_id],
+            request: $request,
+        );
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Torrent indirme işlemi iptal edildi.',
+        ]);
+    }
+
+    public function adminDestroy(Request $request, string $uuid, GatewayClientService $client): JsonResponse
+    {
+        $dl = TorrentDownload::with('cache.gatewayServer')
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+
+        $oldValues = [
+            'title' => $dl->title,
+            'status' => $dl->status,
+            'user_id' => $dl->user_id,
+            'info_hash' => $dl->cache?->info_hash,
+        ];
+
+        $cache = $dl->cache;
+        $dlId = $dl->id;
+        $dl->delete();
+
+        if ($cache) {
+            $hasOthers = $cache->downloads()
+                ->whereIn('status', ['queued', 'downloading', 'completed'])
+                ->where(function ($q): void {
+                    $q->whereNull('expires_at')->orWhere('expires_at', '>', now());
+                })
+                ->exists();
+
+            if (! $hasOthers && $cache->gatewayServer) {
+                try {
+                    if (in_array($cache->status, ['queued', 'downloading'], true)) {
+                        $client->cancelTorrent($cache->gatewayServer, $cache->info_hash);
+                    } else {
+                        $client->deleteTorrent($cache->gatewayServer, $cache->info_hash);
+                    }
+                } catch (Throwable $e) {
+                    report($e);
+                }
+                $cache->update([
+                    'status' => 'expired',
+                    'deleted_at' => now(),
+                ]);
+            }
+        }
+
+        app(AuditLogService::class)->log(
+            actor: $request->user(),
+            action: 'admin.torrent.deleted',
+            module: 'torrents',
+            targetType: TorrentDownload::class,
+            targetId: $dlId,
+            oldValues: $oldValues,
+            request: $request,
+        );
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Torrent kaydı silindi.',
+        ]);
     }
 
     private function ensureTorrentEnabled(): void

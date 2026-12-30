@@ -52,6 +52,7 @@ const AdminVipPage = lazy(() => import('./pages/admin/AdminVipPage'));
 const AdminGatewaysPage = lazy(() => import('./pages/admin/AdminGatewaysPage'));
 const AdminTrafficPage = lazy(() => import('./pages/admin/AdminTrafficPage'));
 const AdminDownloadsPage = lazy(() => import('./pages/admin/AdminDownloadsPage'));
+const AdminTorrentsPage = lazy(() => import('./pages/admin/AdminTorrentsPage'));
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'));
 const AdminAdminsPage = lazy(() => import('./pages/admin/AdminAdminsPage'));
 const AdminRolesPage = lazy(() => import('./pages/admin/AdminRolesPage'));
@@ -117,6 +118,7 @@ function AppRoutes() {
         <Route path="/admin/gateways" element={<ProtectedAdminRoute permission="gateways.view"><AdminGatewaysPage /></ProtectedAdminRoute>} />
         <Route path="/admin/traffic" element={<ProtectedAdminRoute permission="gateways.traffic.view"><AdminTrafficPage /></ProtectedAdminRoute>} />
         <Route path="/admin/downloads" element={<ProtectedAdminRoute permission="users.view"><AdminDownloadsPage /></ProtectedAdminRoute>} />
+        <Route path="/admin/torrents" element={<ProtectedAdminRoute permission="users.view"><AdminTorrentsPage /></ProtectedAdminRoute>} />
         <Route path="/admin/settings" element={<ProtectedAdminRoute permission="settings.view"><AdminSettingsPage /></ProtectedAdminRoute>} />
         <Route path="/admin/admins" element={<ProtectedAdminRoute permission="rbac.admins.view"><AdminAdminsPage /></ProtectedAdminRoute>} />
         <Route path="/admin/roles" element={<ProtectedAdminRoute permission="rbac.roles.view"><AdminRolesPage /></ProtectedAdminRoute>} />

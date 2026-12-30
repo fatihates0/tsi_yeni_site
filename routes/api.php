@@ -235,6 +235,9 @@ Route::prefix('admin')->middleware('admin')->group(function () {
     Route::get('/users/{id}', [AdminController::class, 'userShow'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
     Route::get('/users/{id}/downloads', [AdminController::class, 'userDownloads'])->whereNumber('id')->middleware('permission:users.view|rbac.admins.create');
     Route::get('/downloads', [AdminController::class, 'downloadsIndex'])->middleware('permission:users.view|gateways.traffic.view');
+    Route::get('/torrents', [TorrentController::class, 'adminIndex'])->middleware('permission:users.view|gateways.traffic.view');
+    Route::post('/torrents/{uuid}/cancel', [TorrentController::class, 'adminCancel'])->middleware('permission:users.view|gateways.traffic.view');
+    Route::delete('/torrents/{uuid}', [TorrentController::class, 'adminDestroy'])->middleware('permission:users.view|gateways.traffic.view');
     Route::get('/users/{id}/audit-logs', [AdminAuditLogController::class, 'userLogs'])->whereNumber('id')->middleware('permission:users.view|audit_logs.view');
     Route::put('/users/{id}', [AdminController::class, 'userUpdate'])->middleware('permission:users.edit');
     Route::post('/users/{id}/ban', [AdminController::class, 'userBan'])->middleware('permission:users.ban');

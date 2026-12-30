@@ -238,6 +238,33 @@ class GatewayClientService
     }
 
     /**
+     * Register a short-lived zip_stream item manifest on a Gateway server so the
+     * resulting download URL stays compact regardless of item count.
+     *
+     * @param  array<int, array{path: string, name: string, size?: int}>  $items
+     */
+    public function createZipStreamSession(GatewayServer $gateway, array $items, int $ttlSeconds = 1800): ?string
+    {
+        if ($items === []) {
+            return null;
+        }
+
+        try {
+            $res = $this->post($gateway, '/internal/v1/zip/stream-session', [
+                'items' => array_values($items),
+                'ttl_seconds' => $ttlSeconds,
+            ]);
+
+            $sessionId = trim((string) ($res['session_id'] ?? ''));
+
+            return $sessionId !== '' ? $sessionId : null;
+        } catch (Throwable) {
+            // Fall back silently to inline zip_items when talking to an older Gateway.
+            return null;
+        }
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
