@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\AudioRequest;
 use App\Models\AudioTrack;
 use App\Models\MediaItem;
+use App\Notifications\AudioRequestStatusNotification;
 use App\Notifications\MediaReadyNotification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -50,13 +51,36 @@ class AudioRequestFulfillment
         });
     }
 
+    /** @param Builder<AudioRequest> $requests */
+    public function updateStatus(Builder $requests, string $status): void
+    {
+        $requests->where('status', '!=', $status)
+            ->with('user')
+            ->lazyById()
+            ->each(function (AudioRequest $request) use ($status): void {
+                $updated = AudioRequest::whereKey($request->id)
+                    ->where('status', '!=', $status)
+                    ->update(['status' => $status]);
+
+                if ($updated) {
+                    $request->user?->notify(new AudioRequestStatusNotification($request, $status));
+                }
+            });
+    }
+
     public function syncWithMedia(MediaItem $media): void
     {
         $imdbId = strtolower(trim((string) $media->imdb_id));
+        $inProgressCandidateIds = [];
 
         if ($imdbId !== '') {
             $baseQuery = AudioRequest::whereRaw('LOWER(TRIM(imdb_id)) = ?', [$imdbId])
                 ->whereIn('status', self::OPEN_STATUSES);
+
+            $inProgressCandidateIds = (clone $baseQuery)
+                ->whereIn('status', ['pending', 'reviewing'])
+                ->pluck('id')
+                ->all();
 
             (clone $baseQuery)->update([
                 'media_item_id' => $media->id,
@@ -77,6 +101,16 @@ class AudioRequestFulfillment
         }
 
         $this->completeLinkedRequests($media);
+
+        if ($inProgressCandidateIds !== []) {
+            AudioRequest::whereIn('id', $inProgressCandidateIds)
+                ->where('status', 'in_progress')
+                ->with('user')
+                ->lazyById()
+                ->each(function (AudioRequest $request): void {
+                    $request->user?->notify(new AudioRequestStatusNotification($request, 'in_progress'));
+                });
+        }
     }
 
     public function completeLinkedRequests(MediaItem $media): void

@@ -6,6 +6,7 @@ use App\Models\AudioRequest;
 use App\Models\AudioTrack;
 use App\Models\MediaItem;
 use App\Models\User;
+use App\Notifications\AudioRequestStatusNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -112,5 +113,54 @@ class AudioRequestLifecycleTest extends TestCase
         ]);
 
         $this->assertSame('completed', $req->fresh()->status);
+    }
+
+    public function test_admin_status_changes_send_in_app_notifications(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+        ]);
+        $user = User::factory()->create();
+
+        $req = AudioRequest::create([
+            'user_id' => $user->id,
+            'imdb_id' => 'tt1122334',
+            'title' => 'Status Test Film',
+            'request_kind' => 'missing_media',
+            'status' => 'pending',
+        ]);
+
+        // Single status update -> reviewing
+        $this->actingAs($admin)
+            ->putJson("/api/admin/audio-requests/{$req->id}", ['status' => 'reviewing'])
+            ->assertOk();
+
+        $this->assertSame('reviewing', $req->fresh()->status);
+        $this->assertSame(1, $user->notifications()->where('type', AudioRequestStatusNotification::class)->count());
+
+        // Same status again -> no duplicate notification
+        $this->actingAs($admin)
+            ->putJson("/api/admin/audio-requests/{$req->id}", ['status' => 'reviewing'])
+            ->assertOk();
+
+        $this->assertSame(1, $user->notifications()->where('type', AudioRequestStatusNotification::class)->count());
+
+        // Bulk status update -> rejected
+        $this->actingAs($admin)
+            ->postJson('/api/admin/audio-requests/bulk-status', [
+                'ids' => [$req->id],
+                'status' => 'rejected',
+            ])
+            ->assertOk();
+
+        $this->assertSame('rejected', $req->fresh()->status);
+        $this->assertSame(2, $user->notifications()->where('type', AudioRequestStatusNotification::class)->count());
+        $this->assertTrue(
+            $user->notifications()
+                ->where('type', AudioRequestStatusNotification::class)
+                ->get()
+                ->contains(fn ($n) => ($n->data['status'] ?? null) === 'rejected' && ($n->data['url'] ?? null) === '/audio-requests')
+        );
     }
 }

@@ -452,7 +452,7 @@ class AudioRequestController extends Controller
         if ($validated['status'] === 'completed') {
             app(AudioRequestFulfillment::class)->complete($requests, $this->assertRequestReady($record));
         } else {
-            $requests->update(['status' => $validated['status']]);
+            app(AudioRequestFulfillment::class)->updateStatus($requests, $validated['status']);
         }
 
         $fresh = $record->fresh('user:id,name,email');
@@ -499,7 +499,7 @@ class AudioRequestController extends Controller
             if ($validated['status'] === 'completed') {
                 app(AudioRequestFulfillment::class)->complete($requests, $mediaByRequest[$record->id]);
             } else {
-                $requests->update(['status' => $validated['status']]);
+                app(AudioRequestFulfillment::class)->updateStatus($requests, $validated['status']);
             }
         }
 
