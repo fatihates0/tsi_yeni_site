@@ -86,6 +86,7 @@ export default function VideoExtractorPanel({
     onCancelUpload,
     startUpload,
     notify,
+    onBusyChange,
 }) {
     const clientRef = useRef(null);
     const batchAbortRef = useRef(false);
@@ -111,6 +112,11 @@ export default function VideoExtractorPanel({
     const [currentStageLabel, setCurrentStageLabel] = useState('');
     const [extractProgress, setExtractProgress] = useState({ percent: 0, processedBytes: 0, totalBytes: 0 });
     const [preScanning, setPreScanning] = useState(false);
+
+    useEffect(() => {
+        onBusyChange?.(batchRunning || preScanning);
+        return () => onBusyChange?.(false);
+    }, [batchRunning, preScanning, onBusyChange]);
 
     useEffect(() => {
         return () => {

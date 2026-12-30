@@ -434,6 +434,8 @@ export default function AdminMediaPage() {
     const [deletingSubtitleId, setDeletingSubtitleId] = useState(null);
     const [uploadMode, setUploadMode] = useState('direct'); // 'direct' | 'video'
     const [pendingVideoEntries, setPendingVideoEntries] = useState(null);
+    const [videoExtractorBusy, setVideoExtractorBusy] = useState(false);
+    const uploadTabLocked = uploadingTracks || videoExtractorBusy;
 
     useEffect(() => {
         if (adminTaxonomyCache.allowedExtensions && Date.now() - adminTaxonomyCache.fetchedAt < ADMIN_TAXONOMY_CACHE_TTL_MS) {
@@ -1096,6 +1098,7 @@ export default function AdminMediaPage() {
         setLoadingTracksModal(false);
         setUploadMode('direct');
         setPendingVideoEntries(null);
+        setVideoExtractorBusy(false);
         setTracksModalItem(null);
     };
 
@@ -1111,6 +1114,7 @@ export default function AdminMediaPage() {
         const otherFiles = entries.filter((item) => !isExtractableVideoFile(item.file)).map((item) => item.file);
 
         if (videoEntries.length > 0) {
+            if (uploadTabLocked) return;
             if (otherFiles.length > 0) {
                 setSelectedFiles((prev) => [...prev, ...otherFiles]);
             }
@@ -3400,9 +3404,9 @@ export default function AdminMediaPage() {
                                     <div className="grid grid-cols-2 gap-1 bg-[#0e1518] border border-[#2a343c] rounded-[10px] p-1 shrink-0">
                                         <button
                                             type="button"
-                                            disabled={uploadingTracks}
-                                            onClick={() => setUploadMode('direct')}
-                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${uploadMode === 'direct'
+                                            disabled={uploadTabLocked}
+                                            onClick={() => { if (!uploadTabLocked) setUploadMode('direct'); }}
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${uploadMode === 'direct'
                                                     ? 'bg-[#f5c518] text-[#0e1518]'
                                                     : 'text-[#959ca3] hover:text-[#f9f8ff]'
                                                 }`}
@@ -3412,9 +3416,9 @@ export default function AdminMediaPage() {
                                         </button>
                                         <button
                                             type="button"
-                                            disabled={uploadingTracks}
-                                            onClick={() => setUploadMode('video')}
-                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${uploadMode === 'video'
+                                            disabled={uploadTabLocked}
+                                            onClick={() => { if (!uploadTabLocked) setUploadMode('video'); }}
+                                            className={`px-2 py-1.5 rounded-[7px] text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${uploadMode === 'video'
                                                     ? 'bg-[#f5c518] text-[#0e1518]'
                                                     : 'text-[#959ca3] hover:text-[#f9f8ff]'
                                                 }`}
@@ -3439,6 +3443,7 @@ export default function AdminMediaPage() {
                                             onCancelUpload={handleCancelUpload}
                                             startUpload={startUpload}
                                             notify={notify}
+                                            onBusyChange={setVideoExtractorBusy}
                                         />
                                     ) : (
                                         <form onSubmit={handleAddTrack} className="flex-1 flex flex-col gap-3 min-h-0">
