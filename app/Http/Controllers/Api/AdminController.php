@@ -3158,10 +3158,19 @@ class AdminController extends Controller
     public function requestMarkUnread(string $uuid): JsonResponse
     {
         $record = SupportRequest::where('uuid', $uuid)->firstOrFail();
-        $record->update(['admin_last_read_at' => null]);
+
+        $lastUserMessage = SupportMessage::where('support_request_id', $record->id)
+            ->where('is_staff', false)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->first();
+
+        $adminLastReadAt = $lastUserMessage?->created_at?->copy()->subSecond();
+        $record->update(['admin_last_read_at' => $adminLastReadAt]);
 
         $unread = SupportMessage::where('support_request_id', $record->id)
             ->where('is_staff', false)
+            ->when($adminLastReadAt, fn ($q, $dt) => $q->where('created_at', '>', $dt))
             ->count();
 
         return response()->json([

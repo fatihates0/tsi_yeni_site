@@ -37,19 +37,45 @@ class AdminSupportUnreadTest extends TestCase
             'last_reply_by' => $member->id,
         ]);
 
+        $firstTime = now()->subMinutes(10);
+        $staffTime = now()->subMinutes(5);
+        $lastTime = now()->subMinutes(1);
+
         SupportMessage::create([
             'support_request_id' => $supportRequest->id,
             'user_id' => $member->id,
             'body' => 'Filmde ses kayması var.',
             'is_staff' => false,
             'is_internal' => false,
+            'created_at' => $firstTime,
+            'updated_at' => $firstTime,
         ]);
 
-        // Initially unread count is 1
+        SupportMessage::create([
+            'support_request_id' => $supportRequest->id,
+            'user_id' => $admin->id,
+            'body' => 'Kontrol ediyoruz.',
+            'is_staff' => true,
+            'is_internal' => false,
+            'created_at' => $staffTime,
+            'updated_at' => $staffTime,
+        ]);
+
+        SupportMessage::create([
+            'support_request_id' => $supportRequest->id,
+            'user_id' => $member->id,
+            'body' => 'Teşekkürler, bekliyorum.',
+            'is_staff' => false,
+            'is_internal' => false,
+            'created_at' => $lastTime,
+            'updated_at' => $lastTime,
+        ]);
+
+        // Initially unread count is 2 (no admin_last_read_at yet)
         $this->actingAs($admin)
             ->getJson('/api/support/unread-count')
             ->assertOk()
-            ->assertJsonPath('count', 1);
+            ->assertJsonPath('count', 2);
 
         // Opening the request marks it as read
         $this->actingAs($admin)
@@ -64,13 +90,13 @@ class AdminSupportUnreadTest extends TestCase
             ->assertOk()
             ->assertJsonPath('count', 0);
 
-        // Mark as unread again
+        // Mark as unread again -> only the user's last message should be unread (count = 1)
         $this->actingAs($admin)
             ->postJson("/api/admin/requests/{$supportRequest->uuid}/unread")
             ->assertOk()
             ->assertJsonPath('unread_count', 1);
 
-        $this->assertNull($supportRequest->fresh()->admin_last_read_at);
+        $this->assertNotNull($supportRequest->fresh()->admin_last_read_at);
 
         // Both unread-count and requests index reflect unread = 1
         $this->actingAs($admin)
