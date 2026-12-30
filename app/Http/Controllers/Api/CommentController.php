@@ -150,9 +150,15 @@ class CommentController extends Controller
         }
 
         $comment = Comment::findOrFail($commentId);
+        $canAdminDeleteAny = $user->isAdmin() && $user->hasPermission('comments.delete');
+        $isOwnComment = (int) $comment->user_id === (int) $user->id;
 
-        if ($comment->user_id !== $user->id && (! $user->isAdmin() || ! $user->hasPermission('comments.delete'))) {
+        if (! $isOwnComment && ! $canAdminDeleteAny) {
             return response()->json(['message' => 'Bu yorumu silme yetkiniz yok.'], 403);
+        }
+
+        if (! $user->isAdmin() && (! $comment->created_at || $comment->created_at->lt(now()->subMinutes(10)))) {
+            return response()->json(['message' => 'Yorum silme süresi (10 dakika) dolduğu için bu yorumu silemezsiniz.'], 403);
         }
 
         $comment->delete();

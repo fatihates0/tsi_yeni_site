@@ -86,6 +86,8 @@ function collectDescendantIds(list, rootId) {
     return remove;
 }
 
+const COMMENT_DELETE_WINDOW_MS = 10 * 60 * 1000;
+
 function CommentCard({
     comment,
     isRoot,
@@ -108,7 +110,14 @@ function CommentCard({
 }) {
     const { isAdmin, hasPermission } = usePermission();
     const author = comment.user;
-    const canDelete = user && (user.id === comment.user_id || hasPermission('comments.delete'));
+    const createdAtMs = comment.created_at ? Date.parse(comment.created_at) : NaN;
+    const withinDeleteWindow = Number.isFinite(createdAtMs) && (Date.now() - createdAtMs) <= COMMENT_DELETE_WINDOW_MS;
+    const canDelete = Boolean(
+        user && (
+            hasPermission('comments.delete')
+            || (user.id === comment.user_id && (isAdmin || withinDeleteWindow))
+        )
+    );
     const canPin = isRoot && hasPermission('comments.pin');
     const isPinned = Boolean(comment.is_pinned);
     const initial = (author?.name || '?').charAt(0).toUpperCase();
@@ -298,6 +307,7 @@ export default function CommentsSection({ mediaId }) {
     const [replySubmitting, setReplySubmitting] = useState(false);
     const [pinningId, setPinningId] = useState(null);
     const [deletingId, setDeletingId] = useState(null);
+    const [confirmDeleteId, setConfirmDeleteId] = useState(null);
     const [highlightedId, setHighlightedId] = useState(null);
     const [page, setPage] = useState(1);
 
@@ -457,6 +467,7 @@ export default function CommentsSection({ mediaId }) {
                 return prev.filter((c) => !toRemove.has(c.id));
             });
             notify(res.message || 'Yorum silindi.');
+            setConfirmDeleteId(null);
         } catch (err) {
             notify(err.message || 'Yorum silinemedi.', 'error');
         } finally {
@@ -553,7 +564,7 @@ export default function CommentsSection({ mediaId }) {
                                 pinningId={pinningId}
                                 onTogglePin={handleTogglePin}
                                 deletingId={deletingId}
-                                onDelete={handleDelete}
+                                onDelete={(id) => setConfirmDeleteId(id)}
                             />
 
                             {replies.length > 0 && (
@@ -578,7 +589,7 @@ export default function CommentsSection({ mediaId }) {
                                             pinningId={pinningId}
                                             onTogglePin={handleTogglePin}
                                             deletingId={deletingId}
-                                            onDelete={handleDelete}
+                                            onDelete={(id) => setConfirmDeleteId(id)}
                                         />
                                     ))}
                                 </div>
@@ -597,6 +608,44 @@ export default function CommentsSection({ mediaId }) {
                 </div>
             )}
                 </>
+            )}
+
+            {confirmDeleteId !== null && (
+                <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4">
+                    <div
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="delete-comment-modal-title"
+                        className="bg-[#161e24] border border-[#2a343c] rounded-[16px] w-full max-w-sm p-5 shadow-2xl flex flex-col gap-4"
+                    >
+                        <div className="flex flex-col gap-1.5">
+                            <h3 id="delete-comment-modal-title" className="font-bold text-[15px] text-[#f9f8ff]">
+                                Yorumu Sil
+                            </h3>
+                            <p className="text-[13px] text-[#959ca3]">
+                                Yorumunuz silinecektir, emin misiniz?
+                            </p>
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                disabled={deletingId === confirmDeleteId}
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="bg-[#1f2830] hover:bg-[#263038] text-[#f9f8ff] text-[12px] font-semibold px-3.5 py-2 rounded-[10px] cursor-pointer disabled:opacity-50"
+                            >
+                                Vazgeç
+                            </button>
+                            <button
+                                type="button"
+                                disabled={deletingId === confirmDeleteId}
+                                onClick={() => handleDelete(confirmDeleteId)}
+                                className="bg-red-500 hover:bg-red-600 text-white text-[12px] font-bold px-4 py-2 rounded-[10px] cursor-pointer disabled:opacity-50"
+                            >
+                                {deletingId === confirmDeleteId ? 'Siliniyor...' : 'Evet, Sil'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );

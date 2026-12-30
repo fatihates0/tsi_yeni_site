@@ -161,4 +161,52 @@ class CommentReplyNotificationTest extends TestCase
         $response->assertCreated();
         $this->assertSame(0, $creatorAdmin->notifications()->count());
     }
+
+    public function test_user_can_delete_own_comment_within_ten_minutes_only_and_admin_can_always_delete(): void
+    {
+        $media = MediaItem::create([
+            'title' => 'Silme Testi Filmi',
+            'slug' => 'silme-testi-filmi',
+            'type' => 'movie',
+        ]);
+        $user = User::factory()->create(['role' => 'user']);
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+
+        $recentComment = Comment::create([
+            'media_item_id' => $media->id,
+            'user_id' => $user->id,
+            'body' => 'Yeni yorum',
+        ]);
+
+        $this->actingAs($user)
+            ->deleteJson("/api/comments/{$recentComment->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('comments', ['id' => $recentComment->id]);
+
+        $expiredComment = Comment::create([
+            'media_item_id' => $media->id,
+            'user_id' => $user->id,
+            'body' => 'Eski yorum',
+        ]);
+        Comment::where('id', $expiredComment->id)->update([
+            'created_at' => now()->subMinutes(11),
+        ]);
+
+        $this->actingAs($user)
+            ->deleteJson("/api/comments/{$expiredComment->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('comments', ['id' => $expiredComment->id]);
+
+        $this->actingAs($admin)
+            ->deleteJson("/api/comments/{$expiredComment->id}")
+            ->assertOk();
+
+        $this->assertDatabaseMissing('comments', ['id' => $expiredComment->id]);
+    }
 }
