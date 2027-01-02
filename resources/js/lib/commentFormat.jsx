@@ -34,6 +34,42 @@ export function stripFormatTags(text) {
     return String(text).replace(TOKEN_RE, '');
 }
 
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function formatTagsToEditorHtml(text) {
+    if (!text) return '';
+    return String(text)
+        .split(TOKEN_RE)
+        .map((part) => {
+            if (!part) return '';
+            if (part === '[b]') return '<b>';
+            if (part === '[/b]') return '</b>';
+            if (part === '[i]') return '<i>';
+            if (part === '[/i]') return '</i>';
+            if (part === '[u]') return '<u>';
+            if (part === '[/u]') return '</u>';
+            if (part.startsWith('[color=#') && part.endsWith(']')) {
+                return `<font color="${escapeHtml(part.slice(7, -1))}">`;
+            }
+            if (part === '[/color]') return '</font>';
+            if (part.startsWith('[url=') && part.endsWith(']')) {
+                const href = part.slice(5, -1);
+                return isSafeUrl(href)
+                    ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="text-[#f5c518] underline underline-offset-2">`
+                    : '';
+            }
+            if (part === '[/url]') return '</a>';
+            return escapeHtml(part).replace(/\r?\n/g, '<br>');
+        })
+        .join('');
+}
+
 function rgbToHex(color) {
     if (!color) return null;
     const trimmed = String(color).trim();
@@ -190,6 +226,7 @@ export function renderCommentBody(text, isAdmin = false) {
 export function AdminRichEditor({ value, onChange, placeholder, minHeight = 84, autoFocus = false }) {
     const editorRef = useRef(null);
     const savedRangeRef = useRef(null);
+    const lastSyncedValueRef = useRef(null);
     const [active, setActive] = useState({ b: false, i: false, u: false });
     const [isEmpty, setIsEmpty] = useState(!stripFormatTags(value).trim());
     const [linkOpen, setLinkOpen] = useState(false);
@@ -203,16 +240,28 @@ export function AdminRichEditor({ value, onChange, placeholder, minHeight = 84, 
         }
     }, [autoFocus]);
 
-    // Clear editor DOM when parent resets value after submitting.
+    // Sync editor DOM when parent initializes or resets value (e.g. edit mode or post-submit reset).
     useEffect(() => {
-        if (value === '' && editorRef.current && editorRef.current.innerHTML !== '') {
-            editorRef.current.innerHTML = '';
+        const el = editorRef.current;
+        if (!el) return;
+        const normalized = String(value || '');
+        if (normalized === '') {
+            if (el.innerHTML !== '') {
+                el.innerHTML = '';
+            }
+            lastSyncedValueRef.current = '';
             setIsEmpty(true);
             setActive({ b: false, i: false, u: false });
             setLinkOpen(false);
             setLinkUrl('');
             setLinkLabel('');
             setLinkError('');
+            return;
+        }
+        if (normalized !== lastSyncedValueRef.current && serializeEditorRoot(el) !== normalized) {
+            el.innerHTML = formatTagsToEditorHtml(normalized);
+            lastSyncedValueRef.current = normalized;
+            setIsEmpty(!stripFormatTags(normalized).trim());
         }
     }, [value]);
 
@@ -233,6 +282,7 @@ export function AdminRichEditor({ value, onChange, placeholder, minHeight = 84, 
         if (!el) return;
         const serialized = serializeEditorRoot(el);
         const plain = stripFormatTags(serialized);
+        lastSyncedValueRef.current = serialized;
         setIsEmpty(plain.trim().length === 0);
         onChange(serialized);
     };
