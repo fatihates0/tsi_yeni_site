@@ -110,6 +110,19 @@ const EMPTY_FORM = {
     release_badge: '',
 };
 
+function parseTrackEpisodeOrder(track) {
+    let season = Number(track?.season_number) || 0;
+    let episode = Number(track?.episode_number) || 0;
+    if ((!season || !episode) && track?.episode_code) {
+        const m = String(track.episode_code).match(/S(\d+)\s*E(\d+)|(\d+)x(\d+)/i);
+        if (m) {
+            season = season || Number(m[1] || m[3]) || 0;
+            episode = episode || Number(m[2] || m[4]) || 0;
+        }
+    }
+    return { season, episode };
+}
+
 // Matches App\Http\Controllers\Api\MediaController::trackQualityScore
 function trackQualityScore(track) {
     const codec = String(track?.codec || '').trim().toUpperCase();
@@ -1447,9 +1460,11 @@ export default function AdminMediaPage() {
                     .includes(q);
             })
             .sort((a, b) => {
-                const sDiff = (Number(a.season_number) || 0) - (Number(b.season_number) || 0);
+                const epA = parseTrackEpisodeOrder(a);
+                const epB = parseTrackEpisodeOrder(b);
+                const sDiff = epA.season - epB.season;
                 if (sDiff !== 0) return sDiff;
-                const eDiff = (Number(a.episode_number) || 0) - (Number(b.episode_number) || 0);
+                const eDiff = epA.episode - epB.episode;
                 if (eDiff !== 0) return eDiff;
                 const diff = trackQualityScore(b) - trackQualityScore(a);
                 if (diff !== 0) return diff;
