@@ -384,8 +384,21 @@ class AudioFileNamer
         if (str_contains($upper, 'TRUEHD')) {
             return str_contains($upper, 'ATMOS') ? 'TrueHD.Atmos' : 'TrueHD';
         }
+        if (str_contains($upper, 'DTS:X') || str_contains($upper, 'DTS-X') || str_contains($upper, 'DTSX')) {
+            return 'DTS.X';
+        }
         if (str_contains($upper, 'DTS-HD') || str_contains($upper, 'DTSHD')) {
+            if (preg_match('/\bMA\b|MASTER/', $upper)) {
+                return 'DTS-HD.MA';
+            }
+            if (preg_match('/\bHRA?\b|HIGH\s+RES/', $upper)) {
+                return 'DTS-HD.HRA';
+            }
+
             return 'DTS-HD';
+        }
+        if (str_contains($upper, 'DTS-ES') || str_contains($upper, 'DTS ES')) {
+            return 'DTS-ES';
         }
         if (str_contains($upper, 'DTS') || str_contains($upper, 'DCA')) {
             return 'DTS';

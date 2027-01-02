@@ -106,14 +106,21 @@ class AudioProbeService
         ?int $knownFileSizeBytes,
         bool $isRemote
     ): array {
-        $process = new Process([
+        $args = [
             $ffprobe,
             '-v', 'quiet',
             '-print_format', 'json',
-            '-show_format',
-            '-show_streams',
-            $absolutePathOrUrl,
-        ]);
+        ];
+        if (! $isRemote) {
+            $args[] = '-analyzeduration';
+            $args[] = '2147483647';
+            $args[] = '-probesize';
+            $args[] = '2147483647';
+        }
+        $args[] = '-show_format';
+        $args[] = '-show_streams';
+        $args[] = $absolutePathOrUrl;
+        $process = new Process($args);
         $process->setTimeout(30);
         $process->run();
 
