@@ -1447,12 +1447,12 @@ export default function AdminMediaPage() {
                     .includes(q);
             })
             .sort((a, b) => {
-                const diff = trackQualityScore(b) - trackQualityScore(a);
-                if (diff !== 0) return diff;
                 const sDiff = (Number(a.season_number) || 0) - (Number(b.season_number) || 0);
                 if (sDiff !== 0) return sDiff;
                 const eDiff = (Number(a.episode_number) || 0) - (Number(b.episode_number) || 0);
                 if (eDiff !== 0) return eDiff;
+                const diff = trackQualityScore(b) - trackQualityScore(a);
+                if (diff !== 0) return diff;
                 return (Number(a.id) || 0) - (Number(b.id) || 0);
             });
         return { allTracks, seasonNumbers, activeProbeCount, failedTrackCount, unanalyzedTrackCount, filteredTracks };
