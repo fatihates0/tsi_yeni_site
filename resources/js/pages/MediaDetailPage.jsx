@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Flag, Loader2, Subtitles, ThumbsUp, X, ListPlus, Check, StickyNote } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, ExternalLink, Flag, Loader2, Settings, Subtitles, ThumbsUp, X, ListPlus, Check, StickyNote } from 'lucide-react';
 import AudioPackCard from '../components/AudioPackCard';
 import CommentsSection from '../components/CommentsSection';
 import TrailerModal from '../components/TrailerModal';
@@ -10,6 +10,7 @@ import { TRACK_ISSUES } from '../components/TrackIssueContext';
 import { useApp } from '../context/AppContext';
 import { useDownloadList } from '../context/DownloadListContext';
 import { useMediaCache } from '../context/MediaCacheContext';
+import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
 import { posterThumbUrl } from '../lib/posterUrl';
 import { applySeoMeta, formatSeoTitle } from '../lib/seo';
@@ -20,6 +21,8 @@ export default function MediaDetailPage() {
     const { slug } = useParams();
     const navigate = useNavigate();
     const { user, authLoading, notify, refreshRecentDownloads } = useApp();
+    const { isAdmin, hasPermission } = usePermission();
+    const canManageMedia = isAdmin && hasPermission('media.view');
     const { torrentEnabled = true } = useMediaCache() || {};
     const { toggleTrack, toggleSeason, isTrackInList, isSeasonInList } = useDownloadList();
 
@@ -551,14 +554,27 @@ export default function MediaDetailPage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-r from-[#0d141af5] via-[#0d141ae6] to-[#0d141ab3]" />
 
-                <button
-                    type="button"
-                    onClick={openReportModal}
-                    className="absolute top-4 right-4 sm:top-[24px] sm:right-[28px] z-20 inline-flex items-center gap-1.5 px-3 py-2 sm:px-[14px] sm:py-[9px] rounded-[12px] font-medium text-[12px] sm:text-[13px] bg-[#0e1518]/75 hover:bg-[#ef4444]/20 backdrop-blur-sm text-[#d1d5db] hover:text-[#fca5a5] border border-[#ffffff1f] hover:border-[#ef4444]/40 cursor-pointer transition-colors"
-                >
-                    <Flag className="size-3.5" />
-                    <span>Sorun Bildir</span>
-                </button>
+                <div className="absolute top-4 right-4 sm:top-[24px] sm:right-[28px] z-20 flex items-center gap-2">
+                    <button
+                        type="button"
+                        onClick={openReportModal}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 sm:px-[14px] sm:py-[9px] rounded-[12px] font-medium text-[12px] sm:text-[13px] bg-[#0e1518]/75 hover:bg-[#ef4444]/20 backdrop-blur-sm text-[#d1d5db] hover:text-[#fca5a5] border border-[#ffffff1f] hover:border-[#ef4444]/40 cursor-pointer transition-colors"
+                    >
+                        <Flag className="size-3.5" />
+                        <span>Sorun Bildir</span>
+                    </button>
+                    {canManageMedia && (
+                        <a
+                            href={`/admin/media?tracks=${media.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-2 sm:px-[14px] sm:py-[9px] rounded-[12px] font-medium text-[12px] sm:text-[13px] bg-[#0e1518]/75 hover:bg-[#f5c518]/15 backdrop-blur-sm text-[#d1d5db] hover:text-[#f5c518] border border-[#ffffff1f] hover:border-[#f5c518]/40 cursor-pointer transition-colors"
+                        >
+                            <Settings className="size-3.5" />
+                            <span>İçeriği Yönet</span>
+                        </a>
+                    )}
+                </div>
 
                 {/* Hero Poster */}
                 <button
@@ -577,7 +593,7 @@ export default function MediaDetailPage() {
 
                 {/* Hero Info */}
                 <div className="relative z-10 flex flex-col gap-[10px] items-start flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-3 md:pr-36">
+                    <div className={`flex flex-wrap items-center gap-3 ${canManageMedia ? 'md:pr-72' : 'md:pr-36'}`}>
                         <p className="font-medium text-[#f5c518] text-[13px]">
                             {isSeries
                                 ? `${media.release_year}  •  ${seasons.length} sezon   •  ${genresText}  •  IMDb ★ ${Number(media.imdb_rating).toFixed(1)} / 10`
