@@ -12,6 +12,7 @@ import {
     FileAudio,
     Trash2,
     Play,
+    RotateCcw,
 } from 'lucide-react';
 import { VideoExtractorClient } from '../lib/video/videoExtractorClient';
 import {
@@ -340,8 +341,26 @@ export default function VideoExtractorPanel({
         [queue]
     );
 
-    const handleRunBatch = async (uploadToServer = true) => {
-        const targets = queue.filter((it) => it.status === 'ready' || it.status === 'pending' || it.status === 'needs_choice');
+    const errorCount = useMemo(
+        () => queue.filter((it) => it.status === 'error').length,
+        [queue]
+    );
+
+    const handleRunBatch = async (uploadToServer = true, retryIds = null) => {
+        const retrySet = retryIds ? new Set(retryIds) : null;
+        if (retrySet) {
+            setQueue((prev) => prev.map((it) => (
+                retrySet.has(it.id)
+                    ? { ...it, status: it.analysis ? (it.selectedAudioNum ? 'ready' : 'needs_choice') : 'pending', error: null }
+                    : it
+            )));
+        }
+
+        const targets = queue.filter((it) => (
+            retrySet
+                ? retrySet.has(it.id)
+                : (it.status === 'ready' || it.status === 'pending' || it.status === 'needs_choice')
+        ));
         if (targets.length === 0) return;
 
         // Check if any item is missing required audio selection or episode code
@@ -360,6 +379,7 @@ export default function VideoExtractorPanel({
         batchAbortRef.current = false;
         setBatchRunning(true);
         let completedInBatch = 0;
+        let failedInBatch = 0;
         const extractedQueue = [];
         const batchZipEntries = [];
         const batchSeasons = new Set();
@@ -379,10 +399,12 @@ export default function VideoExtractorPanel({
                 const audioTrackNum = item.selectedAudioNum ?? suggestAudioTrackSelection(analysis.audioTracks).selectedTrackNumber;
                 const audioMeta = analysis.audioTracks.find((t) => t.trackNumber === audioTrackNum);
                 if (!audioMeta) {
+                    failedInBatch++;
                     updateItem(item.id, { status: 'error', error: 'Ses parçası seçilmediği için atlandı.' });
                     continue;
                 }
                 if (requiresEpisode && (!item.seasonNumber || !item.episodeNumber)) {
+                    failedInBatch++;
                     updateItem(item.id, { status: 'error', error: 'Sezon/bölüm numarası eksik.' });
                     continue;
                 }
@@ -406,6 +428,7 @@ export default function VideoExtractorPanel({
 
                 const extAudio = extracted.audio[0];
                 if (!extAudio || !extAudio.blob || extAudio.blob.size === 0) {
+                    failedInBatch++;
                     updateItem(item.id, { status: 'error', error: 'Ses parçası çıkarılamadı (boş veri).' });
                     continue;
                 }
@@ -514,11 +537,14 @@ export default function VideoExtractorPanel({
                     setQueue((prev) => prev.filter((x) => x.id !== item.id));
                 } else {
                     if (batchAbortRef.current) break;
+                    failedInBatch++;
                     updateItem(item.id, { status: 'error', error: 'Yükleme başarısız veya iptal edildi.' });
                 }
             }
 
-            if (completedInBatch > 1) {
+            if (failedInBatch > 0) {
+                notify(`${failedInBatch} içerik yüklenemedi. Listeden "Tekrar Dene" ile yeniden deneyebilirsiniz.`, 'error');
+            } else if (completedInBatch > 1) {
                 notify(
                     uploadToServer
                         ? `${completedInBatch} video başarıyla çıkarılıp yüklendi.`
@@ -646,24 +672,43 @@ export default function VideoExtractorPanel({
                 <div className="flex flex-col gap-1 shrink-0">
                     <div className="flex items-center justify-between text-[10.5px]">
                         <span className="font-semibold text-[#d1d5db]">
-                            Kuyruk ({queue.length} video) {doneCount > 0 ? `• ${doneCount} tamamlandı` : ''}
+                            {processableItems.length === 0 && errorCount > 0 ? (
+                                <span className="text-[#f87171]">Hatalı / Yüklenemeyen İçerikler ({errorCount})</span>
+                            ) : (
+                                <>
+                                    Kuyruk ({queue.length} video) {doneCount > 0 ? `• ${doneCount} tamamlandı` : ''}
+                                    {errorCount > 0 && <span className="text-[#f87171] ml-1.5">• {errorCount} hatalı</span>}
+                                </>
+                            )}
                             {preScanning && <span className="text-[#f5c518] ml-1.5">• Taranıyor...</span>}
                         </span>
                         {!busy && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    batchAbortRef.current = true;
-                                    clientRef.current?.cancel();
-                                    manualSourceOverrideRef.current = false;
-                                    setSelectedAudioSourceId('');
-                                    setQueue([]);
-                                    setActiveItemId(null);
-                                }}
-                                className="text-[#ef4444] hover:underline cursor-pointer"
-                            >
-                                Temizle
-                            </button>
+                            <div className="flex items-center gap-2">
+                                {errorCount > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRunBatch(true, queue.filter((x) => x.status === 'error').map((x) => x.id))}
+                                        className="text-[#f5c518] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                    >
+                                        <RotateCcw className="size-3" />
+                                        Tekrar Dene ({errorCount})
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        batchAbortRef.current = true;
+                                        clientRef.current?.cancel();
+                                        manualSourceOverrideRef.current = false;
+                                        setSelectedAudioSourceId('');
+                                        setQueue([]);
+                                        setActiveItemId(null);
+                                    }}
+                                    className="text-[#ef4444] hover:underline cursor-pointer"
+                                >
+                                    Temizle
+                                </button>
+                            </div>
                         )}
                     </div>
 
@@ -681,7 +726,9 @@ export default function VideoExtractorPanel({
                                     className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded-[8px] border text-[10.5px] cursor-pointer transition-colors ${
                                         selected
                                             ? 'border-[#f5c518] bg-[#f5c518]/10'
-                                            : 'border-[#2a343c] bg-[#1f2830]/60 hover:border-[#4b5563]'
+                                            : it.status === 'error'
+                                                ? 'border-[#ef4444]/40 bg-[#ef4444]/5 hover:border-[#ef4444]/70'
+                                                : 'border-[#2a343c] bg-[#1f2830]/60 hover:border-[#4b5563]'
                                     }`}
                                 >
                                     <div className="min-w-0 flex-1">
@@ -707,17 +754,32 @@ export default function VideoExtractorPanel({
                                         </div>
                                     </div>
                                     {!busy && (
-                                        <button
-                                            type="button"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setQueue((prev) => prev.filter((x) => x.id !== it.id));
-                                            }}
-                                            className="text-[#959ca3] hover:text-[#ef4444] p-0.5 shrink-0 cursor-pointer"
-                                            title="Kuyruktan çıkar"
-                                        >
-                                            <Trash2 className="size-3.5" />
-                                        </button>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            {it.status === 'error' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        handleRunBatch(true, [it.id]);
+                                                    }}
+                                                    className="text-[#f5c518] hover:text-[#fde047] p-0.5 cursor-pointer"
+                                                    title="Tekrar Dene"
+                                                >
+                                                    <RotateCcw className="size-3.5" />
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setQueue((prev) => prev.filter((x) => x.id !== it.id));
+                                                }}
+                                                className="text-[#959ca3] hover:text-[#ef4444] p-0.5 cursor-pointer"
+                                                title="Kuyruktan çıkar"
+                                            >
+                                                <Trash2 className="size-3.5" />
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
                             );
@@ -931,6 +993,16 @@ export default function VideoExtractorPanel({
             {queue.length > 0 && (
                 <div className="flex flex-col gap-2 mt-auto pt-1 shrink-0">
                     <div className="flex items-center gap-1.5">
+                        {!busy && !preScanning && processableItems.length === 0 && errorCount > 0 ? (
+                            <button
+                                type="button"
+                                onClick={() => handleRunBatch(true, queue.filter((x) => x.status === 'error').map((x) => x.id))}
+                                className="flex-1 bg-[#ef4444]/15 hover:bg-[#ef4444]/25 border border-[#ef4444]/40 text-[#fca5a5] font-bold text-[12px] py-2.5 rounded-[12px] flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                                <RotateCcw className="size-4" />
+                                Hatalı İçerikleri Tekrar Dene ({errorCount})
+                            </button>
+                        ) : (
                         <button
                             type="button"
                             disabled={busy || preScanning || processableItems.length === 0}
@@ -956,6 +1028,7 @@ export default function VideoExtractorPanel({
                                 </>
                             )}
                         </button>
+                        )}
                         {!busy && (
                             <button
                                 type="button"
