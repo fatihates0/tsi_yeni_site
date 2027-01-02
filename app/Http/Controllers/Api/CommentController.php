@@ -142,6 +142,47 @@ class CommentController extends Controller
         ]);
     }
 
+    public function update(Request $request, int $commentId): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Oturum açmanız gerekiyor.'], 401);
+        }
+
+        if ($user->isBanned()) {
+            return response()->json(['message' => $user->banMessage()], 403);
+        }
+
+        $comment = Comment::findOrFail($commentId);
+        $isAdmin = $user->isAdmin();
+        $isOwnComment = (int) $comment->user_id === (int) $user->id;
+
+        if (! $isAdmin && ! $isOwnComment) {
+            return response()->json(['message' => 'Bu yorumu düzenleme yetkiniz yok.'], 403);
+        }
+
+        if (! $isAdmin && (! $comment->created_at || $comment->created_at->lt(now()->subMinutes(15)))) {
+            return response()->json(['message' => 'Yorum düzenleme süresi (15 dakika) dolduğu için bu yorumu düzenleyemezsiniz.'], 403);
+        }
+
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'min:2', 'max:1000'],
+        ], [
+            'body.required' => 'Yorum boş bırakılamaz.',
+            'body.min' => 'Yorum en az 2 karakter olmalıdır.',
+            'body.max' => 'Yorum en fazla 1000 karakter olabilir.',
+        ]);
+
+        $comment->update([
+            'body' => trim($validated['body']),
+        ]);
+
+        return response()->json([
+            'data' => $comment->fresh()->load('user:id,name,avatar_url,role'),
+            'message' => 'Yorum güncellendi.',
+        ]);
+    }
+
     public function destroy(Request $request, int $commentId): JsonResponse
     {
         $user = $request->user();

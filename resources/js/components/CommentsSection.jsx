@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { CornerDownRight, MessageSquare, Pin, Send, Trash2 } from 'lucide-react';
+import { CornerDownRight, MessageSquare, Pencil, Pin, Send, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { usePermission } from '../hooks/usePermission';
 import { api } from '../lib/api';
@@ -87,6 +87,7 @@ function collectDescendantIds(list, rootId) {
 }
 
 const COMMENT_DELETE_WINDOW_MS = 10 * 60 * 1000;
+const COMMENT_EDIT_WINDOW_MS = 15 * 60 * 1000;
 
 function CommentCard({
     comment,
@@ -105,6 +106,12 @@ function CommentCard({
     onSubmitReply,
     pinningId,
     onTogglePin,
+    editingId,
+    setEditingId,
+    editBody,
+    setEditBody,
+    editSubmitting,
+    onSubmitEdit,
     deletingId,
     onDelete,
 }) {
@@ -112,16 +119,24 @@ function CommentCard({
     const author = comment.user;
     const createdAtMs = comment.created_at ? Date.parse(comment.created_at) : NaN;
     const withinDeleteWindow = Number.isFinite(createdAtMs) && (Date.now() - createdAtMs) <= COMMENT_DELETE_WINDOW_MS;
+    const withinEditWindow = Number.isFinite(createdAtMs) && (Date.now() - createdAtMs) <= COMMENT_EDIT_WINDOW_MS;
     const canDelete = Boolean(
         user && (
             hasPermission('comments.delete')
             || (user.id === comment.user_id && (isAdmin || withinDeleteWindow))
         )
     );
+    const canEdit = Boolean(
+        user && (
+            isAdmin
+            || (user.id === comment.user_id && withinEditWindow)
+        )
+    );
     const canPin = isRoot && hasPermission('comments.pin');
     const isPinned = Boolean(comment.is_pinned);
     const initial = (author?.name || '?').charAt(0).toUpperCase();
     const isReplying = replyingToId === comment.id;
+    const isEditing = editingId === comment.id;
     const plainQuote = stripFormatTags(replyToBody);
     const quoteSnippet = plainQuote
         ? plainQuote.length > 90
@@ -173,6 +188,27 @@ function CommentCard({
                             </span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
+                            {canEdit && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (isEditing) {
+                                            setEditingId(null);
+                                            setEditBody('');
+                                        } else {
+                                            setEditingId(comment.id);
+                                            setEditBody(comment.body || '');
+                                        }
+                                    }}
+                                    title="Yorumu düzenle"
+                                    aria-label="Yorumu düzenle"
+                                    className={`p-1 rounded cursor-pointer transition-colors ${
+                                        isEditing ? 'text-[#f5c518]' : 'text-[#6b747d] hover:text-[#f5c518]'
+                                    }`}
+                                >
+                                    <Pencil className="size-3.5" />
+                                </button>
+                            )}
                             {canPin && (
                                 <button
                                     type="button"
@@ -213,9 +249,57 @@ function CommentCard({
                             )}
                         </button>
                     )}
-                    <p className="text-[13px] text-[#d5dbe0] mt-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                        {renderCommentBody(comment.body, author?.role === 'admin')}
-                    </p>
+                    {isEditing ? (
+                        <form
+                            onSubmit={(e) => onSubmitEdit(e, comment.id)}
+                            className="mt-2 flex flex-col gap-2 w-full min-w-0"
+                        >
+                            {isAdmin ? (
+                                <AdminRichEditor
+                                    value={editBody}
+                                    onChange={setEditBody}
+                                    placeholder="Yorumu düzenle..."
+                                    minHeight={72}
+                                />
+                            ) : (
+                                <textarea
+                                    value={editBody}
+                                    onChange={(e) => setEditBody(e.target.value)}
+                                    maxLength={1000}
+                                    rows={3}
+                                    placeholder="Yorumu düzenle..."
+                                    className="w-full bg-[#161e24] border border-[#2a343c] rounded-[10px] px-3 py-2 text-[12px] text-[#f9f8ff] placeholder-[#6b747d] outline-none focus:border-[#f5c518] resize-y"
+                                />
+                            )}
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] text-[#6b747d]">{stripFormatTags(editBody).length} / 1000</span>
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={editSubmitting}
+                                        onClick={() => {
+                                            setEditingId(null);
+                                            setEditBody('');
+                                        }}
+                                        className="bg-[#2a343c] hover:bg-[#34404a] px-3 py-1.5 rounded-[8px] font-medium text-[#f9f8ff] text-[11px] cursor-pointer disabled:opacity-50"
+                                    >
+                                        Vazgeç
+                                    </button>
+                                    <button
+                                        type="submit"
+                                        disabled={editSubmitting || stripFormatTags(editBody).trim().length < 2}
+                                        className="bg-[#f5c518] hover:brightness-105 disabled:opacity-50 px-3.5 py-1.5 rounded-[8px] font-bold text-[#0e1518] text-[11px] cursor-pointer"
+                                    >
+                                        {editSubmitting ? 'Kaydediliyor...' : 'Kaydet'}
+                                    </button>
+                                </div>
+                            </div>
+                        </form>
+                    ) : (
+                        <p className="text-[13px] text-[#d5dbe0] mt-1.5 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                            {renderCommentBody(comment.body, author?.role === 'admin')}
+                        </p>
+                    )}
                     {user && !isPinned && (
                         <div className="mt-2 flex items-center">
                             <button
@@ -306,6 +390,9 @@ export default function CommentsSection({ mediaId }) {
     const [replyBody, setReplyBody] = useState('');
     const [replySubmitting, setReplySubmitting] = useState(false);
     const [pinningId, setPinningId] = useState(null);
+    const [editingId, setEditingId] = useState(null);
+    const [editBody, setEditBody] = useState('');
+    const [editSubmitting, setEditSubmitting] = useState(false);
     const [deletingId, setDeletingId] = useState(null);
     const [confirmDeleteId, setConfirmDeleteId] = useState(null);
     const [highlightedId, setHighlightedId] = useState(null);
@@ -458,6 +545,27 @@ export default function CommentsSection({ mediaId }) {
         }
     };
 
+    const handleSubmitEdit = async (e, commentId) => {
+        e.preventDefault();
+        const trimmed = editBody.trim();
+        if (stripFormatTags(trimmed).trim().length < 2) {
+            notify('Yorum en az 2 karakter olmalıdır.', 'error');
+            return;
+        }
+        setEditSubmitting(true);
+        try {
+            const res = await api.put(`/comments/${commentId}`, { body: trimmed });
+            setComments((prev) => prev.map((c) => (c.id === commentId ? res.data : c)));
+            setEditingId(null);
+            setEditBody('');
+            notify(res.message || 'Yorum güncellendi.');
+        } catch (err) {
+            notify(err.message || 'Yorum güncellenemedi.', 'error');
+        } finally {
+            setEditSubmitting(false);
+        }
+    };
+
     const handleDelete = async (commentId) => {
         setDeletingId(commentId);
         try {
@@ -563,6 +671,12 @@ export default function CommentsSection({ mediaId }) {
                                 onSubmitReply={handleSubmitReply}
                                 pinningId={pinningId}
                                 onTogglePin={handleTogglePin}
+                                editingId={editingId}
+                                setEditingId={setEditingId}
+                                editBody={editBody}
+                                setEditBody={setEditBody}
+                                editSubmitting={editSubmitting}
+                                onSubmitEdit={handleSubmitEdit}
                                 deletingId={deletingId}
                                 onDelete={(id) => setConfirmDeleteId(id)}
                             />
@@ -588,6 +702,12 @@ export default function CommentsSection({ mediaId }) {
                                             onSubmitReply={handleSubmitReply}
                                             pinningId={pinningId}
                                             onTogglePin={handleTogglePin}
+                                            editingId={editingId}
+                                            setEditingId={setEditingId}
+                                            editBody={editBody}
+                                            setEditBody={setEditBody}
+                                            editSubmitting={editSubmitting}
+                                            onSubmitEdit={handleSubmitEdit}
                                             deletingId={deletingId}
                                             onDelete={(id) => setConfirmDeleteId(id)}
                                         />

@@ -209,4 +209,52 @@ class CommentReplyNotificationTest extends TestCase
 
         $this->assertDatabaseMissing('comments', ['id' => $expiredComment->id]);
     }
+
+    public function test_user_can_edit_own_comment_within_15_minutes_and_admin_can_edit_anytime(): void
+    {
+        $user = User::factory()->create(['role' => 'user']);
+        $otherUser = User::factory()->create(['role' => 'user']);
+        $admin = User::factory()->create([
+            'role' => 'admin',
+            'is_super_admin' => true,
+            'admin_status' => 'active',
+        ]);
+        $media = MediaItem::create([
+            'title' => 'Düzenleme Testi Filmi',
+            'slug' => 'duzenleme-testi-filmi',
+            'type' => 'movie',
+        ]);
+
+        $recentComment = Comment::create([
+            'media_item_id' => $media->id,
+            'user_id' => $user->id,
+            'body' => 'İlk yorum',
+        ]);
+
+        // Owner can edit within 15 minutes
+        $this->actingAs($user)
+            ->putJson("/api/comments/{$recentComment->id}", ['body' => 'Düzenlenmiş yorum'])
+            ->assertOk()
+            ->assertJsonPath('data.body', 'Düzenlenmiş yorum');
+
+        // Other user cannot edit someone else's comment
+        $this->actingAs($otherUser)
+            ->putJson("/api/comments/{$recentComment->id}", ['body' => 'Yetkisiz düzenleme'])
+            ->assertForbidden();
+
+        // Owner cannot edit after 15 minutes
+        Comment::where('id', $recentComment->id)->update([
+            'created_at' => now()->subMinutes(16),
+        ]);
+
+        $this->actingAs($user)
+            ->putJson("/api/comments/{$recentComment->id}", ['body' => 'Süresi dolmuş düzenleme'])
+            ->assertForbidden();
+
+        // Admin can edit any comment at any time
+        $this->actingAs($admin)
+            ->putJson("/api/comments/{$recentComment->id}", ['body' => 'Admin düzenledi'])
+            ->assertOk()
+            ->assertJsonPath('data.body', 'Admin düzenledi');
+    }
 }

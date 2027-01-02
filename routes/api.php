@@ -76,6 +76,7 @@ Route::get('/comments/recent', [CommentController::class, 'recent']);
 Route::get('/media/{mediaId}/comments', [CommentController::class, 'index']);
 Route::post('/media/{mediaId}/comments', [CommentController::class, 'store'])->middleware('throttle:user-writes');
 Route::post('/comments/{commentId}/pin', [CommentController::class, 'togglePin']);
+Route::put('/comments/{commentId}', [CommentController::class, 'update'])->middleware('throttle:user-writes');
 Route::delete('/comments/{commentId}', [CommentController::class, 'destroy']);
 
 Route::get('/converter', [ConverterController::class, 'index']);
